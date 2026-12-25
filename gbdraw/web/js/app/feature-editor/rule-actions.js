@@ -453,19 +453,23 @@ const writtenRuleRows = (candidateRules, rules, sourceRows, fills, intents) => {
     .filter((row) => drawnKeys.has(row.key));
 };
 
-// D-105 (PD-OI-061 revision 4, a pick from the list puts the features into that item): the rows a pick writes take
-// the Legend-only records of the row it joins, its Legend color and its stroke, each kept per key (D-35), copied from
-// the row's key by the one record mover (`rekeyLegendRecords`, copy form), so one name in one swatch draws one row.
-// A row with a record of its own keeps it, as a move keeps it. A rule added in the Color rules table copies nothing.
+// D-105, D-110 (PD-OI-061 revisions 2 and 4, a join the user chooses puts the features into that item): the rows a
+// join writes take the Legend-only records of the row it joins, its Legend color and its stroke, each kept per key
+// (D-35), copied from the row's key by the one record mover (`rekeyLegendRecords`, copy form), so one name in one
+// swatch draws one row. They replace a written row's own records, also those a row taken whole moved onto it, and a
+// joined row with none leaves none: the records are read before the Legend owner moves the re-keyed rows' records
+// (the joined row's among them), and the returned write runs after it. A rule added in the Color rules table copies
+// nothing.
 /**
  * @param {DrawingState} drawing
  * @param {PythonLegendKey} joined
  * @param {readonly PythonLegendKey[]} written
+ * @returns {() => void}
  */
-const copyJoinedRowRecords = (drawing, joined, written) => {
+const joinedRowRecordsWrite = (drawing, joined, written) => {
   const copied = written.reduce((records, key) => rekeyLegendRecords(records, new Map([[joined, key]]), { copy: true }),
     { colorOverrides: { ...drawing.legendColorOverrides }, strokeOverrides: { ...drawing.legendStrokeOverrides } });
-  written.forEach((key) => {
+  return () => written.forEach((key) => {
     setLegendColor(drawing.slices.paint, key, copied.colorOverrides[key] ?? null);
     setLegendStroke(drawing.slices.paint, key, copied.strokeOverrides[key] ?? null);
   });
@@ -779,8 +783,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * `drawing` is the drawing of the action (default: the shown mode's at the
    * call); `isCurrent` is read from the write's turn on. `joinsOpenStep`: the
    * write is part of its caller's open History step and keeps that step's name.
-   * `joinedRow`: the key of the Legend row a pick from the feature popup's list joins (D-105); each row the write
-   * writes takes that row's Legend-only records (`copyJoinedRowRecords`).
+   * `joinedRow`: the key of the Legend row a join the user chose joins (D-105, D-110); each row the write writes
+   * takes that row's Legend-only records (`joinedRowRecordsWrite`).
    * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean, joinedRow?: PythonLegendKey }} CommitSpecificRulesOptions
    */
   /**
@@ -967,10 +971,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       refreshFeatureOverrides(drawing, extractedFeatures.value);
       supersededLegendColors(drawing, intents, movedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
       retireRuleRowRecords(drawing.slices.paint, retired);
-      if (joinedRow) copyJoinedRowRecords(drawing, joinedRow, written.map((row) => row.key));
+      const writeJoinedRecords = joinedRow ? joinedRowRecordsWrite(drawing, joinedRow, written.map((row) => row.key)) : null;
       afterCommit(intents);
       applied = true;
       const legendRows = legend.apply();
+      writeJoinedRecords?.();
       // The step shows its fills and Legend rows once its rules, feature
       // fills, Legend colors, and rows are written: every feature and row fill
       // is an operation of the one compile (OV-146).

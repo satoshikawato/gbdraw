@@ -571,3 +571,59 @@ test('OV-4763 control: the same rule added in the Color rules table takes no str
   assert.deepEqual(editor.state.activeDrawing().manualSpecificRules, [RULE_A, RULE_B, RULE_C], 'the rule is added');
   assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, { [A_ROW]: LINE, [B_ROW]: LINE }, 'no stroke is copied');
 });
+
+// OV-4763 (D-110): every join the user chose puts the features into the joined item, not only a pick from the list. A
+// typed name that joins a group of the row's color with no dialog, and a dialog's Merge into, give the rows the write
+// writes the joined row's Legend-only records, which replace the joining row's own records in the same History step
+// (Undo takes the rules and the records back together), so Generate draws one stroked row "X", not "X (1)" / "X (2)".
+const OWN_LINE = { strokeColor: '#00ff00', strokeWidth: 1 };
+const RULE_Y = { ...RULE_C, cap: 'Y' };
+const STROKED_X_AND_Y = {
+  ...STROKED_X,
+  rules: [RULE_A, RULE_B, RULE_Y],
+  rows: [...STROKED_X.rows.slice(0, 2), row(C_ROW, RED, 40, { 'data-legend-name': 'Y' }), row('CDS', BLUE, 60)],
+  entries: [STROKED_X.entries[0], { caption: 'Y', originalCaption: C_ROW, color: RED }, STROKED_X.entries[1]],
+  features: () => [cds('a1', 'A', A_ROW), cds('b1', 'B', B_ROW), cds('c1', 'C', C_ROW), cds('d1', 'D', 'CDS')],
+  order: [A_ROW, B_ROW, C_ROW, 'CDS'],
+  colors: [[A_ROW, RED], [B_ROW, RED], [C_ROW, RED], ['CDS', BLUE]],
+  strokes: { [A_ROW]: LINE, [B_ROW]: LINE, [C_ROW]: OWN_LINE }
+};
+const historySteps = (editor) => editor.steps.map(({ outcome, rulesChanged, strokesChanged }) => [outcome, rulesChanged, strokesChanged]);
+
+test('OV-4763: a typed name that joins a stroked row of its color gives the row the joined row\'s stroke, not its own', async () => {
+  const editor = editorOf({ fixture: STROKED_X_AND_Y, realCommit: true, rowNamed: (name) => (name === 'X' ? A_ROW : null) });
+  await editor.actions.renameLegendEntry(1, 'X');
+  assert.equal(editor.legendRenameDialog.show, false, 'one name in one swatch joins with no dialog');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules.map(({ val, cap }) => [val, cap]),
+    [['^A$', 'X'], ['^B$', 'X'], ['^C$', 'X']], 'C\'s rule takes the group\'s name in its place');
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, { [A_ROW]: LINE, [B_ROW]: LINE, [C_ROW]: LINE },
+    'the joined row\'s stroke replaces the row\'s own stroke');
+  assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rule and the stroke are one History step');
+});
+
+test('OV-4763: a Merge of a stroked type row into a stroked group gives its rows the group row\'s stroke', async () => {
+  const editor = editorOf({ fixture: { ...STROKED_X, strokes: { ...STROKED_X.strokes, CDS: OWN_LINE } }, realCommit: true,
+    rowNamed: (name) => (name === 'X' ? A_ROW : null) });
+  await editor.actions.renameLegendEntry(1, 'X');
+  assert.equal(editor.legendRenameDialog.mode, 'target', 'another color asks first');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  const rules = editor.state.activeDrawing().manualSpecificRules;
+  const written = rules.filter((rule) => ![A_ROW, B_ROW].includes(ruleRowId(rule)));
+  assert.ok(written.length > 0 && written.every((rule) => rule.cap === 'X' && rule.color === RED), 'the type row\'s features join the group');
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides,
+    Object.fromEntries([[A_ROW, LINE], [B_ROW, LINE], ...written.map((rule) => [ruleRowId(rule), LINE])]),
+    'each written row takes the group row\'s stroke; the type row\'s own stroke goes with it');
+  assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rules and the strokes are one History step');
+});
+
+test('OV-4763: a Merge into a group row with no stroke leaves the joining row\'s own stroke behind', async () => {
+  const editor = editorOf({ fixture: { ...STROKED_X, strokes: { CDS: OWN_LINE } }, realCommit: true,
+    rowNamed: (name) => (name === 'X' ? A_ROW : null) });
+  await editor.actions.renameLegendEntry(1, 'X');
+  await editor.actions.handleLegendRenameChoice('merge');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, {}, 'the joined item has no stroke, so its new rows have none');
+  assert.deepEqual(historySteps(editor), [[true, true, true]], 'the rules and the strokes are one History step');
+});

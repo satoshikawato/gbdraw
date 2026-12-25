@@ -510,10 +510,11 @@ export const setsFeatureStroke = (override) => {
 // the old one is dropped. Returns new collections: none is written in place
 // (History and the artifact slot hold them). A Session 46-50's rule rows move
 // at Load by `legendEditsByRuleRowId` (session-drawings-upgrade.js).
-// The copy form (`copy`) keeps each record under its old key too and copies
-// only the keyed records (a Legend color, a stroke) to a new key that has none;
-// the lists (the rows, the inventory, the captions) stay as they are: a row a
-// pick joins takes the joined row's Legend-only records (D-105).
+// The copy form (`copy`) keeps each record under its old key too and gives
+// the new key the old key's keyed records (a Legend color, a stroke), in place
+// of its own, or none where the old key has none; the lists (the rows, the
+// inventory, the captions) stay as they are: a row a join writes takes the
+// joined row's Legend-only records (D-105, D-110).
 /**
  * @template {LegendKeyedRecords} Records
  * @param {Records} records
@@ -547,7 +548,12 @@ export const rekeyLegendRecords = (records, rekeyed, { copy = false } = {}) => {
    * @returns {Record<string, unknown>}
    */
   const keyed = (record) => {
-    const kept = Object.entries(record).filter(([key]) => copy || !lookup.has(key));
+    if (copy) {
+      const copied = { ...record };
+      lookup.forEach((to, from) => { if (Object.hasOwn(record, from)) copied[to] = record[from]; else delete copied[to]; });
+      return copied;
+    }
+    const kept = Object.entries(record).filter(([key]) => !lookup.has(key));
     const result = Object.fromEntries(kept);
     Object.entries(record).forEach(([key, value]) => {
       const to = lookup.get(key);
