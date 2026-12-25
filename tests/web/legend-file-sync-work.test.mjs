@@ -9,9 +9,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLegendEntryActions } from '../../gbdraw/web/js/app/legend/entry-actions.js';
-import { displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
+import { createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { SPECIFIC_COLOR_FILE_OWNER } from '../../gbdraw/web/js/services/legend-svg.js';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 
 const ref = (value) => ({ value });
 let cloned = 0;
@@ -109,7 +110,7 @@ const setup = () => {
   const work = { commits: 0, layouts: 0 };
   const commitActiveResultEdit = () => { work.commits += 1; return true; };
   const actions = createLegendEntryActions({
-    state, commitActiveResultEdit, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, [])
+    state, commitActiveResultEdit, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, [])
   });
   // The layout owner (legend-layout/reposition-actions.js `refreshLegendGeometry`)
   // commits what it laid out unless asked not to.
@@ -122,7 +123,7 @@ const setup = () => {
 const intent = (caption, color) => ({ caption, color });
 
 const listed = (state) => state.activeDrawing().legendEntries.value.map(({ caption, color }) => [caption, color]);
-// The color each listed row shows once the commit's caller writes the rules of `intents` (`displayedLegendRowColors`),
+// The color each listed row shows once the commit's caller writes the rules of `intents` (`createShownLegendRowColors`),
 // as the one compile and Generate draw it: a rule's row the rule's color, CDS Python's swatch.
 const shown = (state, intents) => {
   Object.assign(state, {
@@ -130,7 +131,7 @@ const shown = (state, intents) => {
     extractedFeatures: ref(intents.map(({ caption }) => ({ type: 'CDS', svg_id: caption, qualifiers: { gene: [caption] } })))
   });
   // The spread drops the state's non-enumerable members: the Legend rows `withDrawings` built over its surface.
-  const colors = displayedLegendRowColors({
+  const colors = shownLegendRowColors({
     ...state, displayedPythonLegendRows: state.displayedPythonLegendRows, svgContent: ref('<svg/>'), displayedResultMetadata: () => null
   }, state.activeDrawing(), []);
   return state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]);

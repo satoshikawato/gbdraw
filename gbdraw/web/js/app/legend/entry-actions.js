@@ -88,7 +88,7 @@ const withDrawnSwatches = (colors, swatches) => {
 };
 
 // A deleted row as Restore returns it (OV-282): a row of Python's holding no color (V-OD22), so it
-// shows the color Generate gives it (`displayedLegendRowColors`); an editor row its rule's current color (a rule
+// shows the color Generate gives it (`createShownLegendRowColors`); an editor row its rule's current color (a rule
 // commit recolors only the listed rows), else its own.
 /**
  * @param {EntryRecord} entry
@@ -171,7 +171,7 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @property {(() => string | undefined) | null} [readActiveResultIdentity]
  *   The preview owner's runtime identity of the mounted Result.
  * @property {import('../candidate-render.js').ReadLegendRowColorsPort} readLegendRowColors
- *   The colors a drawing's listed and deleted rows show (`displayedLegendRowColors`, OV-282), read
+ *   The colors a drawing's listed and deleted rows show (`createShownLegendRowColors`, OV-282), read
  *   from the composition root's derivation the Legend panel shows; never the color a row records.
  * @property {{ value: ReadonlyMap<PythonLegendKey, import('../../services/legend-svg.js').ShownLegendRowNames> }} [legendRowNames]
  *   The root's reactive holder of the names the displayed Result shows for its rows;
@@ -762,7 +762,7 @@ export const createLegendEntryActions = ({
         const removed = removedKeys;
         // An intent's `caption` is its row's key; its `name` is the rule's caption.
         const names = new Map(intents.map((intent) => [legendCaption(intent), intent.name]));
-        // A row the rules draw shows their color (`displayedLegendRowColors`): a row the
+        // A row the rules draw shows their color (`createShownLegendRowColors`): a row the
         // commit adds, or an editor row it recolors (one an earlier commit added before
         // a Generate drew it), holds it, as no other owner does (OV-282).
         const colors = new Map([...diff.update, ...diff.unchanged].map(({ caption, color }) => [caption, color]));

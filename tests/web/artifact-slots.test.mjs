@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
-import { modeDrawing } from './helpers/drawing-state.mjs';
+import { modeDrawing, shownLegendRowColorsReader } from './helpers/drawing-state.mjs';
 import { readSavedSession } from './helpers/session-documents.mjs';
 
 globalThis.window = { Vue: {
@@ -610,14 +610,15 @@ test('a drawing switch hands the Preview search the departing and arriving drawi
 // Result's swatches, also a row no palette, rule or slot colors.
 test('a drawing that is not shown shows the swatches of its newest Generate', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
-  const { displayedLegendRowColors, keptLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const { createShownLegendRowColors, keptLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
   const { row, svgOf } = await import('./helpers/legend-result-svg.mjs');
   installShownDrawing('circular');
   const circular = modeDrawing(state, 'circular');
   snapshots.installArtifactSlot(createArtifactSlot({ drawing: circular, values: { results: [{ name: 'c.svg' }] } }), { drawing: circular });
   let svg = svgOf([row('CDS', '#84b9ec', 0), row('tRNA', '#ddce76', 20)]);
   state.svgContainer.value = { querySelector: (selector) => (selector === 'svg' ? svg : null) };
-  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
+  const actions = createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, []) });
   actions.extractLegendEntries({ replaceGeneratedInventory: true });
   svg = svgOf([row('CDS', '#2e7d32', 0), row('tRNA', '#ddce76', 20), row('My regions', '#abcdef', 40)]);
   actions.extractLegendEntries({ replaceGeneratedInventory: true });

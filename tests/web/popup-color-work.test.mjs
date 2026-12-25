@@ -8,16 +8,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRulePreparation, runWhenPrepared } from '../../gbdraw/web/js/app/rule-matching.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
-import { displayedLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
+import { createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
 import { createDialogChoice } from '../../gbdraw/web/js/app/history-inputs.js';
 import { createResultsManager } from '../../gbdraw/web/js/app/results.js';
 import { createLegendManager } from '../../gbdraw/web/js/app/legend.js';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
 import { TYPE_COLOR_VALUE } from '../../gbdraw/web/js/contracts/schema.generated.js';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 // The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
-const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 
 const ref = (value) => ({ value });
 
@@ -161,7 +162,7 @@ test('a popup color pick opens the scope dialog after the History capture alone'
 
 // OV-282 (D-26), guard: after a palette switch that no Generate drew yet, the
 // scope dialog's "Use existing color" offers the color the CDS row shows (the
-// new palette's, `displayedLegendRowColors`), not the swatch it recorded.
+// new palette's, `createShownLegendRowColors`), not the swatch it recorded.
 test('Use existing color offers the palette color a palette row shows after a palette switch', async () => {
   const setup_ = setup({ siblings: true, savedRules: [], appliedColors: {} });
   const legendRow = { getAttribute: (name) => ({ 'data-legend-key': 'CDS' })[name] ?? null, hasAttribute: (name) => name === 'data-legend-key',
@@ -325,7 +326,7 @@ for (const queued of [false, true]) test(`Apply to all on a palette row sets the
   ]);
   assert.equal(setup_.state.currentColors.value.CDS, '#123456');
   // OV-282 (D-26): the step writes no Legend row; the row shows the default
-  // color through its one reader (`displayedLegendRowColors`).
+  // color through its one reader (`createShownLegendRowColors`).
   assert.deepEqual(setup_.state.legendEntries.value, [{ caption: 'CDS', color: '#cccccc' }]);
   // The shown Result takes the color now; with a queued palette, the queued
   // colors take it too and the applied palette stays (Q1 B).

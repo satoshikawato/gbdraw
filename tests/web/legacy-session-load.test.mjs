@@ -238,8 +238,8 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     },
     circular: { active: false, fills: {}, rules, legend: [] }
   });
-  const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
-  const colors = displayedLegendRowColors(state, state.activeDrawing(), []);
+  const { createShownLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const colors = createShownLegendRowColors({ state, readDrawnTracks: () => [] }).value;
   assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]),
     [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
 });

@@ -22,7 +22,7 @@ globalThis.document = { createElement: () => ({ click: () => {} }) };
 globalThis.CSS = { escape: (value) => String(value) };
 installSvgDom();
 
-const { createShownLegendRowColors, displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+const { createShownLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
 const { featureIdentityKeyOf } = await import('../../gbdraw/web/js/services/feature-placement.js');
 const { createDisplayedPythonLegendRows, displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 
@@ -203,11 +203,11 @@ test('a change of what the features or Python\'s Legend are read from reads them
   ];
   for (const [what, change, expected] of cases) {
     assert.deepEqual(readsOf(change, read), expected, what);
-    const direct = displayedLegendRowColors(state, active.value, []);
+    const direct = createShownLegendRowColors({ state, readDrawnTracks: () => [] }).value;
     assert.deepEqual(
       active.value.legendEntries.value.map((entry) => colors.value.listed(entry)),
       active.value.legendEntries.value.map((entry) => direct.listed(entry)),
-      `${what}: the colors the one-call reader derives`
+      `${what}: the colors a new reader derives`
     );
   }
 });

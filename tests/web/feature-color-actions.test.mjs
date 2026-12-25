@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 
@@ -27,12 +27,13 @@ await writeFile(join(tempDir, 'package.json'), '{"type":"module"}\n', 'utf8');
 await cp(sourceDir, tempDir, { recursive: true });
 const colorActionsSource = await readFile(join(sourceDir, 'app', 'feature-editor', 'color-actions.js'), 'utf8');
 
-const { displayedLegendRowColors, LIVE_EDIT_DOMAINS } = await import(pathToFileURL(join(tempDir, 'app', 'candidate-render.js')));
+const { createShownLegendRowColors, LIVE_EDIT_DOMAINS } = await import(pathToFileURL(join(tempDir, 'app', 'candidate-render.js')));
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
 // The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
-const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
 const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 const { diagnosticError } = await import(pathToFileURL(join(tempDir, 'utils', 'error-normalization.js')));
@@ -1267,6 +1268,25 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.equal(viaReader.derivations.count, 0, 'no derivation of its own');
   assert.equal(shownReads.length, 1, 'one read of the shown colors');
   assert.equal(viaReader.stateLegendEntries.value[1].caption, 'GC percent');
+  // A rename onto the name a deleted row holds reads that row's color through the same reader's
+  // `deleted`, as the color the deleted row shows, not the entry's own color.
+  const deletedReads = [];
+  const ontoDeletedViaReader = build({
+    entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1'] }],
+    deleted: [{ caption: 'Leu B', originalCaption: 'tRNA', color: '#71ee7d', featureIds: ['t2'] }],
+    order: ['tRNA'],
+    features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'tRNA' }],
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'tRNA' })[typed] ?? null,
+    keepBothNamesOf: (rename) => ({ keepBothName: rename.name, targetNameAfter: null, restores: false }),
+    ruleOverrides: { readLegendRowColors: () => ({
+      listed: () => '#e8b441',
+      deleted: (entry) => { deletedReads.push(entry.caption); return '#0d0e0f'; }
+    }) }
+  });
+  await ontoDeletedViaReader.renameActions.renameLegendEntry(0, 'Leu B');
+  assert.equal(ontoDeletedViaReader.derivations.count, 0, 'a deleted target: no derivation of its own');
+  assert.deepEqual(deletedReads, ['Leu B'], 'one read of the deleted row\'s shown color');
+  assert.equal(ontoDeletedViaReader.legendRenameDialog.targetColor, '#0d0e0f', 'the dialog shows the deleted row\'s shown color');
   const gcPlan = compileDirectEditorMutationPlan({
     catalogAdmission: { resultNames: ['a.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map(), renderedFeaturesByResult: [new Map()] },
     legendEntries: gc.stateLegendEntries.value,
