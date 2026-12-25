@@ -83,6 +83,9 @@ test('a name of a character Python strips and JavaScript\'s trim keeps is blank 
   assert.deepEqual(drawings, [{ id: 'linear', name: 'Plot' }, { id: 'linear-2', name: 'Linear 2' }, { id: 'linear-3', name: 'Other' }]);
   assert.deepEqual(rowsOf(document).map(({ path, used }) => ({ path, used })), [{ path: 'drawings[1].name', used: 'Linear 2' }]);
   assert.equal(await pythonProblem(drawings), null);
+  // The row says the drawing has no name, as for any blank name (OV-4773): the name rule decides, not a test of its own.
+  assert.deepEqual(describeLoadRepairs(readSessionDocument(document).repairs)?.items,
+    ['A drawing of this Session has no name; it was loaded as "Linear 2".']);
 });
 
 // Review r2 L-C: in a non-English UI a rename row quotes both names as the drawing bar shows a drawing of that ID and

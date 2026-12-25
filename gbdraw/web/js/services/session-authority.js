@@ -19,7 +19,7 @@ import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.genera
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
-import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
+import { distinctDrawingNames, isBlankDrawingName, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -651,8 +651,8 @@ const drawingIdsAreUnique = (document) => {
  * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
  * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
  * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows a drawing of
- * that ID and name (`shownDrawingName`). The stored names are what the document holds. A new object where a name
- * changes.
+ * that ID and name (`shownDrawingName`), and gives no stored name for a blank one (`isBlankDrawingName`, OV-4773).
+ * The stored names are what the document holds. A new object where a name changes.
  * @param {SessionChecked51} document
  * @param {LoadRepair[]} repairs
  * @returns {SessionChecked51}
@@ -665,7 +665,7 @@ const withDistinctDrawingNames = (document, repairs) => {
     if (names[index] === drawing.name) return drawing;
     const id = /** @type {DrawingId} */ (drawing.id);
     const shown = (/** @type {string} */ name) => shownDrawingName({ id, name }, drawing.mode);
-    repairs.push(drawingRenamed(index, shown(drawing.name), shown(names[index])));
+    repairs.push(drawingRenamed(index, isBlankDrawingName(drawing.name) ? null : shown(drawing.name), shown(names[index])));
     return { ...drawing, name: names[index] };
   });
   return { ...document, drawings };

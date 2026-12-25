@@ -188,23 +188,24 @@ export const drawingResultsDropped = (index, name) => {
 };
 /**
  * A Session 51 drawing that Load names otherwise than stored (OV-4758): its name is blank or repeats an earlier
- * drawing's (`distinctDrawingNames`). `label` is the stored name as the drawing bar would show it, absent for a blank
- * one; `used` the name it loads with, as the bar shows it.
+ * drawing's (`distinctDrawingNames`). `label` is the stored name as the drawing bar would show it, absent for a name
+ * that is blank (`isBlankDrawingName`, services/drawing-view.js); `used` the name it loads with, as the bar shows it.
  * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `drawings[${number}].name`, effect: 'changed', used: string }} DrawingNameRepair
  */
 /**
  * The record of a Session 51 drawing that Load names otherwise than stored, the names bounded as other labels are.
  * @param {number} index The drawing's place in the file's `drawings`.
- * @param {string} stored The drawing's stored name, as shown.
+ * @param {string | null} label The drawing's stored name as shown, `null` when the name rule finds it blank: the
+ *   producer decides, so the row has no blank test of its own (OV-4773).
  * @param {string} used The name it loads with, as shown.
  * @returns {DrawingNameRepair}
  */
-export const drawingRenamed = (index, stored, used) => {
+export const drawingRenamed = (index, label, used) => {
   /** @type {`drawings[${number}].name`} */
   const path = `drawings[${index}].name`;
   return {
     code: 'drawing-name-replaced', path, effect: 'changed', used: bounded(used, EXCERPT_LIMIT),
-    ...(stored.trim() === '' ? {} : { label: bounded(stored, EXCERPT_LIMIT) })
+    ...(label === null ? {} : { label: bounded(label, EXCERPT_LIMIT) })
   };
 };
 /**
