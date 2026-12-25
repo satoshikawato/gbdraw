@@ -503,8 +503,10 @@ export const DIAGRAM_WORKER_CANCEL_TIMEOUT_MS = 3000;
  * @property {Set<DrainWaiter>} waiters
  * @property {string} answerId The `id` of the last drain message posted: its answer finishes the drain.
  * @property {boolean} canceling Whether a full Cancel's message was posted.
- * @property {() => void} startTimeout Terminate the Worker unless it answers in time: a full Cancel's drain only; a
- *   stop's waits for the stopped request, so that the requests queued behind it (an edit's evaluation) still land.
+ * @property {boolean} overdue Whether the Worker has left the drain unanswered for a full Cancel's timeout: a stop's
+ *   drain waits for the stopped request, so that the requests queued behind it (an edit's evaluation) still land, until
+ *   a Cancel in Generate's entry replaces the engine (`replaceUnansweredEngine`, D-85).
+ * @property {() => void} cancel Mark the drain a full Cancel's: the Worker is terminated unless it answers in time.
  * @property {(outcome: 'drained' | 'terminated', error?: unknown) => void} finish
  */
 /** @type {WorkerDrain | null} */
@@ -534,6 +536,7 @@ let activeRequest = null;
  * @property {number} requestId
  * @property {(() => void) | null} cleanup Null until its listeners exist.
  * @property {(error: unknown) => void} reject
+ * @property {(() => void) | null} resend Send it again to the engine that replaces this one (D-85); null once sent again.
  */
 /**
  * @typedef {object} PreparedResources What `resourceTransport.prepare` stages
@@ -685,24 +688,37 @@ const rejectPendingInit = (error) => {
 };
 
 /**
- * Reject every feature-extraction and helper request that waits on the Worker.
+ * Settle every feature-extraction and helper request that waits on the Worker: reject each with `error`, or, for an
+ * engine ended without one (`resend`), give the sends of those not yet sent again (D-85), which the caller starts once
+ * the Worker is gone; those already sent again are rejected.
  * @param {unknown} error
+ * @param {boolean} [resend]
+ * @returns {(() => void)[]}
  */
-const rejectWorkerRequests = (error) => {
+const rejectWorkerRequests = (error, resend = false) => {
+  /** @type {(() => void)[]} */
+  const resends = [];
   for (const requests of [activeFeatureRequests, activeHelperRequests]) {
     requests.forEach((request) => {
       request.cleanup?.();
-      request.reject(error);
+      if (resend && request.resend) resends.push(request.resend);
+      else request.reject(error);
     });
     requests.clear();
   }
+  return resends;
 };
 
-/** @param {unknown} [error] */
+/**
+ * End the Worker. With `error` (a Cancel, a dispose, a failure), the requests that wait on it are rejected with it.
+ * Without one the engine is replaced (out of memory, a drain unanswered, D-85): a request it was running did not fail
+ * itself, so it is sent again, once, to the next engine, and those that wait for the drain go on to it.
+ * @param {unknown} [error]
+ */
 const terminateWorker = (error = null) => {
   if (error) rejectPendingInit(error);
   else clearInitState();
-  rejectWorkerRequests(error || new Error('Diagram generation worker was terminated.'));
+  const resends = rejectWorkerRequests(error || new Error('Diagram generation worker was terminated.'), !error);
   if (worker) {
     worker.terminate();
     worker = null;
@@ -713,6 +729,7 @@ const terminateWorker = (error = null) => {
   workerRequestSlot = null;
   resourceTransport.reset();
   drainState?.finish('terminated', error);
+  resends.forEach((send) => send());
 };
 
 /**
@@ -769,8 +786,15 @@ const openDrain = (currentWorker) => {
     }
   };
   /** @type {WorkerDrain} */
-  const drain = { waiters: new Set(), answerId: '', canceling: false, finish,
-    startTimeout: () => { timer ??= setTimeout(terminate, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS); } };
+  const drain = { waiters: new Set(), answerId: '', canceling: false, overdue: false, finish,
+    cancel: () => {
+      if (drain.canceling) return;
+      drain.canceling = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(terminate, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
+    } };
+  // The one timeout of a drain: unanswered for this long, a stop's drain is overdue, and a full Cancel's ends the Worker.
+  timer = setTimeout(() => { drain.overdue = true; }, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS);
   currentWorker.addEventListener('message', handleMessage);
   currentWorker.addEventListener('error', terminate);
   return drain;
@@ -787,11 +811,22 @@ const openDrain = (currentWorker) => {
 const drainWorker = (currentWorker, message) => {
   drainState ??= openDrain(currentWorker);
   drainState.answerId = message.id;
-  if (message.type === 'cancel') {
-    drainState.canceling = true;
-    drainState.startTimeout();
-  }
+  if (message.type === 'cancel') drainState.cancel();
   currentWorker.postMessage(message);
+};
+
+/**
+ * A Cancel in Generate's entry (D-85): when the Worker has left a stop unanswered for as long as a full Cancel waits
+ * for its answer, the engine is replaced, so the user is never held behind a stopped render stuck in a call the
+ * interrupt cannot reach. The entry owns no Worker work (D-79): the requests that wait for the drain go on to the new
+ * engine, and those already posted are sent to it again (`terminateWorker`). A full Cancel's drain ends by its own
+ * timeout.
+ * @returns {boolean} Whether the engine was replaced.
+ */
+export const replaceUnansweredEngine = () => {
+  if (!drainState?.overdue || drainState.canceling) return false;
+  terminateWorker();
+  return true;
 };
 
 /**
@@ -1169,7 +1204,9 @@ const runAuxiliaryWorkerRequest = ({
     rejectRequest = reject;
   });
 
-  (async () => {
+  // One send to the Worker; an engine replaced while it runs sends it again, once (D-85).
+  /** @param {boolean} mayResend */
+  const send = async (mayResend) => {
     /** @type {AuxiliaryRequest | null} */
     let request = null;
     let failureStage = 'initialization';
@@ -1182,7 +1219,8 @@ const runAuxiliaryWorkerRequest = ({
       request = {
         requestId,
         cleanup: null,
-        reject: rejectRequest
+        reject: rejectRequest,
+        resend: mayResend ? () => { void send(false); } : null
       };
 
       const cleanup = () => {
@@ -1269,7 +1307,8 @@ const runAuxiliaryWorkerRequest = ({
       rejectRequest(isDiagramGenerationCanceled(error) ? error : deserializeWorkerError(error, { operation, stage: failureStage,
         code: failureStage === 'initialization' ? 'WORKER_INIT' : 'RESOURCE_INVALID' }));
     }
-  })();
+  };
+  void send(true);
 
   return promise;
 };

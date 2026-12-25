@@ -61,6 +61,7 @@ import {
   DIAGRAM_HELPER_OPERATIONS,
   DiagramGenerationCanceledError,
   isDiagramGenerationCanceled,
+  replaceUnansweredEngine,
   runDiagramGeneration,
   recordSourceOwnedBy,
   recordSourceResourceIds,
@@ -330,8 +331,9 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
 
 /**
  * The Worker work a Cancel stops. A run in its entry owns no Worker work yet (D-79, OV-4652): the rerender it waited
- * for is stale now, so its own render stops, alone, and the edits' Worker work goes on (D-81). Otherwise every Worker
- * request stops (`cancelDiagramGeneration`).
+ * for is stale now, so its own render stops, alone, and the edits' Worker work goes on (D-81); an engine that has left
+ * a stop unanswered for a full Cancel's timeout is replaced, and the edits' Worker work goes to the new one (D-85).
+ * Otherwise every Worker request stops (`cancelDiagramGeneration`).
  * @param {GenerateEntryWait} entryWait
  * @param {AbortController | null} rerenderStop The stop of the running rerender's render; a stop of a render that ended
  *   does nothing.
@@ -340,6 +342,7 @@ const diagramProgressMessage = ({ stage = '', step, total, label } = {}) => {
 const stopCanceledWorkerWork = (entryWait, rerenderStop) => {
   if (!entryWait.cancel()) return cancelDiagramGeneration();
   rerenderStop?.abort();
+  replaceUnansweredEngine();
   return true;
 };
 

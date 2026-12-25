@@ -39,7 +39,7 @@ class ControlledWorker {
 globalThis.Worker = ControlledWorker;
 const {
   DIAGRAM_WORKER_CANCEL_TIMEOUT_MS, runDiagramGeneration, runDiagramHelperOperation, cancelDiagramGeneration,
-  disposeDiagramGenerationWorker
+  disposeDiagramGenerationWorker, replaceUnansweredEngine
 } = await import('../../gbdraw/web/js/services/diagram-generation.js');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -410,7 +410,7 @@ test('a full Cancel before the answer to a stop drains every request and waits f
   interruptBuffer[0] = 0;
 });
 
-// A stop's drain has no timeout: the stopped render may run to its end (a page without an interrupt buffer, or a long
+// A stop's drain never ends the engine by itself: the stopped render may run to its end (a page without an interrupt buffer, or a long
 // call the interrupt cannot reach), and the requests queued behind it in the Worker (an edit's evaluation) still land.
 // The user is never stuck behind it: a Cancel of the Generate that waits is a full Cancel, whose timeout replaces an
 // engine that never answers, and the next Generate draws on a new one.
@@ -442,4 +442,72 @@ test('a Cancel of a Generate that waits for a stopped render that never ends rep
   await runsSent(replacement, 1);
   replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
   assert.deepEqual((await next).results, []);
+});
+
+// D-85: a helper request (an edit's rule evaluation) the page posted to an engine that is then replaced, not by its own
+// failure, a Cancel or a dispose, is sent again, once, to the new engine: by an out-of-memory error of a stopped
+// render, or by a Cancel in Generate's entry once the Worker has left a stop unanswered for a full Cancel's timeout
+// (`replaceUnansweredEngine`). A second replacement rejects it, as before.
+for (const [name, replace] of [
+  ['a stopped render ran out of memory', (worker) => worker.emit({ type: 'stop', id: worker.sent('stop').at(-1).id,
+    ok: true, error: { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} } })],
+  ['the Worker left a stop unanswered for the timeout', (worker, t) => {
+    assert.equal(replaceUnansweredEngine(), false, 'not before the timeout');
+    t.mock.timers.tick(DIAGRAM_WORKER_CANCEL_TIMEOUT_MS - 1);
+    assert.equal(replaceUnansweredEngine(), false, 'not before the timeout');
+    assert.equal(worker.terminated, undefined);
+    t.mock.timers.tick(1);
+    assert.equal(replaceUnansweredEngine(), true);
+  }]
+]) {
+  test(`a helper request posted to an engine replaced because ${name} is sent again to the new engine (D-85)`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const worker = await warmWorker();
+    const stop = new AbortController();
+    const render = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+    await runsSent(worker, 2);
+    const helper = runDiagramHelperOperation('checkExportLimit', {});
+    await flush();
+    assert.equal(worker.sent('helper').length, 1, 'the helper request reached the Worker before the stop');
+    const rejected = assert.rejects(render, /canceled/);
+    stop.abort();
+    await rejected;
+    replace(worker, t);
+    await flush();
+    assert.equal(worker.terminated, true);
+    const replacement = ControlledWorker.instances.at(-1);
+    assert.notEqual(replacement, worker);
+    replacement.initialize();
+    await flush();
+    const [resent] = replacement.sent('helper');
+    assert.equal(resent?.operation, 'checkExportLimit', 'the helper request goes to the new engine');
+    replacement.emit({ type: 'helper', requestId: resent.requestId, ok: true, result: { ok: true } });
+    assert.deepEqual((await helper).result, { ok: true });
+    assert.equal(listenerCount(worker), 0);
+  });
+}
+
+test('a helper request sent again is rejected when the new engine is replaced too (D-85)', async () => {
+  const worker = await warmWorker();
+  const helper = runDiagramHelperOperation('checkExportLimit', {});
+  const outOfMemory = { code: 'OUT_OF_MEMORY', operation: 'generate', stage: 'render', context: {} };
+  const oneRun = async (current) => {
+    const sent = current.sent('run').length;
+    const render = runDiagramGeneration(payload('AAAA'));
+    await runsSent(current, sent + 1);
+    current.emit({ type: 'run', requestId: latestRun(current).requestId, ok: true, results: { error: outOfMemory } });
+    await render.catch(() => {});
+  };
+  await flush();
+  await oneRun(worker);
+  const replacement = ControlledWorker.instances.at(-1);
+  replacement.initialize();
+  await flush();
+  assert.equal(replacement.sent('helper').length, 1, 'sent again once');
+  const rejected = assert.rejects(helper, /terminated/);
+  await oneRun(replacement);
+  await rejected;
+  await flush();
+  assert.equal(ControlledWorker.instances.at(-1), replacement, 'no engine boots to send it a third time');
+  assert.equal(replacement.terminated, true);
 });

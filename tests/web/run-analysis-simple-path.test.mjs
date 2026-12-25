@@ -103,6 +103,8 @@ const workerResponses = [];
 const workerHelperResponses = [];
 /** While set, a new Worker answers its `init` only once this promise settles (a cold Worker still booting). */
 let workerInitHeld = null;
+/** While true, the Worker never answers a stop (a stopped render stuck in a call the interrupt cannot reach, D-85). */
+let workerStopsHeld = false;
 /** The last `planLinearUnits` reply, Python's. @type {{ units: { recordKey: string }[] } | null} */
 let lastLinearUnitPlan = null;
 const workerMessages = [];
@@ -183,6 +185,7 @@ const asWorkerReply = (payload) => {
 class AuditSimplePathWorker {
   constructor() {
     this.listeners = new Map();
+    AuditSimplePathWorker.last = this;
   }
 
   addEventListener(type, listener) {
@@ -240,6 +243,7 @@ class AuditSimplePathWorker {
     // A stop of one request (D-81) is recorded and answered (the page's next requests wait for the answer); this
     // Worker holds the stopped reply, which the page ignores.
     if (message.type === 'stop') {
+      if (workerStopsHeld) return;
       queueMicrotask(() => this.emit('message', { type: 'stop', id: message.id, ok: true }));
       return;
     }
@@ -250,6 +254,8 @@ class AuditSimplePathWorker {
 }
 /** How many Workers the page terminated. */
 AuditSimplePathWorker.terminated = 0;
+/** The Worker the page built last. @type {AuditSimplePathWorker | null} */
+AuditSimplePathWorker.last = null;
 
 globalThis.Worker = AuditSimplePathWorker;
 
@@ -306,7 +312,10 @@ const { createInputFileStore } = await import(
   '../../gbdraw/web/js/services/history-files.js'
 );
 const { createHistoryManager } = await import('../../gbdraw/web/js/services/history.js');
-const { DIAGRAM_HELPER_OPERATIONS, runDiagramHelperOperation, disposeDiagramGenerationWorker } = await import(
+const {
+  DIAGRAM_HELPER_OPERATIONS, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS, runDiagramGeneration, runDiagramHelperOperation,
+  disposeDiagramGenerationWorker
+} = await import(
   '../../gbdraw/web/js/services/diagram-generation.js'
 );
 const { createHistorySnapshotService } = await import(
@@ -5032,6 +5041,64 @@ test('Cancel while Generate waits for an edit still applying cancels Generate on
   assert.equal(await renamed, 'landed', 'the edit\'s Worker request was neither rejected nor its Worker terminated');
   assert.equal(intent.rowName, 'Ribosomal RNA');
   assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
+});
+
+// D-85 (I2b's open case): a stopped render that never answers holds the edits made after it on the page (they wait for
+// the answer to the stop), and a Generate then waits in its entry for such an edit. A Cancel there ends Generate's
+// entry only (D-79); once the Worker has left the stop unanswered for as long as a full Cancel waits for its answer,
+// the Cancel also replaces the engine, so the user gets out without a reload, and the edit's evaluation, which never
+// reached the stuck engine, goes to the new one and lands as its own History step.
+test('Cancel while Generate waits for an edit held behind a stop the Worker never answers replaces the engine after the timeout, and the edit lands (D-85)', async () => {
+  const { intent, history, turn, runner } = await editLandingGenerate();
+  const terminatedBefore = AuditSimplePathWorker.terminated;
+  workerStopsHeld = true;
+  try {
+    // The stopped render: its run is sent, then stopped; the Worker never answers the stop.
+    workerResponses.push(new Promise(() => {}));
+    const runsBefore = workerMessages.filter(({ type }) => type === 'run').length;
+    const stop = new AbortController();
+    const stopped = runDiagramGeneration({
+      request: { records: [{ source: { kind: 'genbank', resourceId: 'source' } }] },
+      resources: { source: { name: 'source.gb', kind: 'genbank', size: 4, encoding: 'base64', data: Buffer.from('AAAA').toString('base64') } }
+    }, { signal: stop.signal }).then(() => 'drawn', (error) => error?.name || String(error));
+    for (let t = 0; workerMessages.filter(({ type }) => type === 'run').length === runsBefore && t < 2000; t += 1) await turn();
+    stop.abort();
+    assert.equal(await stopped, 'DiagramGenerationCanceledError');
+    const stuckWorker = AuditSimplePathWorker.last;
+    const helpersBefore = workerMessages.filter(({ type }) => type === 'helper').length;
+    workerHelperResponses.push({ ok: true, result: { records: [] } });
+    const rename = history.runUndoable('Rename legend item', async () => {
+      await runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EVALUATE_CATALOG_RULES, {});
+      intent.rowName = 'Ribosomal RNA';
+    });
+    const renamed = rename.then(() => 'landed', (error) => `rejected: ${error?.name || error}`);
+    await turn();
+    assert.equal(workerMessages.filter(({ type }) => type === 'helper').length, helpersBefore, 'the edit waits for the stop');
+
+    const first = runner.runAnalysis();
+    await turn();
+    assert.equal(state.processingStatus.value, 'Applying an edit…');
+    runner.cancelRunAnalysis();
+    assert.deepEqual(await first, { status: 'canceled' });
+    await turn();
+    assert.equal(AuditSimplePathWorker.terminated, terminatedBefore, 'a Cancel before the timeout ends Generate only');
+
+    await new Promise((resolve) => { setTimeout(resolve, DIAGRAM_WORKER_CANCEL_TIMEOUT_MS + 50); });
+    const second = runner.runAnalysis();
+    await turn();
+    assert.equal(state.processingStatus.value, 'Applying an edit…', 'the edit still waits for the stop');
+    runner.cancelRunAnalysis();
+    assert.deepEqual(await second, { status: 'canceled' });
+    assert.equal(state.processingStatus.value, 'Canceled.');
+    assert.equal(AuditSimplePathWorker.terminated, terminatedBefore + 1, 'the engine that never answered is replaced');
+    assert.equal(await renamed, 'landed', 'the edit\'s evaluation goes to the new engine');
+    assert.notEqual(AuditSimplePathWorker.last, stuckWorker);
+    assert.equal(intent.rowName, 'Ribosomal RNA');
+    assert.deepEqual(history.stackEntries('undo').map((entry) => entry.label), ['Rename legend item']);
+  } finally {
+    workerStopsHeld = false;
+    workerResponses.splice(0);
+  }
 });
 
 // REVIEW-S26-RV3 "Left" (D-72, D-79): a record rotation or an alignment Apply (a committed-candidate run) pressed
