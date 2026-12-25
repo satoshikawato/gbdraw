@@ -1388,8 +1388,8 @@ test('a choice dialog that names a long name with no break point fits a phone sc
 });
 
 // A choice dialog at a phone size in each shipped language: one taller than the window stays inside it and scrolls, with
-// its title and its last button reached (choice-dialog-fits-window.playwright.spec.js pins the fit in English); a short one
-// stays centred between the top and bottom.
+// its title in view as it opens and its buttons in view at the end of its scroll (the title scrolls with the text, OV-4504;
+// choice-dialog-fits-window.playwright.spec.js pins the fit in English); a short one stays centred between the top and bottom.
 const choiceDialogPlace = (page) => page.evaluate(() => {
   const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
   const box = panel.getBoundingClientRect();
@@ -1403,8 +1403,8 @@ const choiceDialogPlace = (page) => page.evaluate(() => {
     centred: Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1,
     scrolls: panel.scrollHeight > panel.clientHeight
   };
-  panel.scrollTop = panel.scrollHeight;
   place.titleReached = reached(title);
+  panel.scrollTop = panel.scrollHeight;
   place.buttonsReached = [...panel.querySelectorAll('button')].every(reached);
   panel.scrollTop = 0;
   return place;

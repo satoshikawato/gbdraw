@@ -222,9 +222,10 @@ test('a Load dialog with its Details open stays inside a short window and scroll
 
 
 // A choice whose answers say what they do lists them above Cancel, which takes
-// the first focus and is the last line of the panel: in a short window it opens
-// scrolled to it; the title scrolls with the text. Tab moves to the first
-// answer and Shift+Tab back to Cancel, each in view.
+// the first focus and is the answer row of this form: in a short window the row
+// sticks, and the dialog opens at its top with its title and the focused Cancel
+// in view; the title scrolls with the text. Tab moves to the first answer and
+// Shift+Tab back to Cancel, each in view.
 test('a choice with described answers in a short window opens with Cancel focused in view', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -242,8 +243,10 @@ test('a choice with described answers in a short window opens with Cancel focuse
   expect(await dialog.evaluate((panel) => panel.scrollHeight > panel.clientHeight), 'scrolls').toBe(true);
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   await expect(cancel).toBeFocused();
-  expect(await clearOfAnswerRow(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
-  expect(await paddingFollowsAnswerRow(dialog), 'the panel\'s own scroll padding').toBe(true);
+  expect(await answerRowForm(dialog), 'the Cancel row sticks').toMatchObject({ sticks: true, follows: true });
+  expect(await settledScrollTop(dialog), 'the dialog opens at its top, with its title in view').toBe(0);
+  expect(await reachable(cancel), 'Cancel in view when the dialog opens').toBe(true);
+  expect(await paddingFollowsAnswerRow(dialog), 'the scroll padding follows the Cancel row').toBe(true);
   expect(await titleScrollsWithText(dialog), 'the title scrolls with the text').toBe(true);
   const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
   await page.keyboard.press('Tab');
@@ -253,7 +256,7 @@ test('a choice with described answers in a short window opens with Cancel focuse
   await page.keyboard.press('Shift+Tab');
   await expect(cancel).toBeFocused();
   await settledScrollTop(dialog);
-  expect(await clearOfAnswerRow(dialog, cancel), 'Shift+Tab: Cancel in view').toBe(true);
+  expect(await reachable(cancel), 'Shift+Tab: Cancel in view').toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
@@ -331,13 +334,14 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
     await expect.poll(scrollTop, `PageDown scrolls at ${width}`).toBeGreaterThan(0);
     expect(await settledScrollTop(dialog), `PageDown skips no line at ${width}`).toBeLessThanOrEqual(rows.rowTop - rows.viewTop);
   }
-  // A later question in place of this one: a one-line title and answers that form a list, with no sticky row.
+  // A later question in place of this one: a one-line title and answers that form a list, whose answer row is its Cancel.
   await askInPage(page, {
     title: 'Choose', description: 'One line.',
     actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
   await expect.poll(() => paddingFollowsAnswerRow(dialog), 'scroll padding follows the new question').toBe(true);
+  expect(await answerRowForm(dialog), 'the list\'s Cancel row has the form its height gives').toMatchObject({ follows: true });
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true }), 'the new question takes the focus').toBeFocused();
   // Another one with the same title and plain answers: the sticky row is back, and no row that was there changes size.
   await askInPage(page, {
@@ -352,8 +356,8 @@ test('a question whose title and answer row wrap keeps the focus and PageDown cl
   await expect(dialog).toHaveCount(0);
 });
 
-// In a window 320 px wide (400 % zoom of a 1280 px window) the title wraps; the focused Cancel is in view when the
-// dialog opens, and Tab from Cancel to the first answer stops with it in view.
+// In a window 320 px wide (400 % zoom of a 1280 px window) the title wraps; the dialog opens at its top with the
+// focused Cancel in view in its answer row, and Tab from Cancel to the first answer stops with it in view.
 test('a narrow window wraps the title, and Tab stops on the first answer in view', async ({ page }) => {
   test.setTimeout(180_000);
   await openApp(page);
@@ -369,10 +373,11 @@ test('a narrow window wraps the title, and Tab stops on the first answer in view
   const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
   await expect(dialog).toBeVisible();
   expect((await answerRow(dialog)).titleHeight, 'the title wraps').toBeGreaterThan(42);
-  expect(await paddingFollowsAnswerRow(dialog), 'the panel\'s own scroll padding').toBe(true);
+  expect(await paddingFollowsAnswerRow(dialog), 'the scroll padding follows the answer row').toBe(true);
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
   await expect(cancel).toBeFocused();
-  expect(await clearOfAnswerRow(dialog, cancel), 'Cancel in view when the dialog opens').toBe(true);
+  expect(await settledScrollTop(dialog), 'the dialog opens at its top').toBe(0);
+  expect(await reachable(cancel), 'Cancel in view when the dialog opens').toBe(true);
   const first = dialog.locator('[data-choice-prompt-action="answer-1"]');
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
@@ -615,7 +620,7 @@ test('a question that replaces an open one takes the first focus, and Escape ret
     actions: [1, 2].map((n) => ({ id: `answer-${n}`, label: `Answer ${n}`, detail: 'What it does.', tone: 'secondary' }))
   });
   await expect(dialog.locator('[data-choice-prompt-options]')).toBeVisible();
-  await expect(dialog.locator('[data-choice-prompt-options] .choice-cancel'), 'the list\'s Cancel takes the focus').toBeFocused();
+  await expect(dialog.locator('[data-dialog-sticky] .choice-cancel'), 'the list\'s Cancel takes the focus').toBeFocused();
   await page.keyboard.press('Tab');
   await expect(dialog.locator('[data-choice-prompt-action="answer-1"]'), 'Tab stays in the dialog').toBeFocused();
   await page.keyboard.press('Escape');
