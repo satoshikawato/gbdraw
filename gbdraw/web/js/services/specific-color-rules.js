@@ -6,7 +6,7 @@ import { markedRows, parseSpecificRules, readRuleCaption, withoutImportedRows } 
 import { legendColorIdentity as fillIdentity } from './legend-row-names.js';
 import { ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
-import { xmlSafeText } from '../utils/xml-text.js';
+import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
 /** @import { PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
 /** @import { LegendOrderRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
@@ -60,12 +60,13 @@ export const specificRuleIdentity = (rule) => {
 /** @param {SpecificRuleInput} rule */
 const identityKey = (rule) => JSON.stringify(specificRuleIdentity(rule));
 
-// The selector part of a rule's row id (`ruleRowId`): `rule:` and the JSON of its selector. A rule for every type in
-// the type color value keys each of its rows `<this>@<type>`.
+// The selector part of a rule's row id (`ruleRowId`): `rule:` and the JSON of its selector, each character XML forbids
+// written as its JSON escape (`xmlSafeJson`), as Python's `rule_selector_id` writes it (OV-4752). A rule for every
+// type in the type color value keys each of its rows `<this>@<type>`.
 /** @param {SpecificRuleInput} rule @returns {string} */
 export const ruleSelectorRowId = (rule) => {
   const normalized = normalizeSpecificRule(rule);
-  return `rule:${JSON.stringify([normalized.feat, normalized.qual, normalized.val])}`;
+  return `rule:${xmlSafeJson(JSON.stringify([normalized.feat, normalized.qual, normalized.val]))}`;
 };
 
 // THE id of the Legend row a rule draws for features of `type` (Python's `rule_row_id`,

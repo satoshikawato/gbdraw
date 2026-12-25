@@ -26,6 +26,7 @@ from gbdraw.legend.table import (
     LegendRowName,
     LegendTable,
     apply_legend_row_edits,
+    rule_row_id,
     write_legend_row_names,
 )
 from gbdraw.render.group_content import element_text
@@ -108,6 +109,22 @@ def test_a_name_holding_a_word_line_break_writes_a_result_that_parses(
     rows = {group.get("data-legend-key"): group.get("data-legend-name") for group in root.iter(f"{SVG}g")
             if group.get("data-legend-key")}
     assert rows['rule:["rRNA","product","s-r\\u000bRNA"]'] == "small subunit rRNA"
+
+
+def test_a_rule_row_is_written_under_the_id_it_has_in_memory(tmp_path: Path) -> None:
+    """OV-4752: a pattern holding U+FFFE or U+FFFF, which ``json.dumps`` writes as they are, gives an id the writer
+    does not change (``xml_safe_text`` reads them as spaces), so the row's ``data-legend-key`` is its id and its
+    Legend edits bind."""
+
+    pattern = "s-r￾?￿?RNA"
+    (tmp_path / "table.tsv").write_text(f"rRNA\tproduct\t{pattern}\t#a4d8a7\tsmall subunit rRNA\n", encoding="utf-8")
+    _gbdraw("circular", "--gbk", str(HMMT), "-o", "out", "-t", "table.tsv", "-f", "svg", cwd=tmp_path)
+
+    root = ET.fromstring((tmp_path / "out.svg").read_bytes())
+    keys = [group.get("data-legend-key") for group in root.iter(f"{SVG}g") if group.get("data-legend-key")]
+    row_id = rule_row_id(("rRNA", "small subunit rRNA", "#a4d8a7", "product", pattern), "rRNA")
+    assert row_id == 'rule:["rRNA","product","s-r\\ufffe?\\uffff?RNA"]'
+    assert row_id in keys
 
 
 _SOLID = {"type": "solid", "fill": "#a4d8a7", "stroke": "none", "width": 0}

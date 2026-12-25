@@ -9,7 +9,7 @@ from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
-from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN
+from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
 
@@ -117,10 +117,12 @@ SELECTOR_TRIM = (
 
 def rule_selector_id(feature_type: object, qualifier: object, pattern: object) -> str:
     """The id of a color rule's selector: ``rule:`` and the JSON of its feature type, qualifier and pattern, each
-    trimmed of ``SELECTOR_TRIM``; never its caption or color."""
+    trimmed of ``SELECTOR_TRIM``; never its caption or color. Each character XML forbids is written as its JSON escape
+    (``xml_safe_json``), so the Result writes the id as it is (``data-legend-key``) and the Web's ``JSON.stringify``
+    twin writes the same id (OV-4752)."""
 
     fields = [str(field).strip(SELECTOR_TRIM) for field in (feature_type, qualifier, pattern)]
-    return "rule:" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return "rule:" + xml_safe_json(json.dumps(fields, ensure_ascii=False, separators=(",", ":")))
 
 
 def color_rule_row_id(selector_id: str, feature_type: object, color: object, drawn_type: str) -> str:
