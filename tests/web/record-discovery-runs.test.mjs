@@ -171,7 +171,7 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   editedSplit.takeBack();
   assert.deepEqual(uids(edited), [['whole', 'TESTA']]);
   // A card edited in place after the split (its uid stays: a file replaced, a crop, the reverse or the record set) is
-  // the user's too.
+  // the user's too (OV-4766 review: the uid list alone does not show it).
   const inPlace = drawing('in-place', IMPORTED_COMPARISON_ACTIONS.REPLACE);
   const inPlaceSplit = await prepareLinearGenerate(inPlace);
   replaceLinearSeqs(inPlace.slices.inputs, inPlace.linearSeqs.map((seq) => (seq.uid === 'second'
@@ -179,6 +179,12 @@ test('A splitting Generate that commits no Result gives the cards back as it fou
   inPlaceSplit.takeBack();
   assert.deepEqual(uids(inPlace).map(([uid]) => uid), ['whole', 'split-in-place', 'second']);
   assert.equal(inPlace.linearSeqs[2].region_reverse, true);
+  // So is a record row moved after the split.
+  const moved = drawing('moved', IMPORTED_COMPARISON_ACTIONS.REPLACE);
+  const movedSplit = await prepareLinearGenerate(moved);
+  moved.linearRecordRows[2].row = 1;
+  movedSplit.takeBack();
+  assert.deepEqual(uids(moved).map(([uid]) => uid), ['whole', 'split-moved', 'second']);
   // A Generate that stopped at the missing-tables dialog kept its split. A later splitting Generate that commits
   // nothing takes back to the cards it found, not to the cards before the first: a card added since stays.
   const asked = drawing('asked', IMPORTED_COMPARISON_ACTIONS.CLEAR);
