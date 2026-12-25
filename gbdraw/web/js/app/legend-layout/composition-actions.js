@@ -1705,8 +1705,19 @@ export const normalizeLegacyComposition = (
   return bindCompositionMetadata(svg);
 };
 
+/**
+ * The composition of a Result as its display reads it, writing nothing: its binding and each target's user delta
+ * from its leading translate. It throws for a Result its drawing cannot compose. The mount's capture
+ * (`syncStateFromComposition`), the decoration continuity check, and Load's check of a saved Result (OV-4564) read it.
+ * @param {Element} svg
+ */
+export const readComposition = (svg) => {
+  const binding = bindCompositionMetadata(svg);
+  return { binding, deltas: userDeltas(binding) };
+};
+
 /** @param {Element} svg */
-export const compositionUserDeltas = (svg) => userDeltas(bindCompositionMetadata(svg));
+export const compositionUserDeltas = (svg) => readComposition(svg).deltas;
 
 /**
  * What a History step changed of the layout of the displayed figure (B17, OV-3709): the line keys of the Results

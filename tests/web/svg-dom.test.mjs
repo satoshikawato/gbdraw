@@ -42,7 +42,7 @@ for (const { name, text } of SVG_DOM_CASES.filter((item) => !item.svgDomThrows))
     const { chromium } = parsed;
     const isResult = chromium.root === 'svg' && chromium.namespace === SVG_NAMESPACE && !chromium.parsererror;
     const admit = () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'r.svg', content: text }]), {
-      sanitizer: { sanitize: (value) => value }, parser: DOMParser
+      sanitizer: { sanitize: (value) => value }, parser: DOMParser, displayChecks: null
     });
     if (isResult) admit();
     else assert.throws(admit, /malformed SVG/);

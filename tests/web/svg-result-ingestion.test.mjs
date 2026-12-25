@@ -1769,7 +1769,7 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 
   const legacy = admitLegacyImportedResults(
     createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]),
-    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'] }
+    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'], displayChecks: null }
   );
   assert.equal(FakeDomParser.calls, 2);
   assert.equal(getCommittedSvgResultMetadata(legacy[0]).sourceClass, 'legacy-import');
@@ -1830,7 +1830,7 @@ test('a Session 29 or 30 Result is admitted with one match attribute', () => {
 
     const [admitted] = admitLegacyImportedResults(
       createLegacyImportResultSource(normalizeLogicalResults(session.results)),
-      { sanitizer: { sanitize: (value) => value }, parser: textParser }
+      { sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null }
     );
     const content = getCommittedSvgContent(admitted);
     assert.equal(content.includes('data-gbdraw-pairwise-match-id'), false, name);
@@ -2051,7 +2051,7 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
   const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
   const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
-    sanitizer: { sanitize: (value) => value }, parser: textParser
+    sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null
   });
   const admitted = parseSvgText(getCommittedSvgContent(legacy));
   assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),

@@ -482,13 +482,16 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  * with metadata a legend side of its mode (OV-672). Returns whether the SVG
  * changed. `appliesToContent` tells from a Result's text whether it lacks
  * composition metadata (and `composes`, its set has a legacy composition) or
- * stores a side outside `mode`'s positions, so a Session 40+ Result is parsed
- * only when it does (OV-273). `bindsComposition` is the display's
- * composition binding (it throws for a Result the drawing cannot compose),
- * which Load runs on every saved Result it admits (OV-4564).
+ * stores a side outside `mode`'s positions; it picks whether a Session 40+
+ * Result takes the transform and so the kind of its admission plan (OV-273),
+ * not whether Load parses it: Load parses each Result of a set it admits for
+ * the display's checks. `bindsComposition` is the display's read of a
+ * Result's composition where its mount reads it (it throws for a Result the
+ * drawing cannot compose), which Load runs on every saved Result it admits
+ * (OV-4564).
  * @typedef {((svg: SVGSVGElement, data: LegacyResultSvgData) => boolean)
  *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean,
- *     bindsComposition: (svg: SVGSVGElement) => void }} LegacyResultSvgTransform
+ *     bindsComposition: (svg: SVGSVGElement, sourceClass: string) => void }} LegacyResultSvgTransform
  */
 export { SESSION_VERSION };
 const LEGACY_LINEAR_TRACK_SLOT_SESSION_VERSION = 32;
@@ -6612,7 +6615,10 @@ export const applyResultsData = (resultsData = [], ui = {}) => {
     state.results.value = committedCount === logicalResults.length
       ? logicalResults
       : admitLegacyImportedResults(createLegacyImportResultSource(logicalResults), {
-          selectedFeatureTypes: committedCanonicalSession?.renderRequest?.diagramOptions?.selectedFeaturesSet
+          selectedFeatureTypes: committedCanonicalSession?.renderRequest?.diagramOptions?.selectedFeaturesSet,
+          // A History checkpoint's Results the display showed already, or the stored figure, which Load admits
+          // again as the committed set with the display's checks.
+          displayChecks: null
         });
   } else {
     state.results.value = [];
@@ -8974,9 +8980,11 @@ const importSessionDocument = async (e, options = {}) => {
           savedEdits: committedSavedEdits,
           legacy: loadedResultNormalization(generatedMode, committedLegacyComposition, '')
         })
-      : admittedOrUncomposed('', () => admitLegacyImportedResults(
+      // A Session 27-39's set, or a Session 40+'s whose catalog Load cannot read: the same display checks; a
+      // set they refuse drops where the file holds it (the top level of a Session 27-39, `committedSetAt` else).
+      : admittedOrUncomposed(currentSchemaSession ? committedSetAt : '', () => admitLegacyImportedResults(
           createLegacyImportResultSource(logicalImportedResults),
-          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes }
+          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, displayChecks }
         ));
     recordSessionLifecycleEvent('svg-admission-end');
     /** @type {DiagramMode} The mode of the drawing the Load opens. */

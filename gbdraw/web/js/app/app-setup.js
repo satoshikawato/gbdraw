@@ -29,7 +29,7 @@
 import { createRulePreparation } from './rule-matching.js';
 import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
-import { createMountedLegendBinding, createMountedResultReadiness } from './mounted-result-binder.js';
+import { createMountedLegendBinding, createMountedResultReadiness, mountBindsComposition } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
 import {
   displayedLegendRowContext, requestFeatureVisibilityRules
@@ -221,12 +221,12 @@ import { createLegendLayout } from './legend-layout.js';
 import { pythonLegendRowKeys, stepRefitsDrawnLegend } from '../services/legend-draft-rows.js';
 /** @import { HistoryChangeLike } from '../services/setting-application.js' */
 import {
-  bindCompositionMetadata,
   COMPOSITION_METADATA_ATTRIBUTE,
   COMPOSITION_SCHEMA_ATTRIBUTE,
   layoutChangesOf,
   normalizeLegacyComposition,
   normalizeStoredLegendSide,
+  readComposition,
   requestedCanvasOf,
   storedLegendSideIsOfMode
 } from './legend-layout/composition-actions.js';
@@ -449,10 +449,14 @@ const COMPOSITION_ROOT_ATTRIBUTE = new RegExp(`\\s(?:${COMPOSITION_SCHEMA_ATTRIB
 // The transform services/config.js applies to each loaded Result of a Session
 // before it commits (R13 port): a Result without composition metadata gets the
 // legacy composition when its set has one, and a Result with metadata a legend
-// side of its mode (OV-672). The saved bytes carry the saved edits. A Session
-// 40+ Result takes it only when `appliesToContent` (OV-273). `bindsComposition`
-// is the display's composition binding, which Load runs on each saved Result
-// it admits (OV-4564).
+// side of its mode (OV-672). The saved bytes carry the saved edits. From a
+// Result's text, `appliesToContent` picks whether a Session 40+ Result takes
+// it and so the kind of its admission plan (OV-273); Load parses every saved
+// Result for the display's checks either way. `bindsComposition` is the
+// display's read of a Result's composition where its mount reads it
+// (`mountBindsComposition`, then `readComposition`: the binding and each
+// target's leading translate), which Load runs on each saved Result it admits
+// (OV-4564).
 /** @type {LegacyResultSvgTransform} */
 export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement} */ svg, /** @type {LegacyResultSvgData} */ { composition, mode, repairs, path }) => {
   if (
@@ -470,9 +474,9 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
     const rootTag = /<svg\b[^>]*>/i.exec(String(content ?? ''))?.[0] || '';
     return COMPOSITION_ROOT_ATTRIBUTE.test(rootTag) ? !storedLegendSideIsOfMode(rootTag, mode) : composes;
   },
-  /** @param {SVGSVGElement} svg */
-  bindsComposition: (svg) => {
-    bindCompositionMetadata(svg);
+  /** @param {SVGSVGElement} svg @param {string} sourceClass */
+  bindsComposition: (svg, sourceClass) => {
+    if (mountBindsComposition(svg, sourceClass, false)) readComposition(svg);
   }
 });
 

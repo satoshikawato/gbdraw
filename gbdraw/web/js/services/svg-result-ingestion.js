@@ -241,12 +241,13 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * The checks a drawing's display runs on a saved Result it shows (OV-4564, D-459 A): Load runs them on each Result
- * it admits, after the plan's transforms, so a set its drawing cannot show is dropped and listed before the dialog
- * (A20) instead of failing once the drawing is opened. The display reads the Result's Legend rows by key (the
- * mutation index's `legends()`, which `reconcileMountedResult` reads) and binds its composition
- * (`bindsComposition`: the composition root's check, which the binder's `captureBaseConfig` runs; null where Load
- * has no composition root port).
- * @typedef {{ bindsComposition: ((svg: SvgResultRoot) => void) | null }} SavedResultDisplayChecks
+ * it admits, after the plan's transforms (`runDisplayChecks`), so a set its drawing cannot show is dropped and listed
+ * before the dialog (A20) instead of failing once the drawing is opened. The display reads the Result's Legend rows
+ * by key (the mutation index's `legends()`, which `reconcileMountedResult` reads) and reads its composition
+ * (`bindsComposition`: the binding and each target's leading translate, `readComposition`, where
+ * `mountBindsComposition` says the mount of a Result of `sourceClass` binds it; null where Load has no composition
+ * root port).
+ * @typedef {{ bindsComposition: ((svg: SvgResultRoot, sourceClass: string) => void) | null }} SavedResultDisplayChecks
  */
 
 /**
@@ -255,8 +256,11 @@ const text = (value) => String(value ?? '').trim();
  */
 
 /**
+ * `displayChecks` null: a Result whose display Load does not check (a History checkpoint's, which the display showed
+ * already; the stored figure's, which Load admits again with the checks).
  * @typedef {SvgAdmissionRuntime & {
- *   transformSvg?: SvgResultTransform | null
+ *   transformSvg?: SvgResultTransform | null,
+ *   displayChecks: SavedResultDisplayChecks | null
  * }} LegacyImportAdmissionOptions
  */
 
@@ -2027,6 +2031,23 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
 };
 
 /**
+ * Runs a saved Result's display checks (`SavedResultDisplayChecks`) on its root, after the plan's transforms. It
+ * throws for a Result its drawing cannot show, and for a `bindsComposition` that is neither a function nor null.
+ * @param {SvgResultRoot} svg
+ * @param {SavedResultDisplayChecks} displayChecks
+ * @param {string} sourceClass The source class the display mounts the Result with.
+ * @param {SvgAdmissionSite} site
+ */
+const runDisplayChecks = (svg, { bindsComposition }, sourceClass, site) => {
+  if (bindsComposition !== null && typeof bindsComposition !== 'function') {
+    throw new TypeError('The display checks need bindsComposition as a function or null.');
+  }
+  // The Result as the display reads it: an index of its rows, read once, as the display's is.
+  createLazyMutationIndex(svg, site).legends();
+  if (bindsComposition !== null) bindsComposition(svg, sourceClass);
+};
+
+/**
  * @param {SvgResultCandidate} result
  * @param {CommittedSvgResultMetadata} metadata
  * @param {SvgMutationOperations | null} operations
@@ -2075,11 +2096,7 @@ const admitCurrentResult = (
       .map((transform) => transform(svg, { result: admitted, resultIndex }) !== false).includes(true);
     changed = index.changed || rowsChanged || transformed;
   }
-  if (displayChecks) {
-    // The Result as the display reads it: an index of the edited rows, read once, as the display's is.
-    createLazyMutationIndex(svg, { phase, resultIndex }).legends();
-    if (displayChecks.bindsComposition) displayChecks.bindsComposition(svg);
-  }
+  if (displayChecks) runDisplayChecks(svg, displayChecks, sourceClass, { phase, resultIndex });
   // A Result the plan leaves as it is keeps its bytes (OV-345).
   if (!changed) {
     return commitCatalogBackedResult(admitted, metadata, replaced);
@@ -2176,8 +2193,8 @@ export const admitCurrentGeneratedResults = (
 
 /**
  * @param {SvgResultSource} source
- * @param {Partial<CurrentSessionAdmissionOptions>} [options] Admission throws when the plan or the display checks
- *   are missing (`displayChecks: null` is given explicitly).
+ * @param {CurrentSessionAdmissionOptions} options Admission throws when the plan or the display checks are missing
+ *   (`displayChecks: null` is given explicitly).
  */
 export const admitCurrentSessionResults = (
   source,
@@ -2187,7 +2204,7 @@ export const admitCurrentSessionResults = (
     parser,
     selectedFeatureTypes,
     displayChecks
-  } = {}
+  }
 ) => {
   if (displayChecks === undefined) throw new Error('Saved SVG Result admission requires the display checks (null: none).');
   return admitCatalogBackedResults(
@@ -2199,7 +2216,8 @@ export const admitCurrentSessionResults = (
 
 /**
  * @param {SvgResultCandidate} result
- * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number, selectedFeatureTypes: readonly string[] | null }} options
+ * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number,
+ *   selectedFeatureTypes: readonly string[] | null, displayChecks: SavedResultDisplayChecks | null }} options
  */
 const ingestSvgResult = (
   result,
@@ -2209,7 +2227,8 @@ const ingestSvgResult = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes
+    selectedFeatureTypes,
+    displayChecks
   }
 ) => {
   if (isCommittedSvgResult(result)) return result;
@@ -2225,6 +2244,8 @@ const ingestSvgResult = (
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
   respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
+  // The root as its committed text reads: the display's checks run on what it will mount.
+  if (displayChecks) runDisplayChecks(svg, displayChecks, sourceClass, { phase: sourceClass, resultIndex });
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });
   const serialized = serializeAdmittedSvg(svg, { phase: sourceClass, resultIndex });
@@ -2240,21 +2261,22 @@ const ingestSvgResult = (
  */
 /**
  * @param {SvgResultSource} source
- * @param {LegacyImportAdmissionOptions} [options]
+ * @param {LegacyImportAdmissionOptions} options Admission throws when the display checks are missing
+ *   (`displayChecks: null` is given explicitly).
  */
-export const admitLegacyImportedResults = (
-  source,
-  {
-    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
-    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
-    transformSvg = null,
-    selectedFeatureTypes = null
-  } = {}
-) => {
+export const admitLegacyImportedResults = (source, options) => {
   const { results, sourceClass } = requireSource(
     source,
     SVG_RESULT_SOURCE_CLASSES.LEGACY_IMPORT
   );
+  const {
+    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
+    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
+    transformSvg = null,
+    selectedFeatureTypes = null,
+    displayChecks
+  } = options;
+  if (displayChecks === undefined) throw new Error('Legacy SVG Result admission requires the display checks (null: none).');
   const featureTypes = resultFeatureTypes(selectedFeatureTypes);
   recordSessionLifecycleEvent('svg.admission-started', {
     phase: sourceClass,
@@ -2266,7 +2288,8 @@ export const admitLegacyImportedResults = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes: featureTypes
+    selectedFeatureTypes: featureTypes,
+    displayChecks
   }));
   recordSessionLifecycleEvent('svg.admission-completed', {
     phase: sourceClass,

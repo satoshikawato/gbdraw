@@ -672,7 +672,7 @@ test('Pairwise pointer feedback commits selection and preserves keyboard focus',
           data-orthogroup-id="og-1"
           fill="#94a3b8" d="M 82 20 L 95 20 L 95 60 L 82 60 Z" />
       </svg>`
-    }]));
+    }]), { displayChecks: null });
     app.results.splice(0, app.results.length, committed[0]);
     app.selectedResultIndex = 0;
   });

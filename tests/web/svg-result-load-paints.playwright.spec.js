@@ -88,7 +88,7 @@ test('Load draws a stored paint a browser drops as Python writes it now, on the 
       try {
         const [admitted] = ingestion.admitLegacyImportedResults(
           ingestion.createLegacyImportResultSource([{ name: 'diagram.svg', content }]),
-          { sanitizer: window.DOMPurify, parser: DOMParser }
+          { sanitizer: window.DOMPurify, parser: DOMParser, displayChecks: null }
         );
         return { drawn: drawn(admitted.content) };
       } catch (error) {
