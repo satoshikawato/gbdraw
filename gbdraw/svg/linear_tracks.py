@@ -72,24 +72,26 @@ def linear_series_path_desc(
     record_transform: RecordDisplayTransform | None = None,
     row: ScalarRow | None = None,
 ) -> str:
-    """The path of a numeric series track. A deviation series draws each sample's deviation from the mean of the
-    series' windows with a value, closed to the baseline at ``start_y``; a window without a value lies on the
-    baseline, so the area breaks there (OV-2799). A band series draws each value as the fraction of the height it
-    fills from the bottom of the track, closed to its baseline (``linear_series_baseline_y``). A ``line`` series
-    is its line alone, open (a band series only: a deviation series is an area, ``deviation_samples``)."""
+    """The path of a numeric series track. A deviation series draws each sample's deviation from its scale's centre
+    (the mean of the series' windows with a value, or its set baseline), closed to the baseline at ``start_y``; a
+    window without a value lies on the baseline, so the area breaks there (OV-2799). A band series draws each value
+    as the fraction of the height it fills from the bottom of the track, closed to its baseline
+    (``linear_series_baseline_y``). A ``line`` series of either kind is its line alone, open."""
 
     start_x, start_y, record_len, alignment_width, track_height = frame
     scale = samples.deviation
     if scale is not None:
         positions, values, segment_starts = _samples(
-            samples.positions, samples.values.fillna(scale.mean), record_len, record_transform, row
+            samples.positions, samples.values.fillna(scale.centre), record_len, record_transform, row
         )
         if not len(positions):
             return ""
         xs = normalize_position_to_linear_track(positions, record_len, alignment_width)
         max_diff = scale.max_diff
         # A completely flat series draws a flat line (no division by zero).
-        ys = np.zeros_like(values) if max_diff == 0 else -(0.5 * track_height * ((values - scale.mean) / max_diff))
+        ys = np.zeros_like(values) if max_diff == 0 else -(0.5 * track_height * ((values - scale.centre) / max_diff))
+        if samples.style == "line":
+            return track_polyline(xs, ys, segment_starts)
         return _area_path(start_x, start_y, xs, ys, segment_starts)
     if record_len <= 0 or track_height <= 0:
         return ""

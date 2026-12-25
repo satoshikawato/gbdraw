@@ -119,9 +119,30 @@ assert.match(
 );
 assert.doesNotMatch(sessionLegendSyncSource, /initPyodide|addLegendEntry|removeLegendEntry/);
 [appSetupSource, editorIntentSource, resultBinderSource].forEach((source) => assert.doesNotMatch(source, /restoreLoadedSessionLegendEntries/));
-assert.match(configSource, /const entries = normalizeSessionLegendEntries\(legend\.entries, 'entries', legendLoad\)/);
-assert.match(configSource, /entries: entries\.filter\(\(entry\) => entry\.dormant !== true\)/);
-assert.match(configSource, /deletedEntries: normalizeSessionLegendEntries\(legend\.deletedEntries, 'deletedEntries', legendLoad\)/);
+// Load reads a stored Legend's listed, dormant and deleted rows through one owner, which a Gallery publication's
+// rebuilt request also reads them through (`readStoredLegendRows`).
+assert.match(
+  configSource,
+  /const \{ entries, dormantEntries, deletedEntries \} = readStoredLegendRows\(legend, \{/
+);
+assert.doesNotMatch(configSource, /entry\.dormant !== true|dormant: _dormant|normalizeSessionLegendEntries/);
+const sessionRequestSource = await readFile(join(tempRoot, 'services', 'session-request.js'), 'utf8');
+assert.match(sessionRequestSource, /const rows = readStoredLegendRows\(legend, \{/);
+const { readStoredLegendRows } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'services', 'stored-legend-rows.js')));
+const storedRow = (key, fields = {}) => ({ caption: key, originalCaption: key, featureIds: [], ...fields });
+assert.deepEqual(
+  readStoredLegendRows({
+    entries: [storedRow('a'), storedRow('b', { dormant: true }), storedRow('c', { dormant: false }), storedRow('a', { caption: 'A' })],
+    dormantEntries: [storedRow('d')],
+    deletedEntries: [storedRow('e')]
+  }, { repairs: null, path: 'legend', captionRows: false, inventory: new Set(['a', 'b', 'c', 'd', 'e']), overrides: {} }),
+  {
+    // A later entry of a row is dropped (the first is kept); a dormant row loses its mark.
+    entries: [storedRow('a'), storedRow('c', { dormant: false })],
+    dormantEntries: [storedRow('d'), storedRow('b')],
+    deletedEntries: [storedRow('e')]
+  }
+);
 
 const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },

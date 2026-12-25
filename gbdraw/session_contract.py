@@ -20,7 +20,8 @@ them is importable at run time.
 from __future__ import annotations
 
 import re
-from typing import Any, Literal, NamedTuple, NewType, TypedDict, get_type_hints
+from types import MappingProxyType
+from typing import Any, Literal, Mapping, NamedTuple, NewType, TypedDict, get_type_hints
 
 from .annotations.models import AnnotationWarningCode
 from .contract_shapes import (
@@ -37,6 +38,7 @@ from .contract_shapes import (
     record,
     ref,
     shape_of_hint,
+    union,
 )
 from .features.overrides import (
     FeatureEditKind,
@@ -337,6 +339,34 @@ class SessionProjectWebFiles(TypedDict, total=False):
     resourceOriginalNames: dict[str, object]
 
 
+class SessionCircularDrawingWebFiles(TypedDict, total=False):
+    """The request metadata a Session 51 Circular drawing keeps in its
+    ``webFiles``, beside its ``bindings`` (D-15-79)."""
+
+    circularOutputPrefixExplicit: object
+    circularInputOriginalName: object
+    # D-15-83: the conservation inputs are the Circular drawing's.
+    conservationLosatFastaSources: object
+    conservationSequenceSources: object
+    conservationBlastSource: object
+
+
+class SessionLinearDrawingWebFiles(TypedDict, total=False):
+    """The request metadata a Session 51 Linear drawing keeps in its
+    ``webFiles``, beside its ``bindings`` (D-15-79)."""
+
+    linearRecordMetadata: object
+
+
+# Each mode's drawing ``webFiles`` request metadata.
+DRAWING_WEB_FILES: Mapping[str, type] = MappingProxyType({
+    "circular": SessionCircularDrawingWebFiles,
+    "linear": SessionLinearDrawingWebFiles,
+})
+# The one-drawing view's input-type key of each mode; a drawing's ``ui`` names it ``inputType``.
+VIEW_INPUT_TYPE_FIELDS: Mapping[str, str] = MappingProxyType({"circular": "cInputType", "linear": "lInputType"})
+
+
 class _SessionDrawingRequired(TypedDict):
     id: str
     name: str
@@ -405,6 +435,11 @@ def keys_of(cls: type) -> frozenset[str]:
     """The keys a declared object may hold."""
 
     return frozenset(get_type_hints(cls))
+
+
+# The ``ui`` keys a Session 51 drawing never holds (any other view key stays in
+# it): the project's, the view's mode, and each mode's input type.
+DRAWING_UI_REFUSED_FIELDS = keys_of(SessionProjectUi) | {"mode", *VIEW_INPUT_TYPE_FIELDS.values()}
 
 
 def literal_values(cls: type, key: str) -> tuple[str, ...]:
@@ -665,18 +700,40 @@ def _admission_band_versions() -> list[tuple[int, list[int]]]:
 
 
 def _project_root(shapes: _AdmissionShapes, fields: dict[str, Shape]) -> Shape:
-    """The closed project and its drawings (_validate_session_drawings); each drawing's
-    parts are checked on its one-drawing view."""
+    """The closed project and its drawings (checked_drawing_views): a drawing's own fields, the ui keys it never
+    holds and its mode's webFiles; its other parts are checked on its one-drawing view."""
 
-    drawing = obj(
-        # Sorted: a set's order changes between runs, and the generated Web modules list fields in order.
-        {key: UNKNOWN for key in sorted(keys_of(SessionDrawing))}
-        | {"id": STRING, "name": STRING, "mode": literal(*DIAGRAM_MODES)},
-        optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
-    )
-    project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | {
+    # A drawing's ui is open but for the keys _checked_drawing refuses there, which must be absent.
+    drawing_ui = shapes.named("SessionCheckedDrawingUi", obj(
+        {key: literal() for key in sorted(DRAWING_UI_REFUSED_FIELDS)}, optional=sorted(DRAWING_UI_REFUSED_FIELDS), open=True
+    ))
+
+    def drawing(mode: DiagramMode) -> Shape:
+        """A drawing of ``mode``: its webFiles hold its bindings (the bindings reader checks them) and its mode's
+        request metadata only."""
+
+        name = f"SessionChecked{mode.capitalize()}Drawing"
+        web_files = sorted(keys_of(DRAWING_WEB_FILES[mode]) | {"bindings"})
+        return shapes.named(name, obj(
+            # Sorted: a set's order changes between runs, and the generated Web modules list fields in order.
+            {key: UNKNOWN for key in sorted(keys_of(SessionDrawing))}
+            | {"id": STRING, "name": STRING, "mode": literal(mode), "ui": drawing_ui,
+               "webFiles": shapes.named(f"{name}WebFiles", obj({key: UNKNOWN for key in web_files}, optional=web_files))},
+            optional=sorted(keys_of(SessionDrawing) - {"id", "name", "mode"}),
+        ))
+
+    # The project's ui and webFiles take only their own fields (checked_drawing_views refuses another key);
+    # a drawing's view reads them, so another key never reaches a drawing.
+    project_parts = {
+        name: shapes.named(f"SessionCheckedProject{name[0].upper()}{name[1:]}", obj(
+            {key: UNKNOWN for key in sorted(keys_of(part))}, optional=sorted(keys_of(part))
+        ))
+        for name, part in (("ui", SessionProjectUi), ("webFiles", SessionProjectWebFiles))
+    }
+    project = {key: UNKNOWN for key in sorted(keys_of(GbdrawSession51))} | fields | project_parts | {
         "resources": record(UNKNOWN),
-        "drawings": array(shapes.named("SessionCheckedDrawing", drawing)),
+        # One drawing shape per mode; the Web reader picks a drawing's by its `mode`.
+        "drawings": array(union(*(drawing(mode) for mode in DIAGRAM_MODES))),
     }
     return obj(project, optional=sorted(set(project) - {"format", "version", "resources", "drawings"}))
 

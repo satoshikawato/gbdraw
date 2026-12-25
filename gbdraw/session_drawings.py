@@ -45,7 +45,10 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.io.record_select import record_selector_number
 from gbdraw.session_contract import (
     DRAWING_ID_MAX_LENGTH,
+    DRAWING_UI_REFUSED_FIELDS,
+    DRAWING_WEB_FILES,
     SESSION_ID_RE,
+    VIEW_INPUT_TYPE_FIELDS,
     GbdrawSession51,
     SessionDrawing,
     SessionProjectUi,
@@ -113,15 +116,8 @@ _DRAWING_FIELDS = keys_of(SessionDrawing) - {
 }
 # The ``webFiles`` request metadata each mode's drawing keeps (D-15-79).
 _DRAWING_WEB_FILES_FIELDS: Mapping[str, frozenset[str]] = MappingProxyType({
-    "circular": frozenset({
-        "circularOutputPrefixExplicit", "circularInputOriginalName",
-        # D-15-83: the conservation inputs are the Circular drawing's.
-        "conservationLosatFastaSources", "conservationSequenceSources", "conservationBlastSource",
-    }),
-    "linear": frozenset({"linearRecordMetadata"}),
+    mode: keys_of(part) for mode, part in DRAWING_WEB_FILES.items()
 })
-# The view's input-type key of each mode; a drawing's ``ui`` names it ``inputType``.
-_INPUT_TYPE_FIELDS: Mapping[str, str] = MappingProxyType({"circular": "cInputType", "linear": "lInputType"})
 _SLICE_UI_FIELDS = SLICE_CONTAINERS["ui"]
 _SLICE_EDITOR_FIELDS = SLICE_CONTAINERS["editorState"] - {"legend"}
 _SLICE_LEGEND_FIELDS = SLICE_CONTAINERS["editorState.legend"]
@@ -326,7 +322,7 @@ def _drawing_view(project: Mapping[str, Any], drawing: Mapping[str, Any]) -> dic
         "mode": mode,
     }
     if "inputType" in drawing_ui:
-        view["ui"][_INPUT_TYPE_FIELDS[mode]] = drawing_ui["inputType"]
+        view["ui"][VIEW_INPUT_TYPE_FIELDS[mode]] = drawing_ui["inputType"]
     web_files = {**_mapping(project.get("webFiles")), **_mapping(drawing.get("webFiles"))}
     _with_key(view, "webFiles", web_files, False)
     return view
@@ -494,7 +490,7 @@ def other_mode_fields(state: Mapping[str, Any], mode: str) -> list[str]:
     web_files = _mapping(state.get("webFiles"))
     return [
         *(f"modes.{key}" for key in sorted(set(_mapping(state.get("modes"))) - {mode})),
-        *(f"ui.{key}" for key in (_INPUT_TYPE_FIELDS[other],) if key in _mapping(state.get("ui"))),
+        *(f"ui.{key}" for key in (VIEW_INPUT_TYPE_FIELDS[other],) if key in _mapping(state.get("ui"))),
         *(f"webFiles.{key}" for key in sorted(_DRAWING_WEB_FILES_FIELDS[other] & set(web_files))),
         *(
             f"webFiles.bindings.{key}"
@@ -539,11 +535,11 @@ def _drawing_of_view(view: Mapping[str, Any], drawing_id: str, name: str) -> dic
         drawing["editorState"] = merged
     view_ui = _mapping(view.get("ui"))
     drawing["ui"] = {
-        **_without(view_ui, PROJECT_UI_FIELDS | {"mode", "activeDrawingId", *_INPUT_TYPE_FIELDS.values()}),
+        **_without(view_ui, DRAWING_UI_REFUSED_FIELDS),
         **_mapping(drawing_slice.get("ui")),
     }
-    if _INPUT_TYPE_FIELDS[mode] in view_ui:
-        drawing["ui"]["inputType"] = view_ui[_INPUT_TYPE_FIELDS[mode]]
+    if VIEW_INPUT_TYPE_FIELDS[mode] in view_ui:
+        drawing["ui"]["inputType"] = view_ui[VIEW_INPUT_TYPE_FIELDS[mode]]
     drawing_web_files = _only(web_files, _DRAWING_WEB_FILES_FIELDS[mode])
     if "bindings" in web_files:
         drawing_web_files["bindings"] = _only(
@@ -605,8 +601,7 @@ def _checked_drawing(drawing: object) -> SessionDrawing:
     ui = drawing.get("ui", {})
     if not isinstance(ui, Mapping):
         raise _layout_error(f"Session 51 drawing {drawing_id} has a ui that is not an object.")
-    _unknown_keys(ui, frozenset(ui) - PROJECT_UI_FIELDS - {"mode", "activeDrawingId", *_INPUT_TYPE_FIELDS.values()},
-                  f"drawing {drawing_id} ui")
+    _unknown_keys(ui, frozenset(ui) - DRAWING_UI_REFUSED_FIELDS, f"drawing {drawing_id} ui")
     web_files = drawing.get("webFiles", {})
     if not isinstance(web_files, Mapping):
         raise _layout_error(f"Session 51 drawing {drawing_id} has webFiles that are not an object.")
@@ -1314,6 +1309,7 @@ class SessionDrawingsLayout(TypedDict):
     drawingFields: list[str]
     viewFields: list[str]
     drawingWebFileKeys: list[str]
+    drawingUiRefusedFields: list[str]
     drawingWebFilesFields: dict[str, list[str]]
     inputTypeFields: dict[str, str]
     bindingCardSlots: list[str]
@@ -1351,11 +1347,12 @@ def describe_session_drawings_layout() -> SessionDrawingsLayout:
         "projectFields": sorted(PROJECT_FIELDS),
         "projectUiFields": sorted(PROJECT_UI_FIELDS),
         "projectWebFilesFields": sorted(PROJECT_WEB_FILES_FIELDS),
+        "drawingUiRefusedFields": sorted(DRAWING_UI_REFUSED_FIELDS),
         "drawingFields": sorted(_DRAWING_FIELDS),
         "viewFields": sorted(_VIEW_FIELDS),
         "drawingWebFileKeys": sorted(_DRAWING_WEB_FILE_KEYS),
         "drawingWebFilesFields": per_mode(_DRAWING_WEB_FILES_FIELDS),
-        "inputTypeFields": dict(_INPUT_TYPE_FIELDS),
+        "inputTypeFields": dict(VIEW_INPUT_TYPE_FIELDS),
         "bindingCardSlots": sorted(WEB_BINDING_CARD_SLOTS),
         "bindingModeSlots": per_mode(WEB_BINDING_MODE_SLOTS),
         "bindingInputSlots": {mode: WEB_BINDING_INPUT_SLOT[mode] for mode in DRAWING_NAMES},

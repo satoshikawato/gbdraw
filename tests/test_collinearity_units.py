@@ -115,7 +115,7 @@ def _ordered(value):
 
 def _protein(pid, **kwargs):
     defaults = dict(protein_id=pid, record_index=0, feature_index=0, record_id='r0',
-                    start=10, end=40, strand=1, label=pid, protein_length=10, sequence='M'*10,
+                    start=10, end=40, strand=1, label=pid, protein_length=10, sequence='M'*10, coding_frame=1,
                     feature_svg_id=f'svg-{pid}')
     return CdsProtein(**(defaults | kwargs))
 

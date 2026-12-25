@@ -249,6 +249,7 @@ const parsedFeatureRoot = (source) => {
   const parsed = new globalThis.DOMParser().parseFromString(source, 'image/svg+xml');
   return {
     localName: 'svg',
+    namespaceURI: 'http://www.w3.org/2000/svg',
     content: source,
     cloneNode() { return this; },
     getAttribute() { return null; },

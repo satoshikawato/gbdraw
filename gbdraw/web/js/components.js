@@ -46,6 +46,60 @@ const { h, ref, reactive, computed, inject, nextTick, watch, useId, onMounted, o
 /** @type {FocusScope[]} */
 const focusScopes = [];
 
+// A dialog taller than the window scrolls inside it (OV-4500). Focus a control
+// of the dialog `root` without moving the page, then scroll the dialog's own
+// scrolling boxes, inside their scroll padding (which keeps clear of the rows
+// that stick to their edges), until the control is in view, so Enter never acts
+// on a control the user cannot see.
+/** @param {HTMLElement} root @param {HTMLElement} target */
+const focusInDialog = (root, target) => {
+  target.focus({ preventScroll: true });
+  for (let box = target.parentElement; box && root.contains(box); box = box.parentElement) {
+    const style = getComputedStyle(box);
+    if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(style.overflowY)) continue;
+    const view = box.getBoundingClientRect();
+    const shown = target.getBoundingClientRect();
+    const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));
+    const above = (view.top + (parseFloat(style.scrollPaddingTop) || 0)) - shown.top;
+    if (below > 0) box.scrollTop += below;
+    else if (above > 0) box.scrollTop -= above;
+  }
+};
+
+// A choice dialog's use marks the rows that stick to the panel's edges over its
+// padding, `data-dialog-sticky="top"` (its title) and `="bottom"` (its answer
+// row); they cover the text scrolling under them (OV-4500). The panel's scroll
+// padding on that side is the row's height, so a control that takes focus
+// (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
+// side without a marked row keeps the panel's class value. A row's height
+// changes when its text wraps (the window's width, the UI language), and a
+// later question in the same dialog can swap its rows, so the panel is
+// measured again on both. Vue runs the panel's `mounted` before the one of
+// v-dialog-focus on its overlay, so the first focus sees the measured padding.
+/** @type {WeakMap<HTMLElement, ResizeObserver>} */
+const stickyRowObservers = new WeakMap();
+/** @param {HTMLElement} panel */
+const fitScrollPaddingToStickyRows = (panel) => {
+  for (const side of ['top', 'bottom']) {
+    const row = panel.querySelector(`[data-dialog-sticky="${side}"]`);
+    panel.style.setProperty(`scroll-padding-${side}`, row ? `${row.getBoundingClientRect().height}px` : '');
+  }
+};
+/** @param {HTMLElement} panel */
+const observeStickyRows = (panel) => {
+  const observer = stickyRowObservers.get(panel) || new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+  stickyRowObservers.set(panel, observer);
+  observer.disconnect();
+  panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
+  fitScrollPaddingToStickyRows(panel);
+};
+const stickyScrollPadding = {
+  mounted: observeStickyRows,
+  updated: observeStickyRows,
+  /** @param {HTMLElement} panel */
+  unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
+};
+
 // UI-02, UI-03: a dialog takes focus when it mounts (its element marked
 // data-dialog-initial-focus, else its first enabled button, else the dialog)
 // and, when it unmounts with focus inside it or lost, returns focus to the
@@ -64,7 +118,7 @@ export const dialogFocus = {
     const dialog = element.matches('[role="dialog"]') ? element : element.querySelector('[role="dialog"]');
     const target = element.querySelector('[data-dialog-initial-focus]')
       || dialog?.querySelector('button:not(:disabled)') || dialog;
-    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    if (target instanceof HTMLElement) focusInDialog(element, target);
     // A text field that starts with text has it selected, so typing replaces it.
     if (target instanceof HTMLInputElement) target.select();
   },
@@ -1196,11 +1250,13 @@ export const OperationError = {
 };
 
 // UI-02: a modal choice. The panel is the dialog, named by the heading and
-// described by the text that `labelledby` and `describedby` name. Escape and a
-// backdrop click emit `cancel`, which a use binds to its Cancel handler; a use
-// binds Tab to `trapDialogFocus`. While `busy` (a choice still applying), its
-// controls are disabled and it says so (D-12), or says `busyStatus` when a use
-// is busy with something else (the label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
+// described by the text that `labelledby` and `describedby` name. The panel
+// stays inside the window and a taller one scrolls, with the focused control
+// in view (OV-4500). Escape and a backdrop click emit `cancel`, which a use
+// binds to its Cancel handler; a use binds Tab to `trapDialogFocus`. While
+// `busy` (a choice still applying), its controls are disabled and it says so
+// (D-12), or says `busyStatus` when a use is busy with something else (the
+// label fit dialog finishing a row, LP-D60). Focus stays in it: the panel
 // takes focus before the controls are disabled, so Escape still reaches the
 // dialog, and the first enabled control gets it back if the dialog stays open.
 // A use that stays open when its choice fails passes the error shown (`error`):
@@ -1220,6 +1276,7 @@ export const ChoiceDialog = {
   },
   emits: ['cancel'],
   components: { OperationError },
+  directives: { stickyScrollPadding },
   /** @param {{ busy: boolean, error: unknown }} props */
   setup(props) {
     const openedOver = props.error;
@@ -1236,7 +1293,8 @@ export const ChoiceDialog = {
       }
       await nextTick();
       if (element.isConnected && (focusLost() || document.activeElement === element)) {
-        /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+        const control = /** @type {HTMLElement | null} */ (element.querySelector('button:not(:disabled)'));
+        if (control) focusInDialog(element, control);
       }
     });
     return { panel, choiceError };

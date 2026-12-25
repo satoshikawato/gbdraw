@@ -24,6 +24,7 @@ from typing import Literal, TypedDict
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.analysis.depth_tracks import DepthRowsAbsent
 from gbdraw.analysis.windows import window_source
 from gbdraw.auto_sizes import DrawnExtent
 from gbdraw.config.models.canvas import LinearWrapLength
@@ -57,6 +58,7 @@ InputWarningCode = Literal[
     "record_captions_overlap",
     "one_circle_input_not_drawn",
     "scale_marks_thinned",
+    "depth_rows_not_found",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -69,6 +71,7 @@ _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
 SCALE_MARKS_THINNED: InputWarningCode = "scale_marks_thinned"
+DEPTH_ROWS_NOT_FOUND: InputWarningCode = "depth_rows_not_found"
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset(
     {COMPARISON_RECORD_ID_REPEATED, SCALE_MARKS_THINNED}
@@ -168,6 +171,9 @@ class InputSummary:
     # The drawn records, and the scale ruler, whose scale marks the drawing draws wider apart than asked
     # (``drawn_scale_marks_thinned``).
     scale_marks_thinned: tuple[DrawnScaleMarksThinned, ...] = ()
+    # The drawn records whose Depth source holds no rows of them, so that track draws nothing for them
+    # (``gbdraw.analysis.depth_tracks.depth_track_cells``); ``record_index`` is the place in ``records``.
+    depth_rows_absent: tuple[DepthRowsAbsent, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
@@ -444,27 +450,34 @@ def _record_label(record: RecordInputSummary, *, place: bool = False) -> str:
 @dataclass(frozen=True)
 class _LabelledWarning:
     """A warning before its line is chosen: the label the reader sees, the same label naming the warned item's place
-    in the drawing (a drawn record, a comparison table), the text after the label, and the input it is about."""
+    in the drawing (a drawn record, a comparison table), that place, the text after the label, and the input it is
+    about."""
 
     code: InputWarningCode
     label: str
     placed_label: str
+    # The warned item's place in the drawing, which ``placed_label`` names: a drawn record's index, a comparison
+    # table's position among the Result's comparisons.
+    place: int
     text: str
     subject: tuple[str, ...]
 
 
 def _named_apart(warnings: Sequence[_LabelledWarning]) -> Iterator[InputWarning]:
-    """Each warning, its line naming its place where the warnings of its label are about more than one (input, text)
-    pair: then two lines never read the same for two inputs (two drawn records of one file or one record in memory,
-    two tables of one name), nor two lines of one label read otherwise without saying which is which. The place is
-    decided by the label the reader sees. One input whose warnings read the same (one file given twice, two windows
-    of one record) keeps its line without a place and gives it once (``_unsaid``)."""
+    """Each warning, its line naming its place where the drawn items of its label (drawn records, tables) do not all
+    say the same (input, text) pairs: then two lines never read the same for two inputs (two drawn records of one file
+    or one record in memory, two tables of one name), nor lines of one label read otherwise for two drawn items
+    without saying which is which. The label the reader sees groups the lines, and each line's place decides which
+    drawn item it is about. One drawn item with several lines (one per Depth track) keeps them without a place, and
+    one input whose drawn items read the same (one file given twice, two windows of one record) keeps its lines
+    without a place and gives each once (``_unsaid``)."""
 
-    said_of: dict[str, set[tuple[tuple[str, ...], str]]] = {}
+    said_at: dict[str, dict[int, set[tuple[tuple[str, ...], str]]]] = {}
     for warning in warnings:
-        said_of.setdefault(warning.label, set()).add((warning.subject, warning.text))
+        said_at.setdefault(warning.label, {}).setdefault(warning.place, set()).add((warning.subject, warning.text))
+    apart = {label for label, by_place in said_at.items() if len({frozenset(said) for said in by_place.values()}) > 1}
     for warning in warnings:
-        label = warning.placed_label if len(said_of[warning.label]) > 1 else warning.label
+        label = warning.placed_label if warning.label in apart else warning.label
         yield InputWarning(warning.code, label + warning.text, warning.subject)
 
 
@@ -479,7 +492,10 @@ def _record_warnings(
     (``_named_apart``)."""
 
     return _named_apart([
-        _LabelledWarning(code, _record_label(record), _record_label(record, place=True), text(record), subject(record))
+        _LabelledWarning(
+            code, _record_label(record), _record_label(record, place=True), record.record_index, text(record),
+            subject(record),
+        )
         for record in records
     ])
 
@@ -683,6 +699,7 @@ def _comparison_warnings(summary: InputSummary) -> Iterator[_LabelledWarning]:
             code,
             _comparison_label(table, summary.records),
             _comparison_label(table, summary.records, position=position),
+            position,
             text,
             table_subject,
         )
@@ -744,7 +761,27 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         for row in summary.record_captions_left_out
     )
     warnings.extend(_scale_marks_thinned_warnings(summary))
+    warnings.extend(_depth_rows_not_found_warnings(summary))
     return tuple(_unsaid(warnings, set()))
+
+
+def _depth_rows_not_found_warnings(summary: InputSummary) -> Iterator[InputWarning]:
+    """One warning per Depth track and drawn record its source holds no rows of: that track draws nothing for the
+    record (a file given as two tracks warns for each)."""
+
+    warnings: list[_LabelledWarning] = []
+    for item in summary.depth_rows_absent:
+        record = summary.records[item.record_index]
+        source = item.source_name or "its table"
+        warnings.append(_LabelledWarning(
+            DEPTH_ROWS_NOT_FOUND,
+            _record_label(record),
+            _record_label(record, place=True),
+            record.record_index,
+            f": Depth track {item.track_index + 1} draws nothing for it: {source} has no depth rows for this record.",
+            ("depth rows", str(item.track_index), source, *_record_subject(record)),
+        ))
+    return _named_apart(warnings)
 
 
 def _unsaid(warnings: Iterable[InputWarning], said: set[InputWarning]) -> Iterator[InputWarning]:

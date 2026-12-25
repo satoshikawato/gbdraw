@@ -176,7 +176,9 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--multi_record_canvas] [--one_circle]
               [--one_circle_gap_degrees ONE_CIRCLE_GAP_DEGREES]
               [--one_circle_min_length BP] [--one_circle_no_record_band]
-              [--record_order {file,length}]
+              [--record_order {file,length,reference}]
+              [--order_reference FILE [FILE ...]]
+              [--order_reference_hits BLAST]
               [--multi_record_size_mode {auto,linear,equal}]
               [--multi_record_min_radius_ratio MULTI_RECORD_MIN_RADIUS_RATIO]
               [--multi_record_column_gap_ratio MULTI_RECORD_COLUMN_GAP_RATIO]
@@ -218,7 +220,9 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--gc_skew_width GC_SKEW_WIDTH]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--gc_skew_width GC_SKEW_WIDTH]
               [--gc_skew_radius GC_SKEW_RADIUS] [--legend_rows FILE]
               [--legend_box_size LEGEND_BOX_SIZE]
               [--legend_font_size LEGEND_FONT_SIZE]
@@ -548,14 +552,15 @@ options:
                         frame of the drawn records, and conservation.tsv,
                         which --conservation_table accepts unchanged.
   --evalue EVALUE       Maximum BLAST e-value retained for similarity rings
-                        (default: 1e-5).
+                        and --order_reference_hits (default: 1e-5).
   --bitscore BITSCORE   Minimum BLAST bitscore retained for similarity rings
-                        (default: 50).
+                        and --order_reference_hits (default: 50).
   --identity IDENTITY   Minimum BLAST identity percentage retained for
-                        similarity rings (default: 70).
+                        similarity rings and --order_reference_hits (default:
+                        70).
   --alignment_length ALIGNMENT_LENGTH
                         Minimum BLAST alignment length retained for similarity
-                        rings (default: 0).
+                        rings and --order_reference_hits (default: 0).
   --identity_scale MIN MAX
                         Fix the identity colour scale of the similarity rings
                         and their Legend to MIN..MAX percent (0 <= MIN < MAX
@@ -619,11 +624,22 @@ options:
   --one_circle_no_record_band
                         Leave out the band that names each record on one
                         circle.
-  --record_order {file,length}
+  --record_order {file,length,reference}
                         Order of the records on one circle or on the multi-
-                        record canvas: file (as read) or length (longest
-                        first, records of the same length as read). The
-                        Session stores the order drawn (default: file).
+                        record canvas: file (as read), length (longest first,
+                        records of the same length as read) or reference (by
+                        their place on --order_reference, read from
+                        --order_reference_hits; a record with mostly reverse
+                        hits is drawn reverse-complemented and records without
+                        hits come last, as read). The Session stores the order
+                        and orientation drawn (default: file).
+  --order_reference FILE [FILE ...]
+                        The files of the genome that --record_order reference
+                        orders by (FASTA, GenBank, or DDBJ; one genome, such
+                        as a chromosome and its plasmids).
+  --order_reference_hits BLAST
+                        BLAST outfmt 6/7 table of the drawn records against
+                        --order_reference, for --record_order reference.
   --multi_record_size_mode {auto,linear,equal}
                         Size mode for multi-record circular canvas ("auto",
                         "linear", "equal"; default: "auto").
@@ -784,6 +800,24 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --gc_skew_width GC_SKEW_WIDTH
                         GC skew track width for circular mode (in px; must be
                         > 0).
@@ -929,15 +963,50 @@ crop); records of the same length keep their file order. On the canvas, each
 row then holds as many records as the default grid gives it. To set the order
 yourself, repeat `--multi_record_position SELECTOR@ROW` once for every record;
 on one circle, records are drawn clockwise in the order the rows and then the
-options give. `--record_order length` cannot be combined with
-`--multi_record_position` or with a records table that gives any row an
-`order`, `row`, or `column` value, which already give the order; a records
-table without those columns lists its records in table order, and length
-orders them. Several records also need one of the two layouts, as records
-drawn as separate figures have no order to change. With one record drawn and
-nothing else giving the order, `--record_order length` changes nothing. A Session saved from
-the command stores the order drawn as record positions, so its replay and the
-web app draw the same order.
+options give. `--record_order length` and `--record_order reference` cannot be
+combined with `--multi_record_position` or with a records table that gives any
+row an `order`, `row`, or `column` value, which already give the order; a
+records table without those columns lists its records in table order, and the
+chosen order reorders them. Several records also need one of the two layouts,
+as records drawn as separate figures have no order to change. With one record
+drawn and nothing else giving the order, `--record_order length` changes
+nothing, and `--record_order reference` only reverse-complements the record
+when its hits say so. A Session saved from the command stores the order drawn
+as record positions, and each record `--record_order reference` turned as that
+record's reverse complement, so its replay and the web app draw the same figure
+without the reference files or the hits table.
+
+`--record_order reference` orders and orients the records against a reference
+genome, such as the contigs of a draft assembly against a finished genome of a
+related strain. Give the reference with `--order_reference FILE [FILE ...]`
+(FASTA, GenBank, or DDBJ; the files are one genome, such as a chromosome and its
+plasmids) and a BLAST outfmt 6/7 table of the drawn records against it with
+`--order_reference_hits`; gbdraw does not run this search itself. Each record
+goes to the reference record with the most aligned bases of its hits, at the
+median of its hits' midpoints there, each hit weighted by its alignment length.
+Records are drawn in the order of the reference records in their files, and on
+each reference record in the order of those places; records without hits come
+last, in file order. A record whose reverse-strand hits on its reference record
+weigh more than half of its aligned bases there is drawn reverse-complemented,
+and on one circle the record band writes ` (−)` after its name. A reference
+record is circular unless its GenBank or DDBJ file marks it linear (a FASTA
+record is circular). The hits of a record that run across the origin of a
+circular reference record are read as one run, so the record is placed by the
+origin, not between its hits. The table is read as a ring table is: a row names
+a drawn record and a reference record by ID (the first word of a FASTA header,
+or a GenBank accession.version), the drawn records are in the query column or
+in the subject column of every row (the column in which drawn record IDs
+appear), and positions on the drawn record are in that record's search frame
+(after its crop, on its source strand); a row wholly outside its drawn record
+does not count, with a warning. A record you reverse-complemented yourself (a
+records table's `reverse_complement`, or a `region` ending in `:rc`) keeps that
+orientation and is only placed. Rows that fail `--evalue`, `--bitscore`,
+`--identity`, or `--alignment_length` do not count. A table that names a record
+that is neither drawn nor in the reference, or that names drawn records in both
+columns, stops the run with the names. So when the reference and the drawn
+records share record IDs (`chrI` in both), give the reference records other IDs
+first. A reference record ID that names two records of one reference file is
+warned about, and its hits are placed on the first of them.
 
 Circular BLAST similarity rings use one ring per `--conservation_blast` source and a shared identity gradient legend. The rings display raw HSPs rather than an inferred measure of evolutionary conservation. Without `--conservation_labels`, a ring is labelled with its table's file name without the last extension (`danio-human.tlosatx.tsv` gives `danio-human.tlosatx`), as in the web app. BLAST tables must be outfmt 6 or 7. Coordinates on the selected reference side are in the search frame of the drawn record (after its crop, on its source strand, 1-based; a row outside it is skipped with a warning) and are normalized from BLAST 1-based inclusive coordinates to drawing spans; `start > end` marks reverse orientation and is not interpreted as a circular-origin-spanning hit.
 
@@ -1009,7 +1078,7 @@ An annotation slot with `side=overlay` is drawn on another slot instead of takin
 - `cover_anchor=true|false` (default `false`): the overlay is centred on its anchor and as wide as its own `w` (Linear: as tall as its own `h`). With `true` it takes the anchor's band instead; Linear does this only for a `features` anchor, and there the overlay follows the span rules of `to_slot` below: it adds no space, and its labels keep room beyond the feature lanes. Where that `features` slot lies on the axis (`side=overlay`, as in the default Middle layout), the labels stand below the feature lanes on either `layer`, where feature labels do not stand. An overlay on a `features` anchor with neither `cover_anchor` nor `to_slot` keeps its labels off the feature glyphs too: in Linear on the side of its marks away from the feature lanes, and below lanes that lie on the axis; in Circular outside the feature lanes, where the labels of a `cover_anchor` overlay stand.
 - `to_slot=<slot id>`: the overlay spans from the anchor slot to this second slot, from the innermost edge to the outermost edge of the two slots' bands in Circular and from the top edge to the bottom edge in Linear. It covers every slot between them, and the order of the two IDs does not matter. `to_slot` follows the rules of `anchor_slot`, and the `z` rule applies to both slots. It must name a slot other than `anchor_slot`. On a record where it covers something, `cover_anchor`, `overflow`, and the slot's own `w` or `h` are not read and the span adds no space between the slots it covers; see below for a record where it covers nothing. In Linear, a span with `show_labels=true` (the default) keeps room for its labels beyond its edge, above an underlay and below a foreground overlay (the label's letters with their `label_offset` gap on both sides: about 17 px for a 10 px label for every mark; it grows with the font size, which by default is the feature label size): the next slot or the axis line on that side moves out far enough to keep that room (by up to that much; less where a gap is already there), or the record grows by up to that much when the span ends at that edge of the record. Only regions with a label need the room. Use `show_labels=false` and name the regions in a second annotation slot to avoid it. In Circular a span adds no space between the slots it covers; the other tracks without a set radius (`r=`) keep clear of its labels' room beyond the outermost slot it covers ([Labels that do not fit](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#labels-that-do-not-fit)).
 
-`padding_px` (default `2`) shrinks the overlay at both edges. The band of a GC content, GC skew, or Depth slot is its plot. For a span, the band of a `features` slot is all of its feature lanes in Circular and Linear, including the extra lanes from `--resolve_overlaps`. `cover_anchor=true` without `to_slot` still covers the first lane of each strand in Circular and all lanes in Linear. In Linear, a slot without data for a record (a Depth slot with no file there) has no band on that record and the span keeps to the other slot. A `features` slot on a record whose only features are drawn as underlays (such as `repeat_region`) keeps its nominal lanes as its band; on a record without any feature lanes, a Linear `cover_anchor=true` overlay keeps its own `h` beside the axis. So does a Linear `to_slot` span where neither slot has a band on the record. On that record either one is drawn as an overlay that spans nothing: it takes its own `h` and the room for its labels beside its anchor, so the next slot starts beyond its mark and labels, and its labels keep `label_offset` from its mark. Its anchor then counts as present on that record, so the anchor's spacing (8 px for a Depth slot) follows the mark, even for a Depth slot without a file there. In Circular a Depth slot keeps its empty ring, and the span covers it.
+`padding_px` (default `2`) shrinks the overlay at both edges. The band of a GC content, GC skew, or Depth slot is its plot. For a span, the band of a `features` slot is all of its feature lanes in Circular and Linear, including the extra lanes from `--resolve_overlaps`. `cover_anchor=true` without `to_slot` still covers the first lane of each strand in Circular and all lanes in Linear. A slot without data for a record (a Depth slot with no file there) has no band on that record, in Circular and Linear: a span with one end on it keeps to its other end, whichever of the two is `anchor_slot`, and is drawn there as the span anchored on that other slot. An overlay anchored on it without `to_slot`, or a span both of whose ends are such slots, has nothing to draw on, so it draws nothing and keeps no room on that record. A `features` slot on a record whose only features are drawn as underlays (such as `repeat_region`) keeps its nominal lanes as its band; on a record without any feature lanes, a Linear `cover_anchor=true` overlay keeps its own `h` beside the axis. So does a Linear `to_slot` span with nothing to cover on the record: neither of its slots has a band there, or one has no data there and the other has no band. On that record either one is drawn as an overlay that spans nothing: it takes its own `h` and the room for its labels beside its anchor (for a span that keeps to its other slot, beside that slot), so the next slot starts beyond its mark and labels, and its labels keep `label_offset` from its mark. Its anchor then counts as present on that record, so the anchor's spacing follows the mark.
 
 ```bash
 gbdraw circular --gbk genome.gb --annotation_table regions.tsv -o regions_circular \
@@ -1375,8 +1444,9 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--losatn_task {megablast,blastn,dc-megablast}]
               [--losat_gencode CODE [CODE ...]] [--losat_bin PATH |
               --ncbi_blast_bin PATH] [--losat_threads N] [--losatp_max_hits N]
-              [--losatp_max_target_seqs N] [--losatp_member_max_hits N]
-              [--losat_output_dir DIR] [--similarity_alignment_feature ID]
+              [--losatp_match_extent {cds,hsp}] [--losatp_max_target_seqs N]
+              [--losatp_member_max_hits N] [--losat_output_dir DIR]
+              [--similarity_alignment_feature ID]
               [--collinear_unit_mode {auto,cds,locus}]
               [--collinear_search_scope {adjacent,all}]
               [--collinear_infer_orthogroups {on,off}]
@@ -1401,7 +1471,9 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--show_gc_content_axis] [--hide_gc_content_axis]
               [--show_gc_content_ticks] [--hide_gc_content_ticks]
               [--gc_content_axis_labels {range,numbered}]
-              [--depth_track DEPTH [DEPTH ...]]
+              [--gc_content_style STYLE] [--gc_content_negative_color COLOR]
+              [--gc_content_baseline VALUE] [--gc_skew_style STYLE]
+              [--gc_skew_baseline VALUE] [--depth_track DEPTH [DEPTH ...]]
               [--depth_track_label LABEL [LABEL ...]]
               [--depth_track_color COLOR [COLOR ...]]
               [--depth_track_format FORMAT [FORMAT ...]]
@@ -1574,6 +1646,12 @@ options:
                         (default: runtime default).
   --losatp_max_hits N   Maximum distinct subject proteins per query protein in
                         --losatp_mode pairwise links (default: 5).
+  --losatp_match_extent {cds,hsp}
+                        Match extent of --losatp_mode pairwise links: cds
+                        draws each link over both whole CDSs; hsp runs the
+                        search for every HSP (local alignment) of a protein
+                        pair and draws each over the CDS bases of its aligned
+                        residues (default: cds).
   --losatp_max_target_seqs N
                         LOSATP -max_target_seqs per query; 'none' for no cap
                         (default: none). In a within-record search the
@@ -1718,6 +1796,24 @@ options:
                         GC content percent-mode axis labels: range (one [min-
                         max] label for the axis; default) or numbered (a
                         number on each large tick).
+  --gc_content_style STYLE
+                        Draw the GC content track as a filled area or as a
+                        line. Default: area.
+  --gc_content_negative_color COLOR
+                        Color of the GC content track below its baseline.
+                        Default: the track color.
+  --gc_content_baseline VALUE
+                        The value the GC content track is drawn from: auto
+                        (the mean GC content; in percent mode 0, or the bottom
+                        of a range above 0), mean, or a GC percent from 0 to
+                        100, such as 50. Default: auto.
+  --gc_skew_style STYLE
+                        Draw the GC skew track as a filled area or as a line.
+                        Default: area.
+  --gc_skew_baseline VALUE
+                        The value the GC skew track is drawn from: auto (the
+                        mean GC skew), mean, or a skew value from -1 to 1,
+                        such as 0. Default: auto.
   --depth_track DEPTH [DEPTH ...]
                         Repeatable numeric series (depth) track. Provide one
                         file for all records or one file per input record. A
@@ -2246,11 +2342,10 @@ the Depth group and quantitative axis for that record while preserving the
 logical index used by labels, colors, shared axes, and custom track slots. In
 Linear mode the missing cell reserves no vertical geometry, so later numeric
 tracks compact without renumbering the logical series. An `overlay` annotation
-slot anchored on that empty Depth slot that covers nothing there (a plain
-overlay, or a `to_slot` span whose other slot has no band on that record
-either) is the exception: the slot then counts
-as present on that record and reserves the overlay's band (see
-[Region annotations](#region-annotations)).
+slot anchored on that empty Depth slot draws nothing on that record, nor does a
+`to_slot` span between two such empty Depth slots. A `to_slot` span with one
+end on it keeps to its other slot and is drawn there as the span anchored on
+that slot (see [Region annotations](#region-annotations)).
 
 `gbdraw linear --losat {losatn,tlosatx,losatp}` runs the comparison before
 drawing: LOSATN (`blastn`) and TLOSATX (`tblastx`) compare the records in

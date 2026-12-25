@@ -620,6 +620,28 @@ Generate and are saved with the drawing. On the command line they are the
 `--depth_track_baseline`, `--depth_track_min`, `--depth_track_max`,
 `--depth_track_negative_color`, and `--depth_track_unit` options.
 
+### GC content and GC skew style and baseline
+
+**Dinucleotide content/skew** has, under **GC Content Mode**, the same choices
+for the GC content and GC skew tracks, so a line can show where GC content or
+GC skew lies above or below a value you choose. **GC Content Style** and **GC
+Skew Style** draw the track as an **Area** (the default) or a **Line**. **GC
+Content Baseline** is the value the GC content track is drawn from: **Auto**
+(the mean GC content; in **Percent** mode 0, or the bottom of a range above 0),
+**Mean**, or **Value**, a GC percent from 0 to 100, such as 50. **GC Skew
+Baseline** is **Auto** (the mean GC skew), **Mean**, or **Value**, a skew value
+from -1 to 1, such as 0; Generate refuses a value outside its range, which no GC
+content or GC skew value reaches. A blank **Value** field keeps the number it
+held.
+**GC Content Negative Color** is the color of the GC content track below its
+baseline; its clear button returns it to the track color. A GC skew track keeps
+its two colors above and below its baseline (from the palette, or set in its
+track slot), and **GC Skew Style** and **GC Skew Baseline** apply to every GC
+skew track. The settings apply on Generate and are saved with the drawing; at
+their defaults the figure is drawn as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. On the command line they are the
+`--gc_content_style`, `--gc_content_baseline`, `--gc_content_negative_color`,
+`--gc_skew_style`, and `--gc_skew_baseline` options.
+
 ### Circular track Width and Radius
 
 In **Layout → Custom Track Slots**, **Width** and **Radius** each have a
@@ -901,7 +923,9 @@ default, draws a band outside the tracks that names each record: its
 chromosome, plasmid or organelle; where that does not fit its arc, "mt" for a
 mitochondrion or "cp" for a chloroplast (or a plastid of no named kind), else
 the record's number in the input; and no name only where even the number does
-not fit. Choosing
+not fit. A record drawn reverse-complemented carries " (−)" after each of
+these names, and a name shows only where it fits with the mark, so its band
+shows no name where even its number with the mark does not fit. Choosing
 **One circle** turns on **Hide GC Skew** and, unless you changed the GC content
 form first, draws GC content in percent, as the command does. Depth tracks,
 conservation rings and region tracks are not drawn on one circle, so while it
@@ -1111,8 +1135,11 @@ plan is reported as an error instead.
 **Settings** shows only controls used by the active LOSAT program and, for
 LOSATP, its presentation. LOSATN shows **LOSATN task**. TLOSATX keeps each record's
 active genetic code in that record's **Record options**. LOSATP **Pairwise
-matches** shows **Max hits per protein**; **Similarity groups** shows **Max
-hits per protein for groups**; **Collinear blocks** shows its primary block and
+matches** shows **Pairwise display max hits** and **Match extent** (**Whole
+CDS**, the default, or **Aligned regions (HSP)**, which draws each aligned
+region over the codons it aligns; see [LOSATP Pairwise match
+extent](comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent));
+**Similarity groups** shows **Max hits per protein for groups**; **Collinear blocks** shows its primary block and
 color controls. **Result filters** and **Comparison appearance** follow, then
 **Search limits** and **Performance**. **Max target seqs** is visible under
 **Search limits** for every LOSATP mode and controls the raw search limit. Both it and **Max hits per protein for groups**

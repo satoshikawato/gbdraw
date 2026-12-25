@@ -162,7 +162,7 @@ import {
   resolveLinearRecordEffectiveSubtitle,
   losatGencodeProblem
 } from '../services/linear-sources.js';
-import { LOSAT_GENETIC_CODE_TEXT } from '../contracts/schema.generated.js';
+import { LOSAT_GENETIC_CODE_TEXT, SERIES_BASELINE_BOUNDS } from '../contracts/schema.generated.js';
 import { captureSvgExport, serializeCleanSvg } from '../services/svg-serialization.js';
 import { copyPendingTextToClipboard, copyTextToClipboard } from '../utils/clipboard.js';
 import { toRaw } from '../utils/vue-raw.js';
@@ -202,7 +202,7 @@ import {
   activeDepthTrackCount, circularDepthRepresentatives, circularDepthRows, circularDepthSources, createDepthFiles,
   createDepthSeriesEdits, createDepthTrackPanels, depthTrackCountLabel, ensureDepthTrackConfigCount, getLinearDepthFile,
   hasLinearDepthFiles, linearDepthLogicalWidth, linearDepthRows, linearDepthSources, normalizeDepthSlotTrackIndex,
-  refreshDepthTrackLabelsAfterRemoval, syncDepthTrackSlotLabelsForTrack
+  refreshDepthTrackLabelsAfterRemoval, seriesBaselineFromControl, syncDepthTrackSlotLabelsForTrack
 } from './depth-tracks.js';
 import { createLinearRecordLabels, definitionLineStyleRows } from './linear-record-labels.js';
 import {
@@ -3512,7 +3512,7 @@ export const createAppSetup = () => {
     clearAlignmentForMutation: similarityAlignmentActions.clearForMutation
   });
 
-  const { labelSettingsShown, drawingMember, defaultColorGroups } = createShownDrawingMembers({
+  const { labelSettingsShown, drawingMember, defaultColorGroups, gcContentNegativeColorValue } = createShownDrawingMembers({
     state, linearComparisonGlobalAction, userDefaultColorRows: resultsManager.userDefaultColorRows
   });
 
@@ -3630,6 +3630,7 @@ export const createAppSetup = () => {
     hostedBuild: readHostedBuild(document),
     fontSettings,
     defaultColorGroups,
+    gcContentNegativeColorValue,
     recordDisplayControls,
     featureRecordRotationDraft: featureRecordRotation.draft,
     recordActionsExpanded,
@@ -3933,6 +3934,8 @@ export const createAppSetup = () => {
       const drawing = state.activeDrawing();
       drawing.adv.identity_scale = identityScaleWithEnd(drawing.adv.identity_scale, end, text);
     },
+    seriesBaselineFromControl,
+    SERIES_BASELINE_BOUNDS,
     comparisonHeightValidationError,
     optionalNumberInputValue,
     setOptionalNumberInputValue,

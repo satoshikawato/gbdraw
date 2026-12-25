@@ -15,12 +15,14 @@ import {
 import { normalizeTsvCell as normalizeCell } from '../utils/tsv-cell.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
-import { pythonLegendRows } from './legend-svg.js';
+import { drawnLegendRows, pythonLegendRows } from './legend-svg.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
-import { featureLegendRows, ruleFillsOf, ruleRowFills, ruleRowId } from './specific-color-rules.js';
+import {
+  colorRuleJoinableGroups, colorRuleLegendGroups, featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
+} from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
 /** @import { CatalogFeatureProjection } from './feature-catalog.js' */
@@ -30,7 +32,7 @@ import { featureLegendRows, ruleFillsOf, ruleRowFills, ruleRowId } from './speci
 /** @import { FeatureOverrideDraft, FeatureRequestRecord } from './feature-placement.js' */
 /** @import { RuleMatcher } from './rule-matchers.js' */
 /** @import { DrawingResults, DrawnLegendState, LegendRowContext, RuleFills, SpecificColorRule } from './specific-color-rules.js' */
-/** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
+/** @import { DrawnLegendRows, PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
 /** @import { WebState } from '../state.js' */
 /** @import { FeatureIdMoves } from './record-draw-selection.js' */
 export { escapeRegexLiteral, exactRegexValue } from './feature-selector.js';
@@ -965,7 +967,8 @@ const NO_LEGEND_KEYS = new Set();
 /**
  * The Legend state of the displayed Result, and Python's keys of it that no row draws (its Legend row
  * facts' `suppressed`, which hold the shared keys `trackLegendRows` reads; none for a Result without facts).
- * @typedef {LegendRowContext & { sharedLegendKeys: ReadonlySet<PythonLegendKey> }} DisplayedLegendRowContext
+ * The rows that draw its rows after the Legend edits (`drawnLegendRows`, the naming pass's merge record).
+ * @typedef {LegendRowContext & { sharedLegendKeys: ReadonlySet<PythonLegendKey>, drawnRows: DrawnLegendRows }} DisplayedLegendRowContext
  */
 
 // The Legend state of the displayed Result that every caller of the N-06
@@ -979,11 +982,32 @@ const NO_LEGEND_KEYS = new Set();
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
   pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
+  drawnRows: drawnLegendRows(state.svgContainer.value?.querySelector('svg')),
   ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
   sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
     ?? NO_LEGEND_KEYS
 });
+
+/**
+ * The color-rule Legend groups of the displayed Result for features of `types`, all of them: the types join the drawn
+ * types, so a group in the color of a type no drawn feature has (a hidden feature's) is there. A typed name is read
+ * against these with every type of the renamed features (a group of another type's rules has a name the rename asks
+ * about), and the palette-row test with its row's one type.
+ * @param {DisplayedLegendState} state
+ * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
+ * @param {readonly string[]} types The renamed features' types; an empty list for a row of no feature (the drawn types).
+ */
+export const featureTypeLegendGroups = (state, drawing, types) => colorRuleLegendGroups(displayedLegendRowContext(state, drawing), types);
+
+/**
+ * Of those groups, the ones that take a feature of `type` (`colorRuleJoinableGroups`): the groups the feature popup
+ * lists, and the groups among which a pick's commit finds the picked one (D-99).
+ * @param {DisplayedLegendState} state
+ * @param {Parameters<typeof displayedLegendRowContext>[1]} drawing
+ * @param {string} type The clicked feature's type.
+ */
+export const featureTypeJoinableGroups = (state, drawing, type) => colorRuleJoinableGroups(displayedLegendRowContext(state, drawing), type);
 
 /**
  * What `displayedDrawnState` reads of the app state.
@@ -1089,8 +1113,6 @@ const drawnLegendFeatures = (catalogFeatures, context, { asRendered }) => {
   }
   return drawn;
 };
-/** @param {{ cap?: unknown } | null | undefined} rule */
-const legendRuleCaption = (rule) => String(rule?.cap ?? '').trim();
 
 // What Python derives the feature rows of a Result's Legend from
 // (gbdraw/legend/table.py::prepare_legend_table): per record, the types of

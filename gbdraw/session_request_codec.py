@@ -116,7 +116,7 @@ from gbdraw.io.record_select import (
     edited_crop_draw_order,
     in_draw_order,
     parse_record_selector,
-    reverse_records,
+    reverse_complemented_records,
 )
 from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
 from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, five_prime_cut_of_feature, region_text
@@ -567,6 +567,7 @@ _PROTEIN_SETTINGS_WIRE: tuple[tuple[str, str, str], ...] = (
     ("ncbiBlastpBin", "runtime", "ncbi_blast_executable"),
     ("losatpThreads", "runtime", "threads"),
     ("proteinBlastpMaxHits", "search", "losatp_max_hits"),
+    ("proteinBlastpMatchExtent", "search", "losatp_match_extent"),
     ("proteinBlastpCandidateLimit", "search", "losatp_max_target_seqs"),
     ("orthogroupMembershipMode", "options", "orthogroup_membership_mode"),
     ("orthogroupMemberMaxHits", "search", "losatp_member_max_hits"),
@@ -582,11 +583,16 @@ _PROTEIN_SETTINGS_WIRE: tuple[tuple[str, str, str], ...] = (
 _SETTING_NAMES_SCHEMA = 9
 # Schemas 1-7 also stored the retired alignment target in the settings.
 _LEGACY_ALIGNMENT_SETTING = "alignOrthogroupFeature"
-_OPTIONAL_PROTEIN_SETTINGS = frozenset({"collinearInferOrthogroups"})
+_OPTIONAL_PROTEIN_SETTINGS = frozenset({"collinearInferOrthogroups", "proteinBlastpMatchExtent"})
 # What a request without an optional setting held. A request written before
 # `collinearInferOrthogroups` existed always inferred Collinear groups; the
-# reading stays when the option's default changes.
-_ABSENT_PROTEIN_SETTINGS: dict[str, object] = {"collinearInferOrthogroups": True}
+# reading stays when the option's default changes. A request without a match
+# extent draws whole CDSs.
+_ABSENT_PROTEIN_SETTINGS: dict[str, object] = {"collinearInferOrthogroups": True, "proteinBlastpMatchExtent": "cds"}
+# Optional settings a request writes only when they differ from their absent
+# reading, so a request that does not use them keeps its bytes and its stored
+# results (the match extent: only ``hsp`` is written).
+_PROTEIN_SETTINGS_WRITTEN_WHEN_SET = frozenset({"proteinBlastpMatchExtent"})
 _WIRE_LOSATP_MODES = cast(
     "dict[str, LosatpMode | Literal['none']]",
     {wire: typed for typed, wire in LOSATP_MODE_WIRE.items()},
@@ -858,8 +864,8 @@ def _encode_canonical_request(
         if isinstance(request, (CircularDiagramRequest, CircularBatchRequest))
         else "single"
     )
-    # A Circular batch or grid draft draws every record of its files and orients none; it holds each record's crop
-    # (PD-OI-044 scenario revision 5).
+    # A Circular batch or grid draft draws every record of its files; it holds each record's crop (PD-OI-044 scenario
+    # revision 5) and Reverse (PD-OI-2242).
     records, frames = _encode_records(
         request.records,
         resources=resources,
@@ -1186,6 +1192,21 @@ def _source_file_transform(record: Any) -> tuple[tuple[int, int] | None, bool] |
     return None, step < 0
 
 
+def _record_turned_from(record: SeqRecord) -> SeqRecord | None:
+    """The record as read that ``record``, a whole record drawn reverse-complemented, was turned from; else ``None``.
+
+    Such a record draws its source record whole and reversed (``_source_file_transform``, the owner a Session's
+    file records read their crop and Reverse from); turned back (``reverse_complemented_records``, which logs no
+    turn: the figure drew none) it is that record, its features in source order. A Session writes it as that record
+    with Reverse on (PD-OI-2242), as it writes a crop as the record it was cut from and its window. Turning back
+    copies the record, so it is asked only where a Session writes the record so (``_encode_records``).
+    """
+
+    if _source_file_transform(record) != (None, True):
+        return None
+    return reverse_complemented_records((record,))[0]
+
+
 def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     """The record a crop was cut from and the crop's window in it, when a Session can redraw the crop from them.
 
@@ -1202,10 +1223,11 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     source = stored.record
     if source.annotations.get("gbdraw_region_applied"):
         return None
-    if (stored.base, stored.step) == (len(source), -1):
-        # A crop of a reverse-complemented whole record: the record's forward form is the record as read, and the
-        # crop's window (in those coordinates) crops and orients it again.
-        source = reverse_records((source,), True)[0]
+    # A crop of a reverse-complemented whole record: the record it was turned from is the record as read, and the
+    # crop's window (in those coordinates) crops and orients it again.
+    turned = _record_turned_from(source)
+    if turned is not None:
+        source = turned
     elif (stored.base, stored.step) != (1, 1):
         return None
     found = _source_file_transform(record)
@@ -1292,7 +1314,7 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
 
     def in_source(feature: SeqFeature) -> SeqFeature:
         if window.reverse_complement:
-            feature = reverse_records((SeqRecord(crop.seq, features=[feature]),), True)[0].features[0]
+            feature = reverse_complemented_records((SeqRecord(crop.seq, features=[feature]),))[0].features[0]
         shifted = feature._shift(start_0)
         if across_origin:
             shifted.location = location_on_one_turn(shifted.location, len(source))
@@ -1357,12 +1379,14 @@ def _source_file_transforms(
     """Each record's crop and orientation when the records are drawn from their files.
 
     ``origins`` say which record of the files the planner read each record
-    from. Returns ``None`` unless each record of the files is drawn once and
-    each is the file's record, and each is drawn whole or cropped (its crop's
-    window holds its own orientation). Only when ``per_record`` allows it may
-    some records of the files be left undrawn or drawn by several records (each
-    with its own selector and window, OV-2716), or a whole record be
-    reverse-complemented.
+    from. Returns ``None`` unless each record drawn is the file's record, and
+    each is drawn whole or cropped (its crop's window holds its own
+    orientation) or whole and reverse-complemented (its Reverse, PD-OI-2242).
+    Some records of the files may be left undrawn: a Circular grid's or
+    batch's File card then draws the records the request names (OV-3531), so
+    a reversed one keeps its Reverse there too. Only when ``per_record``
+    allows it may a record of the files be drawn by several records (each with
+    its own selector and window, OV-2716).
     """
 
     kind = origins[0].source_kind
@@ -1377,17 +1401,15 @@ def _source_file_transforms(
         len(paths) == len(_SOURCE_FILE_RESOURCES.get(kind, ()))
         and all(Path(path).is_file() for path in paths)
         and (indexes == list(range(count)) or (
-            per_record
-            and 0 <= indexes[0]
+            0 <= indexes[0]
             and indexes[-1] < count
+            and (per_record or len(set(indexes)) == len(indexes))
         ))
         and all(origin.source_kind == kind and origin.source_record_count == count for origin in origins)
     ):
         return None
     found = [transform for record in records if (transform := _source_file_transform(record)) is not None]
-    if len(found) != len(records) or not (per_record or all(span is not None or not reverse for span, reverse in found)):
-        return None
-    return found
+    return found if len(found) == len(records) else None
 
 
 def _encode_records(
@@ -1404,11 +1426,12 @@ def _encode_records(
     orientation are its window and reverse complement, as the Web writes them:
     the CLI binds the same file for the Web draft, so Session Load sees the
     request draw from its bound inputs. ``per_record`` says whether the Web
-    draft selects and orients each record (every Linear record, and a single
-    Circular record); otherwise (a Circular grid or batch) every record of the
-    file reads the file, each whole or cropped, and a crop given in memory is
+    draft selects each record (every Linear record, and a single Circular
+    record); otherwise (a Circular grid or batch) every drawn record of the file
+    reads the file, each whole, cropped or reversed. A crop given in memory is
     written as the record it was cut from and its window (PD-OI-044 scenario
-    revision 5). Other records whose provenance names one source
+    revision 5), and a whole record drawn reversed as the record it was turned
+    from with Reverse on (PD-OI-2242), where the file is not written. Other records whose provenance names one source
     file are written as drawn to one GenBank resource named after that file.
     Records of a multi-record file are selected by record ID (by index when an
     ID is repeated or unusable), the shape the Web writes for the records it
@@ -1438,10 +1461,16 @@ def _encode_records(
             groups.setdefault(origin.source_paths, []).append(position)
     shared: dict[int, tuple[dict[str, Any], RecordSelector | None]] = {}
     transformed: dict[int, RecordInput] = {}
+    # The IDs of the records each record's resource holds; ``None`` when it is the record's file itself (OV-4329).
+    held: dict[int, tuple[str, ...] | None] = {}
+    grouped = {position for members in groups.values() for position in members}
+    # A crop or a whole reversed record is asked for the record it was cut or turned from only where it is written
+    # so: here the records of no source file, below those of a file that is not written. Turning a reversed record
+    # back copies it, which a record its file writes never needs.
     crops = {
         position: crop
         for position, record in enumerate(records)
-        if (crop := _in_memory_crop(record)) is not None
+        if position not in grouped and (crop := _in_memory_crop(record)) is not None
     }
     for paths, members in groups.items():
         # Only in-memory sources were grouped above.
@@ -1452,7 +1481,11 @@ def _encode_records(
             members_records, [origins[position] for position in members], paths, per_record=per_record
         )
         if found is None:
-            # Without the file, a crop is redrawn from the record it was cut from (below).
+            # Without the file, a crop or a whole reversed record is redrawn from the record it was cut or turned
+            # from (below).
+            crops.update(
+                (position, crop) for position in members if (crop := _in_memory_crop(records[position])) is not None
+            )
             members = [position for position in members if position not in crops]
             members_records = [
                 cast(InMemoryRecordSource, records[position].source).record for position in members
@@ -1476,12 +1509,14 @@ def _encode_records(
             # The file's other records may share an ID with a drawn record.
             unique = [origins[position].source_record_id_unique for position in members]
             single = origins[members[0]].source_record_count == 1
+            held.update(dict.fromkeys(members))
         elif len(members) > 1:
             source_payload = _genbank_resource(resources, first, paths, members_records)
             ids = [str(record.id) for record in members_records]
             record_indexes = list(range(len(members)))
             unique = [ids.count(record_id) == 1 for record_id in ids]
             single = False
+            held.update(dict.fromkeys(members, tuple(ids)))
         else:
             continue
         for offset, (position, record_id, record_index, is_unique) in enumerate(
@@ -1517,16 +1552,19 @@ def _encode_records(
                     )
             shared[position] = (source_payload, selector)
     _encode_crops(
-        {position: crop for position, crop in crops.items() if position not in shared and position not in absorbed},
+        dict(sorted(crops.items())),  # In record order, as their resources are written.
         {position: origin.window_of for position, origin in origins.items()},
         records, resources, shared, transformed, absorbed, per_record=per_record,
     )
+    for position, (source, _record) in crops.items():
+        held.setdefault(position, (str(source.id),))
     payloads = [
         _encode_record(
             transformed.get(position, record),
             index=position + 1,
             resources=resources,
             shared_source=shared.get(position),
+            source_record_ids=_record_ids_left_out(record, origins.get(position), held.get(position, ())),
         )
         for position, record in enumerate(records)
         if position not in absorbed
@@ -1540,6 +1578,25 @@ def _encode_records(
         for position, record in enumerate(records)
     )
     return payloads, frames
+
+
+def _record_ids_left_out(
+    record: RecordInput, origin: RecordOrigin | None, held: tuple[str, ...] | None
+) -> tuple[str, ...]:
+    """The IDs of every record of the file ``record`` was read from, when its resource holds only some (OV-4329).
+
+    ``held`` are the IDs of the records the resource holds (``()``: the record's own), ``None`` when the resource
+    is the file itself. A request record read from a Session keeps the IDs it was read with.
+    """
+
+    if origin is None:
+        return record.source_record_ids
+    ids = origin.source_record_ids
+    if held is None:
+        # The file read again holds only its own records; more were read from a Session that held some of them.
+        return ids if len(ids) > origin.source_record_count else ()
+    held_ids = held or (str(cast(InMemoryRecordSource, record.source).record.id),)
+    return ids if set(ids) - set(held_ids) else ()
 
 
 def _genbank_resource(
@@ -1596,10 +1653,16 @@ def _encode_crops(
 
 
 def _in_memory_crop(record: RecordInput) -> tuple[SeqRecord, RecordInput] | None:
-    """A crop given in memory as the record it was cut from and the request record that crops it again (D-64)."""
+    """A crop or a whole reversed record given in memory as the record it was cut or turned from, and the request
+    record that crops or turns it again (D-64, PD-OI-2242)."""
 
     if record.windows or not isinstance(record.source, InMemoryRecordSource):
         return None
+    turned = _record_turned_from(record.source.record)
+    if turned is not None:
+        return turned, replace(
+            record, presentation=replace(record.presentation, reverse_complement=not record.presentation.reverse_complement)
+        )
     crop = _crop_in_source(record.source.record)
     if crop is None:
         return None
@@ -1639,6 +1702,7 @@ def _encode_record(
     index: int,
     resources: RequestResources,
     shared_source: tuple[dict[str, Any], RecordSelector | None] | None = None,
+    source_record_ids: Sequence[str] = (),
 ) -> dict[str, Any]:
     source = record.source
     selector = record.selector
@@ -1669,6 +1733,8 @@ def _encode_record(
         "selector": _encode_selector(selector),
         "windows": [_encode_window(window) for window in record.windows],
         "presentation": _encode_record_presentation(record.presentation),
+        # Only a record whose resource leaves records of its file out writes them (OV-4329).
+        **({"sourceRecordIds": list(source_record_ids)} if source_record_ids else {}),
     }
 
 
@@ -1763,7 +1829,18 @@ def _decode_record(
         required.add("cardinality")
     if schema >= DISPLAY_PLACEMENT_SCHEMA:
         required.add("display")
-    item = _object(value, path=path, required=required)
+    item = _object(value, path=path, required=required, exact=False)
+    _require_exact_fields(
+        item, path=path, required=required,
+        optional={"sourceRecordIds"} if schema >= RECORD_WINDOWS_SCHEMA else frozenset(),
+    )
+    # Written only when the record's resource leaves records of its file out (OV-4329).
+    source_record_ids = item.get("sourceRecordIds", ())
+    if "sourceRecordIds" in item and not (
+        isinstance(source_record_ids, list) and source_record_ids
+        and all(isinstance(record_id, str) and record_id for record_id in source_record_ids)
+    ):
+        raise CanonicalRequestDecodingError(f"{path}.sourceRecordIds must be an array of non-empty strings.")
     display = RecordDisplayOptions()
     if schema >= DISPLAY_PLACEMENT_SCHEMA:
         raw = _object(item["display"], path=f"{path}.display",
@@ -1813,6 +1890,7 @@ def _decode_record(
             if schema >= 2
             else cli_input_record_key(index - 1)
         ),
+        source_record_ids=source_record_ids,
     )
 
 
@@ -3280,6 +3358,11 @@ _CONFIG_FIELDS_WRITTEN_WHEN_SET: tuple[tuple[str, ...], ...] = (
     ("objects", "legends", "row_names"),
     ("objects", "legends", "hidden_rows"),
     ("objects", "legends", "row_order"),
+    ("objects", "gc_content", "style"),
+    ("objects", "gc_content", "negative_color"),
+    ("objects", "gc_content", "baseline"),
+    ("objects", "gc_skew", "style"),
+    ("objects", "gc_skew", "baseline"),
 )
 
 
@@ -4630,7 +4713,10 @@ def _encode_protein_settings(options: LinearDiagramOptions) -> dict[str, Any]:
         value = getattr(owners[owner], name)
         if key == "losatpBin" and value is None:
             value = AUTOMATIC_LOSAT_BIN
-        settings[key] = _encode_pipeline_value(key, name, value)
+        encoded = _encode_pipeline_value(key, name, value)
+        if key in _PROTEIN_SETTINGS_WRITTEN_WHEN_SET and encoded == _absent_protein_setting(key):
+            continue
+        settings[key] = encoded
     return settings
 
 
@@ -4983,7 +5069,7 @@ def _decode_pipeline(
     if schema < 8:
         owned_settings.append((_LEGACY_ALIGNMENT_SETTING, "legacy", "align_orthogroup_feature"))
     for key, owner, name in owned_settings:
-        raw = settings[key] if key in settings else _absent_protein_setting(key)
+        raw = stored_protein_setting(settings, key)
         if owner == "search":
             search_values[name] = raw
             continue
@@ -5043,6 +5129,13 @@ def _absent_protein_setting(key: str) -> object:
     """The value of an optional protein setting (``_OPTIONAL_PROTEIN_SETTINGS``) that a request does not hold."""
 
     return _ABSENT_PROTEIN_SETTINGS[key]
+
+
+def stored_protein_setting(settings: Mapping[str, object], key: str) -> object:
+    """The value of ``generatedProteinComparison`` setting ``key`` in stored ``settings``: the one it holds, else the
+    absent reading of an optional setting. A missing required setting raises KeyError."""
+
+    return settings[key] if key in settings else _absent_protein_setting(key)
 
 
 def read_retired_anchor_mode(raw: object, *, path: str) -> object:
@@ -6245,14 +6338,14 @@ def protein_setting_defaults() -> list[ProteinSettingDefault]:
         replace(_DEFAULT_LINEAR_OPTIONS, losat_search=LosatSearchOptions(program="losatp", losatp_mode="pairwise"))
     )
     rows: list[ProteinSettingDefault] = []
-    for setting, value in defaults.items():
+    for setting, _owner, _name in _PROTEIN_SETTINGS_WIRE:
         if setting == "collinearityParams":
             rows.extend(
                 {"setting": setting, "parameter": parameter, "cliDefault": held}
-                for parameter, held in value["parameters"].items()
+                for parameter, held in defaults[setting]["parameters"].items()
             )
         else:
-            rows.append({"setting": setting, "parameter": None, "cliDefault": value})
+            rows.append({"setting": setting, "parameter": None, "cliDefault": stored_protein_setting(defaults, setting)})
     return rows
 
 
@@ -6516,12 +6609,14 @@ def describe_canonical_request() -> dict[str, Any]:
     records = bounded(array(data(RecordInput, "Record", replace={
         "source": source,
         "record_key": bounded(STRING, pattern=r"\S"),  # written as given or as record-<n>
+        # _encode_record writes them only when the record's resource leaves records of its file out.
+        "source_record_ids": bounded(array(bounded(STRING, pattern=r".")), minItems=1),
     }, defaults={
         "display": _encode_record_display(RecordDisplayOptions()),
         "presentation": _encode_record_presentation(RecordPresentation()),
         "cardinality": RecordInput.__dataclass_fields__["cardinality"].default.value,
         "windows": [],
-    })), minItems=1)
+    }, optional=frozenset({"source_record_ids"}))), minItems=1)
 
     # _encode_output: output_directory is the caller's, overwrite is read and ignored.
     output_hints = _class_type_hints(RenderOutputRequest)

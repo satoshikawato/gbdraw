@@ -38,7 +38,7 @@ import { legendColorIdentity } from './legend-row-names.js';
 import { isSavedResetRule, otherFeatureRowKey, ruleRowId, savedRuleCaption } from './specific-color-rules.js';
 import { withoutUnarrangedEntries } from './linear-record-layout.js';
 import { isCliRecordKey, recordSelectorNumber } from './record-draw-selection.js';
-import { normalizeDefaultColor } from '../utils/color-utils.js';
+import { readCommittedPaint } from '../utils/color-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { normalizeLegendColorOverrides, normalizeStrokeOverrideMap } from './style-overrides.js';
 /** @import { LegendEditsUnread } from './style-overrides.js' */
@@ -81,7 +81,7 @@ const session46LegendRows = (legend) => {
       if (!isObject(entry)) return [];
       const row = /** @type {{ caption?: unknown, originalCaption?: unknown, color?: unknown, dormant?: unknown }} */ (entry);
       const caption = String(row.caption || '').trim();
-      if (!caption || !normalizeDefaultColor(row.color) || captions.has(caption)) return [];
+      if (!caption || !readCommittedPaint(row.color) || captions.has(caption)) return [];
       captions.add(caption);
       return [{ caption, key: legendEntryKey(row), dormant: row.dormant === true }];
     });
@@ -711,7 +711,7 @@ const DRAWING_FIELDS = fieldSet(LAYOUT.drawingFields);
 const VIEW_FIELDS = fieldSet(LAYOUT.viewFields);
 const DRAWING_WEB_FILE_KEYS = fieldSet(LAYOUT.drawingWebFileKeys);
 const RESOURCE_REFERENCE_FIELDS = fieldSet(LAYOUT.resourceReferenceFields);
-const DRAWING_UI_DROPPED = fieldSet(LAYOUT.projectUiFields, 'mode', 'activeDrawingId', ...Object.values(LAYOUT.inputTypeFields));
+const DRAWING_UI_DROPPED = fieldSet(LAYOUT.drawingUiRefusedFields);
 const LEGEND = new Set(['legend']);
 const SLICE_DRAFT = new Set(['config', 'features']);
 const ABSENT = Symbol('absent');

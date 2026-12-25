@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -30,14 +30,16 @@ globalThis.document = {
 };
 globalThis.alert = () => {};
 // Load parses a Result it writes a record into (OV-3848).
-const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
-installFakeSvgDom();
+const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+installSvgDom();
 installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
 sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: await validateWebConfigOverrides(payload) }));
 const { state } = await import('../../gbdraw/web/js/state.js');
 const { importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
+const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
+const { featureTypeLegendGroups } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 
 const V49_SESSIONS = { 'drawings-circular-linear': await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))])) };
 const v49Session = (name) => structuredClone(V49_SESSIONS[name]);
@@ -404,4 +406,151 @@ test('a Session 51 Load gives each drawing the Legend edits its own request carr
   assert.deepEqual(legendOf('circular-2'), {
     entries: [['tRNA', 'Transfer RNA'], ['CDS', 'CDS'], ...drawnRows], deleted: ['rRNA']
   }, 'the drawing Load does not open: its rename and hidden row');
+});
+
+// OV-4832, OV-4764 (D-106): a CLI Session's Legend name of a color rule's row, keyed by the row's id or by the name the
+// rule writes, has one carrier in the Web after Load: the rule's caption, as a rename made in the Web writes it. The
+// editor lists the row under its own name, the next Generate sends no name for it (the request drops rule-row names),
+// and the popup's list of color-rule groups names the group by the name the row shows; a type's name stays a name.
+test('a CLI Session\'s Legend names of color-rule rows load as the rules\' captions', async () => {
+  const directory = await makeTempDir('gbdraw-rule-row-names-');
+  const options = { cwd: process.cwd(), env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 600_000 };
+  const ruleA = 'rule:["CDS","product","^NADH dehydrogenase subunit 1$"]';
+  const ruleB = 'rule:["CDS","product","^NADH dehydrogenase subunit 2$"]';
+  const table = path.join(directory, 'rules.tsv');
+  writeFileSync(table, ['CDS\tproduct\t^NADH dehydrogenase subunit 1$\t#ff0000\tX', 'CDS\tproduct\t^NADH dehydrogenase subunit 2$\t#00aa00\tW', ''].join('\n'));
+  const rows = path.join(directory, 'rows.tsv');
+  writeFileSync(rows, ['key\tname\thidden\tposition', `${ruleA}\tY\t\t`, 'W\tZ\t\t', 'CDS\tGenes\t\t', ''].join('\n'));
+  const saved = path.join(directory, 'cli.gbdraw');
+  execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/HmmtDNA.gbk', '-o', path.join(directory, 'cli'),
+    '-f', 'svg', '-t', table, '--legend_rows', rows, '--session_output', saved], options);
+  const cliRows = [...readFileSync(path.join(directory, 'cli.svg'), 'utf8').matchAll(/data-legend-key="([^"]*)"[^>]*>.*?<text[^>]*>([^<]*)</gs)]
+    .map(([, key, name]) => [key.replaceAll('&quot;', '"'), name]).filter(([key]) => key.startsWith('rule:'));
+  assert.deepEqual(Object.fromEntries(cliRows), { [ruleA]: 'Y', [ruleB]: 'Z' }, 'the CLI draws the rule rows\' names');
+  await load(await readSavedSession(new Blob([readFileSync(saved)])));
+  const drawing = state.activeDrawing();
+  assert.deepEqual(drawing.manualSpecificRules.map(({ val, cap }) => [val, cap]),
+    [['^NADH dehydrogenase subunit 1$', 'Y'], ['^NADH dehydrogenase subunit 2$', 'Z']], 'each name is its rule\'s caption');
+  assert.deepEqual(drawing.legendEntries.value.filter(({ originalCaption }) => originalCaption.startsWith('rule:'))
+    .map(({ originalCaption, caption }) => [originalCaption, caption]), [[ruleA, ruleA], [ruleB, ruleB]],
+  'the editor lists each rule row under its own key');
+  assert.deepEqual(drawing.dormantLegendEntries.value.map(({ originalCaption, caption }) => [originalCaption, caption]), [['CDS', 'Genes']],
+    'the type\'s name stays a name, on its "other proteins" row (D-76)');
+  assert.deepEqual(requestLegendEditLeaves(state, drawing)['objects.legends.row_names'], [['CDS', 'Genes']],
+    'the next Generate sends the type row\'s name only');
+  assert.deepEqual(featureTypeLegendGroups(state, drawing, ['CDS']).map(({ name, rowKey }) => [name, rowKey]),
+    [['Y', ruleA], ['Z', ruleB]], 'the popup\'s list names each group by the name its row shows');
+});
+
+// OV-4560 on a drawing Load does not open: its saved Result set is keyed as the opened drawing's is, over Python's rows
+// of each of its Results read from their SVG. A rule saved as "GC content [#a1a1a1]" in the GC content row's fill is
+// drawn in the block stroke, the GC content row without a line, so the rename saved under the rule row's key stays
+// on it; rows without their line made the GC content row look like the rule's own row, and the rename moved to it.
+test('a Session 51 Load keeps a saved rule row named like a track row on the rule\'s row in a drawing it does not open', async () => {
+  const session = v49Session('drawings-circular-linear');
+  const circular = session.drawings.find((entry) => entry.id === 'circular');
+  assert.notEqual(session.ui.activeDrawingId, 'circular', 'Load does not open the drawing');
+  const ruleRow = 'GC content [#a1a1a1]';
+  circular.config.rules = [{ feat: 'CDS', qual: 'product', val: '^NADH dehydrogenase subunit 1$', color: '#a1a1a1', cap: ruleRow }];
+  const [result] = circular.results;
+  // Python's rule row: the CDS row's swatch and text, in the rule's caption and color, before the GC content row.
+  const cdsRow = /<g data-legend-key="CDS">.*?<\/g>/s.exec(result.content)[0];
+  const ruleRowSvg = cdsRow.replace('data-legend-key="CDS"', `data-legend-key="${ruleRow}"`).replace('fill="#54bcf8"', 'fill="#a1a1a1"')
+    .replace('>CDS</text>', `>${ruleRow}</text>`);
+  assert.match(ruleRowSvg, /fill="#a1a1a1" stroke="gray"/, 'the rule row has the block stroke');
+  result.content = result.content.replace('<g data-legend-key="GC content">', `${ruleRowSvg}<g data-legend-key="GC content">`);
+  assert.match(result.content, /data-legend-key="GC content"><path [^>]*stroke="none"/, 'the GC content row has no line');
+  const order = ['tRNA', 'rRNA', 'CDS', ruleRow, 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  circular.editorState = { ...circular.editorState, legend: {
+    originalOrder: order,
+    originalColors: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8', [ruleRow]: '#a1a1a1', 'GC content': '#a1a1a1', 'GC skew (+)': '#6dded3', 'GC skew (-)': '#ad72e3' },
+    entries: order.map((caption) => ({ caption: caption === ruleRow ? 'Respiratory chain I' : caption, originalCaption: caption, featureIds: [] })),
+    orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+  } };
+  const loaded = await load(session);
+  assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`).filter((row) => row.includes('legend')), []);
+  assert.deepEqual(state.drawingOf('circular').legendEntries.value
+    .filter(({ originalCaption }) => originalCaption.startsWith('GC content'))
+    .map(({ originalCaption, caption }) => [originalCaption, caption]),
+  [[ruleRow, 'Respiratory chain I'], ['GC content', 'GC content']]);
+});
+
+// Load reads Python's rows of a saved Result from its SVG only to key a rule caption it reads otherwise than saved (F2,
+// a caption with its own color ID; the OV-4560 cases need them): a Load of rules read as saved parses no Result more
+// than a Load without rules.
+test('a Session 51 Load whose saved rule captions read as saved parses no Result for Python\'s rows', async () => {
+  const FakeParser = globalThis.DOMParser;
+  /** @param {boolean} withRule */
+  const parsesOf = async (withRule) => {
+    const session = v49Session('drawings-circular-linear');
+    // The Circular drawing's own draft holds the rule (the Linear drawing's draft is its request).
+    if (withRule) session.drawings[0].config.rules = [{ feat: 'CDS', qual: 'product', val: '.', color: '#123456', cap: 'Proteins' }];
+    let parses = 0;
+    globalThis.DOMParser = class extends FakeParser {
+      /** @param {string} content @param {string} type */
+      parseFromString(content, type) {
+        if (session.drawings.some((entry) => entry.results.some((result) => result.content === content))) parses += 1;
+        return super.parseFromString(content, type);
+      }
+    };
+    try {
+      await load(session);
+    } finally {
+      globalThis.DOMParser = FakeParser;
+    }
+    return parses;
+  };
+  assert.equal(await parsesOf(true), await parsesOf(false));
+});
+
+// The Circular drawing's saved Legend edit renames its CDS row to Genes, so Load applies an edit plan to its Result.
+/** @param {Record<string, any>} circular The drawing's entry of a Session 51. */
+const withSavedCdsRename = (circular) => {
+  const order = ['tRNA', 'rRNA', 'CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  circular.editorState = { ...circular.editorState, legend: {
+    originalOrder: order,
+    originalColors: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8', 'GC content': '#a1a1a1', 'GC skew (+)': '#6dded3', 'GC skew (-)': '#ad72e3' },
+    entries: order.map((caption) => ({ caption: caption === 'CDS' ? 'Genes' : caption, originalCaption: caption, featureIds: [] })),
+    orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+  } };
+};
+
+// OV-4563 (A20, E-OD16) on a drawing Load does not open: a Result whose SVG is not well-formed XML (Chromium refuses it)
+// and whose saved Legend edit Load applies to it drops that drawing's Result set with its row; the Load and the drawing
+// load.
+test('a Session 51 Load drops and lists the Result set of a drawing it does not open whose Result SVG is malformed', async () => {
+  const session = v49Session('drawings-circular-linear');
+  const index = session.drawings.findIndex((entry) => entry.id === 'circular');
+  const circular = session.drawings[index];
+  assert.notEqual(session.ui.activeDrawingId, 'circular', 'Load does not open the drawing');
+  withSavedCdsRename(circular);
+  const loadedAsSaved = await load(structuredClone(session));
+  assert.deepEqual(rowsAt(loadedAsSaved, 'results'), []);
+  assert.equal(state.drawingOf('circular').legendEntries.value.find(({ originalCaption }) => originalCaption === 'CDS')?.caption, 'Genes',
+    'the saved Legend edit applies to the Result');
+  circular.results[0].content = '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>';
+  const loaded = await load(session);
+  // The drawing's set is dropped where the file holds it; the drawing stays (`readDrawingResultSetParts`).
+  assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}]`]);
+  assert.deepEqual(state.drawingTabs.value.map((tab) => tab.id), session.drawings.map((entry) => entry.id));
+  assert.equal(state.activeDrawing().id, session.ui.activeDrawingId);
+});
+
+// OV-4563 on the drawing a Session 51 Load opens: its set is admitted as the committed one, and a Result admission
+// refuses drops the set where the file holds it (`drawings[i].`, `setSources`), not at the top level, which a
+// Session 51 does not have; the Load and the drawing load.
+test('a Session 51 Load drops and lists the Result set of the drawing it opens whose Result SVG is malformed', async () => {
+  const session = v49Session('drawings-circular-linear');
+  const index = session.drawings.findIndex((entry) => entry.id === 'circular');
+  const circular = session.drawings[index];
+  session.ui.activeDrawingId = 'circular';
+  withSavedCdsRename(circular);
+  await load(structuredClone(session));
+  assert.equal(state.drawingOf('circular').legendEntries.value.find(({ originalCaption }) => originalCaption === 'CDS')?.caption, 'Genes',
+    'the saved Legend edit applies to the Result');
+  circular.results[0].content = '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>';
+  const loaded = await load(session);
+  assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}].results`]);
+  assert.deepEqual(state.drawingTabs.value.map((tab) => tab.id), session.drawings.map((entry) => entry.id));
+  assert.equal(state.activeDrawing().id, 'circular');
 });

@@ -13,6 +13,8 @@ import { getLegendEntrySwatch as legendSwatch, pythonLegendKey } from '../../gbd
 import {
   NO_SAVED_TYPE_COLORS, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
 } from '../../gbdraw/web/js/services/session-drawings-upgrade.js';
+import { pythonRowsOfResults, resultSvgReader } from '../../gbdraw/web/js/services/legend-draft-rows.js';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // A Legend row's key is read in one place, `pythonLegendKey`: the key record a
 // rename keeps, else the row's `data-legend-key`. The Result executor
@@ -29,9 +31,11 @@ globalThis.window = { Vue: {
   computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {}
 } };
 const { savedResultEdits } = await import('../../gbdraw/web/js/services/config.js');
+// The browser's SVG DOM, which reads a Result's SVG text.
+installSvgDom();
 // A saved Result that draws no feature, in no type color: its rule rows are keyed as written.
-// One Result that draws no feature (`SavedDrawnResults`).
-const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {} });
+// One Result that draws no feature and holds no row of Python's (`SavedDrawnResults`).
+const NONE_DRAWN = Object.freeze({ renderedFeaturesByResult: [[]], palette: {}, pythonRowsByResult: [new Map()] });
 
 class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
@@ -321,4 +325,30 @@ test('the executor reads an editor row\'s key through the one owner accessor', (
   reconcileMountedResult(removed, legendOperations({ legendAdds: [add('New')] }), { domains: LEGEND_STRUCTURE });
   assert.deepEqual(rowsOf(removed).map(pythonLegendKey), ['CDS', 'tRNA', 'rRNA', 'New']);
   assert.deepEqual(editorRecords(removed), [null]);
+});
+
+// Load reads its Results' SVG through one reader (`resultSvgReader`): each text is parsed when a reader of the Load
+// first needs it, once for every reader (the shown Result for the request's Legend edits, Python's rows of each Result
+// for the rule rows), and the rows read equal those Generate reads (`pythonRowsOfResults`).
+test('a Load\'s reader of its Results parses each SVG text once, on its first read, for every reader', () => {
+  const row = (key, y) => `<g data-legend-key="${key}"><path d="M 0,-10 L 20,-10 L 20,10 L 0,10 z" fill="#aaaaaa" stroke="gray" stroke-width="2.0" transform="translate(0.0,${y})" /><text>${key}</text></g>`;
+  const content = `<svg xmlns="http://www.w3.org/2000/svg"><g id="legend">${row('CDS', 0)}${row('tRNA', 20)}</g></svg>`;
+  const Parser = globalThis.DOMParser;
+  const parsed = [];
+  const reader = resultSvgReader(class extends Parser {
+    parseFromString(text, type) {
+      parsed.push(text);
+      return super.parseFromString(text, type);
+    }
+  });
+  const rows = reader.rowsOf([{ content }, { content }, { content: null }]);
+  assert.equal(parsed.length, 0, 'no row is read yet');
+  assert.equal(reader.svgOf(content).localName, 'svg');
+  assert.deepEqual([...rows[0].keys()], ['CDS', 'tRNA']);
+  assert.deepEqual([...rows[1].entries()], [...rows[0].entries()]);
+  assert.deepEqual(rows[2].size, 0);
+  assert.equal(parsed.length, 1, 'one parse for every reader');
+  const Generate = class extends Parser {};
+  assert.deepEqual(rows.map((held) => [...held.entries()]), pythonRowsOfResults([{ content }, { content }, { content: null }], Generate)
+    .map((held) => [...held.entries()]));
 });

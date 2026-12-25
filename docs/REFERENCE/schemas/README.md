@@ -37,17 +37,20 @@ classDiagram
   direction LR
   class SessionChecked51 {
     +createdAt? any
-    +drawings list of SessionCheckedDrawing
+    +drawings list of SessionCheckedCircularDrawing or SessionCheckedLinearDrawing
     +format 'gbdraw-session'
     +legacyArtifacts? any
     +resources map of any
     +title? any
-    +ui? any
+    +ui? SessionCheckedProjectUi
     +version 51
-    +webFiles? any
+    +webFiles? SessionCheckedProjectWebFiles
   }
-  SessionChecked51 --> SessionCheckedDrawing : drawings
-  class SessionCheckedDrawing {
+  SessionChecked51 --> SessionCheckedCircularDrawing : drawings
+  SessionChecked51 --> SessionCheckedLinearDrawing : drawings
+  SessionChecked51 --> SessionCheckedProjectUi : ui
+  SessionChecked51 --> SessionCheckedProjectWebFiles : webFiles
+  class SessionCheckedCircularDrawing {
     +cliInvocation? any
     +cliOptions? any
     +config? any
@@ -56,15 +59,74 @@ classDiagram
     +id string
     +losatCache? any
     +losatDerivedCache? any
-    +mode 'circular' or 'linear'
+    +mode 'circular'
     +name string
     +orthogroupState? any
     +proteinIdentityManifest? any
     +renderRequest? any
     +results? any
     +runMetadata? any
-    +ui? any
-    +webFiles? any
+    +ui? SessionCheckedDrawingUi
+    +webFiles? SessionCheckedCircularDrawingWebFiles
+  }
+  SessionCheckedCircularDrawing --> SessionCheckedDrawingUi : ui
+  SessionCheckedCircularDrawing --> SessionCheckedCircularDrawingWebFiles : webFiles
+  class SessionCheckedLinearDrawing {
+    +cliInvocation? any
+    +cliOptions? any
+    +config? any
+    +editorState? any
+    +features? any
+    +id string
+    +losatCache? any
+    +losatDerivedCache? any
+    +mode 'linear'
+    +name string
+    +orthogroupState? any
+    +proteinIdentityManifest? any
+    +renderRequest? any
+    +results? any
+    +runMetadata? any
+    +ui? SessionCheckedDrawingUi
+    +webFiles? SessionCheckedLinearDrawingWebFiles
+  }
+  SessionCheckedLinearDrawing --> SessionCheckedDrawingUi : ui
+  SessionCheckedLinearDrawing --> SessionCheckedLinearDrawingWebFiles : webFiles
+  class SessionCheckedProjectUi {
+    +activeDrawingId? any
+    +autoLabelReflow? any
+    +downloadDpi? any
+    +featurePanelTab? any
+    +losatExecution? any
+    +paletteInstantPreviewEnabled? any
+    +richFeaturePopup? any
+  }
+  class SessionCheckedProjectWebFiles {
+    +resourceOriginalNames? any
+  }
+  class SessionCheckedDrawingUi {
+    +activeDrawingId? absent
+    +autoLabelReflow? absent
+    +cInputType? absent
+    +downloadDpi? absent
+    +featurePanelTab? absent
+    +lInputType? absent
+    +losatExecution? absent
+    +mode? absent
+    +paletteInstantPreviewEnabled? absent
+    +richFeaturePopup? absent
+  }
+  class SessionCheckedCircularDrawingWebFiles {
+    +bindings? any
+    +circularInputOriginalName? any
+    +circularOutputPrefixExplicit? any
+    +conservationBlastSource? any
+    +conservationLosatFastaSources? any
+    +conservationSequenceSources? any
+  }
+  class SessionCheckedLinearDrawingWebFiles {
+    +bindings? any
+    +linearRecordMetadata? any
   }
 ```
 
@@ -290,7 +352,7 @@ classDiagram
     +selectedFeatureRecordIdx? any
   }
   class SessionModeSliceConfigAdv {
-    109 fields
+    114 fields
   }
   class SessionModeSliceConfigForm {
     33 fields

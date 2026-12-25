@@ -346,6 +346,7 @@ under "Cited ids without a record".
 
 - [PD-OI-044](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-044-applicable-circular-controls-and-truthful-record-discovery): Applicable Circular controls and truthful record discovery. ACCEPTED, concern `diagram-generation.circular-transform-discoverability`, scenario revision 6, supersedes scenario revision 5.
   - `tests/test_chloroplast_placement.py`
+  - `tests/test_count_boundaries_series.py`
   - `tests/test_joint_display_placement_surfaces.py`
   - `tests/test_session_io.py`
   - `tests/test_window_source_session.py`
@@ -958,6 +959,7 @@ under "Cited ids without a record".
 - [PD-OI-125](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-125-diagram-engine-out-of-memory): Diagram engine out of memory. ACCEPTED, concern `diagram-generation.engine-out-of-memory`, scenario revision 1.
   - `tests/test_web_error_adapter.py`
   - `tests/web/diagram-cancel-interrupt.test.mjs`
+  - `tests/web/diagram-generation-worker.test.mjs`
   - `tests/web/diagram-out-of-memory.test.mjs`
   - `tests/web/error-boundary.playwright.spec.js`
   - `tests/web/error-normalization.test.mjs`
@@ -1001,8 +1003,17 @@ under "Cited ids without a record".
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
+  - `tests/test_circular_reference_order.py`
+  - `tests/test_cli_session_render.py`
+  - `tests/test_session_io.py`
+  - `tests/web/session-request.test.mjs`
 
 - [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+  - `tests/test_gc_flat_legend_rows.py`
+  - `tests/test_gc_series_style.py`
+
+- [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
+  - `tests/web/setting-application.test.mjs`
 
 ### Cited ids without a record
 

@@ -61,9 +61,10 @@ import { circularRecordEntries } from '../../../gbdraw/web/js/services/record-op
 import { defaultSettingsContainers, installStoredSettings, readLinearComparisonPlan, resolvedTrackStacks } from '../../../gbdraw/web/js/services/config-field-readers.js';
 import { createDefaultLayoutPreferences, normalizeLayoutPreferences } from '../../../gbdraw/web/js/services/layout-preferences.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../../../gbdraw/web/js/contracts/request-shape.generated.js';
-import { LEGEND_POSITIONS, SCALAR_AXIS_LABELS } from '../../../gbdraw/web/js/contracts/schema.generated.js';
+import { LEGEND_POSITIONS, SCALAR_AXIS_LABELS, SERIES_BASELINE_WORDS, SERIES_STYLES } from '../../../gbdraw/web/js/contracts/schema.generated.js';
 import { CIRCULAR_MULTI_RECORD_SIZE_MODES, LINEAR_LABEL_PLACEMENTS, LINEAR_TRACK_LAYOUTS, PROTEIN_BLASTP_MODES } from '../../../gbdraw/web/js/services/current-option-values.js';
 import { FIGURE_LENGTH_UNITS } from '../../../gbdraw/web/js/services/figure-size-form.js';
+import { PROTEIN_BLASTP_MATCH_EXTENTS } from '../../../gbdraw/web/js/services/losat-normalization.js';
 import { FEATURE_RENDERING_VALUES } from '../../../gbdraw/web/js/utils/feature-rendering.js';
 import { LINEAR_LABEL_VISIBILITY_MODES } from '../../../gbdraw/web/js/services/linear-label-visibility.js';
 import { GC_CONTENT_MODES } from '../../../gbdraw/web/js/mode-profiles.js';
@@ -177,10 +178,13 @@ const APP_LEAF_CHOICES = {
     'feature_shapes.*': FEATURE_RENDERING_VALUES, label_placement: LINEAR_LABEL_PLACEMENTS,
     linear_accession_visibility: LINEAR_LABEL_VISIBILITY_MODES, linear_length_visibility: LINEAR_LABEL_VISIBILITY_MODES,
     depth_axis_labels: SCALAR_AXIS_LABELS.values, gc_content_axis_labels: SCALAR_AXIS_LABELS.values, gc_content_mode: GC_CONTENT_MODES,
-    multi_record_size_mode: CIRCULAR_MULTI_RECORD_SIZE_MODES, circular_record_layout: CIRCULAR_RECORD_LAYOUTS
+    multi_record_size_mode: CIRCULAR_MULTI_RECORD_SIZE_MODES, circular_record_layout: CIRCULAR_RECORD_LAYOUTS,
+    gc_content_style: SERIES_STYLES.values, gc_skew_style: SERIES_STYLES.values,
+    gc_content_baseline: [...SERIES_BASELINE_WORDS, 45], gc_skew_baseline: [...SERIES_BASELINE_WORDS, 0]
   },
   losat: {
     'blastp.mode': PROTEIN_BLASTP_MODES,
+    'blastp.matchExtent': PROTEIN_BLASTP_MATCH_EXTENTS,
     'blastp.orthogroupMembershipMode': literalValues(COMPARISON_SETTINGS.orthogroupMembershipMode),
     'blastp.collinearColorMode': literalValues(COMPARISON_SETTINGS.collinearityColorMode),
     'blastp.collinearUnitMode': literalValues(COMPARISON_SETTINGS.collinearityUnitMode),
@@ -213,7 +217,7 @@ const OTHER_LEAF_CHOICES = {
     circular_grouping_intent: ['circular'],
     'linear_definition_line_styles.*.font_weight': ['bold'], 'linear_definition_line_styles.*.fill': COLOR,
     block_stroke_color: COLOR, line_stroke_color: COLOR, axis_stroke_color: COLOR, scale_stroke_color: COLOR,
-    ruler_label_color: COLOR, depth_color: COLOR,
+    ruler_label_color: COLOR, depth_color: COLOR, gc_content_negative_color: COLOR,
     depth_tracks: [[{ label: 'Sample depth', color: '#123456', height: 9, large_tick_interval: 9, small_tick_interval: 3, tick_font_size: 9 }]],
     feature_density_tracks: [[{ id: 'density-1', query: { featureType: 'CDS', qualifier: null, value: null, minLength: null, maxLength: null },
       metric: 'count', style: 'heatmap', window: 1000, step: 500, color: null, caption: 'Sample density', empty: 'draw' }]],

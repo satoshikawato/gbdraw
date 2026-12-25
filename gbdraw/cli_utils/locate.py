@@ -54,6 +54,7 @@ from gbdraw.io.cli_tables import (
     records_table_text,
 )
 from gbdraw.io.regions import RecordWindow, RegionSpecError, parse_region_spec, region_text
+from gbdraw.layout.record_units import REVERSE_MARK
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.render.output_paths import commit_staged_outputs, preflight_output_paths, staged_output_files
 
@@ -234,7 +235,7 @@ def locate_tables(drawing: LocateDrawing, files: Mapping[str, LocateInputFile], 
 
 def _span(window: PlannedWindow) -> str:
     text = f"{window.window.start:,}-{window.window.end:,}"
-    return text + (" (−)" if window.window.reverse_complement else "")
+    return text + (REVERSE_MARK if window.window.reverse_complement else "")
 
 
 def _warning_text(file_key: str, warning: LocateWarning, file_plan: FilePlan) -> str:

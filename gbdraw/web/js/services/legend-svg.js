@@ -4,6 +4,7 @@ import { drawnBlockStrokeElement } from './feature-dom.js';
 import { drawnLegendNames, legendSwatch, sameLegendLine } from './legend-row-names.js';
 /** @import { DrawnLegendName, LegendRowName, LegendSwatchIdentity } from './legend-row-names.js' */
 /** @import { UserLegendColor } from './drawing/paint.js' */
+/** @import { SvgResultRoot } from './svg-result-ingestion.js' */
 import { LEGEND_ORDER_RECORD, pythonDrawnAttribute, resultBaseAttribute } from './result-paint-bases.js';
 import { LEGEND_MERGED_ROW } from './result-records.generated.js';
 import { legendEntryKey } from './drawing/paint.js';
@@ -11,6 +12,29 @@ import { legendCaptionRuns } from './legend-layout.js';
 import { normalizeStrokeWidth } from './style-overrides.js';
 
 export { parseTransform };
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/**
+ * The `<svg>` root of a Result's SVG text, or null for a text that has none: a root of another name or letter case,
+ * an `svg` root outside the SVG namespace (in Chromium a plain element, without getElementById; OV-4562), or a
+ * document with a `parsererror`. The rule of what a Result root is wherever a Result's text is parsed to be admitted,
+ * read for Python's Legend rows or edited: admission (`parseSanitizedSvg` in svg-result-ingestion.js), the Legend
+ * reader (`pythonLegendRowKeys` and `resultSvgReader` in legend-draft-rows.js), and the edit of a Result that is not
+ * displayed (`commitResultEdit` in app/preview-runtime.js). The other parses of a live Result's text (Label TSV
+ * targets and the label reflow check in label-actions.js, the decoration snapshot in decoration-continuity.js) only
+ * read an admitted Result.
+ * @param {string} content
+ * @param {typeof DOMParser} parser
+ * @returns {SvgResultRoot | null}
+ */
+export const resultSvgRoot = (content, parser) => {
+  const document = new parser().parseFromString(content, 'image/svg+xml');
+  const root = document.documentElement;
+  // The root's name and namespace first: a refused text needs no walk for `parsererror`.
+  return root.localName === 'svg' && root.namespaceURI === SVG_NAMESPACE && !document.querySelector('parsererror')
+    ? /** @type {SvgResultRoot} */ (/** @type {Element} */ (root)) : null;
+};
 
 // The rules of a Legend row's color that the Legend owner, its readers and
 // Load share (OV-282, D-26, V-OD22). They read and build values only, so they
@@ -150,12 +174,33 @@ export const legendRowShown = (row) => Boolean(row) && row?.getAttribute('displa
 /** @param {SVGSVGElement | null | undefined} svg @returns {Element[]} */
 const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
 
+/**
+ * The rows a Result's Legend draws: for the key of each row it shows or merged, the key of the row that draws it.
+ * @typedef {ReadonlyMap<PythonLegendKey, PythonLegendKey>} DrawnLegendRows
+ */
+
+// THE reader of where each row is drawn, from the naming pass's merge record
+// (D-28; Python's last step of `apply_legend_row_edits` writes the same): for
+// each row the Legend shows, its own key; for each row the pass merged, the
+// key of the row it merged it into (after the Legend edits). A row a Legend
+// delete hid draws in no row.
+/** @param {SVGSVGElement | null | undefined} svg @returns {DrawnLegendRows} */
+export const drawnLegendRows = (svg) => {
+  /** @type {Map<PythonLegendKey, PythonLegendKey>} */
+  const drawn = new Map();
+  for (const row of featureLegendRows(svg)) {
+    const into = row.getAttribute(LEGEND_MERGED_ROW);
+    if (into) drawn.set(pythonLegendKey(row), /** @type {PythonLegendKey} */ (into));
+    else if (legendRowShown(row) && !drawn.has(pythonLegendKey(row))) drawn.set(pythonLegendKey(row), pythonLegendKey(row));
+  }
+  return drawn;
+};
+
 // The key of the Legend row that draws the row of `key`: the row the naming
 // pass merged it into (D-28), else its own. A feature of a merged row names
 // its own row's key (its popup), which stands for the drawn row.
 /** @param {SVGSVGElement | null | undefined} svg @param {PythonLegendKey} key @returns {PythonLegendKey} */
-export const drawnLegendRowKey = (svg, key) => /** @type {PythonLegendKey} */ (featureLegendRows(svg)
-  .map((row) => (pythonLegendKey(row) === key ? row.getAttribute(LEGEND_MERGED_ROW) : null)).find(Boolean) || key);
+export const drawnLegendRowKey = (svg, key) => drawnLegendRows(svg).get(key) ?? key;
 
 // D-35: the keys of the rows a Legend row of a Result stands for: its own key,
 // then the keys of the rows the naming pass merged into it. A Legend color,
@@ -465,13 +510,19 @@ export const setsFeatureStroke = (override) => {
 // the old one is dropped. Returns new collections: none is written in place
 // (History and the artifact slot hold them). A Session 46-50's rule rows move
 // at Load by `legendEditsByRuleRowId` (session-drawings-upgrade.js).
+// The copy form (`copy`) keeps each record under its old key too and gives
+// the new key the old key's keyed records (a Legend color, a stroke), in place
+// of its own, or none where the old key has none; the lists (the rows, the
+// inventory, the captions) stay as they are: a row a join writes takes the
+// joined row's Legend-only records (D-105, D-110).
 /**
  * @template {LegendKeyedRecords} Records
  * @param {Records} records
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
+ * @param {{ copy?: boolean }} [options]
  * @returns {Records}
  */
-export const rekeyLegendRecords = (records, rekeyed) => {
+export const rekeyLegendRecords = (records, rekeyed, { copy = false } = {}) => {
   if (rekeyed.size === 0) return records;
   const lookup = /** @type {ReadonlyMap<string, string>} */ (rekeyed);
   /** @param {unknown} key */
@@ -481,6 +532,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
    * @param {readonly Entry[]} list @returns {Entry[]}
    */
   const entries = (list) => {
+    if (copy) return [...list];
     /** @type {Set<string>} */
     const held = new Set(list.map((entry) => legendEntryKey(entry)).filter((key) => !lookup.has(key)));
     return list.flatMap((entry) => {
@@ -496,6 +548,11 @@ export const rekeyLegendRecords = (records, rekeyed) => {
    * @returns {Record<string, unknown>}
    */
   const keyed = (record) => {
+    if (copy) {
+      const copied = { ...record };
+      lookup.forEach((to, from) => { if (Object.hasOwn(record, from)) copied[to] = record[from]; else delete copied[to]; });
+      return copied;
+    }
     const kept = Object.entries(record).filter(([key]) => !lookup.has(key));
     const result = Object.fromEntries(kept);
     Object.entries(record).forEach(([key, value]) => {
@@ -506,7 +563,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
     return result;
   };
   /** @param {readonly string[]} list @returns {string[]} */
-  const keys = (list) => [...new Set(list.map((key) => lookup.get(key) ?? key))];
+  const keys = (list) => (copy ? [...list] : [...new Set(list.map((key) => lookup.get(key) ?? key))]);
   /** @type {LegendKeyedRecords} */
   const next = { ...records };
   if (records.entries) next.entries = entries(records.entries);

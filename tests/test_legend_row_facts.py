@@ -34,6 +34,7 @@ from gbdraw.api import (
     RenderOutputRequest,
 )
 from gbdraw.api.request_render import render_request
+from gbdraw.io.input_text import canonical_feature_type
 from gbdraw.legend.row_facts import collect_legend_row_facts
 from gbdraw.layout.series_style import SeriesPaint
 from gbdraw.legend.sources import (
@@ -51,6 +52,7 @@ from gbdraw.legend.table import (
     LegendRowEdits,
     LegendTable,
     _generated_legend_rows,
+    _other_feature_legend_key,
     _solid_legend_entry,
     apply_legend_row_edits,
     legend_swatch,
@@ -58,6 +60,7 @@ from gbdraw.legend.table import (
     rule_row_id,
 )
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA, _decode_track_slots
+from gbdraw.svg.result_records import LEGEND_MERGED_ROW
 from gbdraw.tracks.circular import normalize_circular_track_slots, parse_circular_track_slots
 from gbdraw.tracks.linear import default_linear_track_slots, normalize_linear_track_slots, parse_linear_track_slots
 from tests.utils.web_render_result import web_result_svg
@@ -529,12 +532,16 @@ JOINED_ROWS = json.loads(
 def python_joined_rows(case: dict) -> dict[str, list]:
     """What Python's Legend gives for one ``joined_rows`` case: ``feature_rows``, the key of the row each drawn
     feature is in (rows of one name and one swatch are one row, ``LegendTable``), else None; and ``rows``, each
-    row's [key, name, kind of the first source joined into it ("rule", "type"; "track" when none)] in Legend order.
+    row's [key, name, kind of the first source joined into it ("rule", "type"; "track" when none)] in Legend order;
+    and ``groups``, for each caption and fill of the rule rows drawn, [caption, fill, the key of the row that draws
+    them after the case's Legend row ``edits``].
 
     The table is the one Python draws: ``prepare_legend_table``'s, with no edit applied (``apply_legend_row_edits``,
     whose last step joins the shown rows of one name and one swatch; rule rows are never joined before it). A
     source's row is the shown row of its name and swatch (``legend_swatch``); a rule row's key is its rule's id
-    (``rule_row_id``)."""
+    (``rule_row_id``). A group's row is read from the table with the edits applied, as the Result records it: the
+    row of its first rule row (``FeatureLegendRows.rows`` order) that shows, or that is merged (``LEGEND_MERGED_ROW``,
+    the row it merges into); its first rule row's own key when the edits hide them all."""
     palette = case["palette"]
     block_stroke = tuple(case["block_stroke"])
     rules = [tuple(rule) for rule in case["rules"]]
@@ -548,10 +555,16 @@ def python_joined_rows(case: dict) -> dict[str, list]:
         default_colors=default_colors, block_stroke_color=block_stroke[0], block_stroke_width=block_stroke[1],
         selected_features=feature_rows.present, feature_visibility_rules=None, specific_color_rules={},
         default_color_map=palette, record_features=())
-    table = apply_legend_row_edits(prepare_legend_table(
+    prepared = prepare_legend_table(
         gc, skew, source, list(feature_rows.present), used_color_rules=set(feature_rows.used or ()),
         default_used_features=set(feature_rows.default_types), show_gc=case["gc"] is not None, show_skew=False,
-        show_depth=False), LegendRowEdits())
+        show_depth=False)
+    table = apply_legend_row_edits(prepared, LegendRowEdits())
+    raw_edits = case.get("edits", {})
+    edited = apply_legend_row_edits(prepared, LegendRowEdits(
+        names=tuple((key, name) for key, name in raw_edits.get("row_names", [])),
+        hidden=tuple(raw_edits.get("hidden_rows", [])), order=tuple(raw_edits.get("row_order", []))))
+    shown = set(edited)
     names = table.names()
     generated = _generated_legend_rows(
         feature_rows, default_colors, gc=gc, skew=skew, depth=None, show_gc=False, show_skew=False,
@@ -564,10 +577,15 @@ def python_joined_rows(case: dict) -> dict[str, list]:
     def rule_row(caption: str, fill: str) -> str:
         return joined(caption, _solid_legend_entry(fill, *block_stroke))
 
+    def drawn_row(key: str) -> str | None:
+        return key if key in shown else edited._row_attributes(key).get(LEGEND_MERGED_ROW)
+
     kinds: dict[str, str] = {}
+    groups: dict[tuple[str, str], list[str]] = {}
     for row in feature_rows.rows():
         if isinstance(row, LegendRuleRow):
             kinds.setdefault(rule_row(row.caption, row.fill), "rule")
+            groups.setdefault((row.caption, row.fill), []).append(row.key)
         else:
             kinds.setdefault(joined(row, generated[row]), "type")
     return {
@@ -576,13 +594,17 @@ def python_joined_rows(case: dict) -> dict[str, list]:
             for row in (feature_rows.row_of(*feature) for feature in drawn)
         ],
         "rows": [[key, str(names[key].name), kinds.get(key, "track")] for key in table],
+        "groups": [
+            [caption, fill, next((drawn for drawn in map(drawn_row, keys) if drawn), keys[0])]
+            for (caption, fill), keys in groups.items()
+        ],
     }
 
 
 @pytest.mark.parametrize("case", JOINED_ROWS, ids=[case["name"] for case in JOINED_ROWS])
 def test_rows_of_one_name_and_swatch_are_one_row(case):
     """Python's join of Legend rows (PD-OI-095) answers the vector the Web's twin answers (tableLegendRows)."""
-    assert python_joined_rows(case) == {"feature_rows": case["feature_rows"], "rows": case["rows"]}
+    assert python_joined_rows(case) == {"feature_rows": case["feature_rows"], "rows": case["rows"], "groups": case["groups"]}
 
 
 RULE_ROW_IDS = json.loads(
@@ -597,8 +619,13 @@ RULE_ROW_IDS = json.loads(
 )
 def test_a_color_rules_legend_row_id_is_the_id_the_web_gives_it(case):
     """The one owner of a color rule's row id (``rule_row_id``) answers the vector the Web's twin answers
-    (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color."""
-    assert rule_row_id(tuple(case["rule"]), case["type"]) == case["id"]
+    (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color. The
+    type is the feature type as a file writes it, read as gbdraw's readers read it (``canonical_feature_type``), and,
+    where the case gives it, the type's "other" row is keyed as the Web keys it (OV-4833)."""
+    drawn_type = canonical_feature_type(case["type"])
+    assert rule_row_id(tuple(case["rule"]), drawn_type) == case["id"]
+    if "other" in case:
+        assert _other_feature_legend_key(drawn_type) == case["other"]
 
 
 # No feature drawn: the rows of the tracks alone.

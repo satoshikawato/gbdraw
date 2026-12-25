@@ -35,6 +35,7 @@ import {
   DEPTH_SERIES_FLAGS,
   FEATURE_DENSITY_TRACK_WORDS,
   FEATURE_INSTANCE_SEPARATOR,
+  GC_SERIES_FLAGS,
   LINEAR_SLOT_UNREAD_PARAM_KEYS,
   LOSATP_NO_SEARCH_MODE,
   PROTEIN_COMPARISON_FLAGS,
@@ -42,6 +43,7 @@ import {
 } from '../contracts/schema.generated.js';
 import { isResourceBackedCanonicalComparison } from '../services/canonical-comparisons.js';
 import { storedProteinResultMode } from '../services/imported-comparison-intent.js';
+import { storedComparisonSetting } from '../services/losat-normalization.js';
 import { inputSequenceSource, inputTypeOfSourceKind, recordSourceFilesOf } from '../services/input-types.js';
 import { LINEAR_WRAP_LENGTH_PATH, wrapFormValue } from '../services/linear-wrap-form.js';
 import { unitRecordsOf } from '../services/linear-units.js';
@@ -860,7 +862,7 @@ const proteinSearchArgs = (search) => {
   /** @type {Readonly<Record<string, unknown>>} */
   const settings = search.settings;
   PROTEIN_COMPARISON_FLAGS.settings.forEach(({ setting, parameter, flag, cliDefault }) => {
-    const held = settings[setting];
+    const held = storedComparisonSetting(settings, setting);
     const value = parameter === null ? held : /** @type {Record<string, unknown>} */ (
       /** @type {{ parameters: Record<string, unknown> }} */ (held).parameters)[parameter];
     if (value === cliDefault) return;
@@ -902,7 +904,7 @@ const coverComparisons = (coverage, comparisons) => {
         const parameters = settingRows.flatMap((row) => (row.setting === setting && row.parameter !== null ? [row.parameter] : []));
         const field = `${path}.settings.${setting}`;
         if (parameters.length === 0) {
-          if (settings[setting] === undefined) throw recipeUnavailable(msg('semantic field "{field}" is malformed.'), { field });
+          if (storedComparisonSetting(settings, setting) === undefined) throw recipeUnavailable(msg('semantic field "{field}" is malformed.'), { field });
           return;
         }
         coverObject(coverage, settings[setting], field, ['kind', 'parameters']);
@@ -1467,13 +1469,8 @@ const CONFIG_VALUE_OPTIONS = Object.freeze({
   'canvas.figure_width': '--figure_width',
   'canvas.figure_height': '--figure_height',
   'labels.rendering': '--label_rendering',
-  'objects.gc_content.mode': '--gc_content_mode',
-  'objects.gc_content.axis_labels': '--gc_content_axis_labels',
-  'objects.gc_content.min_percent': '--gc_content_min_percent',
-  'objects.gc_content.max_percent': '--gc_content_max_percent',
-  'objects.gc_content.large_tick_interval': '--gc_content_large_tick_interval',
-  'objects.gc_content.small_tick_interval': '--gc_content_small_tick_interval',
-  'objects.gc_content.tick_font_size': '--gc_content_tick_font_size',
+  // The GC content and GC skew value options, as the CLI parser spells them (gbdraw/cli_utils/common.py).
+  ...GC_SERIES_FLAGS,
   'objects.depth.fill_color': '--depth_color',
   'objects.depth.axis_labels': '--depth_axis_labels',
   'objects.depth.min_depth': '--depth_min',

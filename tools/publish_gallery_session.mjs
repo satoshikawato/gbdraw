@@ -19,8 +19,12 @@ import {
   projectCanonicalSessionRequest
 } from '../gbdraw/web/js/services/session-request.js';
 import { normalizePaletteDefinitions } from '../gbdraw/web/js/utils/color-utils.js';
+import { installSvgDom } from './svg-dom.mjs';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
+// The rebuild reads Python's Legend rows from the Session's Results' SVG, as Generate reads them in the browser
+// (`pythonRowsOfResults` in services/legend-draft-rows.js): Node has no DOMParser of its own.
+installSvgDom();
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 // The publication's draft split is Python's `split_draft_into_modes`
@@ -99,6 +103,12 @@ const pythonDraftSplit = async (draft, context) => JSON.parse(
   await runPython('draft split', SPLIT_DRAFT, [], JSON.stringify({ draft, context }))
 );
 
+// The app's palettes, as app/palettes.js loads them: the rebuild keys the rule rows of a Legend edit in their type
+// colors, as Generate does.
+const PALETTE_DEFINITIONS = normalizePaletteDefinitions(JSON.parse(
+  await readFile(resolvePath(REPO_ROOT, 'gbdraw/web/gallery/palettes/palettes.json'), 'utf8')
+).palettes);
+
 const {
   finalizeGallerySessionPublication,
   prepareGallerySessionForPublication,
@@ -112,10 +122,8 @@ const {
   resolveComparisonPlan: resolveLinearComparisonPlan,
   planLinearUnits: pythonLinearUnitPlan,
   splitDraft: pythonDraftSplit,
-  // The palette tables the app loads (`loadPaletteAsset`), which Load reads a Session's type colors in.
-  paletteDefinitions: normalizePaletteDefinitions(
-    JSON.parse(await readFile(new URL('../gbdraw/web/gallery/palettes/palettes.json', import.meta.url), 'utf8')).palettes
-  )
+  // The app's palettes (`loadPaletteAsset`): Load's type colors of a Session's Legend edits, and the rebuild's rule rows.
+  paletteDefinitions: PALETTE_DEFINITIONS
 });
 
 // A Session file as the publication reads it: the one-drawing view of the

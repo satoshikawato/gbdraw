@@ -19,7 +19,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, resultsRuleRows, ruleLegendCaptions, ruleRowFills, writtenLegendCaption } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -229,7 +229,8 @@ const addToResults = (operationsByResult, resultIndexes, domain, operation) => {
 };
 
 // The rule that draws a feature color edit: the first rule of the edit's
-// caption and color (`inRuleGroup`), undefined for an edit no rule draws.
+// caption and color (`inRuleGroup`), undefined for an edit no rule draws or
+// whose caption is blank as the Legend reads it (`writtenLegendCaption`, OV-4616).
 /**
  * @param {unknown} override
  * @param {readonly Partial<SpecificColorRule>[]} manualSpecificRules
@@ -239,14 +240,16 @@ const fillEditRule = (override, manualSpecificRules) => {
   if (!override || typeof override !== 'object') return undefined;
   // A non-null object: a field it lacks reads as undefined.
   const { caption, color } = /** @type {{ caption?: unknown, color?: unknown }} */ (override);
-  if (!text(caption) || !text(color)) return undefined;
+  if (!writtenLegendCaption(caption) || !text(color)) return undefined;
   const group = { cap: text(caption), color: text(color) };
   const rule = (Array.isArray(manualSpecificRules) ? manualSpecificRules : []).find((each) => inRuleGroup(group, each));
   return rule && { ...rule, cap: text(rule.cap), color: text(rule.color) };
 };
 
 // The Legend row caption a feature color edit names its feature into
-// (`LegendRowReach.namedIds`): the edit's caption when no rule draws the edit.
+// (`LegendRowReach.namedIds`): the edit's caption when no rule draws the edit,
+// read as the Result writes it (`writtenLegendCaption`: '' when blank, each
+// character XML forbids a space; OV-4616, OV-4626).
 // Python draws a rule's feature in the row it draws for the rule (N-06), whose
 // key the allocation gives, never the rule's caption (OV-292 A, R15-6).
 /**
@@ -256,7 +259,7 @@ const fillEditRule = (override, manualSpecificRules) => {
  */
 export const namedLegendCaption = (override, rules) => (
   override && typeof override === 'object' && !fillEditRule(override, rules)
-    ? /** @type {LegendCaption} */ (text(/** @type {{ caption?: unknown }} */ (override).caption))
+    ? /** @type {LegendCaption} */ (String(writtenLegendCaption(/** @type {{ caption?: unknown }} */ (override).caption)))
     : ''
 );
 

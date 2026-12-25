@@ -26,6 +26,7 @@ from gbdraw.analysis.protein_colinearity import (
     OrthogroupResult,
 )
 from gbdraw.config.models import GbdrawConfig
+from gbdraw.config.models.objects import parse_series_baseline
 from gbdraw.config.models.canvas import LINEAR_WRAP_LENGTH_PATH, LinearWrapLength, linear_wrap_length_from_config
 from gbdraw.config.modify import modify_config_dict, raw_config_value, with_config_overrides
 from gbdraw.exceptions import ValidationError
@@ -303,6 +304,9 @@ class ResolvedRecordProvenance:
     source_length: int | None = None
     # The length of every record of the source, each uncropped: the genome a source file is (OV-3143).
     source_file_length: int | None = None
+    # The ID of every record of the source, drawn or not, in source order: a depth file given for the figure names
+    # them (kept on the record's origin; ``input_record_ids``).
+    source_record_ids: tuple[str, ...] = ()
     detected_topology: Literal["circular", "linear", "unknown"] = "unknown"
     is_cropped: bool = False
     has_collection_region: bool = False
@@ -352,6 +356,7 @@ class ResolvedRecordProvenance:
             source_record_id_unique=self.source_record_id_unique,
             window_of=self.window_of,
             source_file_length=self.source_file_length,
+            source_record_ids=self.source_record_ids,
         )
 
     @property
@@ -1574,10 +1579,12 @@ def cli_series_baseline(value: object | None, *, field_name: str) -> SeriesBasel
 
     if value is None:
         return None
-    text = str(value).strip().lower()
-    if text == "auto":
-        return "auto"
-    return "mean" if text == "mean" else _cli_number(text, field_name=field_name, words="auto or mean")
+    baseline = parse_series_baseline(str(value))
+    if baseline is None:
+        raise ValidationError(
+            f"{field_name} values must be finite numbers or auto or mean; got {str(value).strip().lower()!r}."
+        )
+    return baseline
 
 
 def depth_track_inputs_from_cli(
@@ -2131,8 +2138,10 @@ def reverse_resolved_records(
     """
 
     records = list(collection.records)
-    for index in sorted(indexes):
-        (records[index],) = reverse_records((records[index],), True, log=logger)
+    turned = sorted(indexes)
+    # One call, so the records turned are logged in one line (OV-4409).
+    for index, record in zip(turned, reverse_records([records[index] for index in turned], True, log=logger), strict=True):
+        records[index] = record
         _apply_provenance_annotations(records[index], collection.provenance[index])
         # A reversed crop keeps the digest of its reverse complement as cut (``reversed_window_source``).
         _keep_record_origin(records[index], collection.provenance[index], cut_content(records[index]))
@@ -2235,8 +2244,6 @@ def resolve_record_inputs(
     """
 
     inputs = tuple(record_inputs)
-    if not inputs:
-        raise ValidationError("A request requires at least one RecordInput.")
     gff_types = _gff_feature_types(gff_candidate_features, gff_keep_all_features)
     cache = {} if parsed_sources is None else parsed_sources
     id_counts: dict[tuple[object, ...], Counter[str]] = {}
@@ -2263,6 +2270,7 @@ def resolve_record_inputs(
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
         raw_records = parsed.records
         file_length = sum(_uncropped_length(record) for record in raw_records)
+        file_record_ids = tuple(str(record.id) for record in raw_records)
         selector = record_input.selector
         presentation, input_windows = _placed_input(record_input, place)
         source_kind, source_paths = _source_details(record_input.source)
@@ -2325,6 +2333,8 @@ def resolve_record_inputs(
                 display=record_input.display,
                 source_length=_uncropped_length(source_record),
                 source_file_length=origin.source_file_length if origin else file_length,
+                # A record a Session holds without its file keeps the IDs of the file's records (OV-4329).
+                source_record_ids=origin.source_record_ids if origin else record_input.source_record_ids or file_record_ids,
                 detected_topology=detected_topology(source_record, source_kind),
                 is_cropped=source_cropped,
                 source_features=parsed.source_features[source_record_index],

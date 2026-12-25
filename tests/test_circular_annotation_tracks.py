@@ -20,17 +20,25 @@ from xml.etree import ElementTree
 from gbdraw.api import (
     AnnotationOptions,
     AnnotationSet,
+    CircularBatchOutputPolicy,
+    CircularBatchRequest,
     CircularDiagramOptions,
     CircularRequestTrackOptions,
     CoordinateSpan,
+    GenBankInputSource,
+    RecordCardinality,
+    RecordInput,
     RegionAnnotation,
     RegionAnnotationStyle,
     parse_record_selector,
+    render_request,
 )
+from gbdraw.api.options import DepthTrackInput
 import gbdraw.api.render as api_render
 from gbdraw.exceptions import LabelLeadersCrossWarning, ValidationError
 from gbdraw.io.comparisons import COMPARISON_COLUMNS
 from tests.utils.svg_compare import assert_nested_approx
+from tests.utils.count_boundaries import record as count_boundary_record, write_genbank
 from gbdraw.api.diagram import build_circular_diagram, build_circular_multi_diagram
 from gbdraw.core.text import dominant_baseline_shift_em, get_font_vertical_metrics, text_ink, text_runs_glyph_outlines
 from gbdraw.tracks import (
@@ -246,8 +254,9 @@ def _span_slot(spec: str = "anchor_slot=features,to_slot=gc,layer=underlay,z=-1"
     return f"regions:annotations@side=overlay,set_id=regions,padding_px=0,{spec}"
 
 
-def _circular_bands(drawing, record_index: int = 0) -> dict[str, tuple[float, float]]:
-    """Each slot's resolved band, and the radii of the drawn ``span`` sector."""
+def _circular_bands(drawing, record_index: int = 0, span_id: str | None = None) -> dict[str, tuple[float, float]]:
+    """Each slot's resolved band, and the radii of the drawn ``span`` sector (``span_id``, by default the span of
+    record ``record_index``)."""
 
     record = drawing._gbdraw_track_slot_geometry["records"][record_index]
     bands = {
@@ -261,7 +270,7 @@ def _circular_bands(drawing, record_index: int = 0) -> dict[str, tuple[float, fl
     sector = next(
         path
         for element in root.iter()
-        if element.attrib.get("data-gbdraw-annotation-id") == f"span{record_index + 1}"
+        if element.attrib.get("data-gbdraw-annotation-id") == (span_id or f"span{record_index + 1}")
         for path in element
     )
     radii = sorted(float(value) for value in re.findall(r"A ([0-9.]+),", sector.attrib["d"]))
@@ -564,7 +573,10 @@ def test_circular_annotation_to_slot_covers_every_feature_lane(
     assert covered[1] - covered[0] < lanes[1] - lanes[0] - 1
 
 
-def test_circular_annotation_to_slot_spans_a_depth_slot_without_data_for_a_record() -> None:
+def _rec1_depth_only_canvas(spec: str):
+    """A Multi-Record Canvas of rec1 and rec2 whose Depth track has data for rec1 only, with the track slots
+    features, depth and the annotation slot ``spec``."""
+
     records = [
         SeqRecord(Seq("ACGT" * 600), id=f"rec{index}", name=f"rec{index}") for index in (1, 2)
     ]
@@ -575,7 +587,7 @@ def test_circular_annotation_to_slot_spans_a_depth_slot_without_data_for_a_recor
             "depth": [20.0] * 2400,
         }
     )
-    drawing = build_circular_multi_diagram(
+    return build_circular_multi_diagram(
         records,
         options=CircularDiagramOptions(
             annotations=_span_annotations(record_count=2),
@@ -583,21 +595,170 @@ def test_circular_annotation_to_slot_spans_a_depth_slot_without_data_for_a_recor
             depth_window=100,
             depth_step=100,
             tracks=CircularRequestTrackOptions(
-                circular_track_slots=(
-                    "features:features",
-                    "depth:depth@track_index=0",
-                    _span_slot("anchor_slot=features,to_slot=depth,layer=underlay,z=-1"),
-                ),
+                circular_track_slots=("features:features", "depth:depth@track_index=0", _span_slot(spec)),
             ),
         ),
     )
 
-    # Circular keeps the Depth slot's band on a record that has no depth data,
-    # so every record gets the same span.
-    for record_index in (0, 1):
-        bands = _circular_bands(drawing, record_index)
-        assert bands["drawn"] == pytest.approx((bands["depth"][0], bands["features"][1]), abs=1e-3)
+
+def test_circular_annotation_to_slot_spans_only_the_anchor_of_a_record_without_depth_data() -> None:
+    drawing = _rec1_depth_only_canvas("anchor_slot=features,to_slot=depth,layer=underlay,z=-1")
+
+    # A record without depth data draws no Depth ring and keeps no room for one, so the span that reaches the
+    # Depth slot on rec1 covers its anchor alone on rec2.
+    rec1, rec2 = (_circular_bands(drawing, record_index) for record_index in (0, 1))
+    assert rec1["drawn"] == pytest.approx((rec1["depth"][0], rec1["features"][1]), abs=1e-3)
+    assert "depth" not in rec2
+    assert rec2["drawn"] == pytest.approx(rec2["features"], abs=1e-3)
     assert drawing.tostring().count('data-gbdraw-slot-renderer="depth"') == 1
+
+
+def test_circular_span_anchored_on_a_depth_slot_keeps_to_its_other_end_on_a_record_without_depth_data() -> None:
+    drawing = _rec1_depth_only_canvas("anchor_slot=depth,to_slot=features,layer=underlay,z=-1")
+
+    # OV-4328: the order of a span's two ends does not matter. Where the Depth slot has no ring, the span anchored on
+    # it keeps to its other end, as the same span anchored on the features slot does.
+    swapped = _rec1_depth_only_canvas("anchor_slot=features,to_slot=depth,layer=underlay,z=-1")
+    assert 'data-gbdraw-annotation-id="span2"' in drawing.tostring()
+    for record_index in (0, 1):
+        assert _circular_bands(drawing, record_index) == _circular_bands(swapped, record_index)
+    rec2 = _circular_bands(drawing, 1)
+    assert rec2["drawn"] == pytest.approx(rec2["features"], abs=1e-3)
+
+
+def test_circular_annotation_anchored_on_a_depth_slot_is_hidden_on_a_record_without_depth_data() -> None:
+    drawing = _rec1_depth_only_canvas("anchor_slot=depth,layer=foreground,z=1")
+
+    # rec1 draws the annotation on its Depth ring; rec2 has no Depth ring to draw it on.
+    rec1 = _circular_bands(drawing, 0)
+    assert rec1["depth"][0] - 1e-3 <= rec1["drawn"][0] < rec1["drawn"][1] <= rec1["depth"][1] + 1e-3
+    svg = drawing.tostring()
+    assert 'data-gbdraw-annotation-id="span2"' not in svg
+    assert svg.count('data-gbdraw-slot-renderer="depth"') == 1
+
+
+def test_circular_batch_figure_of_a_record_without_depth_rows_draws_a_span_named_to_its_depth_slot(
+    tmp_path: Path,
+) -> None:
+    """One Circular figure per record, the Depth rows naming rec1 only, track slots whose annotation spans to the
+    Depth slot: rec2's figure is drawn, its span covering its features slot alone."""
+
+    write_genbank(tmp_path / "two.gb", [count_boundary_record(1), count_boundary_record(2)])
+    (tmp_path / "rec1.tsv").write_text(
+        "".join(f"rec1\t{position}\t20\n" for position in range(1, 3001)), encoding="utf-8"
+    )
+    render_request(
+        CircularBatchRequest(
+            records=(RecordInput(GenBankInputSource(tmp_path / "two.gb"), cardinality=RecordCardinality.ALL),),
+            options=CircularDiagramOptions(
+                annotations=_span_annotations(record_count=2),
+                depth_tracks=(DepthTrackInput(source=str(tmp_path / "rec1.tsv")),),
+                tracks=CircularRequestTrackOptions(
+                    circular_track_slots=(
+                        "features:features",
+                        "depth:depth@track_index=0",
+                        _span_slot("anchor_slot=features,to_slot=depth,layer=underlay,z=-1"),
+                    ),
+                ),
+            ),
+            output_policy=CircularBatchOutputPolicy(output_prefix=tmp_path / "fig"),
+        )
+    )
+
+    figures = [(tmp_path / name).read_text(encoding="utf-8") for name in ("fig_1.svg", "fig_2.svg")]
+    assert ['data-gbdraw-slot-renderer="depth"' in svg for svg in figures] == [True, False]
+    assert [f'data-gbdraw-annotation-id="span{index}"' in svg for index, svg in enumerate(figures, 1)] == [True, True]
+
+
+def _stranded_depth_figures(tmp_path: Path, path: str, depth_slot: str) -> list[dict[str, tuple[float, float]]]:
+    """rec1 and rec2, each with a CDS on either strand, drawn with the strands apart and a '+' region on each that
+    spans from the features slot to the Depth slot; the Depth rows name rec1 only. ``path`` draws them on one
+    Multi-Record Canvas or as a Circular batch, one figure per record. Each record's bands (``_circular_bands``), with
+    ``lanes``: the radii the drawing's feature arrows span, both strand lanes (the same on both records)."""
+
+    records = [count_boundary_record(index) for index in (1, 2)]
+    for item in records:
+        item.features.append(SeqFeature(FeatureLocation(1500, 2400, strand=-1), type="CDS"))
+    annotations = AnnotationOptions(
+        sets=(
+            AnnotationSet(
+                "regions",
+                tuple(
+                    RegionAnnotation(
+                        f"span{index}",
+                        CoordinateSpan(parse_record_selector(f"#{index}"), 100, 300),
+                        mark="highlight",
+                        strand="+",
+                    )
+                    for index in (1, 2)
+                ),
+            ),
+        )
+    )
+    (tmp_path / "rec1.tsv").write_text(
+        "".join(f"rec1\t{position}\t20\n" for position in range(1, 3001)), encoding="utf-8"
+    )
+    options = CircularDiagramOptions(
+        annotations=annotations,
+        config_overrides={"canvas.strandedness": True},
+        depth_tracks=(DepthTrackInput(source=str(tmp_path / "rec1.tsv")),),
+        tracks=CircularRequestTrackOptions(
+            circular_track_slots=(
+                "features:features",
+                depth_slot,
+                _span_slot("anchor_slot=features,to_slot=depth,layer=underlay,z=-1"),
+            ),
+        ),
+    )
+    if path == "canvas":
+        drawing = build_circular_multi_diagram(records, options=options)
+        return [{**_circular_bands(drawing, record_index), "lanes": _feature_lanes(drawing)} for record_index in (0, 1)]
+    write_genbank(tmp_path / "two.gb", records)
+    result = render_request(
+        CircularBatchRequest(
+            records=(RecordInput(GenBankInputSource(tmp_path / "two.gb"), cardinality=RecordCardinality.ALL),),
+            options=options,
+            output_policy=CircularBatchOutputPolicy(output_prefix=tmp_path / "fig"),
+        )
+    )
+    return [
+        {**_circular_bands(drawing, span_id=f"span{index}"), "lanes": _feature_lanes(drawing)}
+        for index, drawing in enumerate(result.drawings, 1)
+    ]
+
+
+def _feature_lanes(drawing) -> tuple[float, float]:
+    radii = [
+        float(value)
+        for element in ElementTree.fromstring(drawing.tostring()).iter()
+        if "data-gbdraw-feature-id" in element.attrib
+        for value in re.findall(r"A ?([0-9.]+),", element.attrib.get("d", ""))
+    ]
+    return min(radii), max(radii)
+
+
+@pytest.mark.parametrize("path", ["canvas", "batch"])
+def test_circular_stranded_span_to_a_depth_slot_covers_the_whole_anchor_of_a_record_without_depth_data(
+    tmp_path: Path, path: str
+) -> None:
+    """With the strands apart, a '+' region spanning from the features slot to the Depth slot covers both strand
+    lanes and the Depth band on rec1, and on rec2, which has no depth data, the same span without its Depth part:
+    rec2's whole features band, both strand lanes."""
+
+    rec1, rec2 = _stranded_depth_figures(tmp_path, path, "depth:depth@track_index=0")
+
+    assert rec2["lanes"] == pytest.approx(rec1["lanes"], abs=1e-3)
+    assert rec1["drawn"] == pytest.approx((rec1["depth"][0], rec1["lanes"][1]), abs=1e-3)
+    assert "depth" not in rec2
+    assert rec2["drawn"] == pytest.approx(rec2["lanes"], abs=1e-3)
+
+
+def test_circular_span_to_a_depth_slot_the_user_turned_off_is_refused(tmp_path: Path) -> None:
+    """A Depth slot turned off in the stack is not drawn on any record, so a to_slot naming it stays an unknown
+    reference, also when depth data is missing for some records."""
+
+    with pytest.raises(ValidationError, match="references unknown to_slot='depth'"):
+        _stranded_depth_figures(tmp_path, "canvas", "depth:depth@track_index=0,enabled=false")
 
 
 def test_circular_origin_annotation_renders_two_safe_paths() -> None:

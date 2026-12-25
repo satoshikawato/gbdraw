@@ -17,12 +17,14 @@ await writeFile(
   'utf8'
 );
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
-// specific-color-rules.js reads rule rows with the shared shape checker.
-await writeFile(
-  join(tempRoot, 'utils', 'contract-shape.js'),
-  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'contract-shape.js'), 'utf8'),
-  'utf8'
-);
+// specific-color-rules.js reads rule rows with the shared shape checker, and captions as they are drawn.
+for (const name of ['contract-shape.js', 'xml-text.js']) {
+  await writeFile(
+    join(tempRoot, 'utils', name),
+    await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', name), 'utf8'),
+    'utf8'
+  );
+}
 await writeFile(
   join(tempRoot, 'utils', 'error-normalization.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'error-normalization.js'), 'utf8'),
@@ -62,6 +64,12 @@ await writeFile(
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'contracts', 'schema.generated.js'), 'utf8'),
   'utf8'
 );
+// color-utils.js and file-imports.js strip a value as Python's str.strip does.
+await writeFile(
+  join(tempRoot, 'utils', 'python-spaces.js'),
+  await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'python-spaces.js'), 'utf8'),
+  'utf8'
+);
 await writeFile(
   join(tempRoot, 'utils', 'named-colors.js'),
   await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'utils', 'named-colors.js'), 'utf8'),
@@ -80,6 +88,12 @@ await writeFile(
 await writeFile(
   join(tempDir, 'specific-color-rules.js'),
   await readFile(join(sourceDir, 'specific-color-rules.js'), 'utf8'),
+  'utf8'
+);
+// specific-color-rules.js strips a caption as Python strips it.
+await writeFile(
+  join(tempDir, 'genbank-header.js'),
+  await readFile(join(sourceDir, 'genbank-header.js'), 'utf8'),
   'utf8'
 );
 await writeFile(
@@ -101,7 +115,7 @@ await writeFile(
 // rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
 await copyImportClosure(tempRoot, ['services/rule-matchers.js']);
 
-const { parseColorTable, parsePriorityRules, parseSpecificRules, parseWhitelistRules, serializeSpecificRules } = await import(
+const { parseColorTable, parsePriorityRules, parseSpecificRules, parseWhitelistRules, readRuleCaption, serializeSpecificRules } = await import(
   pathToFileURL(join(tempDir, 'file-imports.js'))
 );
 const {
@@ -250,6 +264,20 @@ assert.equal(ruleRowId(canonicalRules[0]), 'rule:["CDS","gene","alpha"]');
     domain.invalid.forEach((entry) => rejects(entry.value));
   };
   parsesTheDomain();
+  // The lines of a file are read as Python reads them (`table` vectors, also in
+  // tests/test_selector_color_shared_vectors.py).
+  const { normalizeSpecificRuleColor } = await import(pathToFileURL(join(tempRoot, 'utils', 'color-utils.js')));
+  domain.table.forEach(({ text, colors }) => {
+    if (colors === null) {
+      assert.throws(() => parseSpecificRules(text), { code: 'TABLE_INVALID' }, JSON.stringify(text));
+      return;
+    }
+    assert.deepEqual(
+      parseSpecificRules(text).rules.map(({ color }) => color),
+      colors.map(normalizeSpecificRuleColor),
+      JSON.stringify(text)
+    );
+  });
   const noneRule = { feat: 'CDS', qual: 'hash', val: 'fx', color: 'none', cap: 'hollow' };
   assert.deepEqual(
     parseSpecificRules(serializeSpecificRules([noneRule])).rules
@@ -381,3 +409,22 @@ assert.deepEqual(
   parsePriorityRules('# note\n  # indented\n\t# tab\nCDS\t"note#1\n').rules,
   [{ feat: 'CDS', order: '"note#1' }]
 );
+
+// One caption reading for a color table file loaded in the Web app and on the CLI (OV-4561 review r1 M1): stripped as
+// Python strips, no caption when blank, then a saved color ID read off. Python's answer is
+// gbdraw/io/colors.py::read_color_table (tests/test_xml_forbidden_characters.py).
+{
+  const tableCaptions = JSON.parse(await readFile(join(repoRoot, 'tests', 'fixtures', 'saved_rule_captions.json'), 'utf8')).color_table_file;
+  assert.deepEqual(prepareSpecificColorImport(tableCaptions.tsv).nextRules.map((rule) => rule.cap), tableCaptions.captions);
+}
+// Every character Unicode names Default_Ignorable_Code_Point draws nothing, so a caption of one is blank: the generated
+// `BLANK_CAPTION_PATTERN` spells the characters above U+FFFF as the `u` flag reads them (OV-4561 review r1 H1).
+{
+  const ignorable = /^\p{Default_Ignorable_Code_Point}$/u;
+  for (let code = 0; code <= 0x10ffff; code += 1) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const character = String.fromCodePoint(code);
+    if (ignorable.test(character)) assert.equal(readRuleCaption(character), '', code.toString(16));
+  }
+  assert.equal(readRuleCaption(' ­Alpha　'), '­Alpha');
+}

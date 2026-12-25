@@ -9,7 +9,10 @@ from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
+from gbdraw.core.numeric import JS_WHITESPACE
+from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json, xml_safe_text
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.colors import browser_color_spelling
 
 from .ids import compute_feature_hash as compute_feature_hash
 from .selector_values import (
@@ -34,7 +37,8 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
     (``rule_selector_id``) is what the Legend keys the rule's row by (``color_rule_row_id``), so the features that
     take the rule name its row and no other rule's (D-44). Rules are keyed by the folded qualifier key
     (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it; the table, and the
-    selector id, keep the key as written.
+    selector id, keep the key as written. A color only CairoSVG reads as written gets a spelling a browser draws too
+    (``browser_color_spelling``).
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str, str]]]] = {}
@@ -44,9 +48,14 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
             qualifier_rules = rows.setdefault(row.feature_type, {})
             rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking
-            caption = getattr(row, 'caption', '') or ''
+            caption = rule_caption(getattr(row, 'caption', ''))
             rule_list.append(
-                (pattern, row.color, caption, rule_selector_id(row.feature_type, row.qualifier_key, row.value))
+                (
+                    pattern,
+                    browser_color_spelling(row.color),
+                    caption,
+                    rule_selector_id(row.feature_type, row.qualifier_key, row.value),
+                )
             )
     return {
         feature_type: {key: ColorRuleList(rule_list) for key, rule_list in qualifier_rules.items()}
@@ -97,31 +106,28 @@ def is_type_color_value(color: object) -> bool:
     return isinstance(color, str) and color.strip().lower() == TYPE_COLOR_VALUE
 
 
-# THE characters a color rule's selector field is trimmed of in its Legend row id: those of JavaScript's
-# String.prototype.trim (white space, line terminators and U+FEFF; not U+001C..U+001F or U+0085, which str.strip
-# also takes). The Web writes every rule it sends to Python trimmed so (normalizeTsvCell) and matches it so; its twin,
-# normalizeText in gbdraw/web/js/services/specific-color-rules.js, trims the selector of ``ruleRowId`` (OV-3813).
-SELECTOR_TRIM = (
-    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
-    "\u2028\u2029\u202f\u205f\u3000\ufeff"
-)
-
-
 def rule_selector_id(feature_type: object, qualifier: object, pattern: object) -> str:
     """The id of a color rule's selector: ``rule:`` and the JSON of its feature type, qualifier and pattern, each
-    trimmed of ``SELECTOR_TRIM``; never its caption or color."""
+    trimmed of ``JS_WHITESPACE`` (JavaScript's String.prototype.trim: white space, line terminators and U+FEFF; not
+    U+001C..U+001F or U+0085, which str.strip also takes), as the Web trims every rule it sends (normalizeTsvCell) and
+    the selector of ``ruleRowId`` (normalizeText, OV-3813); never its caption or color. Each character XML forbids
+    is written as its JSON escape (``xml_safe_json``), so the Result writes the id as it is (``data-legend-key``) and
+    the Web's ``JSON.stringify`` twin writes the same id (OV-4752)."""
 
-    fields = [str(field).strip(SELECTOR_TRIM) for field in (feature_type, qualifier, pattern)]
-    return "rule:" + json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    fields = [str(field).strip(JS_WHITESPACE) for field in (feature_type, qualifier, pattern)]
+    return "rule:" + xml_safe_json(json.dumps(fields, ensure_ascii=False, separators=(",", ":")))
 
 
 def color_rule_row_id(selector_id: str, feature_type: object, color: object, drawn_type: str) -> str:
     """THE id of the Legend row a rule of ``selector_id`` (``rule_selector_id``), written for ``feature_type`` in
     ``color``, draws for features of ``drawn_type``: its selector id, and ``@<type>`` for a rule for every type in
-    the type color value, which draws a row per type. The Legend's rows (``rule_row_id``) and the rules the drawn
-    features take (``legend_rule_use``) read it; the Web's twin is ``ruleRowId``."""
+    the type color value, which draws a row per type. The type is written as the type's own row key is
+    (``xml_safe_text``, what the Legend's ``_key_of_name`` writes), so the Result writes the id as it is (D-99). The
+    Legend's rows (``rule_row_id``) and the rules the drawn features take (``legend_rule_use``) read it; the Web's
+    twin is ``ruleRowId``."""
 
-    return f"{selector_id}@{drawn_type}" if feature_type == "*" and is_type_color_value(color) else selector_id
+    typed = feature_type == "*" and is_type_color_value(color)
+    return f"{selector_id}@{xml_safe_text(drawn_type)}" if typed else selector_id
 
 
 def rule_color(feature_type: str, color: str, palette: Mapping[str, str]) -> str:
@@ -152,6 +158,42 @@ def other_feature_row_name(feature_type: str) -> str:
     else "other <type>s"."""
 
     return "other proteins" if feature_type == "CDS" else f"other {feature_type}s"
+
+
+# The characters a renderer draws as nothing: those Unicode names Default_Ignorable_Code_Point (DerivedCoreProperties.txt,
+# unchanged from Unicode 15.1 to 17.0), written out as ranges. They are the format characters (Cf: soft hyphen,
+# zero-width space, joiners, direction marks, U+FEFF, tag characters ...) but those that draw a sign (U+0600-U+0605 and
+# the other prepended concatenation marks, U+FFF9-U+FFFB, the Egyptian hieroglyph format controls); and the variation
+# selectors, U+034F, the Hangul fillers and the code points Unicode reserves for such characters.
+# tests/test_xml_forbidden_characters.py pins the list.
+_DRAWS_NOTHING_PATTERN = (
+    r"[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164"
+    r"\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+)
+# A blank caption, the one rule for Python and the Web (OV-4615, OV-4561): a caption that draws nothing. It holds only
+# spaces as Python's ``str.strip`` removes them (``\s``, the characters ``str.isspace`` names: U+0085 is one),
+# characters XML forbids, each drawn as a space (``xml_safe_text``), and characters a renderer draws as nothing (U+FEFF,
+# U+200B ...). The Web reads it from the generated contracts (``BLANK_CAPTION_PATTERN``, ``readRuleCaption`` in
+# services/file-imports.js).
+BLANK_CAPTION_PATTERN = rf"(?:\s|{XML_FORBIDDEN_CHARACTER_PATTERN}|{_DRAWS_NOTHING_PATTERN})*"
+_BLANK_CAPTION = re.compile(BLANK_CAPTION_PATTERN)
+
+
+def is_blank_caption(caption: object) -> bool:
+    """Whether a color rule's caption is blank (``BLANK_CAPTION_PATTERN``), so a caption of U+0001 or U+200B is no
+    caption, as an empty one. THE blank check of a caption: a blank caption names no Legend row. Both languages answer
+    tests/fixtures/legend_generated_rows.json."""
+
+    return _BLANK_CAPTION.fullmatch(str(caption or "")) is not None
+
+
+def rule_caption(caption: object) -> str:
+    """A color rule's caption as gbdraw reads it from a color table: stripped as ``str.strip`` strips, and ``""`` when
+    it is blank (``is_blank_caption``). THE reading of a caption cell; the Web's is ``readRuleCaption``
+    (services/file-imports.js). Both answer ``color_table_file`` of tests/fixtures/saved_rule_captions.json."""
+
+    text = str(caption or "")
+    return "" if is_blank_caption(text) else text.strip()
 
 
 # A color rule as a Legend reads the feature that takes it: its caption ("" for
@@ -189,7 +231,7 @@ def rule_use(feature_type: str, caption: Optional[str], color: str, palette: Map
     caption: the feature is drawn as no rule would draw it, so it counts as a
     feature of no rule (its type's own or "other" row, Legend contract 05A4-04)."""
 
-    if is_type_color_value(color) and not str(caption or "").strip():
+    if is_type_color_value(color) and is_blank_caption(caption):
         return None
     return str(caption or ""), rule_color(feature_type, color, palette)
 
@@ -285,7 +327,7 @@ def legend_rule_use(
     for feature_type, winner in drawn:
         if winner is None:
             default_types.add(feature_type)
-        elif winner.caption:
+        elif not is_blank_caption(winner.caption):
             used.add((feature_type, winner.row_id))
     return used, default_types
 
@@ -351,7 +393,6 @@ def precompute_used_color_rules(
 __all__ = [
     "DrawnRule",
     "RuleUse",
-    "SELECTOR_TRIM",
     "SpecificColorRules",
     "TYPE_COLOR_VALUE",
     "TypeRuleUse",
@@ -368,6 +409,9 @@ __all__ = [
     "drawn_rule",
     "rule_selector_id",
     "feature_type_color",
+    "BLANK_CAPTION_PATTERN",
+    "is_blank_caption",
+    "rule_caption",
     "is_type_color_value",
     "other_feature_row_name",
     "preprocess_color_tables",

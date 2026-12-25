@@ -12,9 +12,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gallerySessionDocument } from './helpers/session-documents.mjs';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { createLegendLayoutActions } = await import('../../gbdraw/web/js/app/legend/layout-actions.js');
@@ -26,8 +26,6 @@ const vector = (name, edit) => {
   return found;
 };
 const COMPOSITION = 'data-gbdraw-composition';
-const decodeAttribute = (value) => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-  .replace(/&amp;/g, '&');
 
 const GALLERY_CONTENT = Object.fromEntries(await Promise.all(['hepatoplasmataceae_collinear', 'majanivirus_orthogroup', 'Vnig_TUMSAT-TG-2018'].map(async (base) => {
   const saved = await gallerySessionDocument(base);
@@ -35,12 +33,7 @@ const GALLERY_CONTENT = Object.fromEntries(await Promise.all(['hepatoplasmatacea
 })));
 const galleryContent = (base) => GALLERY_CONTENT[base];
 const SCHEMA = 'data-gbdraw-composition-schema';
-// The fake DOM keeps attribute text as written; the layout reads the metadata as the DOM decodes it.
-const parseSvg = (content) => {
-  const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
-  svg.setAttribute(COMPOSITION, decodeAttribute(svg.getAttribute(COMPOSITION)));
-  return svg;
-};
+const parseSvg = (content) => new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
 
 const translateOf = (element) => {
   const match = String(element?.getAttribute('transform') || '').match(/translate\(\s*([-+.\deE]+)\s*[, ]\s*([-+.\deE]+)\s*\)/);
@@ -307,17 +300,4 @@ test('the gradient rows below a ring block, of two scales, take Python\'s positi
   const [outer, inner] = block.children.filter((child) => child.localName === 'text');
   assert.deepEqual(translateOf(outer), [rings.namesX, rings.outerCaptionY]);
   assert.deepEqual(translateOf(inner), [rings.namesX, rings.innerCaptionY]);
-});
-
-// The fake DOM's textContent, which the cases above read and write, keeps
-// mixed content in document order.
-test('fake SVG DOM: textContent reads mixed content in document order', () => {
-  const svg = new DOMParser().parseFromString(
-    '<svg xmlns="http://www.w3.org/2000/svg"><text>a<tspan>b</tspan>c&amp;d</text></svg>', 'image/svg+xml'
-  ).documentElement;
-  const text = svg.querySelector('text');
-  assert.equal(text.textContent, 'abc&d');
-  text.textContent = 'x<y';
-  assert.equal(text.textContent, 'x<y');
-  assert.equal(text.children.length, 0);
 });

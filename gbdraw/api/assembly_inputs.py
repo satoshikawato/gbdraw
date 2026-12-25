@@ -195,8 +195,12 @@ class CircularRecordContext:
     """Per-record values a multi-record or builder caller hands one Circular record.
 
     ``precomputed_depth_tracks`` is None when the canvas has no depth input;
-    ``[]`` means depth input without a cell for this record, which keeps the
-    record's depth slot.
+    ``[]`` means depth input without a cell for this record: its depth slots
+    are hidden, so it draws what it draws with no depth input (a depth slot
+    then refuses only when there is no depth input at all).
+    ``precomputed_depth_track_count`` is the input's Depth track count
+    (``DepthTrackCells.track_count``); a caller handing the record its depth
+    specs or data hands it too.
     """
 
     definition_profile: CircularDefinitionProfile = "full"

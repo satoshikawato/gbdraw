@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom, serializeFakeSvgTree } from './fake-svg-dom.mjs';
+import { installSvgDom, serializeSvgTree } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -34,7 +34,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.alert = () => {};
 installSessionImportWorker();
 
@@ -256,7 +256,7 @@ test('Load keeps each renamed row\'s Session 44 Legend color on its row', async 
   legend.colorOverrides = { tRNA_RENAMED: '#ff0000', Z: '#0000ff' };
   // The admitted Result is written from its changed tree, so the rows Load moved show in its text.
   const textSerializer = globalThis.XMLSerializer;
-  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeSvgTree(node); } };
   await loadedOf({ input: session }).finally(() => { globalThis.XMLSerializer = textSerializer; });
   // The tRNA_RENAMED row is the row of two tRNA hash rules whose caption also had their fill: its color stays
   // under the caption and goes to each rule's id (D-53), as an edit of a merged row reaches every member.

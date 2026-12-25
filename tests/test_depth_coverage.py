@@ -74,10 +74,12 @@ def _reference_depth_df(record, table, window, step, *, min_depth=None, max_dept
     record_len = len(record.seq)
     if record_len <= 0:
         return pd.DataFrame(columns=["position", "depth"])
+    references = [str(value) for value in table["reference_name"].dropna().unique()]
+    if not references:
+        raise ValidationError("The depth file has no depth rows.", diagnostic=_invalid("NO_ROWS"))
     record_id = str(record.id)
     rows = table[table["reference_name"] == record_id]
     if rows.empty:
-        references = [str(value) for value in table["reference_name"].dropna().unique()]
         if len(references) != 1:
             raise ValidationError(
                 f"Depth file references do not match record '{record_id}'. Available references: {', '.join(references)}",

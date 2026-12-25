@@ -15,10 +15,8 @@ from gbdraw.layout.series_style import (
     SeriesBaseline,
     SeriesPaint,
     SeriesStyle,
+    series_negative_color,
 )
-
-# The stroke of a ``line`` series when the Depth stroke width is 0, which would draw nothing (D-25).
-LINE_SERIES_MIN_STROKE_PX = 1.0
 
 
 class DepthConfigurator:
@@ -84,22 +82,25 @@ class DepthConfigurator:
 
     @property
     def series_paint(self) -> SeriesPaint:
-        """How the track's path is painted: an ``area`` filled in the series colour, a ``line`` stroked in it at the
-        Depth stroke width (1 px when that is 0); the part below the baseline in the negative colour when it is
-        another colour."""
+        """How the track's path is painted (``SeriesPaint.of_style``): an ``area`` filled in the series colour, a
+        ``line`` stroked in it at the Depth stroke width; the part below the baseline in the negative colour when it
+        is another colour."""
 
-        below = None if self.negative_color in (None, self.fill_color) else self.negative_color
-        if self.series_style == "line":
-            width = self.stroke_width if self.stroke_width > 0 else LINE_SERIES_MIN_STROKE_PX
-            return SeriesPaint("none", self.fill_color, width, self.fill_opacity, None, below)
-        return SeriesPaint(self.fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, below, None)
+        below = series_negative_color(self.negative_color, self.fill_color)
+        return SeriesPaint.of_style(
+            self.series_style, self.fill_color, below,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def legend_paint(self) -> SeriesPaint:
         """The paint of the track's one Legend row: its colour as an area, whatever its style and negative colour
         (one row per series)."""
 
-        return SeriesPaint(self.fill_color, self.stroke_color, self.stroke_width, self.fill_opacity, None, None)
+        return SeriesPaint.of_style(
+            "area", self.fill_color, None,
+            stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
+        )
 
     @property
     def axis_style(self) -> ScalarAxisStyle:
@@ -107,4 +108,4 @@ class DepthConfigurator:
 
         return ScalarAxisStyle.of(self)
 
-__all__ = ["LINE_SERIES_MIN_STROKE_PX", "DepthConfigurator"]
+__all__ = ["DepthConfigurator"]

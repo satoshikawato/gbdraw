@@ -7,10 +7,11 @@ import { pathToFileURL } from 'node:url';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // No type colors and no drawn types: rules of literal colors only (`RuleFills`).
-const NO_FILLS = Object.freeze({ palette: Object.freeze({}), types: Object.freeze([]) });
+// A displayed Result that draws no feature: its color-rule groups are keyed in rule order (`colorRuleLegendGroups`).
+const NO_DRAWN_ROWS = Object.freeze({ features: Object.freeze([]), palette: Object.freeze({}), pythonRows: new Map(), drawnRows: new Map() });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -33,7 +34,7 @@ const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
-const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows, ruleRowId } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
+const { colorRuleJoinableGroups, colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows, ruleRowId } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 const { diagnosticError } = await import(pathToFileURL(join(tempDir, 'utils', 'error-normalization.js')));
 const { LEGEND_MERGED_ROW } = await import(pathToFileURL(join(tempDir, 'services', 'result-records.generated.js')));
 
@@ -923,6 +924,7 @@ const legendEntryGroup = {
   querySelectorAll: (selector) => selector === 'path' ? [legendPath] : []
 };
 const legendFeatureGroup = {
+  getAttribute: () => null,
   querySelector: (selector) => selector.includes('Short caption') ? legendEntryGroup : null,
   querySelectorAll: () => []
 };
@@ -1094,7 +1096,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   };
   const build = ({ entries, order, rules = [], features = [], legendColorOverrides = {}, deleted = [], scopeDialog = {}, clicked = null, legendRowIsNamed,
     legendRowName, legendEntryName, findLegendRowNamed = noRowNamed, keepBothNamesOf, ruleOverrides = {}, otherRows = {}, featureColorOverrides = {}, dormant = [],
-    productionRules = false, appliedPaletteColors = { tRNA: '#e8b441' }, merged = {} }) => {
+    productionRules = false, appliedPaletteColors = { tRNA: '#e8b441' }, merged = {}, displayedResultMetadata = null, drawnIds = null }) => {
     // Each derivation of the Legend row colors reads the displayed Result once.
     const derivations = { count: 0 };
     // A drawn row carries its key (`data-legend-key`): a rule row's key is its selector id, never its name.
@@ -1123,6 +1125,9 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const featureList = ref(features.map((feature) => ({ record_key: 'record-1', biological_feature_id: feature.svg_id, ...feature })));
     // The popup's feature is the catalog's, as the feature click gives it (`buildClickedFeaturePayload`).
     if (clicked?.feat) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.feat.svg_id) ?? clicked.feat;
+    // `drawnIds`: the features the Result draws, as production's `extractedFeatures` holds only those; the catalog
+    // (`biologicalFeatures`) holds every feature. Without it every feature is drawn.
+    const drawnList = drawnIds ? ref(featureList.value.filter((feature) => drawnIds.includes(feature.svg_id))) : featureList;
     const renameState = { ...preparationMembers(), extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
     const renamePreparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(renameState), evaluate: catalogOf(renameState), synthesize: synthesisOf(renameState) });
     // The rules of a Legend row in the Legend state a rule build reads (`legendRowContext`, below): Python's rows of
@@ -1148,13 +1153,15 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }) : null;
     // History's checkpoint steps the owner runs, by label.
     const checkpoints = [];
+    // The app state the actions read, also for the popup's list (`createFeatureChoiceReaders`).
+    let actionState;
     const renameActions = createFeatureColorActions({ readDrawnTracks: () => [],
       runUndoableCheckpoint: (label, fn) => { checkpoints.push(label); return fn(); }, writeLegendRowColor: recordLegendRowColor, legendRowIsNamed, legendRowName, legendEntryName, findLegendRowNamed, keepBothNamesOf,
-      state: withDrawings({
+      state: actionState = withDrawings({
         results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref(appliedPaletteColors),
-        manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList,
+        manualSpecificRules: rules, extractedFeatures: drawnList, biologicalFeatures: featureList,
         featureColorOverrides, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svgRoot : null }),
-        displayedResultMetadata: () => null,
+        displayedResultMetadata: () => displayedResultMetadata,
         clickedFeature: ref(clicked), featureStyleScopeDialog: scopeDialog, resetColorDialog: {}, legendRenameDialog,
         legendEntries: stateLegendEntries, deletedLegendEntries: ref(deleted), dormantLegendEntries: stateDormantEntries,
         legendStrokeOverrides: {}, legendColorOverrides,
@@ -1187,7 +1194,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       getFeatureElements: () => [],
       getFeatureFillElements: () => []
     });
-    return { renameActions, committed, commitOptions, errorLog, scopeDialog, legendRenameDialog, stateLegendEntries, stateDormantEntries, originalOrder, legendColorOverrides, deleted, derivations, checkpoints };
+    return { renameActions, committed, commitOptions, errorLog, scopeDialog, legendRenameDialog, stateLegendEntries, stateDormantEntries, originalOrder, legendColorOverrides, deleted, derivations, checkpoints, state: actionState };
   };
 
   // A row's name field shows the name the Legend draws (`Shared (1)`), not the
@@ -1207,6 +1214,16 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const otherName = build(sharedRows);
   await otherName.renameActions.renameLegendEntry(0, 'Packaging');
   assert.equal(otherName.stateLegendEntries.value[0].caption, 'Packaging');
+  // OV-4626: a rename is committed as the Result writes it (U+000B pasted from a word processor reads as a space);
+  // a name of only such characters, or of characters that draw nothing, is no name (OV-4616).
+  const forbidden = build(sharedRows);
+  await forbidden.renameActions.renameLegendEntry(0, 'Ribo\u000bsomal');
+  assert.equal(forbidden.stateLegendEntries.value[0].caption, 'Ribo somal');
+  for (const blank of ['\u0001', '\u200b\u000b']) {
+    const none = build(sharedRows);
+    await none.renameActions.renameLegendEntry(0, blank);
+    assert.equal(none.stateLegendEntries.value[0].caption, 'Shared [#112233]', `${JSON.stringify(blank)} is no name`);
+  }
   // OV-1216: a renamed row's key names it back; its name is no rename.
   for (const [typed, caption] of [['depth', 'depth'], ['Coverage', 'Coverage']]) {
     const renamed = build({
@@ -1552,7 +1569,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.deepEqual(written(mergedRed), [[['CDS', '^A$', 'palette', 'Blue'], ['CDS', '^B$', 'palette', 'Blue']]],
     'OV-3808: a Merge into a row of the type color value writes that value');
   const pickedBlue = blueRows({ clicked: { svg_id: 'a', feat: redFeature, color: '#ff0000', legendName: redKey, appliedLegendName: redKey } });
-  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8', types: ['CDS'] });
+  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8' });
   assert.notEqual(pickedBlue.legendRenameDialog.show, true, 'a pick asks nothing');
   assert.deepEqual([...new Set(joinedColors(pickedBlue))], ['palette'], 'OV-3808: a pick of a group of the type color value writes that value');
   // OV-3806 through the feature popup's Legend name, in the rule owner's own builds: a feature alone in its row, and
@@ -2015,6 +2032,13 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.deepEqual(names.at(-1), { name: 'Leu B', renamedKey: null, targetKey: 'Leu B', color: '#e8b441', deletedKey: null, rule: null }, 'a split row is named as placed after the target');
   await split.renameActions.handleLegendRenameChoice('keep-both');
   assert.deepEqual(split.commitOptions.at(-1).legendPlacement, { name: 'Leu B', at: 'Leu B' }, 'D-29: right after the target row');
+  // A row without features (GC content) is renamed whole, in its place, also now that features its row draws none of
+  // split off (D-107): the dialog names it as the renamed row.
+  const featurelessWhole = build({ entries: [{ caption: 'Leu B', color: '#71ee7d', featureIds: ['t2'] }, { caption: 'GC content', color: '#a1a1a1' }],
+    order: ['Leu B', 'GC content'], features: [{ ...trna, id: 't2', svg_id: 't2', legendCaption: 'Leu B' }], keepBothNamesOf,
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'Leu B' })[typed] ?? null });
+  await featurelessWhole.renameActions.renameLegendEntry(1, 'Leu B');
+  assert.equal(names.at(-1).renamedKey, 'GC content', 'a row without features is renamed whole');
 
   // Different types, a row without features, and a target without live features
   // offer no Merge; a programmatic Merge is refused like Cancel (OV-62).
@@ -2239,19 +2263,22 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // The groups are the rule table's (specific-color-rules.js): one per name
   // and color, with the feature types of its rules. The popup lists those of
   // the clicked feature's type.
-  assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
-    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }], NO_FILLS), [
-    { name: 'Special', color: '#ff0000', types: ['tRNA'] },
-    { name: 'Connector', color: '#5a5a5a', types: ['tRNA'] },
-    { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'] }
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
+    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }] }, []), [
+    { name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
+    { name: 'Connector', color: '#5a5a5a', types: ['tRNA'], rowKey: ruleRowId(connectorRule) },
+    { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'], rowKey: ruleRowId(cdsRule) }
   ]);
-  assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule], NO_FILLS, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
+  assert.deepEqual(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
     'a rule of another feature type is not offered');
-  assert.deepEqual(colorRuleLegendGroups([specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }], NO_FILLS, 'tRNA'),
-    [{ name: 'Special', color: '#ff0000', types: ['tRNA'] }, { name: 'Special', color: '#0000ff', types: ['tRNA'] }],
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, ['tRNA']).map(({ name }) => name), ['Special', 'Connector', 'Tail'],
+    'a typed name is read against every group, also one of another feature type\'s rules (RV10c R-1, B1)');
+  assert.deepEqual(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }] }, 'tRNA'),
+    [{ name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
+      { name: 'Special', color: '#0000ff', types: ['tRNA'], rowKey: ruleRowId(specialRule) }],
     'one group per name and color');
-  const [special, connector] = colorRuleLegendGroups([specialRule, connectorRule], NO_FILLS, 'tRNA');
-  const [tail] = colorRuleLegendGroups([cdsRule], NO_FILLS, 'CDS');
+  const [special, connector] = colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule] }, 'tRNA');
+  const [tail] = colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [cdsRule] }, 'CDS');
   // A rule's row is keyed by its selector (`ruleRowId`) and named by its caption.
   const specialKey = ruleRowId(specialRule);
   const t1 = { ...trna, legendCaption: 'tRNA' };
@@ -2331,8 +2358,28 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // rule's of that name.
   const twins = [{ ...connectorRule, cap: 'Twin', color: '#111111' }, { ...connectorRule, cap: 'Twin', color: '#222222' }];
   const twinPick = ruleRows({ rules: twins });
-  await twinPick.renameActions.joinLegendGroup(colorRuleLegendGroups(twins, NO_FILLS, 'tRNA')[1]);
+  await twinPick.renameActions.joinLegendGroup(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: twins }, 'tRNA')[1]);
   assert.deepEqual(committedFor(twinPick, 't1'), [['t1', 'Twin', '#222222']]);
+  // OV-4764 (P4 Q1-D2, D-106): after the Load of a Session that names a rule's row, the rule carries the name and the
+  // row's entry is keyed by the row's id; the list names the group by the name the row shows, and a pick lands in
+  // that row: the committed rule is of the row's group (one name and one color, keyed by the row's id).
+  const shownRule = { ...specialRule, cap: 'Shown' };
+  const loadedNamed = ruleRows({
+    rules: [shownRule, connectorRule, cdsRule],
+    entries: [{ caption: 'tRNA', color: '#e8b441', featureIds: ['t1'] }, { caption: specialKey, originalCaption: specialKey, color: '#ff0000', featureIds: ['t2'] }],
+    findLegendRowNamed: (typed) => ({ tRNA: 'tRNA', Shown: specialKey })[typed] ?? null
+  });
+  const [shown] = colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [shownRule, connectorRule, cdsRule] }, 'tRNA');
+  assert.deepEqual([shown.name, shown.color, shown.rowKey], ['Shown', '#ff0000', specialKey], 'the list names the row\'s group by its shown name');
+  await loadedNamed.renameActions.joinLegendGroup(shown);
+  assert.notEqual(loadedNamed.legendRenameDialog.show, true, 'the pick asks nothing');
+  assert.deepEqual(committedFor(loadedNamed, 't1'), [['t1', 'Shown', '#ff0000']]);
+  // One name and one color are one Legend row: the row's rule stays as it was and the feature's rule joins its group.
+  const pickedRules = loadedNamed.committed.at(-1);
+  assert.ok(pickedRules.some((rule) => ruleRowId(rule) === specialKey && rule.cap === 'Shown' && rule.color === '#ff0000'), 'the row\'s rule stays');
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: pickedRules }, ['tRNA'])
+    .filter(({ name }) => name === 'Shown').map(({ name, color }) => [name, color]),
+  [['Shown', '#ff0000']], 'the picked feature is drawn in the row the list named, not a row of its own');
   // A typed name that two groups carry is the group in the renamed row's
   // color (one name and one color share a Legend row), not the first group of
   // the name: nothing to ask. In a third color it asks, with the first group.
@@ -2372,7 +2419,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // and a group whose row draws only features of another type.
   const everyRule = { feat: '*', qual: 'note', val: '^NOMATCH5$', color: '#123456', cap: 'Everything' };
   const mixedRules = [{ ...cdsRule, cap: 'Mixed' }, { ...cdsRule, cap: 'Mixed', feat: 'tRNA', val: '^NOMATCH6$' }];
-  assert.deepEqual(colorRuleLegendGroups([everyRule, cdsRule, ...mixedRules], NO_FILLS, 'tRNA').map(({ name, types }) => [name, types]),
+  assert.deepEqual(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: [everyRule, cdsRule, ...mixedRules] }, 'tRNA').map(({ name, types }) => [name, types]),
     [['Everything', ['*']], ['Mixed', ['CDS', 'tRNA']]], 'the list offers the group of a rule for every type');
   const mixedKey = ruleRowId(mixedRules[0]);
   const c1 = { id: 'c1', svg_id: 'c1', type: 'CDS', product: 'p', qualifiers: { product: ['p'] }, start: 100, end: 190, legendCaption: mixedKey };
@@ -2386,7 +2433,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }, '^tRNA-Leu$']
   ]) {
     const picked = ruleRows({ rules, ...options });
-    await picked.renameActions.joinLegendGroup(colorRuleLegendGroups(rules, NO_FILLS, 'tRNA')[0]);
+    await picked.renameActions.joinLegendGroup(colorRuleJoinableGroups({ ...NO_DRAWN_ROWS, rules: rules }, 'tRNA')[0]);
     assert.notEqual(picked.legendRenameDialog.show, true, `a pick of ${name} asks nothing`);
     assert.deepEqual(committedFor(picked, ruleValue), [[ruleValue, name, color]]);
     // A typed rename keeps the Merge rule of rows of one same feature type.
@@ -2415,6 +2462,234 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   pickedDeleted.stateLegendEntries.value = [...pickedDeleted.stateLegendEntries.value, ...pickedDeleted.deleted.splice(0)];
   await pickedDeleted.renameActions.handleLegendRenameChoice('merge');
   assert.deepEqual(committedFor(pickedDeleted, 't1'), [['t1', 'Special', '#ff0000']]);
+
+  // D-99 (RV10 F2, scenario S7): the popup's list is built before the rule matches are prepared (the rules were just
+  // written; the automatic rerender runs), and the pick commits after `runWithRuleMatches` prepared them. The pick
+  // carries the group's identity (its name and color); the commit finds that group in its own context and joins the
+  // row Python draws for it then, not the row the list read before the matches (`rule:["tRNA",...]`). X: a tRNA rule
+  // and a CDS rule of one name and color; the CDS feature comes first, so Python draws the CDS rule's row and merges
+  // the tRNA rule's row into it. The same holds for a pick that waits in the scope dialog across the preparation.
+  {
+    const window = globalThis.window;
+    globalThis.window = { Vue: { computed: (get) => ({ get value() { return get(); } }), isRef: () => false } };
+    const { createFeatureChoiceReaders } = await import(pathToFileURL(join(tempDir, 'app', 'shown-drawing-settings.js')));
+    globalThis.window = window;
+    const { displayedLegendRowContext } = await import(pathToFileURL(join(tempDir, 'services', 'feature-visibility.js')));
+    const ruleA = { feat: 'tRNA', qual: 'product', val: '^A$', color: '#ff0000', cap: 'X' };
+    const ruleB = { feat: 'CDS', qual: 'product', val: '^B$', color: '#ff0000', cap: 'X' };
+    const [aKey, bKey] = [ruleRowId(ruleA), ruleRowId(ruleB)];
+    const fA = { ...trna, id: 'a', svg_id: 'a', product: 'A', qualifiers: { product: ['A'] }, legendCaption: aKey };
+    const t1 = { ...trna, legendCaption: 'tRNA' };
+    const t3 = { ...trna, id: 't3', svg_id: 't3', legendCaption: 'tRNA' };
+    const xRows = (features) => build({
+      entries: [{ caption: 'X', originalCaption: bKey, color: '#ff0000', featureIds: ['b', 'a'] },
+        { caption: 'tRNA', color: '#e8b441', featureIds: features.slice(2).map(({ id }) => id) }],
+      order: [bKey, aKey, 'tRNA'], merged: { [aKey]: bKey }, rules: [ruleA, ruleB], features, productionRules: true,
+      clicked: { svg_id: 't1', feat: t1, legendName: 'tRNA', appliedLegendName: 'tRNA' },
+      findLegendRowNamed: (typed) => ({ tRNA: 'tRNA', X: bKey })[typed] ?? null, appliedPaletteColors: { tRNA: '#e8b441', CDS: '#54bcf8' }
+    });
+    /** The popup's list as the page builds it, and the groups' rows the context gives now. */
+    const listOf = (fixture) => createFeatureChoiceReaders({ state: fixture.state, shownLegendName: (key) => key }).popupLegendGroups.value;
+    const rowsNow = (fixture) => colorRuleJoinableGroups(displayedLegendRowContext(fixture.state, fixture.state.activeDrawing()), 'tRNA')
+      .map(({ name, rowKey }) => [name, rowKey]);
+    for (const [label, features, scope, copy] of [
+      ['a pick', [cds('b', 'B', bKey), fA, t1], null, { feat: 'tRNA', qual: 'product', val: '^tRNA-Leu$', color: '#ff0000', cap: 'X' }],
+      ['a pick that waits in the scope dialog', [cds('b', 'B', bKey), fA, t1, t3], 'single', { feat: 'tRNA', qual: 'hash', val: '^t1@record-1$', color: '#ff0000', cap: 'X' }]
+    ]) {
+      const fixture = xRows(features);
+      const listed = listOf(fixture);
+      assert.deepEqual(rowsNow(fixture), [['X', aKey]], `${label}: before the matches are prepared the group reads the tRNA rule's row`);
+      assert.deepEqual(listed.map(({ group }) => group), [{ name: 'X', color: '#ff0000' }], `${label}: the list holds the group's identity, no row key`);
+      await fixture.renameActions.joinLegendGroup(listed[0].group);
+      assert.equal(fixture.legendRenameDialog.show, scope !== null, `${label}: the dialog`);
+      if (scope) await fixture.renameActions.handleLegendRenameChoice(scope);
+      assert.deepEqual(rowsNow(fixture), [['X', bKey]], `${label}: once prepared, the group's row is the CDS rule's, the row Python draws`);
+      // The pick joins that row, which keeps its place (OV-2193): its rule is written just before the row's first rule.
+      assert.deepEqual(fixture.committed, [[ruleA, copy, ruleB]], `${label}: the pick joins the row Python draws for X`);
+    }
+    // A picked group gone by the commit (no group of that name and color now) is the name the pick wrote, read as a
+    // typed name: the same question as typing X.
+    const gone = xRows([cds('b', 'B', bKey), fA, t1]);
+    await gone.renameActions.joinLegendGroup({ name: 'X', color: '#00ff00' });
+    const typedX = xRows([cds('b', 'B', bKey), fA, t1]);
+    typedX.state.clickedFeature.value.legendName = 'X';
+    await typedX.renameActions.handleLegendNameCommit();
+    assert.equal(gone.legendRenameDialog.show, true, 'a pick of a group gone asks as a typed name does');
+    const asked = ({ legendRenameDialog: { mode, targetKey, targetCaption, targetColor, mergeAvailable } }) => [mode, targetKey, targetCaption, targetColor, mergeAvailable];
+    assert.deepEqual(asked(gone), asked(typedX), 'a pick of a group gone is the typed name it wrote');
+    assert.deepEqual([gone.committed, typedX.committed], [[], []]);
+  }
+
+  // RV10b N1: a pick from the popup's list, for a feature the Result does not draw (a hidden feature, R-5) of a type no
+  // drawn feature has, joins the group the list offered it with no dialog (D-98). The list derives the groups with
+  // the clicked feature's type, which adds that type to the drawn types (a `*` rule of the type color value has a
+  // group in the type's color); the commit finds the picked group among the groups derived with the same type.
+  // In the CDS color the group draws the CDS row, which the pick joins: its rule goes before the row's first rule
+  // (OV-2193). In its own color the group draws no row: the rule is added after the group's rules, and the rename is
+  // no rename of the rRNA type's row alone (the groups of the row's type hold the picked group).
+  // Ribo: a `*` rule of the type color value; the CDS feature b is drawn in its row, the rRNA feature r1 is hidden.
+  {
+    const window = globalThis.window;
+    globalThis.window = { Vue: { computed: (get) => ({ get value() { return get(); } }), isRef: () => false } };
+    const { createFeatureChoiceReaders } = await import(pathToFileURL(join(tempDir, 'app', 'shown-drawing-settings.js')));
+    globalThis.window = window;
+    const ribo = { feat: '*', qual: 'product', val: '^B$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    const riboCds = ruleRowId(ribo, 'CDS');
+    const b = cds('b', 'B', riboCds);
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: 'rRNA' };
+    const joined = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    for (const [label, palette, listed, rules] of [
+      ['rRNA in the CDS color', { CDS: '#54bcf8', rRNA: '#54bcf8', tRNA: '#e8b441' }, [['Ribo', '#54bcf8']], [joined, ribo]],
+      ['rRNA in its own color', { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' }, [['Ribo', '#71ee7d']], [ribo, joined]]
+    ]) {
+      const fixture = build({
+        entries: [{ caption: 'Ribo', originalCaption: riboCds, color: '#54bcf8', featureIds: ['b'] }],
+        order: [riboCds], rules: [ribo], features: [b, r1], productionRules: true,
+        clicked: { svg_id: 'r1', feat: r1, legendName: 'rRNA', appliedLegendName: 'rRNA' },
+        findLegendRowNamed: (typed) => ({ Ribo: riboCds })[typed] ?? null, appliedPaletteColors: palette,
+        displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(['b']) } }
+      });
+      const list = createFeatureChoiceReaders({ state: fixture.state, shownLegendName: (key) => key }).popupLegendGroups.value;
+      assert.deepEqual(list.map(({ group: { name, color } }) => [name, color]), listed, `${label}: the list for the hidden rRNA feature`);
+      await fixture.renameActions.joinLegendGroup(list[0].group);
+      assert.equal(fixture.legendRenameDialog.show === true, false, `${label}: a pick from the list asks nothing`);
+      assert.deepEqual(fixture.committed, [rules], `${label}: the pick joins the listed group`);
+    }
+  }
+
+  // RV10c B1 and R-1: the groups a typed name is read against (the typed-name lookup and the palette-row test) are the
+  // groups of the drawn types plus the renamed feature's type, all of them, not only those that take that type; the
+  // popup's list and a pick's commit keep those that take it.
+  // B1: a typed name on a hidden feature of a type no drawn feature has finds the group in that type's color that the
+  // popup lists for it, as the same name typed on that feature drawn does: Ribo (a `*` rule of the type color value)
+  // in the rRNA color joins with no dialog.
+  {
+    const ribo = { feat: '*', qual: 'product', val: '^B$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: 'rRNA' };
+    const joined = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    for (const [label, drawn] of [['the hidden rRNA feature', false], ['the drawn rRNA feature', true]]) {
+      const fixture = build({
+        entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['c'] }, ...(drawn ? [{ caption: 'rRNA', color: '#71ee7d', featureIds: ['r1'] }] : [])],
+        order: ['CDS', ...(drawn ? ['rRNA'] : [])], rules: [ribo], features: [cds('c', 'C', 'CDS'), r1], productionRules: true,
+        clicked: { svg_id: 'r1', feat: r1, legendName: 'rRNA', appliedLegendName: 'rRNA' },
+        findLegendRowNamed: (typed) => ({ CDS: 'CDS', ...(drawn ? { rRNA: 'rRNA' } : {}) })[typed] ?? null,
+        appliedPaletteColors: { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' },
+        displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(drawn ? ['c', 'r1'] : ['c']) } }
+      });
+      fixture.state.clickedFeature.value.legendName = 'Ribo';
+      await fixture.renameActions.handleLegendNameCommit();
+      assert.equal(fixture.legendRenameDialog.show === true, false, `B1, ${label}: the typed name of the group in the rRNA color asks nothing`);
+      assert.deepEqual(fixture.committed, [[ribo, joined]], `B1, ${label}: the typed name joins Ribo in the rRNA color`);
+    }
+  }
+  // OV-4831 (D-107): a plain typed name in the popup of a feature its Legend row does not draw (hidden, or of a type
+  // not selected: the Result draws no rRNA row) is kept, by the rule the same popup writes for a hidden feature of a
+  // drawn type: the feature splits off its row into a row of the name, in one History step (the rule commit). It was
+  // dropped with no message: the rename took the undrawn type row "whole" and named no listed row. Controls: r1 drawn
+  // alone in its row names the row (one checkpoint step, no rule); r1 hidden beside a drawn r2 writes the same rule.
+  {
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: 'rRNA' };
+    const r2 = { ...r1, id: 'r2', svg_id: 'r2', product: 'l-rRNA', qualifiers: { product: ['l-rRNA'] }, start: 1000, end: 1600 };
+    const fooRule = { feat: 'rRNA', qual: 'product', val: '^s-rRNA$', color: TYPE_COLOR_VALUE, cap: 'Foo' };
+    /** @param {string} label @param {readonly object[]} members @param {readonly string[]} drawnIds @param {string} [typed] */
+    const typedFoo = async (label, members, drawnIds, typed = 'Foo') => {
+      const drawnRrna = members.filter(({ id }) => drawnIds.includes(id)).map(({ id }) => id);
+      const fixture = build({
+        entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['c'] }, ...(drawnRrna.length ? [{ caption: 'rRNA', color: '#71ee7d', featureIds: drawnRrna }] : [])],
+        order: ['CDS', ...(drawnRrna.length ? ['rRNA'] : [])], features: [cds('c', 'C', 'CDS'), ...members], productionRules: true,
+        clicked: { svg_id: 'r1', feat: r1, legendName: 'rRNA', appliedLegendName: 'rRNA' },
+        findLegendRowNamed: (typed) => ({ CDS: 'CDS', ...(drawnRrna.length ? { rRNA: 'rRNA' } : {}) })[typed] ?? null,
+        appliedPaletteColors: { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' },
+        displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(['c', ...drawnRrna]) } }, drawnIds: ['c', ...drawnRrna]
+      });
+      fixture.state.clickedFeature.value.legendName = typed;
+      await fixture.renameActions.handleLegendNameCommit();
+      if (typed !== 'Foo') return fixture;
+      assert.equal(fixture.legendRenameDialog.show === true, false, `OV-4831, ${label}: a name no row or group has asks nothing`);
+      assert.equal(fixture.errorLog.value, null, `OV-4831, ${label}: no error`);
+      return fixture;
+    };
+    for (const [label, members] of [['r1 hidden, no drawn rRNA', [r1]], ['r1 and r2 hidden, no drawn rRNA', [r1, r2]]]) {
+      const fixture = await typedFoo(label, members, []);
+      assert.deepEqual([fixture.committed, fixture.checkpoints], [[[fooRule]], []],
+        `OV-4831, ${label}: the name is kept by the feature's rule, one History step (the rule commit)`);
+      assert.deepEqual(fixture.stateLegendEntries.value.map(({ caption }) => caption), ['CDS'], `OV-4831, ${label}: no listed row is renamed`);
+    }
+    const besideDrawn = await typedFoo('r1 hidden beside a drawn r2', [r1, r2], ['r2']);
+    assert.deepEqual([besideDrawn.committed, besideDrawn.checkpoints], [[[fooRule]], []], 'OV-4831 control: r1 hidden beside a drawn r2 writes the same rule');
+    assert.deepEqual(besideDrawn.stateLegendEntries.value.map(({ caption }) => caption), ['CDS', 'rRNA'], 'OV-4831 control: the drawn rRNA row keeps its name');
+    const alone = await typedFoo('r1 drawn alone', [r1], ['r1']);
+    assert.deepEqual([alone.committed, alone.checkpoints], [[], ['Rename legend item']], 'OV-4831 control: r1 drawn alone names its row, one step, no rule');
+    assert.deepEqual(alone.stateLegendEntries.value.map(({ caption }) => caption), ['CDS', 'Foo'], 'OV-4831 control: the rRNA row is named Foo');
+    // Keep both (the third caller of the whole-row test): the hidden r1 typed "CDS", a listed row of another color and
+    // type, asks with no Merge; Keep both splits r1 off by a rule of the typed name, placed right after the CDS row (D-29).
+    const keptBoth = await typedFoo('r1 hidden, Keep both onto CDS', [r1], [], 'CDS');
+    assert.deepEqual([keptBoth.legendRenameDialog.mode, keptBoth.legendRenameDialog.mergeAvailable], ['target', false], 'OV-4831, Keep both: the CDS row asks, with no Merge');
+    await keptBoth.renameActions.handleLegendRenameChoice('keep-both');
+    assert.deepEqual(keptBoth.committed, [[{ ...fooRule, cap: 'CDS' }]], 'OV-4831, Keep both: r1 is kept by its rule of the typed name');
+    assert.deepEqual(keptBoth.commitOptions.at(-1).legendPlacement, { name: 'CDS', at: 'CDS' }, 'OV-4831, Keep both: right after the CDS row');
+  }
+  // R-1: a drawn CDS type row (a palette row of one feature) renamed X, the name of a tRNA rule in the CDS color that
+  // takes no feature: the dialog asks (a color rule for another feature type), and Keep both moves the feature into the
+  // group X in the CDS color by a rule, as a typed name of a group of the row's color does, from the popup and from the
+  // Legend tab alike. Control: with the rule for CDS no dialog asks and the same rule is written.
+  {
+    const c1 = cds('c1', 'C', 'CDS');
+    const written = { feat: 'CDS', qual: 'product', val: '^C$', color: TYPE_COLOR_VALUE, cap: 'X' };
+    const cdsRow = (rule) => build({
+      entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['c1'] }], order: ['CDS'], rules: [rule], features: [c1], productionRules: true,
+      clicked: { svg_id: 'c1', feat: c1, legendName: 'CDS', appliedLegendName: 'CDS' },
+      findLegendRowNamed: (typed) => ({ CDS: 'CDS' })[typed] ?? null, appliedPaletteColors: { CDS: '#54bcf8', tRNA: '#e8b441' },
+      displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(['c1']) } }
+    });
+    const typedX = async (fixture) => { fixture.state.clickedFeature.value.legendName = 'X'; await fixture.renameActions.handleLegendNameCommit(); };
+    const xRule = { feat: 'tRNA', qual: 'product', val: '^NOMATCH$', color: '#54bcf8', cap: 'X' };
+    for (const [label, rename] of [['the popup', typedX], ['the Legend tab', (fixture) => fixture.renameActions.renameLegendEntry(0, 'X')]]) {
+      const fixture = cdsRow(xRule);
+      await rename(fixture);
+      const { show, mode, mergeAvailable } = fixture.legendRenameDialog;
+      assert.deepEqual([show, mode, mergeAvailable], [true, 'target', false], `R-1, ${label}: a tRNA rule's name asks, with no Merge`);
+      await fixture.renameActions.handleLegendRenameChoice('keep-both');
+      assert.deepEqual(fixture.committed, [[xRule, written]], `R-1, ${label}: Keep both moves the CDS feature into the group X by a rule`);
+    }
+    const yRule = { ...xRule, feat: 'CDS' };
+    const control = cdsRow(yRule);
+    await typedX(control);
+    assert.equal(control.legendRenameDialog.show === true, false, 'R-1 control: a CDS rule\'s name asks nothing');
+    assert.deepEqual(control.committed, [[written, yRule]], 'R-1 control: the CDS feature joins the group X by a rule');
+  }
+  // RV10d L-2: a typed name is read against the groups of the drawn types plus EVERY type of the renamed features, not
+  // only the first one's. A literal `*` rule row (Mix, #71ee7d) of a tRNA and an rRNA feature, renamed Ribo for the
+  // whole row: the dialog's target is Ribo in the row's color (#71ee7d, a group of the rRNA type color), a color rule
+  // for another feature type, whether the row is drawn or hidden and whichever feature comes first.
+  {
+    const ribo = { feat: '*', qual: 'product', val: '^B$', color: TYPE_COLOR_VALUE, cap: 'Ribo' };
+    const mixRule = { feat: '*', qual: 'product', val: '^(s-rRNA|leu)$', color: '#71ee7d', cap: 'Mix' };
+    const mixKey = ruleRowId(mixRule);
+    const r1 = { id: 'r1', svg_id: 'r1', type: 'rRNA', product: 's-rRNA', qualifiers: { product: ['s-rRNA'] }, start: 300, end: 900, legendCaption: mixKey };
+    const t9 = { id: 't9', svg_id: 't9', type: 'tRNA', product: 'leu', qualifiers: { product: ['leu'] }, start: 400, end: 470, legendCaption: mixKey };
+    for (const [order, members] of [['tRNA first', [t9, r1]], ['rRNA first', [r1, t9]]]) {
+      for (const [shown, drawn] of [['hidden', false], ['drawn', true]]) {
+        const label = `L-2, the ${shown} row, ${order}`;
+        const fixture = build({
+          entries: [{ caption: 'CDS', color: '#54bcf8', featureIds: ['c'] }, ...(drawn ? [{ caption: 'Mix', originalCaption: mixKey, color: '#71ee7d', featureIds: members.map(({ id }) => id) }] : [])],
+          order: ['CDS', ...(drawn ? [mixKey] : [])], rules: [mixRule, ribo], features: [cds('c', 'C', 'CDS'), ...members], productionRules: true,
+          clicked: { svg_id: 'r1', feat: r1, legendName: 'Mix', appliedLegendName: mixKey },
+          findLegendRowNamed: (typed) => ({ CDS: 'CDS', ...(drawn ? { Mix: mixKey } : {}) })[typed] ?? null,
+          appliedPaletteColors: { CDS: '#54bcf8', rRNA: '#71ee7d', tRNA: '#e8b441' },
+          displayedResultMetadata: { renderedFeatureIdentities: { renderedIds: new Set(drawn ? ['c', 'r1', 't9'] : ['c']) } }
+        });
+        fixture.state.clickedFeature.value.legendName = 'Ribo';
+        await fixture.renameActions.handleLegendNameCommit();
+        assert.equal(fixture.legendRenameDialog.mode, 'scope', `${label}: a row of two features asks the scope first`);
+        await fixture.renameActions.handleLegendRenameChoice('group');
+        const { show, mode, targetCaption, targetColor, mergeAvailable, reason } = fixture.legendRenameDialog;
+        assert.deepEqual([show, mode, targetCaption, targetColor, mergeAvailable], [true, 'target', 'Ribo', '#71ee7d', false],
+          `${label}: the target is Ribo in the row's color, with no Merge`);
+        assert.match(String(reason), /another feature type/, `${label}: Ribo #71ee7d is a color rule for another feature type`);
+      }
+    }
+  }
 
   // R15-3 (OV-285): a rename onto a deleted row's caption asks as onto a
   // listed row. The dialog names the deleted row by its Python key; the merge
@@ -2675,7 +2950,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const splitResult = JSON.parse(await readFile(join(repoRoot, 'tests', 'fixtures', 'legend_row_edit_vectors.json'), 'utf8'))
     .cases.find(({ id }) => id === 'circular-type-name-other-row').unedited;
   const { DOMParser: hostParser, XMLSerializer: hostSerializer } = globalThis;
-  installFakeSvgDom();
+  installSvgDom();
   const splitSvg = new globalThis.DOMParser().parseFromString(splitResult, 'image/svg+xml').documentElement;
   Object.assign(globalThis, { DOMParser: hostParser, XMLSerializer: hostSerializer });
   // The captioned rule the vector's Result draws: it takes the CDS of product p0 (fs0), so the clicked feature (FS1)

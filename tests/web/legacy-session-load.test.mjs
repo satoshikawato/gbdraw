@@ -22,8 +22,8 @@ globalThis.window = {
 };
 globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({ addEventListener: () => {}, click: () => {}, parentNode: null }) };
 globalThis.alert = () => {};
-const { installFakeSvgDom, serializeFakeSvgTree } = await import('./fake-svg-dom.mjs');
-installFakeSvgDom();
+const { installSvgDom, serializeSvgTree } = await import('../../tools/svg-dom.mjs');
+installSvgDom();
 installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
@@ -113,7 +113,7 @@ for (const [name, read, keys, options] of [
     session.editorState = { ...session.editorState, legend: { ...session.editorState?.legend, colorOverrides: { 'Core biosynthetic genes': '#000000' } } };
     // The admitted Result is written from its changed tree, so its moved rows show in its text.
     const textSerializer = globalThis.XMLSerializer;
-    globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+    globalThis.XMLSerializer = class { serializeToString(node) { return serializeSvgTree(node); } };
     const loaded = await load(session).finally(() => { globalThis.XMLSerializer = textSerializer; });
     assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
     const shown = state.activeDrawing();

@@ -35,6 +35,7 @@ import {
   pythonLegendKey,
   pythonLegendRows,
   pythonOrderedLegendRows,
+  resultSvgRoot,
   savedRowStroke,
   styledLegendCaptions,
   recordedGroupOrder,
@@ -47,12 +48,13 @@ import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-re
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames, legendRowIdentity } from './legend-row-names.js';
 import { drawnFeatureRowKeys, legendEditRows, resultLegendRowContexts } from './specific-color-rules.js';
-import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
+import { htmlWrittenAsXml, sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
-import { samePaint } from '../utils/color-utils.js';
+import { browserColorSpelling, cssTrim, samePaint } from '../utils/color-utils.js';
+import { decodeAttributeText } from './svg-transform.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
@@ -80,7 +82,7 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * The root of a parsed Result SVG: `parseSanitizedSvg` admits only a document
- * whose root element is an `<svg>`.
+ * whose root element is an `<svg>` in the SVG namespace (`resultSvgRoot`).
  * @typedef {SVGSVGElement} SvgResultRoot
  */
 
@@ -436,15 +438,9 @@ const parseSanitizedSvg = (
   if (typeof parser !== 'function') {
     throw new Error('SVG parsing is unavailable.');
   }
-  const document = new parser().parseFromString(content, 'image/svg+xml');
-  if (
-    document?.querySelector?.('parsererror')
-    || String(document?.documentElement?.localName || '').toLowerCase() !== 'svg'
-  ) {
-    throw new Error('The diagram engine returned malformed SVG content.');
-  }
-  // `localName` is `svg` above; the parser types the root of any document as an HTMLElement.
-  return /** @type {SvgResultRoot} */ (/** @type {unknown} */ (document.documentElement));
+  const svg = resultSvgRoot(content, parser);
+  if (!svg) throw new Error('The diagram engine returned malformed SVG content.');
+  return svg;
 };
 
 /**
@@ -951,6 +947,11 @@ const keepPaintAttribute = (index, element, name) => {
 // edit's width in the edit's spelling, live and after Generate.
 /** @param {string} name @param {string} left @param {string} right */
 const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
+// A value as the executor writes it: a color in the spelling Python writes for
+// it, one a browser draws (`browserColorSpelling`), so a live edit draws
+// at once what Generate draws; any other value as written.
+/** @param {string} name @param {string} value */
+const writtenValue = (name, value) => (name === 'fill' || name === 'stroke' ? browserColorSpelling(value) : value);
 
 // Two values of one attribute that draw the same: a color in any spelling of
 // it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
@@ -966,8 +967,10 @@ const sameAttributeValue = (name, left, right) => {
 
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
-// recorded one (`sameWrittenValue`) writes Python's spelling and drops the
-// record, so an element at Python's value is as Python drew it (OV-3951); any
+// recorded one (`sameWrittenValue`) writes Python's spelling (`writtenValue`:
+// a Result an older gbdraw drew may hold a color only CairoSVG reads as
+// written) and drops the record, so an element at Python's value is as Python
+// drew it; any
 // other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
@@ -982,12 +985,12 @@ const setPaintAttribute = (index, element, name, value) => {
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
   const current = element.getAttribute(name);
-  const requested = value === null ? null : String(value);
+  const requested = value === null ? null : writtenValue(name, String(value));
   // '' records that Python drew no attribute.
   const back = recorded !== null && (recorded === '' || requested === null
     ? (recorded || null) === requested
     : sameWrittenValue(name, recorded, requested));
-  const next = back ? recorded || null : requested;
+  const next = back ? (recorded ? writtenValue(name, recorded) : null) : requested;
   if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
   if (back) element.removeAttribute(base);
   else if (recorded === null) element.setAttribute(base, current ?? '');
@@ -1365,7 +1368,7 @@ const applyLegendOperations = (index, operations, {
         const swatch = legendSwatch(entry);
         if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
         // The editor row's own color is its drawn fill; Python drew none.
-        const recolored = setAttributeIfDifferent(swatch, 'fill', color);
+        const recolored = setAttributeIfDifferent(swatch, 'fill', writtenValue('fill', color));
         const unrecorded = removeAttributeIfPresent(swatch, resultBaseAttribute('fill'));
         setAddedRowIdentity(entry, caption, name);
         if (setAttributeIfDifferent(entry, 'data-legend-owner', 'direct-editor') || recolored || unrecorded) index.changed = true;
@@ -1392,7 +1395,7 @@ const applyLegendOperations = (index, operations, {
       setAddedRowIdentity(row, caption, name);
       const swatch = legendSwatch(row);
       if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
-      swatch.setAttribute('fill', color);
+      swatch.setAttribute('fill', writtenValue('fill', color));
       row.setAttribute('data-legend-owner', ifAbsent ? SPECIFIC_COLOR_FILE_OWNER : 'direct-editor');
       moveLegendEntryToAnchor(row, xPos, yPos);
       const later = new Set(operations.legendAdds.slice(addIndex + 1).map((add) => add.caption));
@@ -1610,7 +1613,10 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  * @property {Record<string, SavedStrokeEdit>} legendStrokeOverrides
  * @property {Record<string, string>} originalLegendColors
  * @property {string[]} originalLegendOrder The captions of the rows Python drew (the Legend inventory).
- * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules.
+ * @property {readonly Partial<SpecificColorRule>[]} rules The color rules the mode's drawing loads, read as saved rules,
+ *   each rule row's name in its rule's caption (`ruleRowNamesFolded`, D-106).
+ * @property {ReadonlySet<PythonLegendKey>} foldedRuleRowNames The rule rows whose listed name moved to their rules; the
+ *   drawing's draft takes the same rules and names them by their keys (`readStoredDrawingDraft`).
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
  *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
@@ -1918,6 +1924,60 @@ const rekeySavedRuleRows = (svg, rekeys) => {
  * @typedef {{ transform: SvgResultTransform, applies: (content: unknown) => boolean }} LegacyResultNormalization
  */
 
+// A Result an older gbdraw drew may hold a fill or stroke a browser drops: an
+// rgb() or rgba() spelling only CairoSVG reads, or a color with a space around
+// it that neither CSS nor the sanitizer takes (U+0085), as a Default colors
+// file gave it. Both admissions write each such value of the DOM they build,
+// after the sanitizer, as the executor writes it (`writtenValue`): a value
+// whose browser spelling differs from it without its CSS whitespace. A paint a
+// browser draws, or one outside the colors Python writes (`url(#g)`), stays as
+// it is, and so do the records of Python's paint (`data-gbdraw-base-fill`), so a
+// color set back returns in the spelling Python writes. No Result this gbdraw
+// writes holds one.
+/** @param {string} value */
+const undrawnPaint = (value) => {
+  const read = cssTrim(value);
+  return browserColorSpelling(read) !== read;
+};
+// A stored attribute value as the DOM of its sanitized text holds it, a model
+// of how the sanitizer reads an attribute: an older sanitizer stored a
+// no-break space as `&nbsp;` (`htmlWrittenAsXml`); DOMPurify's HTML parser
+// decodes the references (`decodeAttributeText`), trims each attribute value
+// with JavaScript's trim (U+00A0, U+3000 and U+FEFF too) and writes the
+// document as HTML, which writes a tab, line feed or carriage return it decoded
+// from a character reference (`&#10;`) as the character; the XML parse reads
+// each as a space (tests/web/svg-result-load-paints.playwright.spec.js compares
+// it with DOMPurify).
+/** @param {string} text */
+export const sanitizedAttributeValue = (text) => decodeAttributeText(htmlWrittenAsXml(text)).trim().replace(/\r\n?|[\t\n]/g, ' ');
+const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
+/**
+ * Whether the Result's text holds a paint its admitted DOM holds in a spelling
+ * a browser drops: each distinct stored fill and stroke value, read once.
+ * @param {unknown} content
+ */
+const holdsUndrawnPaint = (content) => {
+  const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
+  return [...written].some((value) => undrawnPaint(sanitizedAttributeValue(value)));
+};
+/** @param {SvgResultRoot} svg @returns {boolean} */
+const respellUndrawnPaints = (svg) => {
+  /** @type {Map<string, boolean>} Each distinct value, read once. */
+  const undrawn = new Map();
+  let changed = false;
+  for (const element of svg.querySelectorAll('[fill],[stroke]')) {
+    for (const name of ['fill', 'stroke']) {
+      const value = element.getAttribute(name);
+      if (value === null) continue;
+      if (!undrawn.has(value)) undrawn.set(value, undrawnPaint(value));
+      if (!undrawn.get(value)) continue;
+      element.setAttribute(name, writtenValue(name, value));
+      changed = true;
+    }
+  }
+  return changed;
+};
+
 /**
  * The plan a current Session's Results are admitted with at Load: none, or,
  * for each Result the legacy normalization applies to, that normalization;
@@ -1925,9 +1985,11 @@ const rekeySavedRuleRows = (svg, rekeys) => {
  * Session 27-44, `SourceFacts`), the records of the edits it shows
  * (`recordSavedEditBases`);
  * for each Result the records of Python's key on the rows a Session
- * renamed without one (`recordSavedLegendKeys`); and for each Result of a
+ * renamed without one (`recordSavedLegendKeys`); for each Result of a
  * Session 46-50 whose Legend's rule rows Load moved to their rules' ids, the
- * move of its rows (`rekeySavedRuleRows`).
+ * move of its rows (`rekeySavedRuleRows`); and for each Result that holds a
+ * paint its sanitized DOM holds in a spelling a browser drops, that paint as
+ * Python writes it (`respellUndrawnPaints`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1956,8 +2018,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
+  const undrawnPaints = results.map((result) => holdsUndrawnPaint(result?.content));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && !results.some(holdsRekeyedRow)
-    && !results.some(recordsLabels)) {
+    && !results.some(recordsLabels) && !undrawnPaints.includes(true)) {
     return createEmptySvgMutationPlan(results.length);
   }
   const savedEdits = /** @type {SavedResultEdits} */ (edits);
@@ -1968,7 +2031,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // The records find a row by the key the normalized Legend shows, so the
       // normalization comes first, then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
-      // shows, so they come before the key records.
+      // shows, so they come before the key records. The paints a browser
+      // cannot read are written in its spelling after every reader of the
+      // saved paint.
       const transforms = [
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
         ...(holdsRekeyedRow(result) ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeys)] : []),
@@ -1978,7 +2043,8 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
         ...(renames.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => recordSavedLegendKeys(svg, renames)] : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
-          : [])
+          : []),
+        ...(undrawnPaints[resultIndex] ? [respellUndrawnPaints] : [])
       ];
       return transforms.length > 0
         ? Object.freeze({ ...freezeEmptyOperations(), callerTransforms: Object.freeze(transforms) })
@@ -2165,6 +2231,7 @@ const ingestSvgResult = (
     resultIndex
   });
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
+  respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });

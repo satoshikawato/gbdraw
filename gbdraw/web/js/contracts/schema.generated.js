@@ -291,6 +291,10 @@ export const PALETTE_NAME_ALIASES = Object.freeze({
   hearbal_garden: 'herbal_garden'
 });
 
+// gbdraw/io/colors.py: DECIMAL_DIGIT_ZEROS
+/** @type {readonly number[]} */
+export const DECIMAL_DIGIT_ZEROS = Object.freeze([48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302, 3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784, 6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600, 44016, 65296, 66720, 68912, 68928, 69734, 69872, 69942, 70096, 70384, 70736, 70864, 71248, 71360, 71376, 71386, 71472, 71904, 72016, 72688, 72784, 73040, 73120, 73184, 73552, 90416, 92768, 92864, 93008, 93552, 118000, 120782, 120792, 120802, 120812, 120822, 123200, 123632, 124144, 124401, 125264, 130032]);
+
 // gbdraw/session.py: SESSION_PNG_DPI_CHOICES
 /** @type {readonly number[]} */
 export const SESSION_PNG_DPI_CHOICES = Object.freeze([72, 96, 150, 300, 600]);
@@ -406,6 +410,16 @@ export const LOSAT_GENETIC_CODES = Object.freeze([1, 2, 3, 4, 5, 6, 9, 10, 11, 1
 // gbdraw/comparisons/losat_runtime.py: LOSAT_GENETIC_CODE_TEXT
 export const LOSAT_GENETIC_CODE_TEXT = '1–6, 9–16, 21–33';
 
+// gbdraw/config/models/objects.py: SERIES_BASELINE_WORDS
+/** @type {readonly ['auto', 'mean']} */
+export const SERIES_BASELINE_WORDS = Object.freeze(['auto', 'mean']);
+
+// gbdraw/config/models/objects.py: DEFAULT_SERIES_BASELINE
+export const DEFAULT_SERIES_BASELINE = 'auto';
+
+// gbdraw/layout/record_units.py: REVERSE_MARK
+export const REVERSE_MARK = ' (−)';
+
 // gbdraw/web_support/capabilities.py: get_web_runtime_capabilities()
 export const EXPECTED_WEB_RUNTIME_CAPABILITIES = Object.freeze({
   schema: 1,
@@ -517,6 +531,7 @@ export const SESSION_DRAWINGS_LAYOUT = Object.freeze({
   projectFields: Object.freeze(['createdAt', 'format', 'legacyArtifacts', 'resources', 'title', 'version']),
   projectUiFields: Object.freeze(['autoLabelReflow', 'downloadDpi', 'featurePanelTab', 'losatExecution', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   projectWebFilesFields: Object.freeze(['resourceOriginalNames']),
+  drawingUiRefusedFields: Object.freeze(['activeDrawingId', 'autoLabelReflow', 'cInputType', 'downloadDpi', 'featurePanelTab', 'lInputType', 'losatExecution', 'mode', 'paletteInstantPreviewEnabled', 'richFeaturePopup']),
   drawingFields: Object.freeze(['cliInvocation', 'cliOptions', 'losatCache', 'losatDerivedCache', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'results', 'runMetadata']),
   viewFields: Object.freeze(['cliInvocation', 'cliOptions', 'createdAt', 'editorState', 'format', 'legacyArtifacts', 'losatCache', 'losatDerivedCache', 'modes', 'orthogroupState', 'proteinIdentityManifest', 'renderRequest', 'resources', 'results', 'runMetadata', 'title', 'ui', 'version', 'webFiles']),
   drawingWebFileKeys: Object.freeze(['bindings', 'circularInputOriginalName', 'circularOutputPrefixExplicit', 'conservationBlastSource', 'conservationLosatFastaSources', 'conservationSequenceSources', 'linearRecordMetadata', 'resourceOriginalNames']),
@@ -905,6 +920,12 @@ export const PROTEIN_COMPARISON_FLAGS = Object.freeze({
       cliDefault: 5
     }),
     Object.freeze({
+      setting: 'proteinBlastpMatchExtent',
+      parameter: null,
+      flag: '--losatp_match_extent',
+      cliDefault: 'cds'
+    }),
+    Object.freeze({
       setting: 'proteinBlastpCandidateLimit',
       parameter: null,
       flag: '--losatp_max_target_seqs',
@@ -954,6 +975,52 @@ export const DEPTH_SERIES_FLAGS = Object.freeze({
   unit: '--depth_track_unit'
 });
 
+// gbdraw/cli_utils/common.py: describe_gc_series_flags()
+export const GC_SERIES_FLAGS = Object.freeze({
+  "objects.gc_content.mode": '--gc_content_mode',
+  "objects.gc_content.axis_labels": '--gc_content_axis_labels',
+  "objects.gc_content.min_percent": '--gc_content_min_percent',
+  "objects.gc_content.max_percent": '--gc_content_max_percent',
+  "objects.gc_content.large_tick_interval": '--gc_content_large_tick_interval',
+  "objects.gc_content.small_tick_interval": '--gc_content_small_tick_interval',
+  "objects.gc_content.tick_font_size": '--gc_content_tick_font_size',
+  "objects.gc_content.style": '--gc_content_style',
+  "objects.gc_content.negative_color": '--gc_content_negative_color',
+  "objects.gc_content.baseline": '--gc_content_baseline',
+  "objects.gc_skew.style": '--gc_skew_style',
+  "objects.gc_skew.baseline": '--gc_skew_baseline'
+});
+
+// gbdraw/config/models/objects.py: describe_series_baseline_bounds()
+export const SERIES_BASELINE_BOUNDS = Object.freeze({
+  "objects.gc_content.baseline": Object.freeze({
+    min: 0.0,
+    max: 100.0
+  }),
+  "objects.gc_skew.baseline": Object.freeze({
+    min: -1.0,
+    max: 1.0
+  })
+});
+
+// gbdraw/analysis/protein_colinearity.py: describe_losatp_pairwise_searches()
+export const LOSATP_PAIRWISE_SEARCHES = Object.freeze({
+  cds: Object.freeze({
+    outfmt: '6',
+    maxHspsPerSubject: 1
+  }),
+  hsp: Object.freeze({
+    outfmt: '6 std btop',
+    maxHspsPerSubject: null
+  })
+});
+
+// gbdraw/io/comparisons.py: describe_losat_outfmt_column_counts()
+export const LOSAT_OUTFMT_COLUMN_COUNTS = Object.freeze({
+  6: 12,
+  "6 std btop": 13
+});
+
 // gbdraw/analysis/protein_colinearity.py: OrthogroupMember.role
 /** @type {Readonly<{ values: readonly ('anchor' | 'coortholog' | 'inparalog' | 'low_confidence' | 'local_paralog')[], default: 'anchor' }>} */
 export const ORTHOGROUP_MEMBER_ROLE = Object.freeze({
@@ -975,6 +1042,13 @@ export const SCALAR_AXIS_LABELS = Object.freeze({
   default: 'range'
 });
 
+// gbdraw/config/models/objects.py: ObjectsGcContentConfig.style
+/** @type {Readonly<{ values: readonly ('area' | 'line')[], default: 'area' }>} */
+export const SERIES_STYLES = Object.freeze({
+  values: /** @type {readonly ('area' | 'line')[]} */ (Object.freeze(['area', 'line'])),
+  default: 'area'
+});
+
 // gbdraw/io/record_select.py: RECORD_INDEX_SELECTOR_PATTERN
 export const RECORD_INDEX_SELECTOR_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*#[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*\\+?([0-9]+)[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*';
 
@@ -983,3 +1057,12 @@ export const RECORD_ROW_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0
 
 // gbdraw/layout/record_placement.py: PYTHON_SPACE_PATTERN
 export const PYTHON_SPACE_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]';
+
+// gbdraw/core/text.py: XML_FORBIDDEN_CHARACTER_PATTERN
+export const XML_FORBIDDEN_CHARACTER_PATTERN = '[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]';
+
+// gbdraw/core/text.py: ITALIC_MARKUP_PATTERN
+export const ITALIC_MARKUP_PATTERN = '[^<>&\\r]*(?:<i>[^<>&\\r]+</i>[^<>&\\r]*)+';
+
+// gbdraw/features/colors.py: BLANK_CAPTION_PATTERN
+export const BLANK_CAPTION_PATTERN = '(?:[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]|[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]|[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff0-\\ufff8\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}])*';

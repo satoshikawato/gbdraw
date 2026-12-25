@@ -16,7 +16,7 @@ import pytest
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.skew import deviation_scale, skew_df
+from gbdraw.analysis.skew import deviation_scale, deviation_spread, skew_df
 from gbdraw.analysis.windows import sliding_windows
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.scalar_axis import deviation_samples
@@ -72,9 +72,11 @@ def test_a_series_of_one_value_draws_on_its_baseline(topology: str, column: str)
 
     frame = skew_df(_record(topology), WINDOW, _FINE_STEP, "GC", circular=topology == "circular")
     assert frame[column].nunique() == 1
-    scale = deviation_scale(frame[column])
+    scale = deviation_scale(deviation_spread(frame[column]))
     assert scale is not None and scale.max_diff == 0.0
-    samples = deviation_samples(frame[column], closes_at_record_end=column == "GC content")
+    samples = deviation_samples(
+        frame[column], closes_at_record_end=column == "GC content", spread=deviation_spread(frame[column])
+    )
     assert samples is not None
     transform = RecordDisplayTransform(LENGTH, 1, 1, None, True)
     line = circular_series_line(samples, CircularTrackPlace(100.0, LENGTH, 20.0, 1.0, transform))

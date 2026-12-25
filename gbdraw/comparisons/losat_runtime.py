@@ -26,7 +26,7 @@ import tempfile
 from types import MappingProxyType
 from typing import Callable, Literal, Mapping, Sequence, TypedDict, cast
 
-from gbdraw.comparisons.losat_jobs import losat_entry_filename
+from gbdraw.comparisons.losat_jobs import LosatOutfmt, losat_entry_filename
 from gbdraw.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -221,8 +221,10 @@ DEFAULT_LOSATN_TASK = "megablast"
 
 @dataclass(frozen=True)
 class LosatSearchArgs:
-    """Program-specific search options; unset options are omitted."""
+    """Program-specific search options; unset options are omitted. ``outfmt`` is the ``-outfmt`` value, which the
+    raw-cache identity and the reader of the output read too."""
 
+    outfmt: LosatOutfmt = "6"
     task: str | None = None
     query_gencode: int | None = None
     db_gencode: int | None = None
@@ -645,7 +647,7 @@ def build_losat_command(
     options: LosatSearchArgs = LosatSearchArgs(),
     threads: int | None = None,
 ) -> list[str]:
-    """Build the outfmt 6 argv for one search."""
+    """Build the argv of one search, which writes ``options.outfmt``."""
 
     spec = losat_program(program)
     values = _option_values(spec, options)
@@ -660,7 +662,7 @@ def build_losat_command(
             "-subject",
             str(subject_path),
             "-outfmt",
-            "6",
+            options.outfmt,
         ]
     )
     for name, value in values:
@@ -711,7 +713,7 @@ def run_losat_search(
     threads: int | None = None,
     runtime_callback: LosatRuntimeCallback | None = None,
 ) -> str:
-    """Run one search and return its raw outfmt 6 text.
+    """Run one search and return its raw output text (``options.outfmt``).
 
     ``runtime_callback`` receives the runtime record after a successful search.
     """

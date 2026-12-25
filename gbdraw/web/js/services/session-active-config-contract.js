@@ -3,10 +3,11 @@
 /** @import { FeaturePlacementDraft } from './feature-placement.js' */
 /** @import { RawSessionResourceDescriptor } from './session-resource-backing.js' */
 /** @import { ProteinBlastpMode } from './current-option-values.js' */
-/** @import { CollinearMergeOrientation } from './losat-normalization.js' */
+/** @import { CollinearMergeOrientation, ProteinBlastpMatchExtent } from './losat-normalization.js' */
 /** @import { CanonicalProteinComparisonSettings } from '../contracts/request.generated.js' */
 /** @import { CanonicalFeatureDensityTrack, CanonicalLinearLayout, CanonicalLinearRenderRequest, CanonicalSimilarityAlignmentPlan } from '../contracts/request.generated.js' */
 /** @import { FieldLeaf, FieldReading } from '../utils/field-reading.js' */
+/** @import { SeriesBaseline, SeriesStyle } from './config-field-readers.js' */
 /** @import { LinearWrapFormValue } from './linear-wrap-form.js' */
 /** @import { FigureLengthFormValue } from './figure-size-form.js' */
 import { adoptCurrentSessionResources, createSessionResourceFileView, readSessionResourceBytes } from './session-resource-backing.js';
@@ -29,11 +30,11 @@ import { isRecordDrawKey, sameSelectedRecord } from './record-draw-selection.js'
 /** @import { CanonicalRecord } from '../contracts/request.generated.js' */
 import { canonicalFeaturePlacements } from './feature-placement.js';
 import { validateScopedFeaturePlacements } from './feature-edit-migration.js';
-import { FRESH_PROTEIN_COMPARISON_DEFAULTS, ORTHOGROUP_INFERENCE_VERSION, SCALAR_AXIS_LABELS, SESSION_PNG_DPI_CHOICES } from '../contracts/schema.generated.js';
+import { DEFAULT_SERIES_BASELINE, FRESH_PROTEIN_COMPARISON_DEFAULTS, ORTHOGROUP_INFERENCE_VERSION, SCALAR_AXIS_LABELS, SERIES_STYLES, SESSION_PNG_DPI_CHOICES } from '../contracts/schema.generated.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { ONE_CIRCLE_ADV_DEFAULTS } from './one-circle-layout.js';
 /** @import { ObjectShape } from '../utils/contract-shape.js' */
-import { DEFAULT_COLLINEAR_ANCHOR_MODE, DEFAULT_MERGE_ORIENTATION } from './losat-normalization.js';
+import { DEFAULT_COLLINEAR_ANCHOR_MODE, DEFAULT_MERGE_ORIENTATION, DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT, requireProteinBlastpMatchExtent } from './losat-normalization.js';
 const circularTracks = trackDefaultsForMode('circular'), linearTracks = trackDefaultsForMode('linear');
 // The Feature overlap tolerance of a new drawing, in bp.
 export const DEFAULT_FEATURE_OVERLAP_TOLERANCE_BP = 0;
@@ -132,7 +133,12 @@ export const createDefaultAdv = (mode = 'circular') => ({
   feature_density_tracks: /** @type {CanonicalFeatureDensityTrack[]} */ ([]), linear_track_slots_enabled: false, linear_track_slots_schema_version: LINEAR_TRACK_SLOT_SCHEMA_VERSION,
   linear_track_slots_axis_index: null, linear_track_slots: createDefaultLinearTrackSlots(), gc_content_mode: 'deviation', gc_content_min_percent: 0,
   gc_content_max_percent: 100, gc_content_show_axis: true, gc_content_show_ticks: true, gc_content_axis_labels: SCALAR_AXIS_LABELS.default, gc_content_tick_interval: 20, gc_content_small_tick_interval: null,
-  gc_content_tick_font_size: null, comparison_height: null, pairwise_match_style: mode === 'linear' ? 'curve' : 'ribbon', ...comparisonStateForMode(mode), identity_scale: null, scale_interval: null,
+  gc_content_tick_font_size: null,
+  // How the GC content and GC skew tracks draw: Python's style and baseline; no negative colour is
+  // the track colour. A request states each only when it differs (services/session-request.js).
+  gc_content_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default), gc_content_negative_color: /** @type {string | null} */ (null),
+  gc_content_baseline: /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE), gc_skew_style: /** @type {SeriesStyle} */ (SERIES_STYLES.default),
+  gc_skew_baseline: /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE), comparison_height: null, pairwise_match_style: mode === 'linear' ? 'curve' : 'ribbon', ...comparisonStateForMode(mode), identity_scale: null, scale_interval: null,
   scale_font_size: null, ruler_label_font_size: null, scale_stroke_width: null, scale_stroke_color: null, ruler_label_color: null, circular_grouping_intent: 'auto',
   multi_record_size_mode: 'auto', multi_record_min_radius_ratio: 0.55, multi_record_column_gap_ratio: 0.10, multi_record_row_gap_ratio: 0.05,
   multi_record_positions: [], ...ONE_CIRCLE_ADV_DEFAULTS, tick_label_font_size: null, plot_title_font_size: null, keep_full_definition_with_plot_title: false, show_definition: true,
@@ -161,7 +167,9 @@ export const createDefaultLosatExecution = () => ({
  * A drawing's LOSAT search settings. A count is `null` when its field is cleared (`v-blank-null`), which reads as its
  * default; a cleared limit is Unbounded.
  * `hitLimitsByMode` keeps each mode's two limits while another mode is shown. A choice holds a value Python reads.
- * @typedef {{ mode: ProteinBlastpMode, maxHits: number | null, candidateLimit: number | null,
+ * `matchExtent` is the Pairwise match extent; a Session holds it only when it is not the default (`buildConfigData`).
+ * @typedef {{ mode: ProteinBlastpMode, maxHits: number | null, matchExtent: ProteinBlastpMatchExtent,
+ *   candidateLimit: number | null,
  *   hitLimitsByMode: Record<ProteinBlastpMode, Pick<LosatBlastpSettings, keyof LosatpHitLimits>>,
  *   orthogroupMembershipMode: CanonicalProteinComparisonSettings['orthogroupMembershipMode'],
  *   orthogroupMemberMaxHits: number | null, collinearInferOrthogroups: boolean, collinearMinAnchors: number | null,
@@ -177,7 +185,8 @@ export const createDefaultLosatExecution = () => ({
 /** @returns {LosatSettings} */
 export const createDefaultLosat = () => ({
   outfmt: '6',
-  blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', hitLimitsByMode: createDefaultLosatpHitLimits(), maxHits: 5, candidateLimit: FRESH_PROTEIN_COMPARISON_DEFAULTS.hitLimits.candidateLimit, orthogroupMembershipMode: ORTHOGROUP_INFERENCE_VERSION,
+  blastn: { task: 'megablast' }, blastp: { mode: 'orthogroup', hitLimitsByMode: createDefaultLosatpHitLimits(), maxHits: 5,
+    matchExtent: DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT, candidateLimit: FRESH_PROTEIN_COMPARISON_DEFAULTS.hitLimits.candidateLimit, orthogroupMembershipMode: ORTHOGROUP_INFERENCE_VERSION,
     orthogroupMemberMaxHits: FRESH_PROTEIN_COMPARISON_DEFAULTS.hitLimits.orthogroupMemberMaxHits,
     collinearInferOrthogroups: /** @type {boolean} */ (FRESH_PROTEIN_COMPARISON_DEFAULTS.collinearInferOrthogroups), collinearMinAnchors: 1, collinearMaxUnitGap: 0, collinearMaxDiagonalDrift: 0,
     collinearMaxConflictsInMergeGap: 1, collinearMaxParalogLinksPerOrthogroup: 2, collinearColorMode: 'orientation',
@@ -450,6 +459,8 @@ export const validateCurrentWriterActiveConfig = ({ mode, storedConfig, scopedDr
       requireCurrentProteinBlastpCandidateLimit(blastp.candidateLimit);
     }
     requireCurrentProteinBlastpMaxHits(blastp.maxHits);
+    // Written only when it is not the default (`buildConfigData`); absent reads as the default.
+    requireProteinBlastpMatchExtent(blastp.matchExtent);
     requireCurrentOrthogroupMembershipMode(blastp.orthogroupMembershipMode);
     requireCurrentOrthogroupMemberMaxHits(blastp.orthogroupMemberMaxHits);
     requireCurrentCollinearMinAnchors(blastp.collinearMinAnchors);
