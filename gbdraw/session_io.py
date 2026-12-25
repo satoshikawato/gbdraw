@@ -70,7 +70,9 @@ from .features.ids import indexed_feature_id
 from .io.cli_tables import COMPARISON_SEQUENCE_SEPARATOR, resolve_table_path
 from .io.comparison_sequences import comparison_default_label
 from .io.colors import current_palette_name, is_user_color, named_color_hex, packaged_color_palettes
-from .io.filenames import _SAFE_FILENAME_RE, safe_embedded_filename, source_path_key, unique_filenames
+from .io.filenames import (
+    _SAFE_FILENAME_RE, FileValidationError, given_input_names, safe_embedded_filename, source_path_key, unique_filenames,
+)
 from .io.regions import region_text
 from .render.formats import normalize_format_token
 from .session_container import (
@@ -7034,12 +7036,15 @@ def _session_cli_invocation_to_args(
 
     session_version = int(session.get("version", 0))
     migrate_legacy_cli = session_version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
-    table_file_names = _restore_cli_table_paths(
-        session,
-        run_args,
-        temp_dir=temp_dir,
-        migrate_legacy_cli=migrate_legacy_cli,
-    )
+    # A restored table's refusal names the table by the name the Session gave it.
+    bound = SessionRunSpec(mode=mode, args=tuple(run_args), source_session=session, file_bindings=tuple(file_bindings))
+    with given_input_names(bound.file_names):
+        table_file_names = _restore_cli_table_paths(
+            session,
+            run_args,
+            temp_dir=temp_dir,
+            migrate_legacy_cli=migrate_legacy_cli,
+        )
 
     if migrate_legacy_cli:
         run_args, _ = _canonicalize_legacy_session_cli_args(run_args, mode=mode)
@@ -7260,7 +7265,7 @@ def _read_restored_tsv_rows(table_path: Path, what: str) -> list[list[str]]:
         with open_input_text(table_path, encoding="utf-8-sig", newline="") as handle:
             return list(csv.reader(handle, delimiter="\t"))
     except (OSError, UnicodeError, *GZIP_ERRORS) as exc:
-        raise ValidationError(f"Could not read restored {what}: {table_path}") from exc
+        raise FileValidationError("Could not read restored {what}: {file}", table_path, what=what) from exc
 
 
 def _rewrite_tsv_path_cells(
@@ -7290,13 +7295,13 @@ def _rewrite_tsv_path_cells(
         data_row_index += 1
 
     if header is None:
-        raise ValidationError(f"Restored TSV table has no header row: {table_path}")
+        raise FileValidationError("Restored TSV table has no header row: {file}", table_path)
     try:
         with table_path.open("w", encoding="utf-8", newline="") as handle:
             writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
             writer.writerows(output_rows)
     except OSError as exc:
-        raise ValidationError(f"Could not rewrite restored TSV table: {table_path}") from exc
+        raise FileValidationError("Could not rewrite restored TSV table: {file}", table_path) from exc
 
 
 def _migrate_legacy_circular_track_table(table_path: Path) -> None:
@@ -7359,9 +7364,7 @@ def _migrate_legacy_circular_track_table(table_path: Path) -> None:
             writer = csv.writer(handle, delimiter="\t", lineterminator="\n")
             writer.writerows(migrated_rows)
     except OSError as exc:
-        raise ValidationError(
-            f"Could not migrate restored Circular track table: {table_path}"
-        ) from exc
+        raise FileValidationError("Could not migrate restored Circular track table: {file}", table_path) from exc
 
 
 def _append_common_gui_args(

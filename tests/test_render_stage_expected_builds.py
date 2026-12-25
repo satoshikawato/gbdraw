@@ -123,9 +123,10 @@ EXPECTED_BUILDS: Mapping[str, frozenset[str]] = {
     "feature_visibility_table": _FEATURE_EDIT | {"visibility_rules"},
     "annotation_table": _LEGEND | {"catalog_normalization", "interactive_context"},
     # The depth range label prints both bounds and the log scale, and the definition column keeps its gap from it.
-    # The minimum clips the window means; the log scale is the drawers' (OV-3107) and keeps the frame.
-    "depth_min": _DEPTH_FRAME | _LEGEND_LAYOUT,
-    "depth_log_scale": _DEPTH_DATA | _LEGEND_LAYOUT,
+    # The minimum clips the window means. The log scale is an input of the frame too: where a value is drawn is the
+    # drawers' (OV-3107), but the frame stage refuses a negative value of the series' file on a log scale
+    # (``depth_df``, ``_refuse_negative_values``), so its result follows the log scale (OV-4079).
+    **dict.fromkeys(("depth_min", "depth_log_scale"), _DEPTH_FRAME | _LEGEND_LAYOUT),
     # The definition column keeps its gap from the depth tick labels, so these move the content width.
     **dict.fromkeys(("depth_window", "depth_step", "depth_max"), _DEPTH_FRAME | _LEGEND_LAYOUT),
     "show_depth_axis": _DEPTH_DATA | _LEGEND_LAYOUT,
@@ -197,6 +198,9 @@ _RADIAL_LAYOUT_OPTIONS = (
     "keep_full_definition_with_plot_title", "definition_font_size", "scale_interval", "hide_scale",
     "show_depth_axis", "show_depth_ticks", "depth_tick_font_size", "feature_overlap_tolerance_bp",
     "gc_content_mode", "gc_content_tick_font_size",
+    # The tick labels keep their margin from what the row next to them paints (radial_layout.py
+    # ``_tick_label_clearances``), and the depth ring paints its values, which these options set (OV-4542).
+    "depth_window", "depth_step", "depth_min", "depth_max", "depth_log_scale",
 )
 _RADIAL_LAYOUT_STAGES = _CIRCULAR_LABELS | {
     "circular_record_content", "ticks_content", "gc_content_content", "gc_skew_content", "depth_content",

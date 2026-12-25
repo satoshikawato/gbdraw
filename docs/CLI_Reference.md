@@ -423,9 +423,9 @@ options:
                         --depth_track.
   --depth_track_baseline VALUE [VALUE ...]
                         The value each depth track is drawn from: auto (0, or
-                        the bottom of a range above 0), mean, or a number.
-                        Default: auto. Provide one value or one per
-                        --depth_track.
+                        the bottom of the range when the range lies wholly
+                        above or below 0), mean, or a number. Default: auto.
+                        Provide one value or one per --depth_track.
   --depth_track_min VALUE [VALUE ...]
                         Bottom of each depth track's value range: a number, or
                         auto for its own smallest value; - for --depth_min.
@@ -1860,9 +1860,9 @@ options:
                         --depth_track.
   --depth_track_baseline VALUE [VALUE ...]
                         The value each depth track is drawn from: auto (0, or
-                        the bottom of a range above 0), mean, or a number.
-                        Default: auto. Provide one value or one per
-                        --depth_track.
+                        the bottom of the range when the range lies wholly
+                        above or below 0), mean, or a number. Default: auto.
+                        Provide one value or one per --depth_track.
   --depth_track_min VALUE [VALUE ...]
                         Bottom of each depth track's value range: a number, or
                         auto for its own smallest value; - for --depth_min.

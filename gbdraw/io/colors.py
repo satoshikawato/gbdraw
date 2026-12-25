@@ -25,6 +25,7 @@ from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from .filenames import FileInputError, FileParseError, FileValidationError, named_input_path
 from .table_text import (
     LEGACY_TABLE_ROWS,
     numbered_rows,
@@ -492,7 +493,7 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
             for ft in user_df[missing]["feature_type"].tolist():
                 logger.warning(
                     f"colour missing for feature '{ft}' "
-                    f"in '{user_defined_default_colors}' – "
+                    f"in '{named_input_path(user_defined_default_colors)}' – "
                     "keeping built-in value."
                 )
             user_df = user_df[~missing]
@@ -514,15 +515,11 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
             engine="c",
         )
     except FileNotFoundError:
-        raise InputFileError(
-            f"Override file '{user_defined_default_colors}' not found"
-        )
+        raise FileInputError("Override file '{file}' not found", user_defined_default_colors)
     except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except Exception as exc:
-        raise ParseError(
-            f"Failed to read '{user_defined_default_colors}': {exc}"
-        ) from exc
+        raise FileParseError("Failed to read '{file}': {error}", user_defined_default_colors, error=exc) from exc
     # A row without a type colors no feature; once its color is checked it is dropped, as the Web import drops it
     # (OV-4636).
     return user_df[user_df["feature_type"].fillna("").ne("")]
@@ -748,9 +745,9 @@ def _refuse_color_table_colors(df: DataFrame, color_table_file: str) -> None:
 
     for idx, color in df["color"].items():
         if not is_color_table_color(color):
-            raise ValidationError(
-                f"Invalid color {color!r} in '{color_table_file}' at line {idx + 1}. "
-                f"Use {COLOR_TABLE_COLOR_FORMS}.",
+            raise FileValidationError(
+                "Invalid color {color} in '{file}' at line {line}. Use {forms}.",
+                color_table_file, color=repr(color), line=idx + 1, forms=COLOR_TABLE_COLOR_FORMS,
                 diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": idx + 1},
             )
 
@@ -790,11 +787,11 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
     except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
-        raise ParseError(f"Malformed line in '{color_table_file}': {e}") from e
+        raise FileParseError("Malformed line in '{file}': {error}", color_table_file, error=e) from e
     except FileNotFoundError as e:
         raise InputFileError(f"Color table file not found: {e}") from e
     except Exception as e:
-        raise ParseError(f"Failed to read '{color_table_file}': {e}") from e
+        raise FileParseError("Failed to read '{file}': {error}", color_table_file, error=e) from e
 
     if _RULE_CAPTIONS_AS_WRITTEN.get():
         return df

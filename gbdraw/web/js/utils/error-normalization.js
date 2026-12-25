@@ -177,7 +177,7 @@ const REASONS = Object.freeze({
   FONT_NOT_LOADED: 'This font is no longer loaded in this page. Load it again in Font, or choose another font.',
   BOOLEAN: 'Use true or false.', INTEGER: 'Use an integer.', NONNEGATIVE: 'Use a finite value of zero or greater.',
   FINITE: 'Use a finite number.', CHOICE: 'Choose one of the values this setting\'s menu offers.',
-  LOG_SCALE_NEGATIVE: 'Log Scale draws only values of 0 or more. Turn off Log Scale in the Depth settings to draw values or a range below 0.',
+  LOG_SCALE_NEGATIVE: 'Log Scale draws only values of 0 or more. Turn off Log Scale to draw values or a range below 0.',
   POSITIVE_INTEGER: 'Use an integer greater than zero.',
   POSITIVE: 'Use a finite value greater than zero.', POSITIVE_OR_AUTO: 'Use Auto or a finite value greater than zero.',
   NONNEGATIVE_INTEGER: 'Use an integer of zero or greater.', PERCENT: 'Use a finite value between 0 and 100.',
@@ -187,7 +187,7 @@ const REASONS = Object.freeze({
   // A Linear card window with Across the origin ticked (PD-OI-124, services/session-request.js linearWindowsPayload).
   ORIGIN_ORDER: 'Across the origin is ticked: give a Start greater than the End, or clear the box.',
   DISPLAY_START_BOUNDS: 'Use a display start between 1 and the record length.', CROP_START_CONFLICT: 'Choose a crop or an explicit display start.',
-  REFERENCE_REQUIRED: 'Fill in the reference name on every row of the numeric series file.', REFERENCE_MISMATCH: 'Match depth references to the selected record.',
+  REFERENCE_REQUIRED: 'Fill in the reference name on every row of the numeric series file.', REFERENCE_MISMATCH: 'Match the reference names of the numeric series file to the selected record.',
   NO_ROWS: 'Choose a numeric series file that has data rows: this one has none.',
   WORKSPACE: 'Retry the operation.', OUT_OF_RANGE: 'Choose a record within the loaded range.',
   NO_MATCH: 'Choose an available record.', AMBIGUOUS: 'Use #<number> to distinguish records with the same ID.',

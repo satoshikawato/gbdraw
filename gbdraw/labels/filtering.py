@@ -10,7 +10,8 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..core.text import xml_safe_text
-from ..exceptions import GbdrawError, InputFileError, ParseError
+from ..exceptions import GbdrawError, InputFileError
+from ..io.filenames import FileParseError, named_input_path
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
     invalid_table_regex,
@@ -84,15 +85,13 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
     except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
-        raise ParseError(
-            f"Malformed line in qualifier priority file '{filepath}': {e}"
-        ) from e
+        raise FileParseError("Malformed line in qualifier priority file '{file}': {error}", filepath, error=e) from e
     except FileNotFoundError as e:
         raise InputFileError(f"Qualifier priority file not found: {e}") from e
     except Exception as e:
-        raise ParseError(f"Failed to read '{filepath}': {e}") from e
+        raise FileParseError("Failed to read '{file}': {error}", filepath, error=e) from e
 
-    logger.info(f"Successfully loaded qualifier priority from {filepath}")
+    logger.info(f"Successfully loaded qualifier priority from {named_input_path(filepath)}")
     return df
 
 
@@ -135,15 +134,13 @@ def _read_filter_list(filepath: str, lines_of: Callable[[str], list[str]]) -> Da
     except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
-        raise ParseError(
-            f"Malformed line in filter list file '{filepath}': {e}"
-        ) from e
+        raise FileParseError("Malformed line in filter list file '{file}': {error}", filepath, error=e) from e
     except FileNotFoundError as e:
         raise InputFileError(f"Filter list file not found: {e}") from e
     except Exception as e:
-        raise ParseError(f"Failed to read '{filepath}': {e}") from e
+        raise FileParseError("Failed to read '{file}': {error}", filepath, error=e) from e
 
-    logger.info(f"Successfully loaded filter list from {filepath}")
+    logger.info(f"Successfully loaded filter list from {named_input_path(filepath)}")
     return df
 
 
@@ -179,13 +176,11 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
     except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
-        raise ParseError(
-            f"Malformed line in label override file '{filepath}': {e}"
-        ) from e
+        raise FileParseError("Malformed line in label override file '{file}': {error}", filepath, error=e) from e
     except Exception as e:
-        raise ParseError(f"Failed to read '{filepath}': {e}") from e
+        raise FileParseError("Failed to read '{file}': {error}", filepath, error=e) from e
 
-    logger.info(f"Successfully loaded label override table from {filepath}")
+    logger.info(f"Successfully loaded label override table from {named_input_path(filepath)}")
     return df
 
 

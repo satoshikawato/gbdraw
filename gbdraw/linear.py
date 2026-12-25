@@ -71,6 +71,7 @@ from .analysis.protein_colinearity import (
 )
 from .analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS
 from .io.comparisons import losat_outfmt_columns
+from .io.filenames import given_input_names
 from .config.modify import modify_config_dict
 from .config.models.objects import normalize_pairwise_match_style
 from .config.models.canvas import LINEAR_WRAP_LENGTH_PATH, linear_axis_ruler_applies
@@ -2034,7 +2035,8 @@ def run_linear_from_namespace(
     source_session = getattr(args, "_gbdraw_source_session", None)
     if not isinstance(source_session, SessionDrawingArtifacts):
         source_session = None
-    inputs = _read_linear_inputs(args, file_names)
+    with given_input_names(file_names):  # A table refused before the request exists names a copy as the request does.
+        inputs = _read_linear_inputs(args, file_names)
     request = _linear_request(args, inputs, source_session, file_names)
     writes_session = bool(args.save_session or args.session_output)
     render_result = _render_linear(args, request, source_session, writes_session=writes_session)

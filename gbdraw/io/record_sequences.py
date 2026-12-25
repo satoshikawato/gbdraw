@@ -80,6 +80,7 @@ from ..core.base_counts import (
 )
 from ..core.sequence_spans import sequence_spans
 from ..exceptions import InputFileError
+from .filenames import FileInputError
 from . import input_text
 from .input_text import (
     GZIP_ERRORS,
@@ -506,11 +507,10 @@ class _SequenceFile:
         except OSError:
             return False
 
-    def changed(self) -> InputFileError:
-        return InputFileError(
-            f"{self.name} changed after gbdraw read it, so its sequence can no longer be read from it. "
-            "Read the file again.",
-            diagnostic={"code": "INPUT_UNREADABLE"},
+    def changed(self) -> FileInputError:
+        return FileInputError(
+            "{file} changed after gbdraw read it, so its sequence can no longer be read from it. Read the file again.",
+            self.name, diagnostic={"code": "INPUT_UNREADABLE"},
         )
 
 

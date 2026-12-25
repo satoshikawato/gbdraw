@@ -177,7 +177,7 @@ the Python `gbdraw.DepthTrackOptions` and `gbdraw.api.DepthTrackInput`, in the
 web app, and when a saved Session or request is drawn again, which reads the
 name each file had when it was saved, not the name of the copy it reads. In a series of several files the first name that
 states a format decides. Giving `auto` is the same as giving no format; to read
-a file named `.bed` by its columns, give its format. In the web app the series'
+a file whose name ends in `.bed` by its columns, give its format. In the web app the series'
 **Format** stays at **Auto** when such a file is attached, and the figure is
 the BED one.
 

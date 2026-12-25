@@ -3075,7 +3075,7 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 items-start">
                                             <div class="min-w-0">
-                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-circular-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file named .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-circular-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file whose name ends in .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
                                                 <select :value="track.series.format" @change="setDepthSeriesSetting(track.index, 'format', $event.target.value)" :aria-label="track.index === 0 ? t('Depth format') : t('Depth {n} format', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-format-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                                     <option v-for="choice in depthSeriesChoices('format')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                                 </select>
@@ -3095,7 +3095,7 @@
                                                 </select>
                                             </div>
                                             <div class="min-w-0">
-                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-circular-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of a range above 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-circular-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of the range when the range lies wholly above or below 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
                                                 <select :value="depthSeriesMenuValue(track.series.baseline)" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline') : t('Depth {n} baseline', { n: track.index + 1 })" :aria-describedby="`help-circular-depth-baseline-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                                     <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                                 </select>
@@ -3685,7 +3685,7 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 items-start">
                                             <div class="min-w-0">
-                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-linear-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file named .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Format') }} <help-tip :id="`help-linear-depth-format-${track.index}`" :text="t('How this series\' file is read. Auto reads a file whose name ends in .bed or .bed.gz as BED and tells samtools depth, bedGraph, and position and value files apart by their columns. Choose BED for a BED file named otherwise, and samtools depth for a samtools depth file of several samples (its first sample is drawn).')"></help-tip></span>
                                                 <select :value="track.series.format" @change="setDepthSeriesSetting(track.index, 'format', $event.target.value)" :aria-label="track.index === 0 ? t('Depth format') : t('Depth {n} format', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-format-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                                     <option v-for="choice in depthSeriesChoices('format')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                                 </select>
@@ -3705,7 +3705,7 @@
                                                 </select>
                                             </div>
                                             <div class="min-w-0">
-                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-linear-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of a range above 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
+                                                <span class="input-label text-[10px]">{{ t('Baseline') }} <help-tip :id="`help-linear-depth-baseline-${track.index}`" :text="t('The value the series is drawn from. Auto: 0, or the bottom of the range when the range lies wholly above or below 0. Mean: the series mean. Value: the number you enter.')"></help-tip></span>
                                                 <select :value="depthSeriesMenuValue(track.series.baseline)" @change="setDepthSeriesSetting(track.index, 'baseline', $event.target.value)" :aria-label="track.index === 0 ? t('Depth baseline') : t('Depth {n} baseline', { n: track.index + 1 })" :aria-describedby="`help-linear-depth-baseline-${track.index}`" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                                     <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                                                 </select>

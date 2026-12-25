@@ -60,7 +60,7 @@ from .config.modify import modify_config_dict
 from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
-from .io.filenames import given_file_name
+from .io.filenames import given_file_name, given_input_names
 from .mode_profiles import CIRCULAR_MODE_PROFILE, resolve_mode_profile_overrides, with_overview_overrides
 from .tracks import (
     CircularTrackSlot,
@@ -1683,7 +1683,8 @@ def run_circular_from_namespace(
 ) -> DiagramRunResult:
     """Run circular rendering from an already parsed argparse namespace; ``file_names`` as :func:`_circular_request`."""
 
-    inputs = _read_circular_inputs(args, file_names)
+    with given_input_names(file_names):  # A table refused before the request exists names a copy as the request does.
+        inputs = _read_circular_inputs(args, file_names)
     config = _circular_config(args, inputs)
     out_formats = cli_output_formats(args.format)
     dpi = png_dpi(args.dpi, out_formats)

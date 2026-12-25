@@ -28,6 +28,7 @@ from gbdraw.session_contract import (
     SessionResult,
     keys_of,
 )
+from gbdraw.io.filenames import given_input_names
 from gbdraw.io.table_text import legacy_table_rows
 from gbdraw.render.export_limits import DEFAULT_PNG_DPI
 from gbdraw.render.output_paths import OutputExistsError, preflight_output_paths
@@ -825,10 +826,9 @@ def _decode_drawing(
             output_directory=materialized.output_directory,
             resource_names=_loaded_file_names(drawing),
         )
-        return promote_legacy_session_similarity_alignment_request(
-            _with_saved_rule_captions(request),
-            drawing.artifacts,
-        )
+        with given_input_names(request.file_names):
+            request = _with_saved_rule_captions(request)
+        return promote_legacy_session_similarity_alignment_request(request, drawing.artifacts)
     except (CanonicalRequestCodecError, ValidationError) as exc:
         raise SessionConversionError(str(exc)) from exc
 

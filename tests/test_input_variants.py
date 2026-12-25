@@ -14,6 +14,7 @@ import pytest
 import gbdraw
 from gbdraw.cli import main as cli_main
 from gbdraw.exceptions import GbdrawError
+from tests.utils.refusal_kind import refusal_kind
 
 FIXTURES = Path(__file__).parent / "fixtures" / "input_variants"
 FEATURE_ID = re.compile(r'data-gbdraw-feature-id="([^"]+)"')
@@ -162,7 +163,7 @@ def test_variant_reads_as_expected(case: Case) -> None:
         exception_name, message = case.read_error
         with pytest.raises(GbdrawError) as caught:
             _read(case)
-        assert type(caught.value).__name__ == exception_name
+        assert refusal_kind(caught.value) == exception_name
         assert re.search(message, str(caught.value)), str(caught.value)
         return
 

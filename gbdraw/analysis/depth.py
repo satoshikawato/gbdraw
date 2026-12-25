@@ -31,7 +31,8 @@ from numpy.typing import NDArray
 from pandas import DataFrame
 
 from gbdraw.analysis.windows import SlidingWindows, SourcePiece, sliding_windows
-from gbdraw.exceptions import ParseError, ValidationError
+from gbdraw.exceptions import ValidationError
+from gbdraw.io.filenames import FileParseError, FileRefusal
 from gbdraw.io.input_text import GZIP_ERRORS, open_input_text
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 
@@ -121,8 +122,19 @@ _UNREADABLE = {"code": "INPUT_UNREADABLE"}
 _READ_ERRORS = (OSError, UnicodeDecodeError, *GZIP_ERRORS)
 
 
-def _unreadable(path: object, exc: BaseException) -> ParseError:
-    return ParseError(f"Unable to read depth file '{path}': {exc}", diagnostic=_UNREADABLE)
+def _unreadable(path: str | PathLike[str], exc: BaseException) -> FileParseError:
+    return FileParseError("Unable to read depth file '{file}': {error}", path, error=exc, diagnostic=_UNREADABLE)
+
+
+@contextmanager
+def _refused_by(path: str) -> Iterator[None]:
+    """A refusal of the file a reader read by its resolved path is named by ``path``, the path the reader was given
+    (so a copy is named by the name its file was given: :func:`gbdraw.io.filenames.named_input_error`)."""
+
+    try:
+        yield
+    except FileRefusal as error:
+        raise error.read_from(path) from error.__cause__
 
 
 def _invalid_depth(reason: str) -> dict[str, str]:
@@ -249,20 +261,20 @@ def _depth_form(path: Path, file_format: DepthFileFormat = "auto") -> _DepthForm
         if not line:
             return _DepthForm(columns[:needed], skipped, stacks)
         if len(fields) < needed:
-            raise ParseError(
-                f"Depth file '{path}' read as {file_format} must have {needed} or more tab-separated columns "
-                f"({', '.join(columns[:needed])}).",
-                diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
+            raise FileParseError(
+                "Depth file '{file}' read as {file_format} must have {needed} or more tab-separated columns "
+                "({columns}).",
+                path, file_format=file_format, needed=needed, columns=", ".join(columns[:needed]), diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
             )
         columns = _form_columns(fields, file_format)
         return _DepthForm(columns, skipped + int(_is_header(fields, columns, file_format)), stacks)
     if not line:
         return _DepthForm(tuple(DEPTH_COLUMNS), skipped)
     if len(fields) < 2:
-        raise ParseError(
-            f"Depth file '{path}' must have two tab-separated columns (position, value), three "
+        raise FileParseError(
+            "Depth file '{file}' must have two tab-separated columns (position, value), three "
             "(reference, position, value) or four (reference, start, end, value).",
-            diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
+            path, diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
         )
     columns = tuple(DEPTH_COLUMNS) if samtools else _form_columns(fields)
     return _DepthForm(columns, skipped + int(_is_header(fields, columns)))
@@ -271,9 +283,9 @@ def _depth_form(path: Path, file_format: DepthFileFormat = "auto") -> _DepthForm
 def _depth_tsv_cache_key(path: str) -> tuple[str, int, int]:
     depth_path = Path(path)
     if not depth_path.exists():
-        raise ParseError(f"Depth file does not exist: {path}", diagnostic=_UNREADABLE)
+        raise FileParseError("Depth file does not exist: {file}", path, diagnostic=_UNREADABLE)
     if not depth_path.is_file():
-        raise ParseError(f"Depth path is not a file: {path}", diagnostic=_UNREADABLE)
+        raise FileParseError("Depth path is not a file: {file}", path, diagnostic=_UNREADABLE)
     try:
         file_stat = depth_path.stat()
     except OSError as exc:
@@ -1051,8 +1063,10 @@ def _not_positions(columns: list[str], *, each: bool) -> str:
     return f"{held} a value that is not {_POSITION_RANGE}"
 
 
-def _unreadable_values(path: str, reason: str) -> ParseError:
-    return ParseError(f"Unable to parse depth file '{path}': {reason}", diagnostic=_invalid_depth("DEPTH_VALUES"))
+def _unreadable_values(path: str, reason: str) -> FileParseError:
+    return FileParseError(
+        "Unable to parse depth file '{file}': {reason}", path, reason=reason, diagnostic=_invalid_depth("DEPTH_VALUES")
+    )
 
 
 def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
@@ -1077,7 +1091,8 @@ def parse_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DepthCo
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, _mtime_ns, _size = _depth_tsv_cache_key(path)
-    return _parse_depth_file(resolved_path, file_format)
+    with _refused_by(path):
+        return _parse_depth_file(resolved_path, file_format)
 
 
 def read_cached_depth_coverage(path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
@@ -1086,7 +1101,8 @@ def read_cached_depth_coverage(path: str, file_format: DepthFileFormat = "auto")
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, mtime_ns, size = _depth_tsv_cache_key(path)
-    return _read_depth_tsv_cached(resolved_path, mtime_ns, size, file_format)
+    with _refused_by(path):
+        return _read_depth_tsv_cached(resolved_path, mtime_ns, size, file_format)
 
 
 def read_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DataFrame:
@@ -1105,11 +1121,12 @@ def read_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DataFram
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, _mtime_ns, _size = _depth_tsv_cache_key(path)
-    chunks = [
-        spread
-        for chunk in _depth_chunks(resolved_path, file_format)
-        for spread in ([chunk] if "position" in chunk else _interval_bases(chunk))
-    ]
+    with _refused_by(path):
+        chunks = [
+            spread
+            for chunk in _depth_chunks(resolved_path, file_format)
+            for spread in ([chunk] if "position" in chunk else _interval_bases(chunk))
+        ]
     table = (
         pd.concat(chunks, ignore_index=True)
         if chunks

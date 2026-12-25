@@ -23,6 +23,7 @@ import pandas as pd
 
 from ..core.typed_list import trim_typed_list_item
 from ..exceptions import GbdrawError, ParseError, ValidationError
+from .filenames import FileParseError, FileValidationError, named_input_path
 from .input_text import GZIP_ERRORS, open_input_text
 
 logger = logging.getLogger(__name__)
@@ -59,7 +60,9 @@ def read_table_lines(filepath: str) -> list[str]:
         with open_input_text(filepath, encoding="utf-8") as handle:
             raw_lines = list(handle)
     except (UnicodeError, *GZIP_ERRORS) as exc:  # Not UTF-8 text, or a gzip table cut off or damaged.
-        raise ParseError(f"Table {filepath} could not be read: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}) from exc
+        raise FileParseError(
+            "Table {file} could not be read: {error}", filepath, error=exc, diagnostic={"code": "INPUT_UNREADABLE"}
+        ) from exc
     return _table_lines(raw_lines)
 
 
@@ -120,9 +123,9 @@ def refuse_missing_values(df: pd.DataFrame, required_cols: Sequence[str], filepa
     row = null_rows.iloc[0]
     line = int(null_rows.index[0]) + 1
     missing = [c for c in required_cols if pd.isna(row[c])]
-    raise ValidationError(
-        f"Missing values in '{filepath}' at line {line}. Missing columns: {missing}.",
-        diagnostic=table_invalid_diagnostic(line, reason="REQUIRED"),
+    raise FileValidationError(
+        "Missing values in '{file}' at line {line}. Missing columns: {missing}.",
+        filepath, line=line, missing=missing, diagnostic=table_invalid_diagnostic(line, reason="REQUIRED"),
     )
 
 
@@ -329,7 +332,7 @@ def read_literal_table(
             lines = [str(repair["row"]) for repair in repairs if repair["repair"] == kind]
             if lines:
                 logger.warning(
-                    f"The {label} '{filepath}' of a Session 31-39 was read as the "
+                    f"The {label} '{named_input_path(filepath)}' of a Session 31-39 was read as the "
                     f"current version writes it: line(s) {', '.join(lines)} {reason}."
                 )
     table_lines = [
@@ -341,11 +344,11 @@ def read_literal_table(
         if raw_line.rstrip("\r").count("\t") + 1 > len(names):
             if position:  # The rows above, whose refusal comes first.
                 rows(_literal_frame(table_lines[:position], names, options))
-            message = (
-                f"Malformed line in {label} '{filepath}' at line {line_no}: "
-                f"expected {len(names)} columns."
+            raise FileParseError(
+                "Malformed line in {label} '{file}' at line {line}: expected {columns} columns.",
+                str(filepath), label=label, line=line_no, columns=len(names),
+                diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)),
             )
-            raise ParseError(message, diagnostic=table_invalid_diagnostic(line_no, column_count=len(names)))
     return rows(_literal_frame(table_lines, names, options))
 
 
