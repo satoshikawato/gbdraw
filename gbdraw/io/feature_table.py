@@ -472,9 +472,9 @@ GFF3_ROWS_LEFT_OUT_ANNOTATION = "gbdraw_gff3_rows_left_out"
 
 
 def gff3_rows_left_out(record: SeqRecord) -> tuple[Gff3RowLeftOut, ...]:
-    """The GFF3 rows ``record`` leaves out (``GFF3_ROWS_LEFT_OUT_ANNOTATION``); none for a record of any other reader."""
+    """The GFF3 rows ``record`` leaves out (``GFF3_ROWS_LEFT_OUT_ANNOTATION``); none for another reader's record."""
 
-    carried = (getattr(record, "annotations", None) or {}).get(GFF3_ROWS_LEFT_OUT_ANNOTATION, ())
+    carried = record.annotations.get(GFF3_ROWS_LEFT_OUT_ANNOTATION, ())
     if isinstance(carried, tuple) and all(isinstance(item, Gff3RowLeftOut) for item in carried):
         return carried
     return ()

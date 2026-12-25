@@ -136,9 +136,10 @@ class RecordInputSummary:
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
     # The GFF3 rows its source record leaves out because their start is past their end (``gff3_rows_left_out``).
     gff3_rows_left_out: tuple[Gff3RowLeftOut, ...] = ()
-    # For a record that leaves features or GFF3 rows out, or whose source record draws its scale marks wider apart than asked in
-    # one of its drawn records, the identity of its source record (``source_record_subject``), which the whole record
-    # and its crops share, so they warn once about those features and those marks; empty for any other record.
+    # For a record that leaves features or GFF3 rows out, or whose source record draws its scale marks wider apart
+    # than asked in one of its drawn records, the identity of its source record (``source_record_subject``), which the
+    # whole record and its crops share, so they warn once about those features, rows and marks; empty for any other
+    # record.
     source_subject: tuple[str, ...] = ()
 
     @property

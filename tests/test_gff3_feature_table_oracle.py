@@ -852,6 +852,14 @@ def test_children_of_one_parent_on_two_sequences_read_alike_under_every_hash_see
         assert read.stdout == expected, f"PYTHONHASHSEED={seed}"
 
 
+def _cds_group(parts: list[tuple[int, int, int | None]], parents: list[str], phases: list[str]) -> _Tree:
+    return ("CDS", "c", parts, {"ID": ["c"], "Parent": parents, "phase": phases}, [])
+
+
+def _gene(gene_id: str, children: list[_Tree]) -> _Tree:
+    return ("gene", gene_id, [(0, 100, 1)], {"ID": [gene_id]}, children)
+
+
 _MRNA_M = ("mRNA", "m", [(9, 90, 1)], {"ID": ["m"], "Parent": ["g"]}, [])
 _PARENT_ON_ANOTHER_SEQUENCE = {
     "orphan_parent_id_on_another_record": ("""
@@ -888,6 +896,21 @@ _PARENT_ON_ANOTHER_SEQUENCE = {
     """, {"r1": [("CDS", "", [(9, 20, 1)], {"Parent": ["t"], "phase": ["0"]}, [])],
           "r2": [("mRNA", "t", [(0, 100, 1)], {"ID": ["t"], "Parent": ["gone"]}, []),
                  ("CDS", "", [(29, 40, 1)], {"Parent": ["t"], "phase": ["0"]}, [])]}),
+    # r2's m names b, which r2 does not have: r2's m and its CDS stay on r2, and r1's m joins only r1's CDS rows,
+    # in order (dev joined r2's part into it, and joined m's two rows twice)
+    "group_member_on_another_sequence": ("""
+        r1 . gene 1 100 . + . ID=a
+        r1 . gene 1 100 . + . ID=b
+        r1 . mRNA 1 100 . + . ID=m;Parent=a,b
+        r2 . mRNA 1 100 . + . ID=m;Parent=b
+        r1 . CDS 10 20 . + 0 ID=c;Parent=m
+        r1 . CDS 50 60 . + 0 ID=c;Parent=m
+        r2 . CDS 30 40 . + 0 ID=c;Parent=m
+    """, {"r1": [_gene(gene_id, [("mRNA", "m", [(0, 100, 1)], {"ID": ["m"], "Parent": ["a", "b"]}, [
+        ("CDS", "c", [(9, 20, 1), (49, 60, 1)], {"ID": ["c"], "Parent": ["m"], "phase": ["0", "0"]}, [])])])
+        for gene_id in ("a", "b")],
+          "r2": [("mRNA", "m", [(0, 100, 1)], {"ID": ["m"], "Parent": ["b"]}, []),
+                 ("CDS", "c", [(29, 40, 1)], {"ID": ["c"], "Parent": ["m"], "phase": ["0"]}, [])]}),
 }
 
 
@@ -897,14 +920,6 @@ def test_parent_is_found_on_the_child_s_own_sequence(tmp_path: Path, case: str) 
     # and drew the child there. An ID that only another sequence has is a missing parent on the child's own.
     text, expected = _PARENT_ON_ANOTHER_SEQUENCE[case]
     _assert_repaired(_gff3(tmp_path, text), expected)
-
-
-def _cds_group(parts: list[tuple[int, int, int | None]], parents: list[str], phases: list[str]) -> _Tree:
-    return ("CDS", "c", parts, {"ID": ["c"], "Parent": parents, "phase": phases}, [])
-
-
-def _gene(gene_id: str, children: list[_Tree]) -> _Tree:
-    return ("gene", gene_id, [(0, 100, 1)], {"ID": [gene_id]}, children)
 
 
 _JOINED = [(9, 20, 1), (49, 60, 1)]

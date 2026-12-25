@@ -21,7 +21,7 @@
   features and every figure are the same.
 - Changed: gbdraw reads GFF3 files with its own reader and no longer needs
   bcbio-gff to run, on the command line or in the Web app; GFF3 files read
-  the same features as before.
+  the same features as before, except as the Fixed entries below say.
 - Changed: the Web app's open source notices list bcbio-gff for the GFF3
   parsing rules gbdraw's reader ports, no longer as a bundled wheel, and now
   show its license text, the Biopython License Agreement, which the Biopython
@@ -31,12 +31,23 @@
   file: a "." attributes column reads as no attributes (OV-4785); a child
   outside each of the rows that share its parent's ID (a trans-spliced gene,
   such as NCBI writes in plant organelles) goes to the feature of those rows;
-  and a row whose start is past its end is left out with a warning that names
-  it. The Arabidopsis thaliana TAIR10.1 genome from NCBI now loads (OV-4098).
-- Fixed: a GFF3 file resolves IDs within each sequence first. Gene IDs that
+  and a row whose start is past its end is left out, and the input summary
+  says so once per record, naming the first three such rows, on the command
+  line, in Python and in the Web app; a sequence whose rows are all left out
+  is still drawn, without features. The Arabidopsis thaliana TAIR10.1 genome
+  from NCBI now loads (OV-4098).
+- Fixed: a GFF3 Parent names a feature on its row's own sequence. Gene IDs that
   repeat on two sequences (per-contig gene predictions concatenated) no
   longer draw one sequence's CDS on the other and lose features there
   (OV-4793); children of one missing parent on two sequences stay on their
   own sequences instead of a sequence chosen anew on each run (OV-4791); and
   a multipart feature whose rows name two parents is joined once, with each
-  part once and in order, under each parent (OV-4794).
+  part once and in order, under each parent (OV-4794). A row whose parent
+  ID is only on another sequence stays on its own sequence instead of being
+  drawn on the other one (OV-4867).
+- Fixed: a GFF3 row that names a parent missing from the file beside another
+  parent, or names one parent twice, is drawn once: such files (for example
+  a prediction filtered to mRNA and CDS rows) were refused by `gbdraw linear`
+  or drew a CDS joined to itself (OV-4866). A file whose Parent values form a
+  cycle loads, each row once, instead of failing with a recursion error
+  (OV-4869).
