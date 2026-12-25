@@ -1431,6 +1431,26 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
 };
 
 /**
+ * Load: the set of a Session 51 drawing Load does not open, without its
+ * Results: a stored drawing's Results load only with their catalog and the
+ * checks of its display, so a fault of its set other than a receipt (one
+ * Save refuses, A20, or a catalog that does not describe them) leaves them
+ * out, with what names them, as `readCommittedResultSet` leaves out the
+ * opened drawing's unreadable Results. The drawing keeps its request, which
+ * names its input files and the settings its draft does not hold: it loads
+ * them as it does with its Results (OV-4629). No catalog fault is listed: no
+ * Result is left for a catalog to describe.
+ * @param {SessionInput} set
+ * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
+ * @param {ResultSetPath} at
+ * @param {LoadRepair[]} repairs Collects the rows.
+ * @returns {SessionInput}
+ */
+export const readDrawingSetWithoutResults = (set, faults, at, repairs) => readCommittedResultSet(set, [
+  ...faults.filter(({ kind }) => !['results', 'catalog', 'catalog-null'].includes(kind)), { kind: 'results' }
+], at, repairs);
+
+/**
  * @param {SessionInput} set
  * @param {number | string} version
  * @param {unknown} [storedSchema] The schema the file stored, before Load read the request (RK-1).
@@ -1611,15 +1631,14 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
  * Load: one drawing's committed Result set of a Session 51, read after its
  * request (`readSessionRequests`) as `readSessionAuthorityParts` reads a
  * Session 46-50's: the drawing Load projects keeps what can be restored of
- * its set, as the top-level set does; any other drawing's set is dropped on
- * a fault of its own (`session-part-dropped`), as the other mode's set is.
- * Null drops the set (the drawing stays).
+ * its set, as the top-level set does; any other drawing's set loads without
+ * its Results on a fault of its own (`readDrawingSetWithoutResults`).
  * @param {{ at: ResultSetPath, projected: boolean, set: SessionInput }} stored
  * @param {number} version
  * @param {unknown} storedSchema The schema the file stored for the set's request (RK-1).
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {readonly ResultSetPath[]} [uncomposedSets]
- * @returns {SessionInput | null}
+ * @returns {SessionInput}
  */
 export const readDrawingResultSetParts = ({ at, projected, set }, version, storedSchema, repairs, uncomposedSets = []) => {
   /** @type {ResultSetFault[]} */
@@ -1628,8 +1647,7 @@ export const readDrawingResultSetParts = ({ at, projected, set }, version, store
     ...(uncomposedSets.includes(at) ? [/** @type {ResultSetFault} */ ({ kind: 'results' })] : [])
   ];
   if (!projected && faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
-    repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
-    return null;
+    return readDrawingSetWithoutResults(set, faults, at, repairs);
   }
   return withReadRunNotices(readCommittedResultSet(set, faults, at, repairs));
 };
@@ -1943,8 +1961,10 @@ export const storedResultSets = (data) => {
 /**
  * `data` with its set at `at` replaced by `set`; a null `set` leaves a stored
  * set out (the projected set of a Session 27-50 is never left out). A Session
- * 50 drawing whose set is left out stays, without its set: no request, no
- * Results, and none of the set's catalog, run metadata or invocation.
+ * 51 drawing whose set is left out (its request cannot be read) stays,
+ * without its set: no request, no Results, and none of the set's catalog,
+ * run metadata or invocation. One whose request reads keeps it when its
+ * Results are left out (`readDrawingSetWithoutResults`).
  * @template {SessionInput} T
  * @param {T} data @param {ResultSetPath} at @param {SessionInput | null} set
  * @returns {T}

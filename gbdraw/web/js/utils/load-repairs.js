@@ -148,8 +148,8 @@ const SESSION_PART_WORDING = Object.freeze({
   'modes.circular': msg('Session file: the settings of the Circular drawing could not be read and are left out.'),
   'modes.linear': msg('Session file: the settings of the Linear drawing could not be read and are left out.')
 });
-// Where a Session 51 holds a drawing's saved Result set: the drawing's entry (another drawing's set) or its `results`.
-const DRAWING_RESULT_SET_PATH = /^drawings\[\d+\](?:\.results)?$/;
+// Where a Session 51 holds a drawing's saved Results, for the drawing Load opens and for any other (OV-4629).
+const DRAWING_RESULT_SET_PATH = /^drawings\[\d+\]\.results$/;
 /** The paths of `SESSION_PART_WORDING`. @type {readonly string[]} */
 export const SESSION_PART_PATHS = Object.freeze(Object.keys(SESSION_PART_WORDING));
 

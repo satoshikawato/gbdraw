@@ -276,9 +276,11 @@ import {
   projectArtifactState,
   projectDocumentMetadata,
   projectWebOnlyEditorMetadata,
+  drawingSetIndex,
   drawingSetPath,
   openedDrawingOf,
   readDrawingResultSetParts,
+  readDrawingSetWithoutResults,
   readSessionAuthorityParts,
   readSessionDocument,
   readSessionInput,
@@ -2516,9 +2518,11 @@ const readEachResultSet = async (data, read) => {
  * Load: one committed Result set's feature catalog, checked with its Results
  * by the check Generate and admission refuse with (A9, OV-711). One that does
  * not describe its Results is dropped: the projected set's Results stay
- * without one (`feature-recovery-failed`); a stored set, which loads only
- * with its catalog, is left out whole (`session-part-dropped`). E1: each set
- * is validated with its own mode.
+ * without one (`feature-recovery-failed`); a stored set loads only with its
+ * catalog: another Session 51 drawing's loads without its Results
+ * (`readDrawingSetWithoutResults`), a Session 46-50's other mode's set is
+ * left out whole (`session-part-dropped`). E1: each set is validated with
+ * its own mode.
  * @param {StoredResultSet} stored
  * @param {LoadRepair[]} repairs
  * @returns {Promise<{ set: SessionInput | null, catalog: Awaited<ReturnType<typeof validateCurrentWriterFeatureCatalog>> }>}
@@ -2529,6 +2533,7 @@ const readResultSetFeatureCatalog = async ({ at, projected, set }, repairs) => {
   } catch (error) {
     if (normalizeCaughtError(error).code !== 'FEATURE_METADATA') throw error;
   }
+  if (!projected && drawingSetIndex(at) !== null) return { set: readDrawingSetWithoutResults(set, [], at, repairs), catalog: null };
   if (!projected) {
     repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
     return { set: null, catalog: null };

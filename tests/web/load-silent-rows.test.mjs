@@ -1089,12 +1089,13 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
     assert.equal(result.status, 'ok', JSON.stringify(result.error));
     return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
   };
-  const other = `session-part-dropped drawings[${circular}]`;
+  // The same row whether the drawing is opened or not (OV-4629).
+  const results = `session-part-dropped drawings[${circular}].results`;
   const cases = [
-    ['a Result without composition metadata in a drawing not opened', variant('linear', uncomposed), [other]],
-    ['a Legend row twice with a saved rename, drawing not opened', variant('linear', twice, true), [other]],
-    ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [`session-part-dropped drawings[${circular}].results`]],
-    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [other]]
+    ['a Result without composition metadata in a drawing not opened', variant('linear', uncomposed), [results]],
+    ['a Legend row twice with a saved rename, drawing not opened', variant('linear', twice, true), [results]],
+    ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [results]],
+    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [results]]
   ];
   const seen = [];
   for (const [label, session] of cases) {

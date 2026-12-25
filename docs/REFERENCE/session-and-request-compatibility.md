@@ -642,7 +642,9 @@ its Legend and title, or one that holds a Legend row twice, leaves out that
 drawing's saved Results, with the row `Saved diagram of a drawing: its saved
 Results could not be read or shown and are left out; the drawing keeps its
 settings.` The same row lists a drawing's saved Results that Load could not
-read.
+read. The drawing keeps the settings of its saved diagram and the input files
+they name, whether it is the drawing Load shows or another one, so
+**Generate** in that drawing draws the diagram again.
 
 The five comparison settings (unit, anchor, search scope, color and
 membership) read the same spellings in the web app and in Python in request
