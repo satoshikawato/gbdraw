@@ -33,10 +33,11 @@ const runCase = (vector) => {
   return cards.flatMap((card, position) => {
     const primary = vector.inputType === 'gff' ? card.gff : card.gb;
     const records = fileRecords(vector.fileRecords[primary]);
-    const split = splitLinearCardRecords(card, records, {
+    const entries = buildDisambiguatedRecordEntries(records);
+    const split = splitLinearCardRecords(card, entries, {
       origin: vector.origin, namesOfThisFile: true, inferDefinitions: false
     });
-    const values = buildDisambiguatedRecordEntries(records).map((record) => record.value);
+    const values = entries.map((record) => record.value);
     return (split ?? [card]).map((seq) => ({
       card: vector.cards.findIndex((stored) => stored.uid === card.uid),
       record: seq.region_record_id ? values.indexOf(seq.region_record_id) + 1 : 1,
@@ -65,7 +66,7 @@ for (const vector of vectors.cases) {
 
 test('the first record card keeps the card uid, so its row and record settings stay with it', () => {
   const [card] = collapseEmptyLinearSeqList([vectors.cases[0].cards[0]]);
-  const split = splitLinearCardRecords(card, fileRecords(['TESTA', 'TESTB']), {
+  const split = splitLinearCardRecords(card, buildDisambiguatedRecordEntries(fileRecords(['TESTA', 'TESTB'])), {
     origin: 'load', namesOfThisFile: false, inferDefinitions: false
   });
   assert.equal(split?.[0].uid, card.uid);

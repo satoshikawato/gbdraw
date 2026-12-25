@@ -4,9 +4,7 @@
 // 27-30 draws the same records with the same values; both run the shared
 // vector tests/fixtures/linear-record-split-vectors.json.
 import { createLinearSeq } from './inputs.js';
-import { buildDisambiguatedRecordEntries } from '../record-options.js';
 /** @import { LinearSeq } from './inputs.js' */
-/** @import { SequenceRecord } from '../record-discovery.js' */
 
 /**
  * Whose record values a card holds when it splits.
@@ -17,6 +15,13 @@ import { buildDisambiguatedRecordEntries } from '../record-options.js';
  *   window the card held belonged to no record of this file: the records keep
  *   File-level values only (IN-04).
  * @typedef {'load' | 'upload'} LinearCardValuesOrigin
+ */
+
+/**
+ * A record of the card's file as the record selector names it: `value` is the
+ * selector value `buildDisambiguatedRecordEntries` (services/record-options.js)
+ * gives it, which the record card stores as its record.
+ * @typedef {{ value: string, inferredDefinition?: string }} LinearCardRecordEntry
  */
 
 /**
@@ -34,7 +39,7 @@ import { buildDisambiguatedRecordEntries } from '../record-options.js';
  * Each record card keeps the card's File-level values (files, depth, LOSAT
  * genetic code, File name and subtitle). The caller places them in the card's row.
  * @param {LinearSeq} card
- * @param {readonly SequenceRecord[]} records the records of the card's file, in file order
+ * @param {readonly LinearCardRecordEntry[]} records the records of the card's file, in file order
  * @param {LinearCardSplit} split
  * @returns {LinearSeq[] | null}
  */
@@ -42,7 +47,7 @@ export const splitLinearCardRecords = (card, records, { origin, namesOfThisFile,
   if (records.length < 2 || card.region_record_id) return null;
   const named = namesOfThisFile ? card : null;
   const ownValues = origin === 'load';
-  return buildDisambiguatedRecordEntries(records).map((record, recordIndex) => createLinearSeq({
+  return records.map((record, recordIndex) => createLinearSeq({
     uid: recordIndex === 0 ? card.uid : undefined,
     gb: card.gb,
     gff: card.gff,

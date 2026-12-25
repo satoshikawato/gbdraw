@@ -14,6 +14,10 @@
   file's other records and their comparisons without a warning. It leaves out an added sequence that holds no file,
   as the Web app does. It refuses such a file with an uploaded comparison table or a crop, which cannot say which of
   its records they belong to.
+- Fixed: in the Web app, when such a Linear Session's card holds a file of several records with none chosen and
+  Generate gives each record its own card, the records keep the card's saved settings as gbdraw 0.13 drew them: its
+  reverse complement on every record and its crop on the first record. Before, Generate dropped both without a word.
+  A file uploaded into a card still starts its records with no crop and no reverse complement.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep
