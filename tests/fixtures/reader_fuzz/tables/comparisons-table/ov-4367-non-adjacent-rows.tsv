@@ -1,0 +1,3 @@
+query	subject	blast	source
+#1	#2	hits.tsv	table
+#1	#3		losat
