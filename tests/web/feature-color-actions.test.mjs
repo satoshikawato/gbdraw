@@ -1150,9 +1150,11 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }) : null;
     // History's checkpoint steps the owner runs, by label.
     const checkpoints = [];
+    // The app state the actions read, also for the popup's list (`createFeatureChoiceReaders`).
+    let actionState;
     const renameActions = createFeatureColorActions({ readDrawnTracks: () => [],
       runUndoableCheckpoint: (label, fn) => { checkpoints.push(label); return fn(); }, writeLegendRowColor: recordLegendRowColor, legendRowIsNamed, legendRowName, legendEntryName, findLegendRowNamed, keepBothNamesOf,
-      state: withDrawings({
+      state: actionState = withDrawings({
         results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref(appliedPaletteColors),
         manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList,
         featureColorOverrides, svgContainer: ref({ querySelector: (selector) => selector === 'svg' ? svgRoot : null }),
@@ -1189,7 +1191,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
       getFeatureElements: () => [],
       getFeatureFillElements: () => []
     });
-    return { renameActions, committed, commitOptions, errorLog, scopeDialog, legendRenameDialog, stateLegendEntries, stateDormantEntries, originalOrder, legendColorOverrides, deleted, derivations, checkpoints };
+    return { renameActions, committed, commitOptions, errorLog, scopeDialog, legendRenameDialog, stateLegendEntries, stateDormantEntries, originalOrder, legendColorOverrides, deleted, derivations, checkpoints, state: actionState };
   };
 
   // A row's name field shows the name the Legend draws (`Shared (1)`), not the
@@ -1564,7 +1566,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.deepEqual(written(mergedRed), [[['CDS', '^A$', 'palette', 'Blue'], ['CDS', '^B$', 'palette', 'Blue']]],
     'OV-3808: a Merge into a row of the type color value writes that value');
   const pickedBlue = blueRows({ clicked: { svg_id: 'a', feat: redFeature, color: '#ff0000', legendName: redKey, appliedLegendName: redKey } });
-  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8', types: ['CDS'], rowKey: blueKey });
+  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8' });
   assert.notEqual(pickedBlue.legendRenameDialog.show, true, 'a pick asks nothing');
   assert.deepEqual([...new Set(joinedColors(pickedBlue))], ['palette'], 'OV-3808: a pick of a group of the type color value writes that value');
   // OV-3806 through the feature popup's Legend name, in the rule owner's own builds: a feature alone in its row, and
@@ -2428,6 +2430,63 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   pickedDeleted.stateLegendEntries.value = [...pickedDeleted.stateLegendEntries.value, ...pickedDeleted.deleted.splice(0)];
   await pickedDeleted.renameActions.handleLegendRenameChoice('merge');
   assert.deepEqual(committedFor(pickedDeleted, 't1'), [['t1', 'Special', '#ff0000']]);
+
+  // D-99 (RV10 F2, scenario S7): the popup's list is built before the rule matches are prepared (the rules were just
+  // written; the automatic rerender runs), and the pick commits after `runWithRuleMatches` prepared them. The pick
+  // carries the group's identity (its name and color); the commit finds that group in its own context and joins the
+  // row Python draws for it then, not the row the list read before the matches (`rule:["tRNA",...]`). X: a tRNA rule
+  // and a CDS rule of one name and color; the CDS feature comes first, so Python draws the CDS rule's row and merges
+  // the tRNA rule's row into it. The same holds for a pick that waits in the scope dialog across the preparation.
+  {
+    const window = globalThis.window;
+    globalThis.window = { Vue: { computed: (get) => ({ get value() { return get(); } }), isRef: () => false } };
+    const { createFeatureChoiceReaders } = await import(pathToFileURL(join(tempDir, 'app', 'shown-drawing-settings.js')));
+    globalThis.window = window;
+    const { displayedLegendRowContext } = await import(pathToFileURL(join(tempDir, 'services', 'feature-visibility.js')));
+    const ruleA = { feat: 'tRNA', qual: 'product', val: '^A$', color: '#ff0000', cap: 'X' };
+    const ruleB = { feat: 'CDS', qual: 'product', val: '^B$', color: '#ff0000', cap: 'X' };
+    const [aKey, bKey] = [ruleRowId(ruleA), ruleRowId(ruleB)];
+    const fA = { ...trna, id: 'a', svg_id: 'a', product: 'A', qualifiers: { product: ['A'] }, legendCaption: aKey };
+    const t1 = { ...trna, legendCaption: 'tRNA' };
+    const t3 = { ...trna, id: 't3', svg_id: 't3', legendCaption: 'tRNA' };
+    const xRows = (features) => build({
+      entries: [{ caption: 'X', originalCaption: bKey, color: '#ff0000', featureIds: ['b', 'a'] },
+        { caption: 'tRNA', color: '#e8b441', featureIds: features.slice(2).map(({ id }) => id) }],
+      order: [bKey, aKey, 'tRNA'], merged: { [aKey]: bKey }, rules: [ruleA, ruleB], features, productionRules: true,
+      clicked: { svg_id: 't1', feat: t1, legendName: 'tRNA', appliedLegendName: 'tRNA' },
+      findLegendRowNamed: (typed) => ({ tRNA: 'tRNA', X: bKey })[typed] ?? null, appliedPaletteColors: { tRNA: '#e8b441', CDS: '#54bcf8' }
+    });
+    /** The popup's list as the page builds it, and the groups' rows the context gives now. */
+    const listOf = (fixture) => createFeatureChoiceReaders({ state: fixture.state, shownLegendName: (key) => key }).popupLegendGroups.value;
+    const rowsNow = (fixture) => colorRuleLegendGroups(displayedLegendRowContext(fixture.state, fixture.state.activeDrawing()), 'tRNA')
+      .map(({ name, rowKey }) => [name, rowKey]);
+    for (const [label, features, scope, copy] of [
+      ['a pick', [cds('b', 'B', bKey), fA, t1], null, { feat: 'tRNA', qual: 'product', val: '^tRNA-Leu$', color: '#ff0000', cap: 'X' }],
+      ['a pick that waits in the scope dialog', [cds('b', 'B', bKey), fA, t1, t3], 'single', { feat: 'tRNA', qual: 'hash', val: '^t1@record-1$', color: '#ff0000', cap: 'X' }]
+    ]) {
+      const fixture = xRows(features);
+      const listed = listOf(fixture);
+      assert.deepEqual(rowsNow(fixture), [['X', aKey]], `${label}: before the matches are prepared the group reads the tRNA rule's row`);
+      assert.deepEqual(listed.map(({ group }) => group), [{ name: 'X', color: '#ff0000' }], `${label}: the list holds the group's identity, no row key`);
+      await fixture.renameActions.joinLegendGroup(listed[0].group);
+      assert.equal(fixture.legendRenameDialog.show, scope !== null, `${label}: the dialog`);
+      if (scope) await fixture.renameActions.handleLegendRenameChoice(scope);
+      assert.deepEqual(rowsNow(fixture), [['X', bKey]], `${label}: once prepared, the group's row is the CDS rule's, the row Python draws`);
+      // The pick joins that row, which keeps its place (OV-2193): its rule is written just before the row's first rule.
+      assert.deepEqual(fixture.committed, [[ruleA, copy, ruleB]], `${label}: the pick joins the row Python draws for X`);
+    }
+    // A picked group gone by the commit (no group of that name and color now) is the name the pick wrote, read as a
+    // typed name: the same question as typing X.
+    const gone = xRows([cds('b', 'B', bKey), fA, t1]);
+    await gone.renameActions.joinLegendGroup({ name: 'X', color: '#00ff00' });
+    const typedX = xRows([cds('b', 'B', bKey), fA, t1]);
+    typedX.state.clickedFeature.value.legendName = 'X';
+    await typedX.renameActions.handleLegendNameCommit();
+    assert.equal(gone.legendRenameDialog.show, true, 'a pick of a group gone asks as a typed name does');
+    const asked = ({ legendRenameDialog: { mode, targetKey, targetCaption, targetColor, mergeAvailable } }) => [mode, targetKey, targetCaption, targetColor, mergeAvailable];
+    assert.deepEqual(asked(gone), asked(typedX), 'a pick of a group gone is the typed name it wrote');
+    assert.deepEqual([gone.committed, typedX.committed], [[], []]);
+  }
 
   // R15-3 (OV-285): a rename onto a deleted row's caption asks as onto a
   // listed row. The dialog names the deleted row by its Python key; the merge

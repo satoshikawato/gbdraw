@@ -17,7 +17,7 @@ import { msg } from '../utils/i18n.js';
 /** @import { KeptLegendRow } from '../services/drawing/paint.js' */
 /** @import { UnresolvedNotice, VisibilityTarget } from '../services/feature-visibility.js' */
 /** @import { LegendRowName } from '../services/legend-row-names.js' */
-/** @import { ColorRuleLegendGroup } from '../services/specific-color-rules.js' */
+/** @import { ColorRuleGroupIdentity } from '../services/specific-color-rules.js' */
 /** @import { PythonLegendKey } from '../services/legend-svg.js' */
 /** @import { PopupOrigin } from '../utils/popup-bounds.js' */
 /** @import { ColorFeature, FeatureStyleScopeChoice, LegendRenameChoice, ResetColorChoice } from './feature-editor/color-actions.js' */
@@ -219,7 +219,7 @@ export const createFeatureEditHistory = ({
  * @property {() => unknown} handleLegendNameCommit
  * @property {(index: number, caption: string) => unknown} renameLegendEntry The color owner's rename of a Legend row,
  *   which commits once the rules it may add are prepared.
- * @property {(group: ColorRuleLegendGroup | null | undefined) => unknown} joinLegendGroup
+ * @property {(group: ColorRuleGroupIdentity | null | undefined) => unknown} joinLegendGroup
  * @property {(from: number, to: number) => unknown} moveLegendEntry
  * @property {(choice: LegendRenameChoice) => unknown} handleLegendRenameChoice
  * @property {(restore: () => unknown) => unknown} restoreLegendRows Runs a Restore of deleted Legend rows.

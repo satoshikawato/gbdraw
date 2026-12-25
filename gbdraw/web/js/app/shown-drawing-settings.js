@@ -68,14 +68,16 @@ export const createFeatureChoiceReaders = ({ state, shownLegendName }) => {
   // The list under the popup's Legend name: the color-rule Legend groups of
   // the clicked feature's type, by name (PD-OI-061 revision 4). Each is shown
   // as the Legend shows its row: by the row's drawn name, and a group that
-  // draws no row by its name as written, never by a key.
+  // draws no row by its name as written, never by a key. An entry holds the
+  // group's identity only, which a pick carries: the commit reads the group's
+  // row then, not this list's (D-99).
   const popupLegendGroups = computed(() => {
     const type = clickedFeature.value?.feat.type;
     if (type === undefined) return [];
     const drawing = state.activeDrawing();
     const context = displayedLegendRowContext(state, drawing);
     return colorRuleLegendGroups(context, String(type))
-      .map((group) => ({ group, shownName: shownLegendName(group.rowKey) }))
+      .map(({ name, color, rowKey }) => ({ group: { name, color }, shownName: shownLegendName(rowKey) }))
       .sort((left, right) => left.group.name.localeCompare(right.group.name) || left.shownName.localeCompare(right.shownName));
   });
 

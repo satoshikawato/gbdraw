@@ -998,6 +998,12 @@ export const inRuleGroup = (group, rule) => (
  *   Legend hides them all; for a group whose rules draw no row, the id of its first row in rule order
  *   (`ruleRowId`), in the drawn types and the clicked type it is derived over (D-97, D-99).
  */
+/**
+ * What names a color-rule Legend group across a wait: its name and its color, the pair `legendGroupKey` groups by
+ * (`inRuleGroup` compares two). A pick from the feature popup's list carries it, never the group's row key, which the
+ * commit reads from the group of this identity in its own context (D-99).
+ * @typedef {Pick<ColorRuleLegendGroup, 'name' | 'color'>} ColorRuleGroupIdentity
+ */
 
 // A group takes a feature of a type one of its rules is for; a rule for every
 // type (`*`) is for each type. The popup lists the groups that take the clicked

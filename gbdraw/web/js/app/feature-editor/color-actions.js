@@ -3,7 +3,7 @@
 /** @import { KeptLegendRow, LegendCaption, LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey, PythonLegendRow, RenderedFeatureId, RowStroke, StrokeFieldsSet } from '../../services/legend-svg.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
-/** @import { ColorRuleLegendGroup, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
+/** @import { ColorRuleGroupIdentity, ColorRuleLegendGroup, FeatureTypeColors, RuleLegendIntent, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { DrawnTrack } from '../../services/track-legend-rows.js' */
 /** @typedef {import('../rule-matching.js').GroupColorEdit['scope']} RuleSynthesisScope */
 import { displayedLegendRowColors, editLegendRow, LIVE_EDIT_DOMAINS, namedLegendCaption } from '../candidate-render.js';
@@ -37,7 +37,7 @@ import {
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
 import {
-  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
+  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, inRuleGroup, joinedGroupColor, joinedRuleColor,
   legendEditRows, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
@@ -1276,11 +1276,18 @@ export const createFeatureColorActions = ({
     // a listed row; its Merge is a Restore of that row, then the merge. The
     // caption only detects the conflict: the row is its Python key (an editor
     // row's own caption), which the composition root's Restore acts on.
-    const group = request.joinGroup || null;
-    // A picked group's row is the row the allocation draws for it (N-06, the group's `rowKey`, read with the
-    // list the pick came from), never the row of its name; a
+    // The color-rule groups as this commit reads them, once: after `runWithRuleMatches` prepared the rule matches.
+    /** @type {ColorRuleLegendGroup[] | null} */
+    let ruleGroups = null;
+    const ruleGroupsNow = () => (ruleGroups ??= colorRuleLegendGroups(displayedLegendRowContext(state, drawing)));
+    // A pick names its group by its identity, its name and color (D-99): the group of that identity now, whose row is
+    // the row the allocation draws for it now (N-06, the group's `rowKey`), never the row of its name nor a row read
+    // when the list was built. A group gone by now is the name the pick wrote, read as a typed name. A
     // typed name's row is the one the Legend owner finds by its drawn name, else by its name (PD-OI-061
     // scenario revision 5: a shown numbered name such as `CDS (2)` names that row).
+    const picked = request.joinGroup;
+    const group = (picked && ruleGroupsNow().find((each) => inRuleGroup({ cap: picked.name, color: picked.color }, { cap: each.name, color: each.color })))
+      || null;
     const targetKey = group ? group.rowKey : findLegendRowNamed(newCaption, currentColor);
     /** @template {KeptLegendRow} R @param {readonly R[]} entries @returns {R | null} */
     const rowOf = (entries) => entries.find((entry) => legendEntryKey(entry) === targetKey) || null;
@@ -1291,7 +1298,7 @@ export const createFeatureColorActions = ({
     // of that name, the one in the renamed row's color (one name and one
     // color share a Legend row), else the first.
     const namedGroups = group || targetRow ? []
-      : colorRuleLegendGroups(displayedLegendRowContext(state, drawing))
+      : ruleGroupsNow()
         .filter((candidate) => captionsMatch(candidate.name, newCaption));
     const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     /** @param {readonly ColorFeature[]} rowFeatures */
@@ -1589,7 +1596,7 @@ export const createFeatureColorActions = ({
   };
 
   // The popup's Legend name, typed or picked from the list of color-rule groups.
-  /** @param {DrawingState} drawing @param {ColorRuleLegendGroup} [joinGroup] The picked group. */
+  /** @param {DrawingState} drawing @param {ColorRuleGroupIdentity} [joinGroup] The picked group's identity. */
   const commitLegendName = async (drawing, joinGroup) => {
     const sessionBusy = state.sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
@@ -1628,12 +1635,13 @@ export const createFeatureColorActions = ({
   };
 
   // A pick from the list under the popup's Legend name joins the picked group:
-  // the feature takes its name and its color (PD-OI-061 revision 4, OV-580).
-  /** @param {DrawingState} drawing @param {ColorRuleLegendGroup | null | undefined} group */
+  // the feature takes its name and its color (PD-OI-061 revision 4, OV-580). The pick keeps the group's identity
+  // only; the commit finds the group (D-99).
+  /** @param {DrawingState} drawing @param {ColorRuleGroupIdentity | null | undefined} group */
   const joinLegendGroup = async (drawing, group) => {
     if (!clickedFeature.value || !group) return;
     clickedFeature.value.legendName = group.name;
-    await commitLegendName(drawing, group);
+    await commitLegendName(drawing, { name: group.name, color: group.color });
   };
 
   /** @param {DrawingState} drawing @param {LegendRenameChoice} choice */
