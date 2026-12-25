@@ -1,7 +1,7 @@
 """Record sequences read from their file equal the ``Seq`` Biopython builds from the whole text.
 
-The readers of :mod:`gbdraw.io.genome` hand Biopython and BCBio-GFF the lines that are
-not sequence and give each record a :class:`gbdraw.io.record_sequences.RecordSequence`.
+The readers of :mod:`gbdraw.io.genome` hand Biopython and gbdraw's GFF3 reader the lines
+that are not sequence and give each record a :class:`gbdraw.io.record_sequences.RecordSequence`.
 Here every GenBank, EMBL, FASTA and GFF3 input under ``tests/`` (and gzip copies of
 some) is read both ways: the sequence, every feature's extracted sequence, the
 parser's warnings and its refusals must be the same.
@@ -19,7 +19,6 @@ from itertools import chain
 from pathlib import Path
 
 import pytest
-from BCBio import GFF
 from Bio import BiopythonParserWarning, SeqIO
 from Bio.SeqRecord import SeqRecord
 
@@ -27,10 +26,10 @@ from gbdraw.exceptions import ParseError
 from gbdraw.io.genome import parse_gff_fasta, read_flat_file_records, read_sequence_file_records
 from gbdraw.io.input_text import (
     LineStream,
-    gff3_stream,
     read_sequence_text,
 )
 from gbdraw.io import record_sequences
+from gbdraw.io.gff3_records import read_gff3_records
 from gbdraw.io.record_sequences import RecordSequence
 from tests.utils.flat_file_oracle import oracle_flat_records
 
@@ -124,9 +123,9 @@ def _gff3_pairs() -> list[tuple[Path, Path]]:
 
 
 @pytest.mark.parametrize("pair", _gff3_pairs(), ids=lambda pair: str(pair[0].relative_to(TESTS)))
-def test_gff3_records_equal_bcbio(pair: tuple[Path, Path]) -> None:
+def test_gff3_records_equal_the_whole_text(pair: tuple[Path, Path]) -> None:
     gff, fasta = pair
-    whole = read_sequence_text(gff, lambda lines: list(GFF.parse(gff3_stream(lines))))
+    whole = read_sequence_text(gff, lambda lines: [read.record for read in read_gff3_records(lines)])
     by_id = {record.id: record for record in _biopython_fasta(fasta)}
     for record in whole:
         record.seq = by_id[record.id].seq

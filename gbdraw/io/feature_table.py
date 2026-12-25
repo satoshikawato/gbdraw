@@ -444,6 +444,6 @@ def record_feature_table(record: SeqRecord) -> FeatureTable:
 
     table = getattr(record, _TABLE_ATTRIBUTE, None)
     if not isinstance(table, FeatureTable):
-        raise LookupError(f"Record {record.id!r} has no feature table: only records gbdraw's flat-file reader "
-                          "returns have one.")
+        raise LookupError(f"Record {record.id!r} has no feature table: only records gbdraw's flat-file and GFF3 "
+                          "readers return have one.")
     return table

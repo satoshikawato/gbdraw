@@ -400,7 +400,8 @@ def _old_crop_genbank(path: Path, out: Path, start: int, end: int) -> None:
     """
 
     from gbdraw.crop_genbank import check_start_end_coords, crop_and_shift_features, write_cropped_genbank
-    from gbdraw.io.input_text import LineStream, canonicalize_feature_types, read_sequence_text
+    from gbdraw.io.input_text import LineStream, read_sequence_text
+    from tests.utils.flat_file_oracle import canonicalize_feature_types
 
     record = read_sequence_text(path, lambda lines: next(SeqIO.parse(LineStream(lines), "genbank")))
     canonicalize_feature_types(record.features)

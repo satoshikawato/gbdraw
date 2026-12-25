@@ -922,7 +922,7 @@ def _capture_gff_candidate_features(
     def fake_parse_gff_fasta(*args, **kwargs):
         from gbdraw.features.source import capture_source_features
         for feature in record.features:
-            feature.sub_features = []  # as BCBio leaves a feature without children
+            feature.sub_features = []  # as gbdraw's GFF3 reader leaves a feature without children
         kwargs["source_feature_catalogs"].append(capture_source_features(record))
         return [record]
 

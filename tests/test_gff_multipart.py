@@ -211,3 +211,59 @@ def test_nc_013668_gff3_orf10_matches_genbank_compound_cds(
     assert len(gff_orf10.location.parts) == 5
     assert gff_orf10.location == genbank_orf10.location
     assert gff_orf10.extract(gff_records[0].seq) == genbank_orf10.extract(genbank_record.seq)
+
+
+def _rows(features) -> list[tuple[str, int, int]]:
+    """Each feature and its children in preorder: (type, start, end)."""
+    rows: list[tuple[str, int, int]] = []
+    for feature in features:
+        rows.append((feature.type, int(feature.location.start), int(feature.location.end)))
+        rows.extend(_rows(getattr(feature, "sub_features", None) or ()))
+    return rows
+
+
+def test_parse_gff_fasta_records_hold_the_table_of_their_features(tmp_path: Path) -> None:
+    """The records gbdraw's GFF3 reader gives carry its feature table, whose rows are the features in preorder."""
+    from gbdraw.io.feature_table import record_feature_table
+    from gbdraw.io.genome import parse_gff_fasta
+
+    gff_path = tmp_path / "records.gff3"
+    fasta_path = tmp_path / "records.fasta"
+    gff_path.write_text(
+        "##gff-version 3\n"
+        "rec2\tt\tgene\t1\t30\t.\t+\t.\tID=g3\n"
+        "rec1\tt\tgene\t1\t60\t.\t+\t.\tID=g1\n"
+        "rec1\tt\tmRNA\t1\t60\t.\t+\t.\tID=m1;Parent=g1\n"
+        "rec1\tt\tcds\t1\t20\t.\t+\t0\tID=c1;Parent=m1\n"
+        "rec1\tt\tcds\t41\t60\t.\t+\t1\tID=c1;Parent=m1\n",
+        encoding="utf-8",
+    )
+    fasta_path.write_text(f">rec1\n{'ATG' * 20}\n>rec2\n{'ATG' * 10}\n", encoding="utf-8")
+
+    records = parse_gff_fasta(str(gff_path), str(fasta_path))
+
+    assert [record.id for record in records] == ["rec1", "rec2"]
+    for record in records:
+        table = record_feature_table(record)
+        types = [table.types[index] for index in table.type_index]
+        assert len(table) == len(_rows(record.features))
+        assert types == [row[0] for row in _rows(record.features)]
+    assert _rows(records[0].features) == [("gene", 0, 60), ("mRNA", 0, 60), ("CDS", 0, 60)]
+
+
+def test_an_attribute_column_without_key_value_pairs_is_refused_without_naming_a_library(tmp_path: Path) -> None:
+    from gbdraw.exceptions import ParseError
+    from gbdraw.io.genome import parse_gff_fasta
+
+    gff_path = tmp_path / "records.gff3"
+    fasta_path = tmp_path / "records.fasta"
+    gff_path.write_text("##gff-version 3\nrec1\tt\tgene\t1\t50\t.\t+\t.\tID=a=b;c\n", encoding="utf-8")
+    fasta_path.write_text(">rec1\n" + "A" * 60 + "\n", encoding="utf-8")
+
+    with pytest.raises(ParseError) as refused:
+        parse_gff_fasta(str(gff_path), str(fasta_path))
+
+    assert str(refused.value) == (
+        f"The GFF3 parser could not split an attribute column of {gff_path} into key=value pairs: "
+        "['ID', 'a', 'b']. Separate the attributes with ';' and write each as key=value."
+    )
