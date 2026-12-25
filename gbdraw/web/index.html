@@ -5099,11 +5099,12 @@
                                                     </div>
                                                     <div class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field" data-setting="track-geometry">
-                                                            <span class="track-slot-field-label">h <setting-note :id="`linear-slot-height-timing-${entry.slot.id}`" setting="track-geometry" :item="{ slotId: entry.slot.id }"></setting-note> <help-tip :id="`help-linear-slot-height-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Minimum reserved height for the measured feature band, in pixels (px optional; positive). The actual reservation is max(measured, configured); this does not change feature glyph thickness, which is controlled by Feature Height (--feature_height). Auto values vary by record.') : t('Linear track height in pixels (px optional; positive). Leave blank for the automatic height.')"></help-tip></span>
+                                                            <span class="track-slot-field-label"><label :for="`linear-slot-height-field-${encodeURIComponent(entry.slot.id)}`">h</label> <setting-note :id="`linear-slot-height-timing-${entry.slot.id}`" setting="track-geometry" :item="{ slotId: entry.slot.id }"></setting-note> <help-tip :id="`help-linear-slot-height-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Minimum reserved height for the measured feature band, in pixels (px optional; positive). The actual reservation is max(measured, configured); this does not change feature glyph thickness, which is controlled by Feature Height (--feature_height). Auto values vary by record.') : t('Linear track height in pixels (px optional; positive). Leave blank for the automatic height.')"></help-tip></span>
                                                             <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
                                                                 <span data-hint-width aria-hidden="true"></span>
                                                                 <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'height')" :id="`linear-slot-height-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'height') }}</span>
                                                                 <input
+                                                                    :id="`linear-slot-height-field-${encodeURIComponent(entry.slot.id)}`"
                                                                     :aria-label="t('Linear track slot {id} Height', { id: entry.slot.id })"
                                                                     :aria-describedby="`help-linear-slot-height-${entry.index} linear-slot-height-timing-${entry.slot.id} linear-slot-height-auto-${entry.index}`"
                                                                     v-committed-value="linearTrackSlotHeightValue(entry.slot)"
@@ -5447,8 +5448,8 @@
                                         </div>
                                         <div class="grid grid-cols-2 gap-1.5 rounded border border-slate-200 bg-white/70 p-1.5">
                                             <div data-setting="track-geometry">
-                                                <span class="input-label text-[10px]">{{ t('Center Reserved Radius') }} <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
-                                                <input type="number" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
+                                                <span class="input-label text-[10px]"><label for="circular-center-reserved-radius">{{ t('Center Reserved Radius') }}</label> <setting-note id="circular-center-reserved-radius-timing" setting="track-geometry"></setting-note> <help-tip id="help-circular-center-reserved-radius" :text="t('Override the center-label reserved radius in {unit}. Lower values let inside tracks move closer to the center, where they may overlap the label.', { unit: SVG_SIZE_UNIT })"></help-tip></span>
+                                                <input type="number" id="circular-center-reserved-radius" min="0" step="1" v-model.number="adv.center_reserved_radius" v-blank-null :aria-label="t('Center Reserved Radius')" aria-describedby="help-circular-center-reserved-radius circular-center-reserved-radius-timing" class="form-input form-input-compact" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                             </div>
                                         </div>
                                         <div class="rounded border border-slate-200 bg-white/70 p-1.5 space-y-1">
@@ -5756,39 +5757,41 @@
 
                                 <div v-if="circularRecordLayout === 'one_circle'" data-capture="one-circle-controls" data-setting="one-circle-layout" class="grid grid-cols-2 gap-1.5 text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Gap between records (degrees)') }} <setting-note id="one-circle-gap-timing" setting="one-circle-layout"></setting-note></span>
-                                        <input type="number" :min="ONE_CIRCLE_LIMITS.gapDegrees.minimum" :max="ONE_CIRCLE_LIMITS.gapDegrees.maximum" step="0.1" v-model.number="adv.one_circle_gap_degrees" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Gap between records (degrees)')" aria-describedby="one-circle-gap-timing" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="one-circle-gap-degrees">{{ t('Gap between records (degrees)') }}</label> <setting-note id="one-circle-gap-timing" setting="one-circle-layout"></setting-note></span>
+                                        <input type="number" id="one-circle-gap-degrees" :min="ONE_CIRCLE_LIMITS.gapDegrees.minimum" :max="ONE_CIRCLE_LIMITS.gapDegrees.maximum" step="0.1" v-model.number="adv.one_circle_gap_degrees" v-blank-null class="form-input py-1 text-xs" aria-describedby="one-circle-gap-timing" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Minimum record length drawn (bp)') }} <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
-                                        <input type="number" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Minimum record length drawn (bp)')" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="one-circle-min-length">{{ t('Minimum record length drawn (bp)') }}</label> <help-tip id="help-one-circle-min-length" :text="t('Shorter records are counted in the figure, not drawn.')"></help-tip></span>
+                                        <input type="number" id="one-circle-min-length" :min="ONE_CIRCLE_LIMITS.minLength.minimum" step="1" v-model.number="adv.one_circle_min_length" v-blank-null class="form-input py-1 text-xs" aria-describedby="help-one-circle-min-length" :disabled="!semanticMutationAvailable">
                                     </div>
-                                    <label class="col-span-2 flex items-center gap-2 text-xs select-none">
-                                        <input type="checkbox" v-model="adv.one_circle_record_band" class="form-checkbox" :disabled="!semanticMutationAvailable">
-                                        <span>{{ t('Record band') }}</span>
+                                    <div class="col-span-2 flex items-center gap-2 text-xs">
+                                        <label class="flex items-center gap-2 select-none">
+                                            <input type="checkbox" v-model="adv.one_circle_record_band" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                            <span>{{ t('Record band') }}</span>
+                                        </label>
                                         <help-tip id="help-one-circle-record-band" :text="t('A band outside the tracks names each record.')"></help-tip>
-                                    </label>
+                                    </div>
                                 </div>
                                 <div v-if="circularRecordLayout === 'grid'" data-capture="multi-record-canvas-controls" data-setting="multi-record-layout" class="field-pairs text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Record Size Mode') }} <setting-note id="circular-record-size-mode-timing" setting="multi-record-layout"></setting-note> <help-tip id="help-circular-record-size-mode" :text="t('Scale circles by record length on multi-record canvas.')"></help-tip></span>
-                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.multi_record_size_mode" v-hint-width class="form-input py-1 text-xs" :aria-label="t('Record Size Mode')" aria-describedby="help-circular-record-size-mode circular-record-size-mode-timing" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="circular-record-size-mode">{{ t('Record Size Mode') }}</label> <setting-note id="circular-record-size-mode-timing" setting="multi-record-layout"></setting-note> <help-tip id="help-circular-record-size-mode" :text="t('Scale circles by record length on multi-record canvas.')"></help-tip></span>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select id="circular-record-size-mode" v-model="adv.multi_record_size_mode" v-hint-width class="form-input py-1 text-xs" aria-describedby="help-circular-record-size-mode circular-record-size-mode-timing" :disabled="!semanticMutationAvailable">
                                             <option value="auto">{{ t('Auto (Default)') }}</option>
                                             <option value="linear">{{ tx('size scaling', 'Linear') }}</option>
                                             <option value="equal">{{ t('Equal') }}</option>
                                         </select></span>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Min Radius Ratio') }} <help-tip id="help-multi-record-min-radius-ratio" :text="t('Lower bound for short records (0-1).')"></help-tip></span>
-                                        <input type="number" min="0.01" max="1" step="0.01" v-model.number="adv.multi_record_min_radius_ratio" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Min Radius Ratio')" aria-describedby="help-multi-record-min-radius-ratio" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="multi-record-min-radius-ratio">{{ t('Min Radius Ratio') }}</label> <help-tip id="help-multi-record-min-radius-ratio" :text="t('Lower bound for short records (0-1).')"></help-tip></span>
+                                        <input type="number" id="multi-record-min-radius-ratio" min="0.01" max="1" step="0.01" v-model.number="adv.multi_record_min_radius_ratio" v-blank-null class="form-input py-1 text-xs" aria-describedby="help-multi-record-min-radius-ratio" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Column Gap Ratio') }} <help-tip id="help-multi-record-column-gap-ratio" :text="t('Additional horizontal gap ratio between visible content bounds in each row on multi-record canvas. 0 makes row content touch. Default: 0.10 (horizontal only).')"></help-tip></span>
-                                        <input type="number" min="0" step="0.01" v-model.number="adv.multi_record_column_gap_ratio" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Column Gap Ratio')" aria-describedby="help-multi-record-column-gap-ratio" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="multi-record-column-gap-ratio">{{ t('Column Gap Ratio') }}</label> <help-tip id="help-multi-record-column-gap-ratio" :text="t('Additional horizontal gap ratio between visible content bounds in each row on multi-record canvas. 0 makes row content touch. Default: 0.10 (horizontal only).')"></help-tip></span>
+                                        <input type="number" id="multi-record-column-gap-ratio" min="0" step="0.01" v-model.number="adv.multi_record_column_gap_ratio" v-blank-null class="form-input py-1 text-xs" aria-describedby="help-multi-record-column-gap-ratio" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Row Gap Ratio') }} <help-tip id="help-multi-record-row-gap-ratio" :text="t('Additional visible gap ratio between row content bounds in multi-record canvas. 0 makes rows touch by content bounds. Default: 0.05 (vertical only).')"></help-tip></span>
-                                        <input type="number" min="0" step="0.01" v-model.number="adv.multi_record_row_gap_ratio" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Row Gap Ratio')" aria-describedby="help-multi-record-row-gap-ratio" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="multi-record-row-gap-ratio">{{ t('Row Gap Ratio') }}</label> <help-tip id="help-multi-record-row-gap-ratio" :text="t('Additional visible gap ratio between row content bounds in multi-record canvas. 0 makes rows touch by content bounds. Default: 0.05 (vertical only).')"></help-tip></span>
+                                        <input type="number" id="multi-record-row-gap-ratio" min="0" step="0.01" v-model.number="adv.multi_record_row_gap_ratio" v-blank-null class="form-input py-1 text-xs" aria-describedby="help-multi-record-row-gap-ratio" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div class="basis-full" data-capture="multi-record-order">
                                         <div class="flex items-center justify-between mb-1">
@@ -5811,8 +5814,9 @@
                                             >
                                                 <!-- The label wraps between words, never inside one (OV-3021): the record ID and the OFF badge
                                                      stay whole and in view; only a word wider than the row, a long file name, ends in an ellipsis. -->
-                                                <span :id="`cut-record-order-${idx}`" class="min-w-0 overflow-hidden text-ellipsis break-normal text-[10px] text-slate-700" data-cut-text>{{ getCircularRecordOrderLabel(position.selector) }} <span v-if="!recordSelection.isDrawn('circular', position.selector)" data-record-off-badge class="whitespace-nowrap rounded bg-slate-200 px-1 text-[9px]">{{ t('OFF') }}</span></span>
+                                                <label :id="`cut-record-order-${idx}`" :for="`circular-record-row-${encodeURIComponent(position.selector)}`" class="min-w-0 overflow-hidden text-ellipsis break-normal text-[10px] text-slate-700" data-cut-text>{{ getCircularRecordOrderLabel(position.selector) }} <span v-if="!recordSelection.isDrawn('circular', position.selector)" data-record-off-badge class="whitespace-nowrap rounded bg-slate-200 px-1 text-[9px]">{{ t('OFF') }}</span></label>
                                                 <select
+                                                    :id="`circular-record-row-${encodeURIComponent(position.selector)}`"
                                                     class="form-input py-0.5 px-1 text-[10px]"
                                                     :aria-label="t('Row for {record}', { record: getCircularRecordOrderLabel(position.selector) })"
                                                     :aria-describedby="`cut-record-order-${idx}`"
@@ -5929,9 +5933,9 @@
                                     <help-tip id="help-record-labels-show-definition" :text="t('Circular only. Off draws no center definition for any record (name, strain, replicon, accession, length, GC), and the inside tracks keep no room for it. The plot title is kept.')"></help-tip>
                                 </div>
                                 <div data-setting="definition-text">
-                                    <span class="input-label text-[10px] mb-0">{{ t('Default font size') }} <setting-note id="title-default-font-size-timing" setting="definition-text"></setting-note> <help-tip id="help-title-default-font-size" :text="t('Font size for record-label text (species/strain in circular; organism/replicon/accession/length stack in linear).')"></help-tip></span>
+                                    <span class="input-label text-[10px] mb-0"><label for="title-default-font-size">{{ t('Default font size') }}</label> <setting-note id="title-default-font-size-timing" setting="definition-text"></setting-note> <help-tip id="help-title-default-font-size" :text="t('Font size for record-label text (species/strain in circular; organism/replicon/accession/length stack in linear).')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" :aria-label="t('Default font size')" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('definitionFontSize')">
+                                        <input type="number" id="title-default-font-size" v-committed-value="optionalNumberInputValue(adv.def_font_size)" @input="setOptionalNumberInputValue(adv, 'def_font_size', $event.target.value)" class="form-input form-input-compact auto-value-input" :aria-label="t('Default font size')" aria-describedby="help-title-default-font-size title-default-font-size-timing" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('definitionFontSize')">
                                     </span>
                                 </div>
 
@@ -5939,7 +5943,7 @@
                                     <p v-if="linearLabelAutoDisclosure" class="text-[11px] text-slate-600" data-linear-label-auto-labels>{{ linearLabelAutoDisclosure }}</p>
                                     <div v-for="row in definitionLineStyleRows" :key="row.key" class="rounded border border-slate-200 bg-white px-2 py-1.5">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <span class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
+                                            <label :for="'linear-label-visibility-' + row.key" class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</label>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
                                                 <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('Show {label}', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
@@ -5964,11 +5968,11 @@
                                                     </div>
                                                 </div>
                                                 <div class="flex-1">
-                                                    <div class="input-label text-[9px] mb-1">{{ t('Color') }}</div>
+                                                    <label :for="'linear-definition-line-color-' + row.key" class="input-label text-[9px] mb-1">{{ t('Color') }}</label>
                                                     <div class="flex items-center gap-1">
                                                         <input v-if="getDefinitionLineStyleColorMode(row.key) === 'color'" type="color" v-committed-value="getDefinitionLineStyleSwatchValue(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="h-6 w-8 p-0 border border-slate-200 rounded cursor-pointer shrink-0 bg-white" :title="t('{label} color', { label: row.label })" :aria-label="t('{label} definition line color', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                         <span v-else class="h-6 min-w-8 whitespace-nowrap px-0.5 border border-slate-200 rounded shrink-0 bg-slate-50 text-[10px] text-slate-500 inline-flex items-center justify-center" :title="t('{label} color: {state}', { label: row.label, state: getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') })" :aria-label="t('{label} definition line color state', { label: row.label })" :data-definition-line-color-state="getDefinitionLineStyleColorMode(row.key)">{{ getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') }}</span>
-                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('Color value of the {label} definition line', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" :id="'linear-definition-line-color-' + row.key" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('Color value of the {label} definition line', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                             </div>

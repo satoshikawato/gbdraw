@@ -454,6 +454,10 @@ const LINKED_AREAS = [
   { setting: 'advanced-comparison', mode: 'linear' },
   { setting: 'legend', mode: null },
   { setting: 'plot-title', mode: null },
+  { setting: 'track-geometry', mode: null },
+  { setting: 'one-circle-layout', mode: null },
+  { setting: 'multi-record-layout', mode: null },
+  { setting: 'titles', mode: null },
 ];
 /** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
 const MODE_CONDITION = /\bmode === '(circular|linear)'/;
@@ -537,6 +541,19 @@ test('the parse keeps the text after the last tag, so a template that ends in te
   const template = parse('<i class="ph"></i> {{ tm(entry.title) }}');
   assert.deepEqual(template.children.map((child) => ('text' in child ? child.text : child.tag)), ['i', ' {{ tm(entry.title) }}']);
   assert.equal(showsText(template), true);
+});
+
+// R12: a help tip is a button outside every <label>, so a click on it opens the tip and does not reach the field the
+// label names (One circle's Record band held its tip inside the label: a click on the tip toggled the band). Read in
+// the page and in every component template.
+test('no help tip sits inside a <label>', () => {
+  /** @param {HtmlNode} node */
+  const insideLabel = (node) => { for (let outer = node.parent; outer; outer = outer.parent) if (outer.tag === 'label') return true; return false; };
+  const roots = [{ name: 'index.html', nodes: all }, ...[...templates].flatMap(([tag, template]) => (template && !template.attrs.id
+    ? [{ name: `<${tag}>`, nodes: descendants(template) }] : []))];
+  const found = roots.flatMap(({ name, nodes }) => nodes.filter((node) => node.tag === 'help-tip' && insideLabel(node))
+    .map((node) => (name === 'index.html' ? `line ${lineOf(node.at)}` : `${name} template`)));
+  assert.deepEqual(found, []);
 });
 
 /** @param {LinkedArea} area */
