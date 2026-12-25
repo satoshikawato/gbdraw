@@ -2163,12 +2163,27 @@ test('Delete settings retires a taken-back rule row\'s records as removing the r
 });
 test('a palette rule\'s Legend group is in its type\'s color, one per drawn type for every type (OV-3801)', () => {
   const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };
-  assert.deepEqual(colorRuleLegendGroups([smallPalette, smallLiteral], fills, 'rRNA'),
-    [{ name: 'small rRNA', color: '#71ee7d', types: ['rRNA'] }, { name: 'small rRNA', color: '#ff00ff', types: ['rRNA'] }]);
-  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills),
-    [{ name: 'Ribosomal', color: '#71ee7d', types: ['rRNA'] }, { name: 'Ribosomal', color: '#54bcf8', types: ['CDS'] }]);
-  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills, 'CDS'), [{ name: 'Ribosomal', color: '#54bcf8', types: ['CDS'] }],
+  assert.deepEqual(colorRuleLegendGroups([smallPalette, smallLiteral], fills, 'rRNA'), [
+    { name: 'small rRNA', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(smallPalette) },
+    { name: 'small rRNA', color: '#ff00ff', types: ['rRNA'], rowKey: ruleRowId(smallLiteral) }
+  ]);
+  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills), [
+    { name: 'Ribosomal', color: '#71ee7d', types: ['rRNA'], rowKey: ruleRowId(everyPalette, 'rRNA') },
+    { name: 'Ribosomal', color: '#54bcf8', types: ['CDS'], rowKey: ruleRowId(everyPalette, 'CDS') }
+  ]);
+  assert.deepEqual(colorRuleLegendGroups([everyPalette], fills, 'CDS'),
+    [{ name: 'Ribosomal', color: '#54bcf8', types: ['CDS'], rowKey: ruleRowId(everyPalette, 'CDS') }],
     'a feature of a type joins the row of its type only');
+  // A group's row is the row of its first rule in rule order, in the drawn types and the clicked type, as the group
+  // itself is derived: a type only another rule of the group names (rRNA, drawn nowhere) draws no row of a rule for
+  // every type of the type color value, so that rule's rRNA row, in the group's color, is not the group's row.
+  const drawn = { palette: TYPE_COLORS, types: ['CDS', 'tRNA'] };
+  const everyType = { feat: '*', qual: 'product', val: 'x', color: TYPE_COLOR_VALUE, cap: 'Mixed' };
+  const everyGreen = { feat: '*', qual: 'note', val: 'y', color: '#71ee7d', cap: 'Mixed' };
+  const rrnaGreen = { feat: 'rRNA', qual: 'product', val: 'z', color: '#71ee7d', cap: 'Mixed' };
+  const [green] = colorRuleLegendGroups([everyType, everyGreen, rrnaGreen], drawn, 'tRNA').filter(({ color }) => color === '#71ee7d');
+  assert.deepEqual(green, { name: 'Mixed', color: '#71ee7d', types: ['*', 'rRNA'], rowKey: ruleRowId(everyGreen) },
+    'the group\'s row is its first drawn rule\'s, not the rRNA row of the rule for every type that no type draws');
 });
 test('a row of a palette rule for every type has its place by the key of each drawn type (OV-3801)', () => {
   const fills = { palette: TYPE_COLORS, types: ['rRNA', 'CDS'] };

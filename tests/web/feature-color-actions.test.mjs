@@ -1562,7 +1562,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.deepEqual(written(mergedRed), [[['CDS', '^A$', 'palette', 'Blue'], ['CDS', '^B$', 'palette', 'Blue']]],
     'OV-3808: a Merge into a row of the type color value writes that value');
   const pickedBlue = blueRows({ clicked: { svg_id: 'a', feat: redFeature, color: '#ff0000', legendName: redKey, appliedLegendName: redKey } });
-  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8', types: ['CDS'] });
+  await pickedBlue.renameActions.joinLegendGroup({ name: 'Blue', color: '#54bcf8', types: ['CDS'], rowKey: blueKey });
   assert.notEqual(pickedBlue.legendRenameDialog.show, true, 'a pick asks nothing');
   assert.deepEqual([...new Set(joinedColors(pickedBlue))], ['palette'], 'OV-3808: a pick of a group of the type color value writes that value');
   // OV-3806 through the feature popup's Legend name, in the rule owner's own builds: a feature alone in its row, and
@@ -2251,14 +2251,15 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // the clicked feature's type.
   assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
     { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }], NO_FILLS), [
-    { name: 'Special', color: '#ff0000', types: ['tRNA'] },
-    { name: 'Connector', color: '#5a5a5a', types: ['tRNA'] },
-    { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'] }
+    { name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
+    { name: 'Connector', color: '#5a5a5a', types: ['tRNA'], rowKey: ruleRowId(connectorRule) },
+    { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'], rowKey: ruleRowId(cdsRule) }
   ]);
   assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule], NO_FILLS, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
     'a rule of another feature type is not offered');
   assert.deepEqual(colorRuleLegendGroups([specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }], NO_FILLS, 'tRNA'),
-    [{ name: 'Special', color: '#ff0000', types: ['tRNA'] }, { name: 'Special', color: '#0000ff', types: ['tRNA'] }],
+    [{ name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
+      { name: 'Special', color: '#0000ff', types: ['tRNA'], rowKey: ruleRowId(specialRule) }],
     'one group per name and color');
   const [special, connector] = colorRuleLegendGroups([specialRule, connectorRule], NO_FILLS, 'tRNA');
   const [tail] = colorRuleLegendGroups([cdsRule], NO_FILLS, 'CDS');

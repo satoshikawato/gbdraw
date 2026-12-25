@@ -990,6 +990,8 @@ export const inRuleGroup = (group, rule) => (
  * @property {ColorRuleGroupName} name
  * @property {SwatchColor} color
  * @property {readonly string[]} types The feature types of its rules, in rule order (`*`: every type).
+ * @property {PythonLegendKey} rowKey The key of the Legend row Generate merges its rules' rows into: the id of its
+ *   first row in rule order (`ruleRowId`), in the drawn types and the clicked type it is derived over.
  */
 
 // A group takes a feature of a type one of its rules is for; a rule for every
@@ -1003,7 +1005,8 @@ export const colorRuleGroupTakes = (group, type) => group.types.includes(type) |
 // the target of a Legend rename read this one derivation. A group's color is
 // the swatch its rows are drawn in: a rule of the type color value is in its
 // type's color, and one for every type is in a group of each drawn type
-// (`typedRowFills`), which takes features of that type only.
+// (`typedRowFills`), which takes features of that type only. Its row key is
+// its first row's, read here once: the popup's list and a pick's join read it.
 /**
  * @param {readonly SpecificRuleInput[]} rules
  * @param {RuleFills} fills
@@ -1011,14 +1014,14 @@ export const colorRuleGroupTakes = (group, type) => group.types.includes(type) |
  * @returns {ColorRuleLegendGroup[]}
  */
 export const colorRuleLegendGroups = (rules, fills, type) => {
-  /** @type {Map<string, { name: ColorRuleGroupName, color: SwatchColor, types: string[] }>} */
+  /** @type {Map<string, { name: ColorRuleGroupName, color: SwatchColor, types: string[], rowKey: PythonLegendKey }>} */
   const groups = new Map();
   const typed = type === undefined || fills.types.includes(type) ? fills : { ...fills, types: [...fills.types, type] };
   for (const { type: rowType, row } of rules.flatMap((rule) => typedRowFills(rule, typed))) {
     if (!row.cap) continue;
     const key = legendGroupKey(row);
     const group = groups.get(key)
-      || { name: /** @type {ColorRuleGroupName} */ (row.cap), color: fillOf(row.color), types: [] };
+      || { name: /** @type {ColorRuleGroupName} */ (row.cap), color: fillOf(row.color), types: [], rowKey: ruleRowId(row, rowType) };
     if (!group.types.includes(rowType)) group.types.push(rowType);
     groups.set(key, group);
   }
@@ -1166,27 +1169,6 @@ export const resultsRuleRows = (contexts) => contexts.flatMap((context) => capti
 
 /** @param {readonly LegendRowContext[]} contexts @returns {Set<PythonLegendKey>} */
 export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts).map((row) => row.key));
-
-// The key of the Legend row each color-rule group of `context.rules` is drawn
-// in: a group is the rules of one caption and one color, whose rows Generate
-// merges into the row of the group's first rule (in table order, a rule for
-// every type of the type color value once per drawn type, and per type of the
-// group, which may be a clicked type the drawing does not draw yet).
-/**
- * @param {LegendRowContext} context
- * @returns {(group: ColorRuleLegendGroup) => PythonLegendKey}
- */
-export const groupLegendRowKeys = (context) => {
-  const drawn = ruleFillsOf(context);
-  return (group) => {
-    const types = [...drawn.types, ...group.types.filter((type) => type !== '*' && !drawn.types.includes(type))];
-    const rows = (context.rules || []).flatMap((rule) => typedRowFills(rule, { ...drawn, types }));
-    const wanted = legendGroupKey({ cap: group.name, color: group.color });
-    const first = rows.find(({ row }) => row.cap && legendGroupKey(row) === wanted);
-    if (!first) throw new Error(`No rule of the table is in the Legend group ${wanted}.`);
-    return ruleRowId(first.row, first.type);
-  };
-};
 
 /**
  * A rule's Legend row as a rule commit draws it: its key (`caption`), its name

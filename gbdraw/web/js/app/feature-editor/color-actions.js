@@ -37,7 +37,7 @@ import {
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
 import {
-  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor,
+  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
   legendEditRows, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
@@ -1277,10 +1277,11 @@ export const createFeatureColorActions = ({
     // caption only detects the conflict: the row is its Python key (an editor
     // row's own caption), which the composition root's Restore acts on.
     const group = request.joinGroup || null;
-    // A picked group's row is the row the allocation draws for it (N-06), never the row of its name; a
+    // A picked group's row is the row the allocation draws for it (N-06, the group's `rowKey`, read with the
+    // list the pick came from), never the row of its name; a
     // typed name's row is the one the Legend owner finds by its drawn name, else by its name (PD-OI-061
     // scenario revision 5: a shown numbered name such as `CDS (2)` names that row).
-    const targetKey = group ? groupLegendRowKeys(displayedLegendRowContext(state, drawing))(group) : findLegendRowNamed(newCaption, currentColor);
+    const targetKey = group ? group.rowKey : findLegendRowNamed(newCaption, currentColor);
     /** @template {KeptLegendRow} R @param {readonly R[]} entries @returns {R | null} */
     const rowOf = (entries) => entries.find((entry) => legendEntryKey(entry) === targetKey) || null;
     const listedTarget = rowOf(drawing.legendEntries.value);

@@ -10,7 +10,7 @@ import { linearAxisRulerApplies } from '../mode-profiles.js';
 import { SETTINGS_SLICE } from '../services/drawing/settings.js';
 import { labelSettingsVisible } from '../services/feature-placement.js';
 import { displayedLegendRowContext } from '../services/feature-visibility.js';
-import { colorRuleLegendGroups, groupLegendRowKeys, ruleFillsOf } from '../services/specific-color-rules.js';
+import { colorRuleLegendGroups, ruleFillsOf } from '../services/specific-color-rules.js';
 import { COMPARISON_COLOR_KEYS } from '../utils/color-utils.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { resolveGcContentNegativeColorValue } from './track-slot-colors.js';
@@ -74,9 +74,8 @@ export const createFeatureChoiceReaders = ({ state, shownLegendName }) => {
     if (type === undefined) return [];
     const drawing = state.activeDrawing();
     const context = displayedLegendRowContext(state, drawing);
-    const rowKeyOf = groupLegendRowKeys(context);
     return colorRuleLegendGroups(drawing.manualSpecificRules, ruleFillsOf(context), String(type))
-      .map((group) => ({ group, shownName: shownLegendName(rowKeyOf(group)) }))
+      .map((group) => ({ group, shownName: shownLegendName(group.rowKey) }))
       .sort((left, right) => left.group.name.localeCompare(right.group.name) || left.shownName.localeCompare(right.shownName));
   });
 
