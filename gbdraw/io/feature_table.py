@@ -5,7 +5,8 @@ A ``FeatureTable`` holds one row per feature in file order: the feature type
 (positions, strand, position kinds, operator), and where the feature's text
 starts and ends in the input (its block, which a ``FeatureBlockSource`` reads
 again). A flat-file region's table keeps no qualifiers and no ``SeqFeature``
-objects: its record holds the features. A table built from a caller's features
+objects: its record holds the features; so does a GFF3 file's table, which
+``gbdraw.io.gff3_records`` writes through ``FeatureColumns``. A table built from a caller's features
 (``from_seq_features``) keeps their qualifiers, and ``seq_feature(table, row)``
 builds the feature of a row from it.
 
@@ -47,6 +48,7 @@ from gbdraw.io.input_text import FlatFileFormat, canonical_feature_type
 
 __all__ = [
     "FeatureBlockSource",
+    "FeatureColumns",
     "FeatureTable",
     "FlatRegion",
     "LocationContext",
@@ -126,8 +128,9 @@ class FeatureTable:
     block_offset: NDArray[np.int64]  # per row: where the feature's text starts in the input, -1 for none
     block_size: NDArray[np.uint32]  # per row: its length in bytes
     rare: Mapping[int, Location]  # rows whose location the columns cannot rebuild: Biopython's object
-    ids: tuple[str, ...] | None  # feature ids of tables built from features; None: Biopython's default id
-    qualifiers: tuple[Qualifiers, ...] | None  # qualifiers of tables built from features; None: a flat-file region's
+    ids: tuple[str, ...] | None  # feature ids of tables built from features; None: the record's features hold them
+    qualifiers: tuple[Qualifiers, ...] | None  # of tables built from features; None: the record's features hold them
+    # (a flat-file region's or a GFF3 file's read)
     fmt: FlatFileFormat | None
     source: FeatureBlockSource | None
 
@@ -162,8 +165,9 @@ def _position_column(position: object) -> tuple[int, int]:
     return 0, OTHER_POSITION
 
 
-class _Columns:
-    """The columns of a table while its rows are written."""
+class FeatureColumns:
+    """The columns of a table while its rows are written: a reader writes its rows here and ``finish`` makes the
+    table."""
 
     def __init__(self) -> None:
         self.type_names: dict[str, int] = {}
@@ -211,6 +215,25 @@ class _Columns:
         if not rebuilt:
             self.rare[row] = copy.deepcopy(location)
 
+    def add_parts(self, type_name: str, parts: Sequence[tuple[int, int, int | None]], joined: bool) -> None:
+        """Write one row of exact parts ``(start, end, strand)``, no block; ``joined``: a join of the parts, else
+        one part. A position beyond the columns' range is written as its location (``add``)."""
+
+        if not all(_INT64[0] <= start <= _INT64[1] and _INT64[0] <= end <= _INT64[1] for start, end, _ in parts):
+            locations = [SimpleLocation(start, end, strand) for start, end, strand in parts]
+            self.add(type_name, CompoundLocation(locations, "join") if joined else locations[0])
+            return
+        self.type_index.append(self.type_names.setdefault(type_name, len(self.type_names)))
+        self.block_offset.append(-1)
+        self.block_size.append(0)
+        for start, end, strand in parts:
+            self.part_start.append(start)
+            self.part_end.append(end)
+            self.part_strand.append(_STRAND_CODES[strand])
+            self.part_flags.append(0)
+        self.operator.append(1 if joined else 0)
+        self.first_part.append(len(self.part_start))
+
     def finish(self, *, ids: tuple[str, ...] | None, qualifiers: tuple[Qualifiers, ...] | None,
                fmt: FlatFileFormat | None, source: FeatureBlockSource | None) -> FeatureTable:
         type_dtype = np.uint16 if len(self.type_names) <= 2**16 else np.uint32
@@ -242,7 +265,7 @@ def from_seq_features(features: Sequence[SeqFeature]) -> FeatureTable:
     """The table of ``features`` (a caller's own features). It keeps their qualifier dicts without copying them;
     ``seq_feature`` hands out copies."""
 
-    columns = _Columns()
+    columns = FeatureColumns()
     for feature in features:
         columns.add(str(feature.type), feature.location)
     return columns.finish(
@@ -334,7 +357,7 @@ def from_flat_region(pieces: Iterable[RegionPiece], fmt: FlatFileFormat, context
     parsed as Biopython's ``SeqIO.parse`` parses them, with its warnings, once; the feature is the object that
     parse built, and the table keeps its location and block (``source`` reads the block again)."""
 
-    columns = _Columns()
+    columns = FeatureColumns()
     consumer = _consumer(context)
     features: list[SeqFeature] = []
     scanner = _SCANNERS[fmt](debug=0)

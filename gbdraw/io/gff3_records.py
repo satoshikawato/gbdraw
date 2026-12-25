@@ -1,0 +1,682 @@
+"""The records of a GFF3 file: gbdraw's reader of GFF3 lines, which fills one ``FeatureTable`` per record.
+
+The rules are BCBio-GFF 0.7.1's (``BCBio/GFF/GFFParser.py``), ported so that
+the records, their features and the errors (type and message) are the ones
+``GFF.parse`` gives, quirks included: the line map (``_gff_line_map``: columns,
+"." as no value, attribute split with ``_split_keyvals`` and
+``_merge_keyvals``, GFF2 nesting with ``_nest_gff2_features``), the assembly
+(``_results_to_features``: annotations, flat features, parents and children
+with the duplicate-ID remap of ``_MultiIDRemapper``, orphans and inferred
+parents, the ``##FASTA`` records, directives) and the record order (sorted by
+id). gbdraw's own rules on top: the repair of attribute columns that mix
+``;`` and `` ;`` separators (on the lines before ``##FASTA``), the INSDC spelling
+of feature types (``canonical_feature_type``), and the join of the rows that
+share a type and an ID into one feature of several parts (multipart
+normalization).
+
+The read has two layers. ``gff3_nodes`` reads the lines into assembled nodes
+and each record's table, building no ``SeqFeature`` and no qualifier dict for
+an ordinary GFF3 row (it keeps the row's attribute column). ``build_features``
+builds the ``SeqFeature`` tree from the nodes: each node's qualifiers once, and
+one feature per node, so that a node under two parents is one object, as in
+BCBio's tree.
+"""
+
+from __future__ import annotations
+
+import collections
+import io
+import itertools
+import logging
+import re
+import urllib.parse
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from typing import NamedTuple, cast
+
+from Bio import SeqIO
+from Bio.Seq import Seq
+from Bio.SeqFeature import CompoundLocation, SeqFeature, SimpleLocation
+from Bio.SeqRecord import SeqRecord
+
+from gbdraw.io.feature_table import FeatureColumns, FeatureTable
+from gbdraw.io.input_text import canonical_feature_type
+
+__all__ = ["Gff3Node", "Gff3Nodes", "Gff3Record", "build_features", "gff3_nodes", "read_gff3_records"]
+
+logger = logging.getLogger(__name__)
+
+Qualifiers = dict[str, list[str]]
+Part = tuple[int, int, int | None]  # start (0-based), end, strand
+DirectiveValue = str | tuple[str | int, ...]
+
+_LINE = re.compile(r"[^\n]*\n|[^\n]+\Z")
+_GFF3_KEY = re.compile(r"\w+=")
+_STRANDS: dict[str | None, int | None] = {"+": 1, "-": -1, "?": None, None: None}
+_EXTRA_KEYS = ("source", "score", "phase")
+_GFF2_CHILD_TYPES = ("intron", "exon", "three_prime_UTR", "coding_exon", "five_prime_UTR", "CDS", "stop_codon",
+                     "start_codon")
+
+
+# --- Qualifier sources: what a node's qualifiers are built from ---------------------------------------------------
+
+
+@dataclass(frozen=True, eq=False, slots=True)
+class _LineQualifiers:
+    """The qualifiers of an ordinary GFF3 row, built when its feature is: from its attribute column."""
+
+    attributes: str | None  # column 9; None: the row has 8 columns
+    extra: tuple[str | None, str | None, str | None]  # columns 2, 6 and 8: source, score, phase
+    drop_id: bool  # the row names itself as its parent: BCBio deletes its ID
+    parents: list[str] | None  # the Parent values, remapped in place (a child row)
+
+
+@dataclass(frozen=True, eq=False, slots=True)
+class _ReadyQualifiers:
+    """Qualifiers built while reading (a GFF2 row, an inferred parent)."""
+
+    qualifiers: Qualifiers
+
+
+@dataclass(frozen=True, eq=False, slots=True)
+class _MergedQualifiers:
+    """The qualifiers of a multipart feature: its members' qualifiers when they were joined."""
+
+    members: tuple[QualifierSource, ...]
+
+
+QualifierSource = _LineQualifiers | _ReadyQualifiers | _MergedQualifiers
+
+
+@dataclass(eq=False, slots=True)
+class Gff3Node:
+    """One feature of the tree while it is assembled (BCBio's ``SeqFeature``), mutated as BCBio mutates it."""
+
+    type: str  # canonical
+    id: str  # the feature's id
+    qualifier_id: str | None  # the first value of its ID qualifier, None without one
+    parts: list[Part]
+    joined: bool  # several parts, joined
+    qualifiers: QualifierSource
+    children: list[Gff3Node]
+
+
+class Gff3Nodes(NamedTuple):
+    """A record read into nodes: the record without features, its top-level nodes, its table."""
+
+    record: SeqRecord
+    nodes: list[Gff3Node]
+    table: FeatureTable
+
+
+class Gff3Record(NamedTuple):
+    """A record of a GFF3 file and its feature table (rows in preorder, a node under two parents twice)."""
+
+    record: SeqRecord
+    table: FeatureTable
+
+
+# --- Lines: gbdraw's repair, then BCBio's line stream ---------------------------------------------------------------
+
+
+def _repaired_attributes(column: str) -> str:
+    if " ;" not in column or "=" not in column.split(";", 1)[0]:
+        return column
+    return ";".join(part.strip() for part in column.split(";"))
+
+
+def _repaired(pieces: Iterator[str]) -> Iterator[str]:
+    """gbdraw's repair of attribute columns that mix separators, on the pieces before a ``##FASTA`` piece."""
+
+    for piece in pieces:
+        if piece.startswith("##FASTA"):
+            yield piece
+            yield from pieces
+            return
+        if not piece.startswith("#") and piece.count("\t") >= 8:
+            columns = piece.rstrip("\r\n").split("\t")
+            attributes = _repaired_attributes(columns[8])
+            if attributes != columns[8]:
+                columns[8] = attributes
+                piece = "\t".join(columns) + "\n"
+        yield piece
+
+
+def _lines(pieces: Iterator[str]) -> Iterator[str]:
+    """The lines BCBio reads from the pieces: a piece of several lines is split, an empty one skipped."""
+
+    for piece in pieces:
+        if piece.count("\n") > 1:
+            yield from _LINE.findall(piece)
+        elif piece:
+            yield piece
+
+
+# --- The line map: BCBio's _gff_line_map and _split_keyvals ---------------------------------------------------------
+
+
+@dataclass(eq=False, slots=True)
+class _Located:
+    """A line with a location: BCBio's feature dict."""
+
+    rec_id: str | None
+    start: int
+    end: int
+    strand: int | None
+    type: str | None  # as written
+    id: str  # remapped in place when the ID is a duplicate
+    qualifier_id: str | None
+    parents: list[str] | None
+    qualifiers: QualifierSource
+
+
+class _Annotation(NamedTuple):
+    rec_id: str | None
+    qualifiers: Qualifiers
+
+
+@dataclass(slots=True)
+class _MappedLines:
+    annotations: list[_Annotation] = field(default_factory=list)
+    features: list[_Located] = field(default_factory=list)
+    parents: list[_Located] = field(default_factory=list)
+    children: list[_Located] = field(default_factory=list)
+    directives: list[str] = field(default_factory=list)
+
+
+def _merge_keyvals(parts: list[list[str]]) -> list[list[str]]:
+    out: list[list[str]] = []
+    for i, p in enumerate(parts):
+        if i > 0 and len(p) == 1 and p[0].endswith('"') and not p[0].startswith('"'):
+            if out[-1][-1].startswith('"'):
+                prev_p = out.pop(-1)
+                prev_p[-1] = "%s; %s" % (prev_p[-1], p[0])
+                out.append(prev_p)
+        else:
+            out.append(p)
+    return out
+
+
+def _gff3_pairs(items: list[list[str]]) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    for item in items:
+        if len(item) == 2:
+            pairs.append((item[0], item[1]))
+        else:
+            assert len(item) == 1, item
+            pairs.append((item[0], ""))
+    return pairs
+
+
+def _attribute_items(column: str | None) -> tuple[list[tuple[str, str]], bool]:
+    """The (key, value) items of an attribute column and whether it is GFF2, as ``_split_keyvals`` splits them."""
+
+    if column is None:
+        # ``_split_keyvals(None)`` returns its qualifiers alone, which BCBio unpacks into two names.
+        raise ValueError("not enough values to unpack (expected 2, got 0)")
+    if column[-1] == ";":
+        column = column[:-1]
+    parts = column.split(" ; ")
+    if len(parts) == 1:
+        parts = [x.strip() for x in column.split(";")]
+    if _GFF3_KEY.match(parts[0]):
+        return _gff3_pairs(_merge_keyvals([p.split("=") for p in parts])), False
+    pieces = [(p[1:] if p and p[0] == ";" else p).strip().split(" ") for p in parts]
+    return [(p[0], " ".join(p[1:])) for p in pieces], True
+
+
+def _qualifiers(pairs: Sequence[tuple[str, str]]) -> collections.defaultdict[str, list[str]]:
+    """The qualifiers of items, as ``_split_keyvals`` builds them: quotes, commas, "true", unquoting."""
+
+    quals: collections.defaultdict[str, list[str]] = collections.defaultdict(list)
+    for key, val in pairs:
+        quoted = False
+        if len(val) > 0 and val[0] == '"' and val[-1] == '"':
+            quoted = True
+            val = val[1:-1]
+        if val:
+            if quoted:
+                quals[key].append(val)
+            else:
+                quals[key].extend([v for v in val.split(",") if v])
+        else:
+            quals[key].append("true")
+    for key, vals in quals.items():
+        quals[key] = [urllib.parse.unquote(v) for v in vals]
+    return quals
+
+
+def _values(pairs: Sequence[tuple[str, str]], key: str) -> list[str] | None:
+    """The values ``key`` has in the qualifiers of ``pairs``; None without the key."""
+
+    return _qualifiers([pair for pair in pairs if pair[0] == key]).get(key)
+
+
+def _full_qualifiers(pairs: Sequence[tuple[str, str]], extra: tuple[str | None, str | None, str | None]) -> Qualifiers:
+    quals = _qualifiers(pairs)
+    for key, value in zip(_EXTRA_KEYS, extra):
+        if value:
+            quals[key].append(value)
+    return dict(quals)
+
+
+def _line_qualifiers(source: _LineQualifiers) -> Qualifiers:
+    pairs = [] if source.attributes is None else _attribute_items(source.attributes)[0]
+    quals = _full_qualifiers(pairs, source.extra)
+    if source.drop_id:
+        del quals["ID"]
+    if source.parents is not None:
+        quals["Parent"] = source.parents
+    return quals
+
+
+def _gff2_nested_id(raw_type: str | None, line_id: str, quals: Qualifiers) -> str:
+    """``_nest_gff2_features``: Parent from a transcript or protein id, WormBase's Transcript and CDS."""
+
+    for transcript_id in ("transcript_id", "transcriptId", "proteinId"):
+        if transcript_id in quals:
+            quals["Parent"] = quals[transcript_id]
+            break
+    for flat_name in ("Transcript", "CDS"):
+        if flat_name in quals:
+            if raw_type == flat_name:
+                if not line_id:
+                    line_id = quals[flat_name][0]
+                    quals["ID"] = [line_id]
+            elif raw_type in _GFF2_CHILD_TYPES:
+                quals["Parent"] = quals[flat_name]
+            break
+    return line_id
+
+
+def _self_parent(parents: list[str] | None, line_id: str) -> bool:
+    return parents is not None and any(p == line_id for p in parents)
+
+
+def _gff3_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int) -> _Located:
+    ids = _values(pairs, "ID")
+    line_id = (ids if ids is not None else [""])[0]
+    parents = _values(pairs, "Parent")
+    drop_id = _self_parent(parents, line_id)
+    if drop_id:
+        line_id = ""
+        if ids is None:
+            raise KeyError("ID")
+    extra = (columns[1], columns[5], columns[7])
+    source = _LineQualifiers(columns[8] if len(columns) > 8 else None, extra, drop_id, parents)
+    qualifier_id = None if drop_id or not ids else ids[0]
+    return _Located(columns[0], start, end, _STRANDS.get(columns[6]), columns[2], line_id, qualifier_id, parents,
+                    source)
+
+
+def _gff2_located(columns: list[str | None], pairs: list[tuple[str, str]], start: int, end: int) -> _Located:
+    quals = _full_qualifiers(pairs, (columns[1], columns[5], columns[7]))
+    line_id = quals.get("ID", [""])[0]
+    strand = _STRANDS.get(columns[6])
+    line_id = _gff2_nested_id(columns[2], line_id, quals)
+    if _self_parent(quals.get("Parent"), line_id):
+        line_id = ""
+        del quals["ID"]
+    first_ids = quals.get("ID")
+    return _Located(columns[0], start, end, strand, columns[2], line_id, first_ids[0] if first_ids else None,
+                    quals.get("Parent"), _ReadyQualifiers(quals))
+
+
+def _map_columns(line: str, mapped: _MappedLines) -> None:
+    parts = line.split("\t")
+    assert len(parts) >= 8, line
+    columns: list[str | None] = [None if p == "." else p for p in parts]
+    pairs, is_gff2 = _attribute_items(columns[8]) if len(parts) > 8 else ([], False)
+    first, last = columns[3], columns[4]
+    if not (first and last):
+        mapped.annotations.append(_Annotation(columns[0], _full_qualifiers(pairs, (columns[1], columns[5], columns[7]))))
+        return
+    located = (_gff2_located if is_gff2 else _gff3_located)(columns, pairs, int(first) - 1, int(last))
+    if located.parents is not None:
+        mapped.children.append(located)
+    elif located.id:
+        mapped.parents.append(located)
+    else:
+        mapped.features.append(located)
+
+
+def _map_line(line: str, mapped: _MappedLines) -> bool:
+    """Map one line into ``mapped``; True at the ``##FASTA`` directive, where BCBio stops reading lines."""
+
+    line = line.strip()
+    if line[:2] == "##":
+        mapped.directives.append(line[2:])
+        return line[2:] == "FASTA"
+    if line and line[0] != "#":
+        _map_columns(line, mapped)
+    return False
+
+
+# --- Assembly: BCBio's _results_to_features onto nodes --------------------------------------------------------------
+
+
+@dataclass(eq=False, slots=True)
+class _Rec:
+    record: SeqRecord
+    length: int | None  # the length of its unknown sequence; None: a ##FASTA record's own sequence
+    nodes: list[Gff3Node]
+
+
+_Base = dict[str | None, _Rec]
+_Children = dict[str, list[tuple[str | None, Gff3Node]]]
+
+
+def _matching_record_id(base: _Base, find_id: str | None) -> str | None:
+    if find_id in base:
+        return find_id
+    elif find_id and find_id.find("|") > 0:
+        for test_id in [x.strip() for x in find_id.split("|")[1:]]:
+            if test_id and test_id in base:
+                return test_id
+    else:
+        for base_id in base.keys():
+            if cast(str, base_id).find("|") > 0:
+                for test_id in [x.strip() for x in cast(str, base_id).split("|")[1:]]:
+                    if test_id and test_id == find_id:
+                        return base_id
+    return None
+
+
+def _get_rec(base: _Base, rec_id: str | None, max_loc: int) -> _Rec:
+    match_id = _matching_record_id(base, rec_id)
+    if match_id:
+        rec = base[match_id]
+        if rec.length is not None:
+            rec.length = max([max_loc, rec.length])
+        return rec
+    rec = _Rec(SeqRecord(Seq(None, length=max_loc), rec_id), max_loc, [])
+    base[rec_id] = rec
+    return rec
+
+
+def _add_ann_to_rec(record: SeqRecord, key: str, vals: list[str] | list[DirectiveValue]) -> None:
+    annotations = record.annotations
+    if key in annotations:
+        try:
+            annotations[key].extend(vals)
+        except AttributeError:
+            annotations[key] = [annotations[key]] + vals
+    else:
+        annotations[key] = vals
+
+
+def _get_feature(line: _Located) -> Gff3Node:
+    if line.start > line.end:  # Biopython's SimpleLocation refuses it
+        raise ValueError(f"End location ({line.end}) must be greater than or equal to start location ({line.start})")
+    return Gff3Node(canonical_feature_type(str(line.type)), line.id, line.qualifier_id,
+                    [(line.start, line.end, line.strand)], False, line.qualifiers, [])
+
+
+def _add_toplevel_feature(base: _Base, line: _Located) -> Gff3Node:
+    node = _get_feature(line)
+    _get_rec(base, line.rec_id, line.end).nodes.append(node)
+    return node
+
+
+def _remap_id(base_id: str, parents: list[_Located], line: _Located) -> str:
+    """``_MultiIDRemapper.remap_id``: the id of the first parent of the base id whose span holds ``line``."""
+
+    for index, parent in enumerate(parents):
+        if line.start >= parent.start and line.end <= parent.end:
+            return "%s_%s" % (base_id, index + 1) if index > 0 else base_id
+    if len(parents) == 1:
+        return base_id
+    raise ValueError("Did not find remapped ID location: %s, %s, %s" % (
+        base_id, [[p.start, p.end] for p in parents], [line.start, line.end]))
+
+
+def _identify_dup_ids(parents: list[_Located]) -> dict[str, list[_Located]]:
+    multi_ids: dict[str, list[_Located]] = collections.defaultdict(list)
+    for parent in parents:
+        multi_ids[parent.id].append(parent)
+    return {mid: ps for mid, ps in multi_ids.items() if len(parents) > 1}
+
+
+def _add_children_to_parent(node: Gff3Node, children: _Children) -> None:
+    if node.id in children:
+        ready: list[Gff3Node] = []
+        for _, child in children[node.id]:
+            _add_children_to_parent(child, children)
+            ready.append(child)
+        node.children.extend(ready)
+        del children[node.id]
+
+
+def _prepared_children(lines: list[_Located], multi_remap: dict[str, list[_Located]]) -> _Children:
+    children_prep: _Children = collections.defaultdict(list)
+    for line in lines:
+        node = _get_feature(line)
+        parents = cast(list[str], line.parents)
+        for pindex, pid in enumerate(parents):
+            if pid in multi_remap:
+                pid = _remap_id(pid, multi_remap[pid], line)
+                parents[pindex] = pid
+            children_prep[pid].append((line.rec_id, node))
+    return dict(children_prep)
+
+
+def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[str | None, Gff3Node]]) -> Gff3Node:
+    base_rec_id = list(set(c[0] for c in cur_children))
+    child_strands = list(set(c[1].parts[0][2] for c in cur_children))
+    inferred_strand = child_strands[0] if len(child_strands) == 1 else None
+    assert len(base_rec_id) > 0
+    start = min([c[1].parts[0][0] for c in cur_children])
+    end = max([c[1].parts[0][1] for c in cur_children])
+    line = _Located(base_rec_id[0], start, end, inferred_strand, "inferred_parent", parent_id, parent_id, None,
+                    _ReadyQualifiers({"ID": [parent_id]}))
+    return _add_toplevel_feature(base, line)
+
+
+def _add_orphans(base: _Base, children: _Children) -> None:
+    """Children whose parent is not in the file: one is a top-level feature, several get an inferred parent."""
+
+    while len(children) > 0:
+        parent_id, cur_children = next(itertools.islice(children.items(), 1))
+        if len(cur_children) == 1:
+            rec_id, child = cur_children[0]
+            _get_rec(base, rec_id, child.parts[0][1]).nodes.append(child)
+            del children[parent_id]
+        else:
+            _add_children_to_parent(_add_missing_parent(base, parent_id, cur_children), children)
+
+
+def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> None:
+    multi_remap = _identify_dup_ids(parents)
+    children = _prepared_children(children_lines, multi_remap)
+    for line in parents:
+        if line.id in multi_remap:
+            line.id = _remap_id(line.id, multi_remap[line.id], line)
+        _add_children_to_parent(_add_toplevel_feature(base, line), children)
+    _add_orphans(base, children)
+
+
+def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:
+    for rec in base.values():
+        if rec.length is not None and rec.length != len(rec.record.seq):
+            rec.record.seq = Seq(None, length=rec.length)
+    for fasta_record in fasta:
+        match_id = _matching_record_id(base, fasta_record.id)
+        if match_id:
+            base[match_id].record.seq = fasta_record.seq
+            base[match_id].length = None
+        else:
+            base[fasta_record.id] = _Rec(fasta_record, None, [])
+
+
+def _add_directives(base: _Base, directives: list[str]) -> None:
+    dir_keyvals: dict[str, list[DirectiveValue]] = collections.defaultdict(list)
+    for directive in directives:
+        parts = directive.split()
+        if len(parts) > 1:
+            key = parts[0]
+            val: DirectiveValue = parts[1] if len(parts) == 2 else tuple(parts[1:])
+            if key == "sequence-region":  # 0-based; ``val`` may be a string here, as in BCBio
+                if len(val) == 2:
+                    val = (int(val[0]) - 1, int(val[1]))
+                elif len(val) == 3:
+                    val = (val[0], int(val[1]) - 1, int(val[2]))
+            dir_keyvals[key].append(val)
+    for key, vals in dir_keyvals.items():
+        for rec in base.values():
+            _add_ann_to_rec(rec.record, key, vals)
+
+
+def _assembled(mapped: _MappedLines, fasta: list[SeqRecord]) -> list[_Rec]:
+    base: _Base = {}
+    for annotation in mapped.annotations:
+        rec = _get_rec(base, annotation.rec_id, 1)
+        for key, vals in annotation.qualifiers.items():
+            _add_ann_to_rec(rec.record, key, vals)
+    for line in mapped.features:
+        _add_toplevel_feature(base, line)
+    _add_parent_child_features(base, mapped.parents, mapped.children)
+    _add_seqs(base, fasta)
+    _add_directives(base, mapped.directives)
+    all_ids = list(base.keys())
+    cast(list[str], all_ids).sort()  # a record id of None among others fails as in BCBio
+    return [base[rec_id] for rec_id in all_ids]
+
+
+# --- gbdraw's multipart normalization ------------------------------------------------------------------------------
+
+
+def _feature_id(node: Gff3Node) -> str | None:
+    return (node.qualifier_id or "").strip() or None
+
+
+def _ordered_group(group: list[Gff3Node]) -> list[Gff3Node]:
+    strands = {part[2] for node in group for part in node.parts}
+    if strands not in ({1}, {-1}):
+        return group
+    return sorted(group, key=lambda node: (min(part[0] for part in node.parts), max(part[1] for part in node.parts)),
+                  reverse=strands == {-1})
+
+
+def _grouped(nodes: list[Gff3Node]) -> list[list[Gff3Node]]:
+    groups: list[list[Gff3Node]] = []
+    group_indexes: dict[tuple[str, str], int] = {}
+    for node in nodes:
+        feature_id = _feature_id(node)
+        if feature_id is None:
+            groups.append([node])
+            continue
+        group_index = group_indexes.setdefault((node.type, feature_id), len(groups))
+        if group_index == len(groups):
+            groups.append([node])
+        else:
+            groups[group_index].append(node)
+    return groups
+
+
+def _join(group: list[Gff3Node]) -> None:
+    """Make the group's first node the feature of all its parts (the others leave this list)."""
+
+    node = group[0]
+    node.parts = [part for member in group for part in member.parts]
+    node.joined = True
+    node.qualifiers = _MergedQualifiers(tuple(member.qualifiers for member in group))
+    node.id = _feature_id(node) or node.id
+    node.children = [child for member in group for child in member.children]
+
+
+def _normalized(nodes: list[Gff3Node]) -> tuple[list[Gff3Node], int]:
+    """Rows of one type and ID among siblings joined into one feature, in place, at every level."""
+
+    normalized: list[Gff3Node] = []
+    merged_count = 0
+    for group in _grouped(nodes):
+        group = _ordered_group(group)
+        node = group[0]
+        if len(group) > 1:
+            _join(group)
+            merged_count += 1
+        if node.children:
+            node.children, child_merge_count = _normalized(node.children)
+            merged_count += child_merge_count
+        normalized.append(node)
+    return normalized, merged_count
+
+
+# --- Tables and the two layers -------------------------------------------------------------------------------------
+
+
+def _write_rows(columns: FeatureColumns, nodes: list[Gff3Node]) -> None:
+    for node in nodes:
+        columns.add_parts(node.type, node.parts, node.joined)
+        if node.children:
+            _write_rows(columns, node.children)
+
+
+def _table(nodes: list[Gff3Node]) -> FeatureTable:
+    columns = FeatureColumns()
+    _write_rows(columns, nodes)
+    return columns.finish(ids=None, qualifiers=None, fmt=None, source=None)
+
+
+def gff3_nodes(lines: Iterator[str]) -> list[Gff3Nodes]:
+    """Layer one: the records of GFF3 lines (the lines ``read_gff3_text`` hands its reader) as nodes and tables,
+    normalized; no ``SeqFeature`` yet."""
+
+    mapped = _MappedLines()
+    stream = _lines(_repaired(lines))
+    found_seqs = any(_map_line(line, mapped) for line in stream)
+    fasta = list(SeqIO.parse(io.StringIO("".join(stream)), "fasta")) if found_seqs else []
+    records = _assembled(mapped, fasta)
+    for rec in records:
+        rec.nodes, merged_count = _normalized(rec.nodes)
+        if merged_count:
+            logger.info("Normalized %d multipart GFF3 feature(s) for record %s.", merged_count, rec.record.id)
+    return [Gff3Nodes(rec.record, rec.nodes, _table(rec.nodes)) for rec in records]
+
+
+def _merged_qualifiers(members: list[Qualifiers]) -> Qualifiers:
+    merged: Qualifiers = {}
+    for quals in members:
+        for key, values in quals.items():
+            target_values = merged.setdefault(key, [])
+            for value in values:
+                if key == "phase" or value not in target_values:
+                    target_values.append(value)
+    return merged
+
+
+def _built_qualifiers(source: QualifierSource) -> Qualifiers:
+    if isinstance(source, _ReadyQualifiers):
+        return source.qualifiers
+    if isinstance(source, _LineQualifiers):
+        return _line_qualifiers(source)
+    return _merged_qualifiers([_built_qualifiers(member) for member in source.members])
+
+
+def _location(node: Gff3Node) -> SimpleLocation | CompoundLocation:
+    parts = [SimpleLocation(start, end, strand) for start, end, strand in node.parts]
+    return CompoundLocation(parts, operator="join") if node.joined else parts[0]
+
+
+def _feature(node: Gff3Node, built: dict[int, SeqFeature]) -> SeqFeature:
+    feature = built.get(id(node))
+    if feature is None:
+        feature = built[id(node)] = SeqFeature(_location(node), node.type, id=node.id)
+        feature.qualifiers = _built_qualifiers(node.qualifiers)
+        feature.sub_features = [_feature(child, built) for child in node.children]  # BCBio's hierarchy
+    return feature
+
+
+def build_features(records: list[Gff3Nodes]) -> list[Gff3Record]:
+    """Layer two: each record's ``SeqFeature`` tree from its nodes, one feature per node across the file."""
+
+    built: dict[int, SeqFeature] = {}
+    for read in records:
+        read.record.features = [_feature(node, built) for node in read.nodes]
+    return [Gff3Record(read.record, read.table) for read in records]
+
+
+def read_gff3_records(lines: Iterator[str]) -> list[Gff3Record]:
+    """The records of GFF3 lines, as BCBio-GFF 0.7.1 and gbdraw's normalization read them, with their tables."""
+
+    return build_features(gff3_nodes(lines))

@@ -83,6 +83,9 @@ SITES: dict[str, int] = {
     "gbdraw/io/genome.py::parse_gff_fasta::record.features": 1,
     "gbdraw/io/genome.py::scan_features_recursive::.sub_features": 2,
     "gbdraw/io/genome.py::scan_features_recursive::SeqFeature()": 1,
+    # the GFF3 port; the BCBio sites below leave when parse_gff_fasta reads through it (same PR).
+    "gbdraw/io/gff3_records.py::_feature::.sub_features": 1,
+    "gbdraw/io/gff3_records.py::_feature::SeqFeature()": 1,
     "gbdraw/io/record_fit.py::_fit_crop::record.features": 3,
     "gbdraw/io/record_fit.py::_fit_record.carried::.sub_features": 2,
     "gbdraw/io/record_fit.py::_fit_record::record.features": 3,
