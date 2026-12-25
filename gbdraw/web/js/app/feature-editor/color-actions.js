@@ -35,7 +35,7 @@ import {
   setLegendColor,
   setLegendStroke
 } from '../../services/drawing/paint.js';
-import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
+import { displayedLegendRowContext } from '../../services/feature-visibility.js';
 import {
   colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, joinedGroupColor, joinedRuleColor,
   legendEditRows, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
@@ -1130,7 +1130,7 @@ export const createFeatureColorActions = ({
     // of a row of one feature takes the whole row, whichever scope it has.
     const namesRowOnly = !request.joins && takesWholeRow(request.sourceKey, features)
       && paletteRowType(drawing, request.sourceKey, features) !== null
-      && !colorRuleLegendGroups(drawing.manualSpecificRules, displayedRuleFills(state, drawing)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
+      && !colorRuleLegendGroups(displayedLegendRowContext(state, drawing)).some((group) => captionsMatch(group.name, caption) && colorsMatch(group.color, color));
     if ((sourceRules.length || features.length) && !namesRowOnly) {
       const oldEntry = drawing.legendEntries.value.find((entry) => legendEntryKey(entry) === request.sourceKey);
       // OV-158 (Owner decision 2026-10-07): a renamed row keeps its place
@@ -1291,7 +1291,7 @@ export const createFeatureColorActions = ({
     // of that name, the one in the renamed row's color (one name and one
     // color share a Legend row), else the first.
     const namedGroups = group || targetRow ? []
-      : colorRuleLegendGroups(drawing.manualSpecificRules, displayedRuleFills(state, drawing))
+      : colorRuleLegendGroups(displayedLegendRowContext(state, drawing))
         .filter((candidate) => captionsMatch(candidate.name, newCaption));
     const targetGroup = group || namedGroups.find((candidate) => colorsMatch(candidate.color, currentColor)) || namedGroups[0] || null;
     /** @param {readonly ColorFeature[]} rowFeatures */

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { legendRowIdentity, legendSwatch, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
 import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
-  featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
+  colorRuleLegendGroups, featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { recordColorMatches, requestWithoutResources } from './helpers/rule-matches.mjs';
 
@@ -102,6 +102,17 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
     drawnRows.forEach((row) => { if (!first.has(legendRowIdentity(row))) first.set(legendRowIdentity(row), row); });
     const shown = drawnRows.filter((row) => first.get(legendRowIdentity(row)) === row);
     assert.deepEqual(shown.map(({ key, name: written, kind }) => [key, written, kind]), rows, `${name}: the rows`);
+    // A color-rule Legend group's row (`colorRuleLegendGroups(...).rowKey`: the row the feature popup's list names and
+    // a pick from it joins) is the row Python draws for the group's rules: the shown row of their name and swatch,
+    // whichever type was clicked (D-97).
+    for (const type of [undefined, ...legend.present]) {
+      for (const row of drawnRows.filter((each) => each.kind === 'rule')) {
+        const group = colorRuleLegendGroups(context, type).find((each) => each.name === row.name
+          && legendSwatch({ type: 'solid', fill: each.color, ...line }) === row.swatch);
+        if (type !== undefined && !group) continue;
+        assert.equal(group?.rowKey, first.get(legendRowIdentity(row))?.key, `${name}: the row of the group ${row.name} (${type ?? 'any type'})`);
+      }
+    }
     const joinedKey = new Map(drawnRows.map((row) => [row.key, first.get(legendRowIdentity(row))?.key]));
     const rowOf = (/** @type {typeof uses[number]} */ { type, winner }) => {
       const row = legend.rowOf(type, winner);

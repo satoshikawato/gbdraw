@@ -10,7 +10,8 @@ import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // No type colors and no drawn types: rules of literal colors only (`RuleFills`).
-const NO_FILLS = Object.freeze({ palette: Object.freeze({}), types: Object.freeze([]) });
+// A displayed Result that draws no feature: its color-rule groups are keyed in rule order (`colorRuleLegendGroups`).
+const NO_DRAWN_ROWS = Object.freeze({ features: Object.freeze([]), palette: Object.freeze({}), pythonRows: new Map() });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -923,6 +924,7 @@ const legendEntryGroup = {
   querySelectorAll: (selector) => selector === 'path' ? [legendPath] : []
 };
 const legendFeatureGroup = {
+  getAttribute: () => null,
   querySelector: (selector) => selector.includes('Short caption') ? legendEntryGroup : null,
   querySelectorAll: () => []
 };
@@ -2249,20 +2251,20 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // The groups are the rule table's (specific-color-rules.js): one per name
   // and color, with the feature types of its rules. The popup lists those of
   // the clicked feature's type.
-  assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
-    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }], NO_FILLS), [
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule, { ...specialRule, val: '^NOMATCH4$' },
+    { ...cdsRule, feat: 'tRNA' }, { ...cdsRule, cap: '' }] }), [
     { name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
     { name: 'Connector', color: '#5a5a5a', types: ['tRNA'], rowKey: ruleRowId(connectorRule) },
     { name: 'Tail', color: '#00aa00', types: ['CDS', 'tRNA'], rowKey: ruleRowId(cdsRule) }
   ]);
-  assert.deepEqual(colorRuleLegendGroups([specialRule, connectorRule, cdsRule], NO_FILLS, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule, cdsRule] }, 'tRNA').map(({ name }) => name), ['Special', 'Connector'],
     'a rule of another feature type is not offered');
-  assert.deepEqual(colorRuleLegendGroups([specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }], NO_FILLS, 'tRNA'),
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, { ...specialRule, color: '#F00' }, { ...specialRule, color: '#0000ff' }] }, 'tRNA'),
     [{ name: 'Special', color: '#ff0000', types: ['tRNA'], rowKey: ruleRowId(specialRule) },
       { name: 'Special', color: '#0000ff', types: ['tRNA'], rowKey: ruleRowId(specialRule) }],
     'one group per name and color');
-  const [special, connector] = colorRuleLegendGroups([specialRule, connectorRule], NO_FILLS, 'tRNA');
-  const [tail] = colorRuleLegendGroups([cdsRule], NO_FILLS, 'CDS');
+  const [special, connector] = colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [specialRule, connectorRule] }, 'tRNA');
+  const [tail] = colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [cdsRule] }, 'CDS');
   // A rule's row is keyed by its selector (`ruleRowId`) and named by its caption.
   const specialKey = ruleRowId(specialRule);
   const t1 = { ...trna, legendCaption: 'tRNA' };
@@ -2342,7 +2344,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // rule's of that name.
   const twins = [{ ...connectorRule, cap: 'Twin', color: '#111111' }, { ...connectorRule, cap: 'Twin', color: '#222222' }];
   const twinPick = ruleRows({ rules: twins });
-  await twinPick.renameActions.joinLegendGroup(colorRuleLegendGroups(twins, NO_FILLS, 'tRNA')[1]);
+  await twinPick.renameActions.joinLegendGroup(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: twins }, 'tRNA')[1]);
   assert.deepEqual(committedFor(twinPick, 't1'), [['t1', 'Twin', '#222222']]);
   // A typed name that two groups carry is the group in the renamed row's
   // color (one name and one color share a Legend row), not the first group of
@@ -2383,7 +2385,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   // and a group whose row draws only features of another type.
   const everyRule = { feat: '*', qual: 'note', val: '^NOMATCH5$', color: '#123456', cap: 'Everything' };
   const mixedRules = [{ ...cdsRule, cap: 'Mixed' }, { ...cdsRule, cap: 'Mixed', feat: 'tRNA', val: '^NOMATCH6$' }];
-  assert.deepEqual(colorRuleLegendGroups([everyRule, cdsRule, ...mixedRules], NO_FILLS, 'tRNA').map(({ name, types }) => [name, types]),
+  assert.deepEqual(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: [everyRule, cdsRule, ...mixedRules] }, 'tRNA').map(({ name, types }) => [name, types]),
     [['Everything', ['*']], ['Mixed', ['CDS', 'tRNA']]], 'the list offers the group of a rule for every type');
   const mixedKey = ruleRowId(mixedRules[0]);
   const c1 = { id: 'c1', svg_id: 'c1', type: 'CDS', product: 'p', qualifiers: { product: ['p'] }, start: 100, end: 190, legendCaption: mixedKey };
@@ -2397,7 +2399,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }, '^tRNA-Leu$']
   ]) {
     const picked = ruleRows({ rules, ...options });
-    await picked.renameActions.joinLegendGroup(colorRuleLegendGroups(rules, NO_FILLS, 'tRNA')[0]);
+    await picked.renameActions.joinLegendGroup(colorRuleLegendGroups({ ...NO_DRAWN_ROWS, rules: rules }, 'tRNA')[0]);
     assert.notEqual(picked.legendRenameDialog.show, true, `a pick of ${name} asks nothing`);
     assert.deepEqual(committedFor(picked, ruleValue), [[ruleValue, name, color]]);
     // A typed rename keeps the Merge rule of rows of one same feature type.

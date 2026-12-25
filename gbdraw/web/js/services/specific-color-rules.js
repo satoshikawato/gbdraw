@@ -819,13 +819,19 @@ const pythonRowsOf = (context, ruleMatches, fills) => {
  * @property {boolean} known Whether every drawn feature's match is known.
  */
 
+/**
+ * What the rows Generate draws for a rule table read of the Legend state (`tableLegendRows`): the displayed Result's
+ * drawn features, type colors and rows.
+ * @typedef {Pick<LegendRowContext, 'features' | 'palette' | 'pythonRows'>} DrawnRowsContext
+ */
+
 // The swatch of a row: its fill, and whether it has a rule row's line.
 /** @param {SwatchColor} color @param {boolean | undefined} ruleLine */
 const swatchOf = (color, ruleLine) => `${color}|${ruleLine !== false}`;
 
 // The renderer rows of a rule table's feature types: each drawn type's own or "other" row, in the color the
 // palette gives the type (else the fill Python drew the row in), with the line Python drew it with.
-/** @param {LegendRowContext} context @param {FeatureLegendRows} rows @returns {RendererLegendRow[]} */
+/** @param {DrawnRowsContext} context @param {FeatureLegendRows} rows @returns {RendererLegendRow[]} */
 const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
   const key = rows.typeRow(type);
   // A type row the displayed Result does not draw yet has no Python row.
@@ -841,7 +847,7 @@ const typeRendererRows = (context, rows) => rows.present.flatMap((type) => {
 // its best known match, so a row it still draws stays until then.
 // `otherRows` are the renderer rows that are no feature type's row (the track rows).
 /**
- * @param {LegendRowContext} context
+ * @param {DrawnRowsContext} context
  * @param {readonly Partial<SpecificColorRule>[]} rules
  * @returns {TableLegendRows}
  */
@@ -991,8 +997,10 @@ export const inRuleGroup = (group, rule) => (
  * @property {ColorRuleGroupName} name
  * @property {SwatchColor} color
  * @property {readonly string[]} types The feature types of its rules, in rule order (`*`: every type).
- * @property {PythonLegendKey} rowKey The key of the Legend row Generate merges its rules' rows into: the id of its
- *   first row in rule order (`ruleRowId`), in the drawn types and the clicked type it is derived over.
+ * @property {PythonLegendKey} rowKey The key of the Legend row Generate draws for its rules: the first row of its name
+ *   and swatch in the rows Generate draws (`tableLegendRows`, Python's order), which its rules' rows join; for a
+ *   group whose rules draw no row, the id of its first row in rule order (`ruleRowId`), in the drawn types and the
+ *   clicked type it is derived over (D-97).
  */
 
 // A group takes a feature of a type one of its rules is for; a rule for every
@@ -1001,28 +1009,41 @@ export const inRuleGroup = (group, rule) => (
 /** @param {ColorRuleLegendGroup} group @param {string} type */
 export const colorRuleGroupTakes = (group, type) => group.types.includes(type) || group.types.includes('*');
 
-// The color-rule Legend groups of a rule table, each once, in rule order; with
-// `type`, those that take a feature of that type. The feature popup's list and
-// the target of a Legend rename read this one derivation. A group's color is
-// the swatch its rows are drawn in: a rule of the type color value is in its
-// type's color, and one for every type is in a group of each drawn type
-// (`typedRowFills`), which takes features of that type only. Its row key is
-// its first row's, read here once: the popup's list and a pick's join read it.
+// The color-rule Legend groups of the drawing's rule table, each once, in rule
+// order; with `type`, those that take a feature of that type. The feature
+// popup's list and the target of a Legend rename read this one derivation. A
+// group's color is the swatch its rows are drawn in: a rule of the type color
+// value is in its type's color, and one for every type is in a group of each
+// drawn type (`typedRowFills`), which takes features of that type only. Its row
+// key is read here once, from the one reading of the rows Generate draws
+// (`tableLegendRows`, Python's row order), never from a second order: the first
+// row of its name and swatch there, which the rows of its rules join (D-28,
+// D-97); rule order only for a group whose rules draw no row. The popup's list
+// and a pick's join read it.
 /**
- * @param {readonly SpecificRuleInput[]} rules
- * @param {RuleFills} fills
+ * @param {Pick<LegendRowContext, 'rules' | 'features' | 'palette' | 'pythonRows'>} context The drawing's rule
+ *   table and its displayed Result's drawn features, type colors and rows (`displayedLegendRowContext`).
  * @param {string} [type]
  * @returns {ColorRuleLegendGroup[]}
  */
-export const colorRuleLegendGroups = (rules, fills, type) => {
+export const colorRuleLegendGroups = (context, type) => {
+  const fills = ruleFillsOf(context);
+  const { rows: drawn } = tableLegendRows(context, context.rules);
+  /** @param {SpecificColorRule} row A rule row of the group, in its fill. @returns {PythonLegendKey | null} */
+  const drawnRowKey = (row) => {
+    if (!drawn.some((each) => each.rule && legendGroupKey(each.rule) === legendGroupKey(row))) return null;
+    const name = xmlSafeText(row.cap);
+    const swatch = swatchOf(fillOf(row.color), true);
+    return drawn[drawn.findIndex((each) => xmlSafeText(each.name) === name && each.swatch === swatch)].key;
+  };
   /** @type {Map<string, { name: ColorRuleGroupName, color: SwatchColor, types: string[], rowKey: PythonLegendKey }>} */
   const groups = new Map();
   const typed = type === undefined || fills.types.includes(type) ? fills : { ...fills, types: [...fills.types, type] };
-  for (const { type: rowType, row } of rules.flatMap((rule) => typedRowFills(rule, typed))) {
+  for (const { type: rowType, row } of context.rules.flatMap((rule) => typedRowFills(rule, typed))) {
     if (!row.cap) continue;
     const key = legendGroupKey(row);
     const group = groups.get(key)
-      || { name: /** @type {ColorRuleGroupName} */ (row.cap), color: fillOf(row.color), types: [], rowKey: ruleRowId(row, rowType) };
+      || { name: /** @type {ColorRuleGroupName} */ (row.cap), color: fillOf(row.color), types: [], rowKey: drawnRowKey(row) ?? ruleRowId(row, rowType) };
     if (!group.types.includes(rowType)) group.types.push(rowType);
     groups.set(key, group);
   }
