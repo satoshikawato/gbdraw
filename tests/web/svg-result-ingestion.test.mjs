@@ -1776,6 +1776,57 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
   assert.deepEqual(getCommittedSvgResultMetadata(legacy[0]).selectedFeatureTypes, ['CDS']);
 });
 
+// OV-4564 (review): both Load admissions take the display's checks as a required option, so a caller cannot leave
+// them out by omission; null says it has none.
+test('a saved Result admission without the display checks throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  assert.throws(
+    () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1) }),
+    /Saved SVG Result admission requires the display checks \(null: none\)/
+  );
+  assert.throws(
+    () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), plain),
+    /Legacy SVG Result admission requires the display checks \(null: none\)/
+  );
+});
+
+test('a display check port whose bindsComposition is neither a function nor null throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  const port = { bindsComposition: true };
+  assert.throws(
+    () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1), displayChecks: port }),
+    { name: 'TypeError', message: /bindsComposition as a function or null/ }
+  );
+  assert.throws(
+    () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), { ...plain, displayChecks: port }),
+    { name: 'TypeError', message: /bindsComposition as a function or null/ }
+  );
+});
+
+// The display mounts the root the plan's transforms leave, so its checks read that root, not the saved text.
+test('the display checks of a saved Result run after the plan\'s transforms', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  /** @type {Array<[string | null, string]>} */
+  const seen = [];
+  const displayChecks = { bindsComposition: (svg, sourceClass) => { seen.push([svg.getAttribute('data-probe'), sourceClass]); } };
+  const mark = (svg) => { svg.setAttribute('data-probe', 'transformed'); return true; };
+  admitCurrentSessionResults(currentSource, {
+    ...plain,
+    mutationPlan: { kind: 'MUTATING', operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [mark] }] },
+    displayChecks
+  });
+  admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), {
+    ...plain, transformSvg: mark, displayChecks
+  });
+  assert.deepEqual(seen, [['transformed', 'current-session'], ['transformed', 'legacy-import']]);
+});
+
 // The elements and attributes of an SVG text as FakeElements (the saved
 // Result of a fixture Session).
 const parseSvgText = (content) => {

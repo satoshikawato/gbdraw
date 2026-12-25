@@ -1079,6 +1079,9 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
     return content.replace(row, row + row);
   };
   const uncomposed = () => '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  // The composition metadata kept, the leading translates of its primary groups gone: the display reads the
+  // binding and those translates together, so the Result is not one it can show.
+  const noLeadingTranslate = (content) => content.replace(/(<g data-gbdraw-composition-role="primary"[^>]*?) transform="[^"]*"/g, '$1');
   /** @param {Record<string, unknown>} session */
   const loaded = async (session) => {
     /** @type {string[]} */
@@ -1095,7 +1098,9 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
     ['a Result without composition metadata in a drawing not opened', variant('linear', uncomposed), [results]],
     ['a Legend row twice with a saved rename, drawing not opened', variant('linear', twice, true), [results]],
     ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [results]],
-    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [results]]
+    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [results]],
+    ['composition metadata without its leading translates, drawing not opened', variant('linear', noLeadingTranslate), [results]],
+    ['composition metadata without its leading translates, drawing opened', variant('circular', noLeadingTranslate), [results]]
   ];
   const seen = [];
   for (const [label, session] of cases) {
@@ -1104,4 +1109,24 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
   }
   const row = 'Saved diagram of a drawing: its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
   assert.deepEqual(seen, cases.map(([label, , listed]) => ({ label, listed, dialogs: [row] })));
+});
+
+// OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved
+// Results (feature-recovery-failed). That admission runs the display's checks too, so a Result with malformed
+// composition metadata drops its set with a row instead of failing the Load.
+test('OV-4564: a Result with malformed composition metadata in a drawing whose feature catalog cannot be read drops its set', async () => {
+  const session = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = session.drawings.findIndex((drawing) => drawing.id === 'circular');
+  session.ui.activeDrawingId = 'circular';
+  const drawing = session.drawings[circular];
+  drawing.editorState = { ...drawing.editorState, featureCatalog: { ...drawing.editorState.featureCatalog, schema: 1 } };
+  const [result] = drawing.results;
+  result.content = result.content.replace(/\sdata-gbdraw-composition="[^"]*"/, ' data-gbdraw-composition="{bad"');
+  const loaded = await importSession(await input(session), { transformLegacyResultSvg, confirmLoadRepairs: async () => true });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const rows = loaded.repairs.map(({ code, path }) => `${code} ${path}`);
+  assert.deepEqual([...rows].sort(), [
+    `feature-recovery-failed drawings[${circular}].editorState.featureCatalog`,
+    `session-part-dropped drawings[${circular}].results`
+  ]);
 });
