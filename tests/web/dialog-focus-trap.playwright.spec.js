@@ -101,11 +101,11 @@ test('the dialog focus trap stops at every drawn control, a radio group once, an
   // From the dialog panel itself the same.
   await page.locator('[data-trap-fixture] [role="dialog"]').focus();
   expect(await press('Shift+Tab')).toBe('end-b');
-  // With no stop left (a busy dialog disables its controls) Tab keeps focus on the panel. As a busy choice dialog
-  // does (ChoiceDialog), the panel takes the focus before the controls are disabled: a focused control that is
-  // disabled loses the focus to the page at the browser's next update, and the Tab would then start outside the trap.
+  // With no stop left (a busy dialog disables its controls) Tab moves the focus to the panel. The heading holds the
+  // focus first: a focused control that is disabled loses the focus to the page, the heading keeps it, and only the
+  // trap can then move it to the panel.
   await page.evaluate(() => {
-    document.querySelector('[data-trap-fixture] [role="dialog"]').focus();
+    document.querySelector('[data-trap-fixture] [data-stop="heading"]').focus();
     for (const control of document.querySelectorAll('[data-trap-fixture] input, [data-trap-fixture] button')) control.disabled = true;
     document.querySelector('[data-trap-fixture] details').remove();
     document.querySelector('[data-trap-fixture] [data-stop="scroller"]').remove();
