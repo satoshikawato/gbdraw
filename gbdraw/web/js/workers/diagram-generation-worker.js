@@ -466,8 +466,9 @@ const RUNTIME_PREPARATION_STEPS = Object.freeze([
 // while it is 0 and no font is registered (makeKeptSnapshot): it then holds
 // no input, file name, Session, request or font.
 let handledRequests = 0;
-// The snapshot this Worker's cold boot made, until the init reply is posted
-// and keepKeptSnapshot writes it.
+// The snapshot this Worker's cold boot made, until keepKeptSnapshot hands it
+// to the write. It is the one reference to the capture: the write builds its
+// body from it, and the parts are garbage once that body exists.
 let snapshotToKeep = null;
 
 // The snapshot of a cold boot whose source is `kept`, captured at the end of
@@ -484,12 +485,18 @@ const makeKeptSnapshot = (pyodide, key) => {
   }
 };
 
-// Writes the snapshot this Worker made, once its init reply is posted; the
-// write does not hold the queue, so the first request does not wait for it.
+// The queue step after each message's reply and settleHeap: once a request
+// has ended (its figure or answer is returned), it starts the write of the
+// snapshot this Worker made. The write does not hold the queue, so no request
+// waits for it. The page initializes the Worker only for a request it posts
+// next (services/diagram-generation.js), so the capture waits for that reply;
+// a Worker whose request never comes (superseded, or canceled after the init)
+// holds it until its next request ends or it is terminated, and writes none.
 const keepKeptSnapshot = () => {
+  if (handledRequests === 0 || snapshotToKeep === null) return;
   const snapshot = snapshotToKeep;
   snapshotToKeep = null;
-  if (snapshot) keepPyodideSnapshot(snapshot).catch(() => {});
+  keepPyodideSnapshot(snapshot);
 };
 
 const initializeRuntime = async ({
@@ -1948,7 +1955,6 @@ const handleWorkerMessage = async (data) => {
         lostFonts,
         boot: initialized.boot
       });
-      keepKeptSnapshot();
       return;
     }
     if (type === 'ping') {
@@ -2076,4 +2082,5 @@ self.onmessage = (event) => {
   }
   enqueue(() => handleWorkerMessage(data));
   enqueue(settleHeap);
+  enqueue(keepKeptSnapshot);
 };

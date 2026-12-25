@@ -684,8 +684,10 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 // OV-3739: a cold boot on an origin makes the snapshot this browser keeps. It
 // captures the runtime at the end of the boot, before the page's fonts replay
 // and before any request reaches Python, so the snapshot holds no input, file
-// name, Session or font; the entry is written after the init reply. A Worker
-// that has handled a request before its boot makes none.
+// name, Session or font. The entry is written once the reply of the first
+// request after the boot is posted (the first figure is returned), and the
+// requests behind it do not wait for the write. A Worker that has handled a
+// request before its boot makes none.
 {
   const { createHash } = await import('node:crypto');
   const { PYTHON_HELPER_FILE } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
@@ -695,6 +697,9 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const font = { identity: createHash('sha256').update(fontBytes).digest('hex'), label: 'A font', bytes: fontBytes };
   const settle = async () => { for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
   const original = { fetch: globalThis.fetch, onmessage: self.onmessage, postMessage: self.postMessage };
+  // The kept entry's put ends when the test lets it.
+  let endWrite = () => {};
+  const writeEnds = new Promise((resolve) => { endWrite = resolve; });
   /** Boots a fresh Worker instance, after `before` messages, and returns its events. */
   const bootFreshWorker = async (instance, before = []) => {
     const events = [];
@@ -706,7 +711,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: {
       match: async () => undefined,
       delete: async () => true,
-      open: async () => ({ put: async () => { events.push('cache write'); } })
+      open: async () => ({ put: async () => { events.push('cache write'); await writeEnds; events.push('cache written'); } })
     } });
     const FS = new Proxy({ analyzePath: () => ({ exists: true }), readdir: () => [] }, {
       get: (target, name) => target[name] ?? ((path) => { if (String(path).includes('fonts')) events.push('font file'); })
@@ -747,9 +752,19 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     return events;
   };
   try {
-    assert.deepEqual(await bootFreshWorker(1), [
-      'loadPyodide makeSnapshot=true', 'capture', 'font file', 'font registered in Python', 'init reply true', 'cache write'
+    const events = await bootFreshWorker(1);
+    assert.deepEqual(events, [
+      'loadPyodide makeSnapshot=true', 'capture', 'font file', 'font registered in Python', 'init reply true'
     ]);
+    self.onmessage({ data: { type: 'ping', id: 'first' } });
+    await settle();
+    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write']);
+    self.onmessage({ data: { type: 'ping', id: 'second' } });
+    await settle();
+    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write', 'ping reply true']);
+    endWrite();
+    await settle();
+    assert.deepEqual(events.slice(5), ['ping reply true', 'cache write', 'ping reply true', 'cache written']);
     const afterRequest = await bootFreshWorker(2, [{ type: 'ping', id: 'early' }]);
     assert.deepEqual(afterRequest.filter((event) => ['capture', 'cache write'].includes(event)), []);
     assert.ok(afterRequest.includes('init reply true'));

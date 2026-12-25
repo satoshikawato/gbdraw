@@ -593,12 +593,11 @@ const instantiateSideModule = async (M, binary, lib) => {
 
 /**
  * @param {string} url
- * @param {RequestInit} [init]
  * @returns {Promise<Uint8Array>}
  */
-const fetchBytes = async (url, init = {}) => {
+const fetchBytes = async (url) => {
   try {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(SNAPSHOT_FETCH_TIMEOUT_MS) });
     if (!response.ok) throw snapshotFailure(`Pyodide snapshot input missing (${response.status}) at ${url}`);
     return new Uint8Array(await response.arrayBuffer());
   } catch (error) {
@@ -750,35 +749,55 @@ const readKeptSnapshot = async (key) => {
 };
 
 /**
- * Keeps `snapshot` (capturePyodideSnapshot) as this browser's one kept
- * snapshot: the cache is deleted first, and the entry is written only when
- * the storage estimate leaves room for its bytes. A refused or failed write
- * leaves no entry and shows nothing.
- * @param {PyodideSnapshotParts} snapshot
- * @returns {Promise<'kept' | 'unavailable' | 'no-room' | 'failed'>}
+ * Deletes the kept entry, so the origin holds at most one, and answers
+ * whether the storage estimate then leaves room for `size` bytes.
+ * @param {number} size
+ * @returns {Promise<boolean>}
  */
-export const keepPyodideSnapshot = async ({ memory, state, files }) => {
-  const storage = globalThis.caches;
-  if (!storage) return 'unavailable';
-  try {
-    await storage.delete(KEPT_SNAPSHOT.cache);
-    const stateBytes = textEncoder.encode(JSON.stringify(state));
+const clearRoomForKeptSnapshot = async (size) => {
+  await globalThis.caches.delete(KEPT_SNAPSHOT.cache);
+  const estimate = await globalThis.navigator?.storage?.estimate?.();
+  return estimate?.quota === undefined || estimate.quota - (estimate.usage || 0) >= size;
+};
+
+/**
+ * Writes the body of a kept entry under `key`.
+ * @param {Blob} body
+ * @param {string} key
+ * @returns {Promise<void>}
+ */
+const writeKeptSnapshot = async (body, key) => {
+  const cache = await globalThis.caches.open(KEPT_SNAPSHOT.cache);
+  await cache.put(KEPT_SNAPSHOT.request, new Response(body, {
+    headers: { [KEPT_SNAPSHOT.keyHeader]: key, 'content-type': 'application/octet-stream' }
+  }));
+};
+
+/**
+ * Keeps `snapshot` (capturePyodideSnapshot) as this browser's one kept
+ * snapshot: the old entry is deleted, the room is checked from the byte
+ * lengths, and only then is the body built, once, as a Blob; the write that
+ * follows holds only the body and the key, so the parts are garbage as soon
+ * as the caller drops them. A refused or failed write leaves no entry and
+ * shows nothing; the returned promise never rejects.
+ * @param {PyodideSnapshotParts} snapshot
+ * @returns {Promise<void>}
+ */
+export const keepPyodideSnapshot = (snapshot) => {
+  const { key } = snapshot.state;
+  const stateBytes = textEncoder.encode(JSON.stringify(snapshot.state));
+  const size = KEPT_HEADER_WORDS * 4 + snapshot.memory.byteLength + snapshot.files.byteLength + stateBytes.byteLength;
+  /** @param {boolean} room */
+  const buildAndWrite = (room) => {
+    if (!room) return undefined;
+    const { memory, files } = snapshot;
     const header = new DataView(new ArrayBuffer(KEPT_HEADER_WORDS * 4));
     [PYODIDE_SNAPSHOT_FORMAT, memory.length, files.length, stateBytes.length]
       .forEach((value, word) => header.setUint32(word * 4, value, true));
     // Both are views of plain ArrayBuffers (makeMemorySnapshot, packFiles).
-    const body = new Blob([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]);
-    const estimate = await globalThis.navigator?.storage?.estimate?.();
-    if (estimate?.quota !== undefined && estimate.quota - (estimate.usage || 0) < body.size) return 'no-room';
-    const cache = await storage.open(KEPT_SNAPSHOT.cache);
-    await cache.put(KEPT_SNAPSHOT.request, new Response(body, {
-      headers: { [KEPT_SNAPSHOT.keyHeader]: state.key, 'content-type': 'application/octet-stream' }
-    }));
-    return 'kept';
-  } catch {
-    await forgetKeptPyodideSnapshot();
-    return 'failed';
-  }
+    return writeKeptSnapshot(new Blob([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]), key);
+  };
+  return clearRoomForKeptSnapshot(size).then(buildAndWrite).catch(forgetKeptPyodideSnapshot);
 };
 
 /**

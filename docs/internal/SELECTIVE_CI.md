@@ -600,8 +600,8 @@ of `python-helpers.js`. A user's Worker that finds no served snapshot reads the
 kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
 address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
-request, and writes the entry after it has returned the init reply, replacing an
-entry of another key. A kept entry that is missing, of another key, damaged,
+request, and writes the entry once the reply of its first request has been
+posted (the first figure is returned), replacing an entry of another key. A kept entry that is missing, of another key, damaged,
 too large for the free space, or that fails to restore is discarded and the boot
 is cold, without a message.
 
