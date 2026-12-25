@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence, Set as AbstractSet
 from itertools import islice
 import codecs
-from typing import Callable, List, Dict, Literal
+from typing import TYPE_CHECKING, Callable, List, Dict, Literal
 
 from Bio.GenBank import _FeatureConsumer
 from Bio.GenBank.Scanner import EmblScanner, GenBankScanner
@@ -28,9 +28,11 @@ from .record_sequences import (
     first_base_beyond, flat_feature_region, read_fasta_records, read_flat_records, read_gff3_text, sequence_view,
 )
 from .feature_table import LocationContext, attach_feature_table
-from .gff3_records import Gff3Record, read_gff3_records
 from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_indexes
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+
+if TYPE_CHECKING:
+    from .gff3_records import Gff3Record
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
@@ -638,7 +640,7 @@ def record_sequence_text(record: SeqRecord) -> str | None:
     return str(record.seq).upper()
 
 
-def _with_table(read: Gff3Record) -> SeqRecord:
+def _with_table(read: "Gff3Record") -> SeqRecord:
     """The record of a GFF3 file, holding its feature table."""
 
     attach_feature_table(read.record, read.table)
@@ -660,6 +662,8 @@ def parse_gff_fasta(
     types from them, as often as needed, without parsing the file again.
     ``source_feature_catalogs`` gains one catalog per record, built before any filter.
     """
+    from .gff3_records import read_gff3_records  # here, so a GenBank or FASTA input does not load the GFF3 reader
+
     for path in (gff_file, fasta_file):
         if not os.path.isfile(path):
             raise InputFileError(f"File does not exist or is not accessible: {path}")

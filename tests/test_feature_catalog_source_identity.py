@@ -239,13 +239,13 @@ def test_gff_collision_ids_use_complete_source_order_across_visibility(tmp_path,
     from gbdraw.api.request_render import plan_linear_request
     from gbdraw.api.requests import GffFastaInputSource, LinearDiagramRequest
     from gbdraw.features.placement import FeaturePlacementOverride, FeaturePlacementTarget
-    from gbdraw.io import genome
+    from gbdraw.io import gff3_records
 
     source = _colliding_record()
     for feature in (*source.features, *source.features[0].sub_features):
         if not hasattr(feature, "sub_features"):
             feature.sub_features = []
-    monkeypatch.setattr(genome, "read_gff3_records", _served_gff3(source))
+    monkeypatch.setattr(gff3_records, "read_gff3_records", _served_gff3(source))
     gff, fasta = tmp_path / "source.gff", tmp_path / "source.fa"
     gff.write_text("##gff-version 3\n")
     fasta.write_text(f">{source.id}\n{source.seq}\n")

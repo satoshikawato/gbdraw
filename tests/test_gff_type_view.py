@@ -9,7 +9,7 @@ import pytest
 from gbdraw.api.record_planning import resolve_record_inputs
 from gbdraw.api.requests import GffFastaInputSource, RecordCardinality, RecordInput
 from gbdraw.core.record_metadata import _feature_source_index_map, _iter_source_features, _source_feature_index
-from gbdraw.io import genome
+from gbdraw.io import gff3_records
 from gbdraw.io.genome import filter_features_by_type, load_gff_fasta, parse_gff_fasta
 from gbdraw.io.gff3_records import read_gff3_records
 
@@ -76,8 +76,8 @@ def test_resolving_other_candidate_types_reuses_the_parse_and_equals_the_type_fi
 ):
     gff, fasta = source
     inputs = (RecordInput(GffFastaInputSource(gff, fasta), record_key="r", cardinality=RecordCardinality.ALL),)
-    parses, parse = [], genome.read_gff3_records
-    monkeypatch.setattr(genome, "read_gff3_records", lambda lines: parses.append(lines) or parse(lines))
+    parses, parse = [], gff3_records.read_gff3_records
+    monkeypatch.setattr(gff3_records, "read_gff3_records", lambda lines: parses.append(lines) or parse(lines))
     parsed_sources = {}
     for candidates in (None, {"CDS"}, types):
         resolved = resolve_record_inputs(

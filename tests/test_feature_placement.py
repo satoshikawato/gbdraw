@@ -783,7 +783,7 @@ def _served_gff3(*records):
 def test_gff_catalog_capture_keeps_duplicate_biological_records_instance_aligned(
     tmp_path, monkeypatch
 ):
-    import gbdraw.io.genome as genome
+    import gbdraw.io.gff3_records as gff3_records
     from gbdraw.api.requests import GffFastaInputSource, RecordCardinality
 
     first, second = _record(), _record()
@@ -792,7 +792,7 @@ def test_gff_catalog_capture_keeps_duplicate_biological_records_instance_aligned
     for record in (first, second):
         for feature in record.features:
             feature.sub_features = []
-    monkeypatch.setattr(genome, "read_gff3_records", _served_gff3(first, second))
+    monkeypatch.setattr(gff3_records, "read_gff3_records", _served_gff3(first, second))
     gff, fasta = tmp_path / "source.gff3", tmp_path / "source.fasta"
     gff.write_text("##gff-version 3\n")
     SeqIO.write(_record(), fasta, "fasta")
