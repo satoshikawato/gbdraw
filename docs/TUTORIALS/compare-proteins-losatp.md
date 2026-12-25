@@ -87,7 +87,7 @@ orientation; it does not crop, split, or alter the source record.
 Select **Generate Diagram**. The first result contains 155 CDS features and no
 comparison ribbons.
 
-![Plain five-record BGC linear diagram; the sidebar shows File 5 open above the Add GenBank/DDBJ files zone](../images/t-gui-04/02-first-diagram.png)
+![Plain five-record BGC linear diagram with two strand lanes per record; the sidebar shows File 5 with Record options open](../images/t-gui-04/02-first-diagram.png)
 
 ### Step 3: Configure Similarity groups
 

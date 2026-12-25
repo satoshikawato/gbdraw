@@ -125,18 +125,18 @@ def capture_gui_losatn(
             page,
             [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
         )
-        screenshot_bytes["01-input-ready.png"] = capture_screenshot(
-            page, output_paths["01-input-ready.png"]
-        )
         selected_files = page.get_by_role(
             "group",
-        name="GenBank / DDBJ File selection",
-        exact=True,
-        include_hidden=True,
+            name="GenBank / DDBJ File selection",
+            exact=True,
+            include_hidden=True,
         )
         expect(selected_files).to_have_count(2)
         expect(selected_files.nth(0)).to_contain_text("NC_001416.gb")
         expect(selected_files.nth(1)).to_contain_text("NC_042057.1.gb")
+        screenshot_bytes["01-input-ready.png"] = capture_screenshot(
+            page, output_paths["01-input-ready.png"]
+        )
 
         first_report = generate_and_inspect(
             page, inspect_gui_losatn_svg, assert_plain_gui_losatn_svg
@@ -267,8 +267,36 @@ def capture_gui_losatn(
         first_match.press("Enter")
         popup_report = _assert_match_popup(page)
         popup = page.get_by_role("dialog", name="Pairwise match details", exact=True)
-        popup.hover()
-        page.mouse.wheel(0, 420)
+        # Scroll the popup body so the Alignment section starts at its top, and
+        # end the body on the last whole section that fits: no row or card is
+        # cut at either edge.
+        popup.evaluate(
+            """
+            (element) => {
+              const body = element.querySelector('.pairwise-match-popup-body');
+              const sections = [...body.querySelectorAll('.pairwise-match-popup-section')];
+              const start = sections.find((section) =>
+                section.textContent.trim().startsWith('Alignment')
+              );
+              if (!start) throw new Error('No Alignment section in the popup.');
+              element.style.top = '12px';
+              element.style.height = 'auto';
+              body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
+              const top = body.getBoundingClientRect().top;
+              const limit = body.clientHeight - 24;
+              let fit = 0;
+              for (const section of sections) {
+                const rect = section.getBoundingClientRect();
+                if (rect.top - top >= 0 && rect.bottom - top <= limit) {
+                  fit = Math.max(fit, rect.bottom - top);
+                }
+              }
+              body.style.height = `${Math.ceil(fit) + 1}px`;
+              body.style.maxHeight = body.style.height;
+            }
+            """
+        )
+        expect(popup).to_be_in_viewport()
         screenshot_bytes["05-match-popup.png"] = capture_screenshot(
             page, output_paths["05-match-popup.png"]
         )

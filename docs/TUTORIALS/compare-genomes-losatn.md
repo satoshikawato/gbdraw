@@ -115,9 +115,9 @@ The TSV should contain six tab-separated rows. Every query interval falls within
 
 Select the longest comparison ribbon in the preview. The **Pairwise match** popup identifies both records and reports the intervals, identity, alignment length, E-value, bit score, mismatches, and gap opens.
 
-![LOSATN match details popup in the result preview](../images/t-gui-03/05-match-popup.png)
+![LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens) and the Query section](../images/t-gui-03/05-match-popup.png)
 
-*The first match connects Lambda 1..21231 to DE3 20081..41311 and reports 99.981% identity.*
+*The first match connects Lambda 1..21231 to DE3 20081..41311; the popup, scrolled to its Alignment section, reports 99.981% identity over 21,232 aligned bases and a bit score of 39,185.*
 
 ## On the command line
 

@@ -185,7 +185,6 @@ def _set_bgc_inputs(page: Page) -> None:
             )
             reverse_control.check()
             expect(reverse_control).to_be_checked()
-            record_options.click()
 
 
 def _set_gallery_quality_presentation(
@@ -686,16 +685,6 @@ def capture_bgc_losatp(
         page.goto(base_url, wait_until="domcontentloaded")
         wait_for_app_shell(page)
         _set_bgc_inputs(page)
-        if separate_strands is not None:
-            separate_strands_control = page.get_by_label(
-                "Separate Strands", exact=True
-            )
-            if separate_strands:
-                separate_strands_control.check()
-                expect(separate_strands_control).to_be_checked()
-            else:
-                separate_strands_control.uncheck()
-                expect(separate_strands_control).not_to_be_checked()
         if "input" in screenshot_names:
             name = screenshot_names["input"]
             fifth_source = page.get_by_role(
@@ -703,9 +692,9 @@ def capture_bgc_losatp(
             )
             fifth_file = fifth_source.get_by_role(
                 "group",
-        name="GenBank / DDBJ File selection",
-        exact=True,
-        include_hidden=True,
+                name="GenBank / DDBJ File selection",
+                exact=True,
+                include_hidden=True,
             )
             depth_tracks = fifth_source.get_by_role(
                 "button", name=re.compile(r"depth tracks? attached for file 5$")
@@ -720,7 +709,7 @@ def capture_bgc_losatp(
                 name="Record options for sequence 5",
                 exact=True,
             )
-            fifth_options.click()
+            expect(fifth_options.locator("xpath=..")).to_have_attribute("open", "")
             reverse_complement.evaluate(
                 "(element) => element.closest('label').scrollIntoView({ block: 'end' })"
             )
@@ -730,7 +719,6 @@ def capture_bgc_losatp(
             screenshot_bytes[name] = capture_screenshot(
                 page, output_paths[name]
             )
-            fifth_options.click()
 
         if include_plain_result:
             generate_and_inspect(
@@ -741,6 +729,17 @@ def capture_bgc_losatp(
             screenshot_bytes[name] = capture_screenshot(
                 page, output_paths[name]
             )
+
+        if separate_strands is not None:
+            separate_strands_control = page.get_by_label(
+                "Separate Strands", exact=True
+            )
+            if separate_strands:
+                separate_strands_control.check()
+                expect(separate_strands_control).to_be_checked()
+            else:
+                separate_strands_control.uncheck()
+                expect(separate_strands_control).not_to_be_checked()
 
         title = (
             "LOSATP Similarity groups across five whole BGC records"
