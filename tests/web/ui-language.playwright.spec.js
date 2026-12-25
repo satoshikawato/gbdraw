@@ -43,6 +43,9 @@
 //   textFit, OV-3901; a select's shown option, at its sides or at its bottom, OV-4619; a text ended with an ellipsis; a text leaving its box or its button,
 //   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
 //   the same with a Depth series shown in Circular and in Linear (OV-4284);
+// - in en and de at 360 px, a choice dialog that names a long name with no break point (57 characters, and a Load
+//   repair name at its 200-character bound) keeps its panel, its texts and the page inside the window, and splits
+//   no piece of an item that fits its line;
 // - storage that throws, or a catalog that fails to load, leaves English.
 // - in every language, the "Suggest a translation fix" link beside the menu is
 //   named in that language (English where the catalog has no entry), opens a
@@ -810,6 +813,51 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
   return [...new Set(cut)];
 });
 
+// The shown fields whose hidden hint copy (the [data-hint-width] cell beside it in its .hint-width-field, which sets the
+// field's least width) has another font size than the field: such a field is sized for a hint it does not show, too
+// wide or too narrow (OV-4419: the Preview selection toolbar's 11 px field took a 12 px copy, and Apply left its line).
+const hintCopyFonts = (page) => page.evaluate(() => [...document.querySelectorAll('.hint-width-field > [data-hint-width]')]
+  .flatMap((copy) => {
+    const field = copy.parentElement.querySelector(':scope > input');
+    if (!field || field.getClientRects().length === 0) return [];
+    const [copySize, fieldSize] = [copy, field].map((element) => getComputedStyle(element).fontSize);
+    return copySize === fieldSize ? [] : [`${field.getAttribute('aria-label') || field.placeholder}: hint copy ${copySize}, field ${fieldSize}`];
+  }));
+
+// The misses of the Preview selection toolbar's Legend name row (swatch, name field, Apply), each as "<what>: <widths>".
+// The field shows its whole hint (textFit). Apply stays on the field's line whenever swatch, the field at its hint's
+// width (textFit's hint width plus the field's borders, padding and buttons) and Apply fit the row with its gaps; where they
+// do not, Apply goes to the line's end below (the Owner's rule for this field, 2026-12-11: the field takes its hint's
+// width, the row wraps where needed). Scrolled into the toolbar's view (the toolbar scrolls inside itself, OV-1098),
+// Apply is the element at its centre (OV-4419).
+const legendNameRow = (page) => evaluateWithRetainedPromise(page, async () => {
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const { textFit } = await import(new URL('js/app/field-hint.js', document.baseURI).href);
+  // The toolbar's one text field, and its row: the nearest box that also holds the color swatch. Neither is found
+  // through the field's sizing markup, so the case judges any markup by what it shows.
+  const field = document.querySelector('.feature-selection-toolbar input[type="text"][placeholder]');
+  if (!(field instanceof HTMLInputElement)) return ['no Legend name field in the selection toolbar'];
+  let row = field.parentElement;
+  while (row && !row.querySelector(':scope > input[type="color"]')) row = row.parentElement;
+  if (!row) return ['no color swatch beside the Legend name field'];
+  const [swatch, apply] = [row.querySelector(':scope > input[type="color"]'), row.querySelector(':scope > button')];
+  const fit = textFit(field);
+  if (!fit) return ['the Legend name field shows no hint'];
+  const misses = fit.cut ? [`hint "${field.placeholder}" needs ${fit.width.toFixed(1)} px, room ${fit.room.toFixed(1)} px`] : [];
+  const width = (element) => element.getBoundingClientRect().width;
+  const gap = parseFloat(getComputedStyle(row).columnGap);
+  const need = width(swatch) + gap + (field.offsetWidth - fit.room + fit.width) + gap + width(apply);
+  const [line, at] = [field.getBoundingClientRect(), apply.getBoundingClientRect()];
+  if (need <= width(row) && (at.top >= line.bottom || at.bottom <= line.top)) {
+    misses.push(`Apply left the field's line: the line needs ${need.toFixed(1)} px, the row has ${width(row).toFixed(1)} px`);
+  }
+  apply.scrollIntoView({ block: 'nearest' });
+  const box = apply.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  if (!hit || !apply.contains(hit)) misses.push(`Apply is not hit at its centre once scrolled into view (${hit ? hit.tagName : 'nothing'} is)`);
+  return misses;
+});
+
 // In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option at its sides or
 // at its bottom, a text ended with an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
 // text (the fr Add key select's "gene", a Session title) shows whole on pointer and keyboard focus through
@@ -821,7 +869,8 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
 // Both modes show one feature density track and the custom track stack,
 // so each track slot's geometry fields show their automatic values (a Linear features slot's height and spacing, a
 // Circular slot's inner and outer gap). A miss names the language, mode, kind, source, text, how far it is cut and its
-// element (OV-3901, OV-4010, OV-4013, OV-4014, OV-4016, OV-4272, OV-4273, OV-4274).
+// element (OV-3901, OV-4010, OV-4013, OV-4014, OV-4016, OV-4272, OV-4273, OV-4274); every shown field's hint copy takes the
+// field's font size (OV-4419).
 test('no shown catalog text is cut, and a cut user text shows whole on pointer and focus, in every language, in Circular and Linear', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -841,7 +890,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
-      cut.push(...(await cutTexts(page)).map((miss) => `${tag} ${mode} ${miss}`));
+      cut.push(...[...await cutTexts(page), ...await hintCopyFonts(page)].map((miss) => `${tag} ${mode} ${miss}`));
     }
     await menu(page).selectOption('en');
     await expect.poll(() => pageLanguage(page)).toBe('en');
@@ -868,8 +917,23 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   });
   await page.getByLabel('Selected feature legend name', { exact: true }).fill('');
   await cutTexts(page);
+  // The Legend name row of the selection toolbar at a phone's width and at a desktop's, in every language; the menu is
+  // set at the desktop width (OV-4419).
+  const viewport = page.viewportSize();
+  for (const [width, height] of [[360, 640], [1280, 800]]) {
+    for (const tag of tags) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await menu(page).selectOption(tag);
+      await expect.poll(() => pageLanguage(page)).toBe(tag);
+      await page.setViewportSize({ width, height });
+      cut.push(...(await legendNameRow(page)).map((miss) => `${tag} Linear ${width}x${height} Legend name row: ${miss}`));
+    }
+  }
+  await page.setViewportSize(viewport);
+  await menu(page).selectOption('en');
+  await expect.poll(() => pageLanguage(page)).toBe('en');
   await page.getByLabel('Qualifier name', { exact: true }).fill('product');
-  await page.getByLabel('New color rule pattern', { exact: true }).fill('xyz');
+  await page.getByLabel('Regular expression of the new color rule', { exact: true }).fill('xyz');
   await page.getByRole('button', { name: 'Add color rule', exact: true }).click();
   // The rule colors no drawn feature of the one Result shown: Color Rule Not Shown asks first (OV-4245).
   await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
@@ -881,7 +945,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
     const app = window.__GBDRAW_APP__;
     app.setLinearSourceDefaultDefinition(app.linearSourceGroups[0], 'x');
   });
-  await expect(page.getByLabel('Default subtitle for file 1', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Subtitle / title for file 1', { exact: true })).toBeVisible();
   const drawer = page.locator('.right-drawer');
   await page.locator('.drawer-toggle').click();
   await drawer.locator('[aria-controls="right-drawer-panel-legend"]').click();
@@ -1206,7 +1270,7 @@ test('a long species and strain in the Circular plot title\'s automatic value st
   await page.locator('#circular-species').fill(species);
   await page.getByRole('textbox', { name: 'Strain', exact: true }).fill('str. LT2');
   await page.getByRole('combobox', { name: 'Plot Title Position', exact: true }).selectOption('top');
-  const field = page.getByRole('textbox', { name: 'Plot Title', exact: true });
+  const field = page.getByRole('textbox', { name: 'Plot Title text', exact: true });
   const whole = `${species} str. LT2 (auto)`;
   await expect(field).toHaveAttribute('placeholder', whole);
   await field.scrollIntoViewIfNeeded();
@@ -1243,6 +1307,194 @@ test('every text style keeps the figure in English type, and a truncated text is
     expect(await clipOf()).toEqual(['clip', 'visible', 'ellipsis', '0px']);
   }
   expect(errors).toEqual([]);
+});
+
+// The choice dialog at a phone width (360 px): its panel, every text of it (its option buttons included) and the page
+// stay inside the window, so a name with no break point (a file or drawing name, a Load repair name at its 200-character
+// bound, an annotation set id in an option) breaks inside itself only as a last resort; each piece of an item or an
+// option between spaces and the item's `<wbr>` points (OV-3761) that fits its line is not split over two lines.
+const choiceDialogFit = (page) => page.evaluate(() => {
+  const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
+  const box = panel.getBoundingClientRect();
+  const outside = [...panel.querySelectorAll('h2, p, li, li > span, .choice-option, .choice-option span')].filter((element) => {
+    const rect = element.getBoundingClientRect();
+    return element.scrollWidth > element.clientWidth + 1 || rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
+  }).map((element) => `${element.tagName} ${element.textContent.slice(0, 40)}`);
+  const canvas = document.createElement('canvas').getContext('2d');
+  const split = [];
+  for (const item of panel.querySelectorAll('ul:not([data-choice-prompt-lines]) > li, .choice-option span.block')) {
+    canvas.font = getComputedStyle(item).font;
+    for (const node of item.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      for (const piece of node.data.matchAll(/\S+/g)) {
+        if (canvas.measureText(piece[0]).width > item.clientWidth) continue;
+        const range = document.createRange();
+        range.setStart(node, piece.index);
+        range.setEnd(node, piece.index + piece[0].length);
+        const tops = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+        if (tops.size > 1) split.push(piece[0]);
+      }
+    }
+  }
+  return {
+    panel: [Math.round(box.left), Math.round(box.right), panel.scrollWidth <= panel.clientWidth],
+    page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    window: window.innerWidth,
+    outside,
+    split
+  };
+});
+
+test('a choice dialog that names a long name with no break point fits a phone screen in English and German', async ({ page }) => {
+  const de = await catalogOf('de');
+  await openApp(page);
+  const name = 'Vibrio_parahaemolyticus_RIMD2210633_chromosome_1_complete';
+  const bound = `${'n'.repeat(199)}…`;
+  const path = 'drawings[0].renderRequest.layout.multiRecordPositions[0]';
+  expect([name.length, bound.length]).toEqual([57, 200]);
+  const fits = {};
+  for (const tag of ['en', 'de']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 760 });
+    // An option names an annotation set as the Annotations row's choice does ('Draw {set} again', track-slot-edits.js).
+    const words = (key) => (tag === 'de' ? de[key] ?? key : key).replaceAll('{set}', name);
+    const option = { id: 'again', label: words('Draw {set} again'), detail: words('A second row draws {set}; the figure shows it twice.'), icon: 'ph-copy' };
+    await page.evaluate(({ name, bound, path, option }) => {
+      Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+        title: `Delete ${name}?`,
+        description: `${name} is also used in ${name}.`,
+        lines: [{ icon: 'ph-warning', text: `${name} ${name}` }],
+        items: [`Saved diagram: the settings (${path}) of sample.gb could not be read.`, `files (${name}, a.gb)`, `files (${bound})`],
+        breakPaths: [path, name, bound],
+        note: `The font ${name} is kept.`,
+        actions: [option, { id: 'ok', label: 'OK', tone: 'primary' }],
+        cancelLabel: 'Cancel',
+        show: true
+      });
+    }, { name, bound, path, option });
+    const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.dir)).toBe('ltr');
+    const fit = await choiceDialogFit(page);
+    fits[tag] = { inWindow: fit.panel[0] >= 0 && fit.panel[1] <= fit.window, panel: fit.panel[2], page: fit.page,
+      outside: fit.outside, split: fit.split };
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  }
+  const fitting = { inWindow: true, panel: true, page: true, outside: [], split: [] };
+  expect(fits).toEqual({ en: fitting, de: fitting });
+});
+
+// A choice dialog at a phone size in each shipped language: one taller than the window stays inside it and scrolls, with
+// its title and its last button reached (choice-dialog-fits-window.playwright.spec.js pins the fit in English); a short one
+// stays centred between the top and bottom.
+const choiceDialogPlace = (page) => page.evaluate(() => {
+  const panel = document.querySelector('[data-choice-prompt] [role="dialog"]');
+  const box = panel.getBoundingClientRect();
+  const reached = (element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= window.innerHeight + 0.5;
+  };
+  const title = panel.querySelector('h2');
+  const place = {
+    inWindow: box.top >= 0 && box.bottom <= window.innerHeight + 0.5,
+    centred: Math.abs(box.top - (window.innerHeight - box.bottom)) <= 1,
+    scrolls: panel.scrollHeight > panel.clientHeight
+  };
+  panel.scrollTop = panel.scrollHeight;
+  place.titleReached = reached(title);
+  place.buttonsReached = [...panel.querySelectorAll('button')].every(reached);
+  panel.scrollTop = 0;
+  return place;
+});
+
+test('a choice dialog taller than a phone screen stays in the window and scrolls to its buttons; a short one stays centred', async ({ page }) => {
+  await openApp(page);
+  const places = {};
+  for (const tag of ['en', 'de']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 640 });
+    for (const size of ['tall', 'short']) {
+      await page.evaluate((tall) => {
+        Object.assign(window.__GBDRAW_APP__.choicePrompt, {
+          title: 'Saved diagram could not be read',
+          description: 'Some settings of this Session could not be read.',
+          lines: [],
+          items: tall ? Array.from({ length: 30 }, (_, index) => `Setting ${index + 1} of sample.gb could not be read.`) : [],
+          breakPaths: [],
+          note: '',
+          actions: [
+            { id: 'keep', label: 'Keep the readable settings', detail: 'The others take their defaults.', icon: 'ph-check', tone: 'primary' },
+            { id: 'stop', label: 'Do not load', detail: 'The current diagram stays as it is.', icon: 'ph-x' }
+          ],
+          cancelLabel: 'Cancel',
+          show: true
+        });
+      }, size === 'tall');
+      const dialog = page.locator('[data-choice-prompt] [role="dialog"]');
+      await expect(dialog).toBeVisible();
+      const place = await choiceDialogPlace(page);
+      places[`${tag} ${size}`] = size === 'tall'
+        ? { inWindow: place.inWindow, scrolls: place.scrolls, titleReached: place.titleReached, buttonsReached: place.buttonsReached }
+        : { centred: place.centred, scrolls: place.scrolls };
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+  const tall = { inWindow: true, scrolls: true, titleReached: true, buttonsReached: true };
+  const short = { centred: true, scrolls: false };
+  expect(places).toEqual({ 'en tall': tall, 'en short': short, 'de tall': tall, 'de short': short });
+});
+
+// A user's name in a sentence (OV-4417): the File removal question 'Remove {name}?' at a phone width moves a file
+// name that fits a line to the next line whole; break-all split it after 'Remove'. The name is long enough that
+// the question wraps in both languages and short enough to fit one line; the case counts the line boxes of the
+// whole question and of the name in it.
+test('the File removal question keeps a file name that fits its line whole, in English and German', async ({ page }) => {
+  const name = 'Vibrio_harveyi_3384_c1.gb';
+  await openApp(page);
+  await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain',
+    buffer: readFileSync(join(process.cwd(), 'tests/fixtures/feature_location_search.gb')) });
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularFileCards.cards.value.length)).toBe(1);
+  const result = {};
+  for (const tag of ['en', 'de']) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.evaluate(() => {
+      const cards = window.__GBDRAW_APP__.circularFileCards;
+      cards.requestRemoval(cards.cards.value[0].uid);
+    });
+    const title = page.locator('#circular-source-removal-title');
+    await expect(title).toBeVisible();
+    result[tag] = await title.evaluate((element, name) => {
+      const lineHeight = parseFloat(getComputedStyle(element).lineHeight);
+      // The line boxes a range lies on: its rects grouped by their tops, a new line
+      // where a top lies over half a line below the previous one.
+      const lineCount = (range) => [...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => rect.top)
+        .sort((a, b) => a - b).filter((top, index, tops) => index === 0 || top - tops[index - 1] > lineHeight / 2).length;
+      const node = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+      const whole = document.createRange();
+      whole.selectNodeContents(element);
+      const at = node.data.indexOf(name);
+      const named = document.createRange();
+      named.setStart(node, at);
+      named.setEnd(node, at + name.length);
+      const canvas = document.createElement('canvas').getContext('2d');
+      canvas.font = getComputedStyle(element).font;
+      return { nameFitsLine: canvas.measureText(name).width <= element.clientWidth, titleWraps: lineCount(whole) >= 2,
+        nameLines: lineCount(named) };
+    }, name);
+    await page.keyboard.press('Escape');
+    await expect(title).toHaveCount(0);
+  }
+  const whole = { nameFitsLine: true, titleWraps: true, nameLines: 1 };
+  expect(result).toEqual({ en: whole, de: whole });
 });
 
 // The text of a rail name, as line boxes, against the rail column inside its

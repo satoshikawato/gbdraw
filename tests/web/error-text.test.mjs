@@ -38,7 +38,7 @@ const corpus = () => {
     { slotTrack: 'ticks', keptInsidePx: 5, keptInsideTracks: 'gc_content' },
     { labelFitCounts: 'Overlapping label pairs: 2. Crossing leader pairs: 0.', exceptionType: 'ValueError', positionUnit: 'python-character', position: 4 },
     { columnCount: 5, recordCount: 2, reason: 'SESSION_TOO_NEW', sessionVersion: 99, latestSessionVersion: 47 },
-    { reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 30, readSessionVersions: '27–33, 39–42, and 44' },
+    { reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 30, readSessionVersions: ['27–33', '39–42', '44'] },
     { field: 'schema', reason: 'FIELDS' }
   ];
   for (const code of ['INPUT_INVALID', 'TRACK_LAYOUT', 'COMPARISON_INPUT', 'DECORATION_CONTINUITY', 'LABEL_LAYOUT']) {
@@ -53,7 +53,8 @@ const corpus = () => {
 /** Every catalog key of a part and of the parts in its values: a text, or a context and text (`tx`). */
 const partTexts = (part) => [
   ...(part.verbatim ? [] : [part.context === undefined ? part.text : part.context + CONTEXT_SEPARATOR + part.text]),
-  ...Object.values(part.params || {}).flatMap((value) => (typeof value === 'object' ? partTexts(value) : []))
+  // A list value holds shown items, no key.
+  ...Object.values(part.params || {}).flatMap((value) => (typeof value === 'object' && !('items' in value) ? partTexts(value) : []))
 ];
 
 test('in English the display of the parts is the composed summary and note', () => {
@@ -202,4 +203,26 @@ test('the overlay and ring corrections name the options and rings the UI shows',
     assert.doesNotMatch(summary(reason), /Use Overlay|an Overlay annotation/, reason);
   }
   assert.match(summary('RING_LOSAT_PROGRAM'), /for comparison rings\.$/);
+});
+
+// A list value (the Session versions a refusal names, the largest inputs of a refused Save, a table's choices) is
+// shown items: the English text writes "A, B" (or English "and"); the shown text lists them as the UI language does.
+test('a list value reads as English in the English text and as the UI language lists items in the shown text', async () => {
+  const parts = [
+    { text: 'Unsupported session version: {version}. This gbdraw reads Session versions {versions}.',
+      params: { version: 34, versions: { items: ['27–33', '39–42', '44'], and: true } } },
+    { text: 'Largest inputs: {inputs}.', params: { inputs: { items: ['a.gb', 'b.tsv'] } } }
+  ];
+  const english = 'Unsupported session version: 34. This gbdraw reads Session versions 27–33, 39–42, and 44. Largest inputs: a.gb, b.tsv.';
+  assert.equal(renderErrorText(parts), english);
+  assert.equal(errorText(parts), english);
+  try {
+    await setUiLocale('de', async () => ({ default: {} }));
+    assert.equal(renderErrorText(parts), english, 'the English text is the same in every UI language');
+    const shown = errorText(parts);
+    assert.ok(shown.includes('27–33, 39–42 und 44'), shown);
+    assert.ok(shown.includes('a.gb, b.tsv'), shown);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

@@ -89,6 +89,7 @@ from gbdraw.config.toml import load_config_toml
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.record_planning import _source_details, cli_input_record_key
 from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
+from gbdraw.core.typed_list import split_typed_list
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
 from gbdraw.session_legacy_values import (
     LEGACY_FEATURE_SHAPES,
@@ -2897,7 +2898,7 @@ def migrate_flat_config_overrides(
         if value is None:
             continue
         if legacy_name == "label_blacklist" and isinstance(value, str):
-            value = [item.strip() for item in value.split(",") if item.strip()]
+            value = split_typed_list(value)
         for canonical_path in canonical_paths:
             assign(canonical_path, value, source=legacy_name)
 

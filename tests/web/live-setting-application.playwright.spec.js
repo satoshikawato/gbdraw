@@ -20,7 +20,7 @@ const LAMBDA = 'gbdraw/web/gallery/sessions/lambda_basic_linear.gbdraw';
 const HMMT_AT_SKEW = 'gbdraw/web/gallery/sessions/HmmtDNA_ATskew.gbdraw';
 const VNIG = 'gbdraw/web/gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw';
 const LEGEND_FONT = 'input[aria-label="Legend font size"]';
-const PLOT_TITLE = 'input[aria-label="Plot Title"]';
+const PLOT_TITLE = 'input[aria-label="Plot Title text"]';
 const LEGEND_FONT_OVERRIDE = 'objects.legends.font_size.short';
 const DEFINITION_FONT_OVERRIDE = 'objects.definition.circular.font_size';
 // Block stroke color stays on Generate in both modes (the Titles definition rows went live with G2).
@@ -674,7 +674,7 @@ test('the Bakta preset applies its Legend sizes; Undo and Redo give the same Res
 // S4-Q5 (design 6.6): an editor edit made while a live setting apply runs
 // waits for that apply, then applies; the Result then equals a Generate from
 // the same draft.
-const COLOR_RULE_PATTERN = 'input[aria-label="Color rule 1 pattern"]';
+const COLOR_RULE_PATTERN = 'input[aria-label="Regular expression of color rule 1"]';
 const VISIBILITY_RULE = (field) => `[aria-label="Visibility rule 1 ${field}"]`;
 
 // Editor edits during an apply and a failed apply on one TOBACCO page. The

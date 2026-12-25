@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { pythonStrip } from '../../gbdraw/web/js/utils/python-spaces.js';
+import { pythonStrip, pythonStripEnd } from '../../gbdraw/web/js/utils/python-spaces.js';
 import {
   circularRecordDrawKey,
   circularRecordsToDraw,
@@ -194,4 +194,14 @@ test('a Record Order token names the record the renderer places', () => {
 test('pythonStrip removes the spaces Python\'s str.strip removes', () => {
   assert.equal(pythonStrip('\u001c\u0085 Escherichia coli \u001f\u3000'), 'Escherichia coli');
   assert.equal(pythonStrip('\ufeffE. coli\ufeff'), '\ufeffE. coli\ufeff');
+});
+
+// OV-4700: a strip reads a text in time proportional to its length, also when a long run of spaces sits inside it
+// (a search for the trailing run starts at each space of an inner run: 100,000 spaces took about 11 s).
+test('pythonStrip and pythonStripEnd read a long inner run of spaces in linear time', () => {
+  const text = ` a${' '.repeat(100_000)}b `;
+  const start = performance.now();
+  assert.equal(pythonStrip(text), text.slice(1, -1));
+  assert.equal(pythonStripEnd(text), text.slice(0, -1));
+  assert.ok(performance.now() - start < 1000, `${performance.now() - start} ms`);
 });

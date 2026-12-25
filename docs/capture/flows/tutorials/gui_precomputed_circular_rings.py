@@ -275,7 +275,7 @@ def capture_gui_precomputed_circular_rings(
             ("Circular comparison minimum bitscore", "50"),
             ("Circular comparison maximum e-value", "1e-5"),
             ("Circular comparison minimum identity", "40"),
-            ("Circular comparison minimum alignment length", "50"),
+            ("Minimum length for Circular comparisons", "50"),
             ("Circular comparison ring width", "18"),
             ("Circular comparison ring gap", "4"),
         ):
@@ -290,7 +290,7 @@ def capture_gui_precomputed_circular_rings(
             FIRST_LINEAR_LABEL_RULE_PATH
         )
         toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-        page.get_by_role("textbox", name="Plot Title", exact=True).fill(TITLE)
+        page.get_by_role("textbox", name="Plot Title text", exact=True).fill(TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("bottom")
         page.get_by_label("Default font size", exact=True).fill("18")
         toggle_disclosure(page.get_by_label("Legend settings", exact=True))

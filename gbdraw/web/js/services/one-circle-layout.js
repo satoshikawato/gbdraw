@@ -142,12 +142,14 @@ const refusalWithNextStep = (drawing, kind, next) => {
 };
 /**
  * Why an add of an input of `kind` is off (a button, a file choice, Run LOSAT): `oneCircleRefusal` worded, with how
- * to add one; '' when the drawing takes the input.
+ * to add one; '' when the drawing takes the input. The regions refusal turns off every add of the region track: a
+ * set (Add annotation set, Import TSV, Duplicate set, a sequence search) and an annotation of a set (Coordinates,
+ * Selected features, Select region's Add to annotation set), so its next step names both.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
  */
 export const oneCircleRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => (
-  kind === 'regions' ? t('Turn off One circle to add a set.')
+  kind === 'regions' ? t('Turn off One circle to add annotation sets or annotations.')
     : kind === 'depth' ? t('Turn off One circle to add a numeric series.') : t('Turn off One circle to add comparisons.')
 ));
 /**

@@ -235,8 +235,9 @@
         /* Japanese UI text: as in Korean, a line breaks between phrases, never inside a word, in every element (names, hints,
            paragraphs, the footer): 適用, not 適 / 用 (OV-1518); クオリファイアの / ない, not クオ / リファイア (OV-2448).
            A phrase wider than its box still breaks rather than overflow. Browsers without phrase breaking keep
-           the normal Japanese breaks. The rail names keep their own breaks, never inside a word (css/tailwind.input.css), and an
-           element that asks for break-all (a file name) keeps it. */
+           the normal Japanese breaks. The rail names keep their own breaks, never inside a word (css/tailwind.input.css). A
+           user's name (a file, a record) breaks inside a word only when the word is wider than its line: the class
+           long-word-wrap (css/tailwind.input.css, OV-4417); code and sequences in monospace keep break-all. */
         :root:lang(ja) body { word-break: auto-phrase; overflow-wrap: break-word; }
         /* Japanese and Chinese hints, paragraphs and field labels: a wrapped text does not end on a line of one
            or two characters (…してくださ / い。, 比 / 较。), where the browser can move a few onto it (OV-1524).
@@ -1500,9 +1501,13 @@
         .feature-selection-toolbar-drag-handle:active {
             cursor: grabbing;
         }
+        /* The hidden hint copy of the Legend name field ([data-hint-width], css/tailwind.input.css .hint-width-field)
+           takes the field's font size too, so the field is as wide as its hint at the size it is shown, and Apply
+           keeps its place beside it where the row has room (OV-4419). */
         .feature-selection-toolbar input,
         .feature-selection-toolbar select,
-        .feature-selection-toolbar button {
+        .feature-selection-toolbar button,
+        .feature-selection-toolbar [data-hint-width] {
             font-size: max(11px, var(--ui-text-floor, 0px));
         }
         .feature-selection-status {
@@ -2649,7 +2654,7 @@
                     <span v-if="sessionImportPending" data-session-import-status role="status" aria-live="polite" class="text-[10px] font-semibold text-blue-700 whitespace-nowrap">{{ t('Loading session…') }}</span>
                     <span v-if="featureDetailsPending && !sessionBusyReason && !sessionSavePending && !sessionImportPending" data-feature-details-pending role="status" aria-live="polite" class="text-[10px] font-semibold text-blue-700 whitespace-nowrap">{{ t('Preparing feature details…') }}</span>
                 </div>
-                <span id="session-save-help" class="sr-only">{{ t('Save stores the current Result and generation settings draft. It does not Generate.') }}</span>
+                <span id="session-save-help" class="sr-only">{{ t('Save Session stores the current Result and generation settings draft. It does not Generate.') }}</span>
                 <div class="app-session-actions flex items-center gap-1 min-w-0">
                     <span class="app-session-label truncate text-[10px] uppercase tracking-wide text-slate-500 font-semibold">{{ t('Session') }}</span>
                     <button @click="editSessionTitle" data-cut-text class="app-session-button text-[11px] font-semibold text-slate-600 hover:text-blue-700 px-1 py-0.5 rounded border border-slate-200 bg-white flex items-center gap-0.5 w-32 justify-start" :class="sessionTitleShown.whole ? 'min-w-min' : 'min-w-0'" :disabled="!semanticMutationAvailable">
@@ -2850,7 +2855,7 @@
                             <record-display-control v-for="row in recordDisplayControls.rows.value" :key="row.key" :row="row" :place="circularFileCards.recordPlace(row)" :controller="recordDisplayControls"></record-display-control>
                         </section>
                         <details ref="circularRecordPresentationPanel" data-circular-record-presentation class="rounded border border-slate-200 bg-white/70 p-2">
-                            <summary :aria-label="t('Circular record presentation')" data-history-ignore>
+                            <summary data-history-ignore>
                                 <i class="ph ph-selection" aria-hidden="true"></i>
                                 {{ t('Single-record crop, orientation and titles') }}
                             </summary>
@@ -3015,7 +3020,7 @@
                                 </div>
                                 <div v-for="track in circularDepthTrackRows" :key="`c-depth-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
-                                        <div :id="`cut-depth-series-circular-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                        <div :id="`cut-depth-series-circular-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</div>
                                         <button type="button" @click="removeCircularDepthTrack(track.index)" :aria-describedby="`cut-depth-series-circular-${track.index}`" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
                                             <i class="ph ph-trash" aria-hidden="true"></i> {{ t('Remove series') }}
                                         </button>
@@ -3233,7 +3238,7 @@
                                         type="text"
                                         v-committed-value="getLinearSourceDefaultDefinition(source)"
                                         @input="setLinearSourceDefaultDefinition(source, $event.target.value)"
-                                        :aria-label="t('Default definition for file {n}', { n: sourceIndex + 1 })"
+                                        :aria-label="t('Organism / strain for file {n}', { n: sourceIndex + 1 })"
                                         :placeholder="t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })"
                                         class="form-input px-1 py-0.5 text-xs"
                                         :disabled="!semanticMutationAvailable"
@@ -3246,7 +3251,7 @@
                                         type="text"
                                         v-committed-value="getLinearSourceDefaultSubtitle(source)"
                                         @input="setLinearSourceDefaultSubtitle(source, $event.target.value)"
-                                        :aria-label="t('Default subtitle for file {n}', { n: sourceIndex + 1 })"
+                                        :aria-label="t('Subtitle / title for file {n}', { n: sourceIndex + 1 })"
                                         :placeholder="t('e.g., Complete genome')"
                                         class="form-input px-1 py-0.5 text-xs"
                                         :disabled="!semanticMutationAvailable"
@@ -3271,7 +3276,7 @@
                                         :data-linear-source-depth-series="track.index"
                                     >
                                         <div class="flex min-w-0 items-center justify-between gap-2 text-[9px]">
-                                            <span class="min-w-0 truncate font-bold text-slate-500" tabindex="0" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</span>
+                                            <span class="min-w-0 truncate font-bold text-slate-500" tabindex="0" data-cut-text>{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</span>
                                             <span
                                                 class="shrink-0"
                                                 :class="track.status.state === 'mixed' ? 'text-amber-700' : 'text-slate-500'"
@@ -3329,7 +3334,7 @@
                                 >{{ t('Choose records…') }}</button>
                             </div>
                             <details :data-linear-source-records="source.uid" :open="source.records.length === 1" class="min-w-0">
-                                <summary v-show="source.records.length > 1" role="button" :aria-label="t('Records for file {n}', { n: sourceIndex + 1 })" class="mt-1 text-xs font-normal text-slate-500">
+                                <summary v-show="source.records.length > 1" role="button" :aria-label="t('Number of records: {count} · {drawn} drawn (file {n})', { count: source.records.length, drawn: recordSelection.drawnCount('linear', source.records.map(({ sequence }) => sequence.uid)), n: sourceIndex + 1 })" class="mt-1 text-xs font-normal text-slate-500">
                                     {{ t('Number of records: {count} · {drawn} drawn', { count: source.records.length, drawn: recordSelection.drawnCount('linear', source.records.map(({ sequence }) => sequence.uid)) }) }}
                                     <span v-if="linearSourceGencodeProblem(source)" class="ms-1 text-red-700">{{ linearGencodeMark(linearSourceGencodeProblem(source)) }}</span>
                                 </summary>
@@ -3343,7 +3348,7 @@
                                     :aria-label="t('Linear sequence {n}', { n: idx + 1 })"
                                 >
                             <details class="mt-2 min-w-0 rounded border border-slate-200 bg-white/70 p-2" :data-linear-record-options="seq.uid">
-                                <summary role="button" :aria-label="t('Record options for sequence {n}', { n: idx + 1 })" class="linear-secondary-summary" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
+                                <summary role="button" :aria-label="source.records.length > 1 ? t('{record}: record options for sequence {n}', { record: linearComparisonRecordLabel(seq.uid), n: idx + 1 }) : t('Record options for sequence {n}', { n: idx + 1 })" class="linear-secondary-summary" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
                                     <i class="ph ph-sliders-horizontal" aria-hidden="true"></i>
                                     <record-name v-if="source.records.length > 1" v-bind="linearComparisonRecordName(seq.uid)"></record-name>
                                     <span v-else>{{ t('Record options') }}</span>
@@ -3383,7 +3388,7 @@
                                 ><i class="ph ph-trash" aria-hidden="true"></i> {{ t('Delete settings') }}</button>
                             </div>
                             <div class="mb-2 flex items-center gap-2">
-                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ idx + 1 }}</div>
+                                <div class="text-[10px] font-bold text-white bg-slate-500 px-1.5 py-0.5 rounded-full shrink-0">#{{ linearRecordNumber(idx) }}</div>
                             </div>
 
                                     <button v-if="shownInputComplete('linear', seq) && !recordDisplayControls.rowsFor(seq.uid).length" type="button" @click="refreshLinearRecordSelectors" class="text-xs text-blue-600" :disabled="!semanticMutationAvailable">{{ t('Inspect records') }}</button>
@@ -3510,7 +3515,7 @@
                             </div>
                             <div v-if="hasActiveLinearLosatIntent && losatProgram === 'tblastx'" class="mt-2 pt-2 border-t border-slate-200 border-dashed">
                                 <div class="linear-primary-label mb-1">{{ t('LOSAT Gencode') }}</div>
-                                <input type="number" v-model.number="seq.losat_gencode" v-blank-null :data-linear-gencode-input="seq.uid" :aria-invalid="linearRecordGencodeProblem(seq) === 'unread' ? 'true' : undefined" :aria-describedby="linearRecordGencodeProblem(seq) ? `linear-record-gencode-${seq.uid}` : undefined" :aria-label="t('TLOSATX gencode for sequence {n}', { n: idx + 1 })" :placeholder="t('Gencode (this entry)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                <input type="number" v-model.number="seq.losat_gencode" v-blank-null :data-linear-gencode-input="seq.uid" :aria-invalid="linearRecordGencodeProblem(seq) === 'unread' ? 'true' : undefined" :aria-describedby="linearRecordGencodeProblem(seq) ? `linear-record-gencode-${seq.uid}` : undefined" :aria-label="t('LOSAT Gencode for sequence {n}', { n: idx + 1 })" :placeholder="t('Gencode (this entry)')" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
                             </div>
                                 </div>
                             </details>
@@ -3608,7 +3613,7 @@
                                 <div v-for="track in linearDepthTrackRows()" :key="`linear-depth-settings-${track.key}`" class="rounded border border-slate-200 bg-slate-50 p-2 space-y-1">
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="min-w-0">
-                                            <div :id="`cut-depth-series-linear-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>#{{ track.index + 1 }} {{ depthSeriesName(track.index) }}</div>
+                                            <div :id="`cut-depth-series-linear-${track.index}`" class="text-[10px] font-bold text-slate-500 truncate" data-cut-text>{{ depthSeriesOrdinal(track.index) }} {{ depthSeriesName(track.index) }}</div>
                                             <div class="text-[9px] text-slate-500">{{ linearDepthTrackCoverageLabel(track.index) }}</div>
                                         </div>
                                         <button type="button" @click="removeLinearDepthTrack(track.index)" :aria-describedby="`cut-depth-series-linear-${track.index}`" class="text-[10px] text-red-600 hover:text-red-700 flex items-center gap-1" :disabled="!semanticMutationAvailable">
@@ -3785,7 +3790,7 @@
                             <div role="group" :aria-label="t('Set all adjacent comparisons')" data-history-managed data-capture="linear-blast-source" class="linear-comparison-actions">
                                 <button type="button" :aria-label="t('Run LOSAT for all adjacent pairs')" :aria-pressed="linearComparisonGlobalAction === 'losat'" @click="setLinearComparisonGlobalAction('losat')" :disabled="!semanticMutationAvailable || (!canRunLinearLosat)" :title="canRunLinearLosat ? t('Run LOSAT for all adjacent pairs') : t('Requires at least 2 loaded sequences to compare')" :class="linearComparisonGlobalAction === 'losat' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="btn rounded-lg border text-xs font-bold shadow-sm">{{ t('Run LOSAT') }}</button>
                                 <button type="button" :aria-label="t('Set no comparison')" :aria-pressed="linearComparisonGlobalAction === 'none'" @click="setLinearComparisonGlobalAction('none')" :class="linearComparisonGlobalAction === 'none' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="btn rounded-lg border text-xs font-bold shadow-sm" :disabled="!semanticMutationAvailable">{{ t('No comparison') }}</button>
-                                <button type="button" :aria-label="t('Use uploaded BLAST TSV for all adjacent pairs')" :aria-pressed="linearComparisonGlobalAction === 'upload'" @click="setLinearComparisonGlobalAction('upload')" :class="linearComparisonGlobalAction === 'upload' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="btn rounded-lg border text-xs font-bold shadow-sm" :disabled="!semanticMutationAvailable">{{ t('Upload BLAST TSV') }}</button>
+                                <button type="button" :aria-label="t('Upload BLAST TSV for all adjacent pairs')" :aria-pressed="linearComparisonGlobalAction === 'upload'" @click="setLinearComparisonGlobalAction('upload')" :class="linearComparisonGlobalAction === 'upload' ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="btn rounded-lg border text-xs font-bold shadow-sm" :disabled="!semanticMutationAvailable">{{ t('Upload BLAST TSV') }}</button>
                             </div>
                             <p v-if="!canRunLinearLosat" class="ui-hint flex items-center gap-1" data-linear-losat-needs-sequences><i class="ph ph-prohibit" aria-hidden="true"></i> {{ t('Needs 2 sequences') }}</p>
                             <!-- The pressed action shows the intent; only Custom needs a badge. Screen readers hear the issue count here; without the badge the row takes no space. -->
@@ -3897,7 +3902,7 @@
                                         </div>
                                         <div>
                                             <span class="linear-primary-label mb-1">{{ t('Min block genes') }} <help-tip id="help-comparison-min-block-genes" :text="t('Minimum connected genes required for a Collinear ribbon.')"></help-tip></span>
-                                            <input type="number" min="1" step="1" v-model.number="losat.blastp.collinearMinAnchors" v-blank-null :aria-label="t('Collinear minimum block genes')" aria-describedby="help-comparison-min-block-genes" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                            <input type="number" min="1" step="1" v-model.number="losat.blastp.collinearMinAnchors" v-blank-null :aria-label="t('Collinear min block genes')" aria-describedby="help-comparison-min-block-genes" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                         </div>
                                         <div v-if="linearComparisonUi.sectionKeys.settings.includes('collinear-search-scope')">
                                             <label class="linear-primary-label mb-1">{{ t('Search between') }}</label>
@@ -3927,19 +3932,19 @@
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Min identity (%)') }}</label>
-                                                <input type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('linear', 'identity') : Number($event.target.value)" :aria-label="t('Linear comparison minimum identity')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'identity'))" :disabled="!semanticMutationAvailable">
+                                                <input type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('linear', 'identity') : Number($event.target.value)" :aria-label="t('Min identity (%) for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'identity'))" :disabled="!semanticMutationAvailable">
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Min length') }}</label>
-                                                <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('linear', 'alignment_length') : Number($event.target.value)" :aria-label="t('Linear comparison minimum alignment length')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'alignment_length'))" :disabled="!semanticMutationAvailable">
+                                                <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('linear', 'alignment_length') : Number($event.target.value)" :aria-label="t('Min length for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(comparisonProfileDefault('linear', 'alignment_length'))" :disabled="!semanticMutationAvailable">
                                             </div>
                                             <div>
                                                 <span class="linear-primary-label mb-1"><label for="linear-identity-scale-min">{{ t('Identity scale min (%)') }}</label> <help-tip id="help-linear-identity-scale" :text="t('Fix the identity color scale so figures with different thresholds share colors and Legend labels. Leave the minimum blank to color from the minimum identity to 100%.')"></help-tip></span>
-                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="linear-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Linear comparison identity scale minimum')" aria-describedby="help-linear-identity-scale" class="form-input px-2 py-1.5 text-xs" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="linear-identity-scale-min">
+                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="linear-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Identity scale min (%) for Linear comparisons')" aria-describedby="help-linear-identity-scale" class="form-input px-2 py-1.5 text-xs" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="linear-identity-scale-min">
                                             </div>
                                             <div>
                                                 <label class="linear-primary-label mb-1">{{ t('Identity scale max (%)') }}</label>
-                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Linear comparison identity scale maximum')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="linear-identity-scale-max">
+                                                <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Linear comparisons')" class="form-input px-2 py-1.5 text-xs" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="linear-identity-scale-max">
                                             </div>
                                         </div>
                                     </div>
@@ -4054,10 +4059,10 @@
                                         :class="linearComparisonUi.pairIssueText[pair.edgeKey] ? 'border-red-300 bg-red-50/40' : 'border-slate-200 bg-white'"
                                         class="min-w-0 rounded border px-1.5 py-1 space-y-1"
                                     >
-                                        <legend class="sr-only">{{ comparisonPairLabel(pair.queryCard + 1, pair.subjectCard + 1) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
+                                        <legend class="sr-only">{{ comparisonPairLabel(linearRecordNumber(pair.queryCard), linearRecordNumber(pair.subjectCard)) }} {{ thenText(linearComparisonRecordLabel(pair.queryUid), linearComparisonRecordLabel(pair.subjectUid)) }}</legend>
                                         <div class="min-w-0 text-[10px] text-slate-700" aria-hidden="true" data-linear-comparison-pair-names>
-                                            <div class="min-w-0"><record-name :prefix="`#${pair.queryCard + 1}`" v-bind="linearComparisonRecordName(pair.queryUid)" :cut-id="`cut-pair-query-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
-                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${pair.subjectCard + 1}`" v-bind="linearComparisonRecordName(pair.subjectUid)" :cut-id="`cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`#${linearRecordNumber(pair.queryCard)}`" v-bind="linearComparisonRecordName(pair.queryUid)" :cut-id="`cut-pair-query-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
+                                            <div class="min-w-0"><record-name :prefix="`${thenArrow()} #${linearRecordNumber(pair.subjectCard)}`" v-bind="linearComparisonRecordName(pair.subjectUid)" :cut-id="`cut-pair-subject-${encodeURIComponent(pair.edgeKey)}`"></record-name></div>
                                         </div>
                                         <p v-if="linearComparisonUi.pairIssueText[pair.edgeKey]" data-linear-comparison-pair-issue class="text-[10px] font-semibold text-red-700">{{ linearComparisonUi.pairIssueText[pair.edgeKey] }}</p>
                                         <div class="linear-pair-source" data-comparison-focus="pair-row">
@@ -4070,7 +4075,7 @@
                                                 label="BLAST TSV"
                                                 :data-linear-comparison-pair-upload="pair.edgeKey"
                                                 data-comparison-focus="pair-upload"
-                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
+                                                :data-input-aria-label="t('BLAST TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"
                                                 small
                                                 accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                                 :model-value="pair.draft?.fileActive ? pair.draft.file : null"
@@ -4081,25 +4086,25 @@
                                                 v-if="pair.draft?.fileActive"
                                                 type="button"
                                                 class="max-w-full text-start text-[9px] text-amber-700"
-                                                :aria-label="t('Keep BLAST TSV but do not use it for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
+                                                :aria-label="t('Keep file but do not use the BLAST TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"
                                                 @click="deactivateLinearComparisonFile(pair.draft.id)"
                                                 :disabled="!semanticMutationAvailable"
                                             >{{ t('Keep file but do not use') }}</button>
                                         </div>
                                         <div v-if="pair.draft?.file && !(pair.source === 'upload' && pair.draft.fileActive)" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span :id="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.file.name }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse BLAST TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-file-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })" @click="reuseLinearComparisonFile(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse TSV') }}</button>
                                         </div>
                                         <div v-if="pair.source === 'losat'" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
                                             <button
                                                 v-if="linearLosatCacheInfoByEdgeKey[pair.edgeKey]"
                                                 type="button"
-                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
+                                                :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"
                                                 @click="downloadLosatPair(pair.edgeKey, pair.draft?.losatFilenameActive ? pair.draft.losatFilename : pair.resolved?.losatFilenameActive ? pair.resolved.losatFilename : '')"
                                                 class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                             ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                             <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })">{{ t('File name') }}</summary>
+                                                <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })">{{ t('File name') }}</summary>
                                                 <label class="linear-primary-label block" :for="`linear-raw-name-${pair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                 <input
                                                     :id="`linear-raw-name-${pair.edgeKey}`"
@@ -4108,14 +4113,14 @@
                                                     :placeholder="getLosatPairDefaultName(pair.edgeKey)"
                                                     :title="getLosatPairDefaultName(pair.edgeKey)"
                                                     @change="setResolvedLinearComparisonLosatFilename(pair.edgeKey, $event.target.value)"
-                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
+                                                    :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"
                                                     class="form-input form-input-compact min-w-0"
                                                  :disabled="!semanticMutationAvailable">
                                                 <button
                                                     v-if="pair.draft?.losatFilenameActive || pair.resolved?.losatFilenameActive"
                                                     type="button"
                                                     class="max-w-full text-start text-[10px] text-amber-700"
-                                                    :aria-label="t('Use automatic Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })"
+                                                    :aria-label="t('Use automatic filename for the Raw LOSAT TSV of #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })"
                                                     @click="deactivateResolvedLinearComparisonLosatFilename(pair.edgeKey)"
                                                     :disabled="!semanticMutationAvailable"
                                                 >{{ t('Use automatic filename') }}</button>
@@ -4128,15 +4133,15 @@
                                                     :data-linear-window-pair="windowPair.edgeKey"
                                                     class="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1"
                                                 >
-                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearWindowPairSide(pair.queryCard, windowPair.queryWindow), linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow)) }}</span>
+                                                    <span class="w-full text-[10px] text-slate-700">{{ comparisonPairLabel(linearRecordNumber(pair.queryCard, windowPair.queryWindow), linearRecordNumber(pair.subjectCard, windowPair.subjectWindow)) }}</span>
                                                     <button
                                                         type="button"
-                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })"
+                                                        :aria-label="t('Save Raw LOSAT TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard, windowPair.queryWindow), to: linearRecordNumber(pair.subjectCard, windowPair.subjectWindow) })"
                                                         @click="downloadLosatPair(windowPair.edgeKey, pair.resolved?.windowLosatFilenames?.[windowPair.edgeKey] || '')"
                                                         class="btn btn-secondary px-1.5 py-0.5 text-[10px]"
                                                     ><i class="ph ph-download-simple" aria-hidden="true"></i> {{ t('Save Raw LOSAT TSV') }}</button>
                                                     <details class="linear-pair-file-name min-w-0 flex-1" @toggle="$event.currentTarget.open && readShownRecords('linear')">
-                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
+                                                        <summary class="text-[10px] font-normal text-slate-500" :aria-label="t('Raw LOSAT file name for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard, windowPair.queryWindow), to: linearRecordNumber(pair.subjectCard, windowPair.subjectWindow) })">{{ t('File name') }}</summary>
                                                         <label class="linear-primary-label block" :for="`linear-raw-name-${windowPair.edgeKey}`">{{ t('Raw LOSAT filename') }}</label>
                                                         <input
                                                             :id="`linear-raw-name-${windowPair.edgeKey}`"
@@ -4145,7 +4150,7 @@
                                                             :placeholder="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             :title="getLosatPairDefaultName(windowPair.edgeKey)"
                                                             @change="setWindowPairLosatFilename(pair.edgeKey, windowPair.edgeKey, $event.target.value)"
-                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearWindowPairSide(pair.queryCard, windowPair.queryWindow), to: linearWindowPairSide(pair.subjectCard, windowPair.subjectWindow) })"
+                                                            :aria-label="t('Raw LOSAT filename for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard, windowPair.queryWindow), to: linearRecordNumber(pair.subjectCard, windowPair.subjectWindow) })"
                                                             class="form-input form-input-compact min-w-0"
                                                             :disabled="!semanticMutationAvailable">
                                                     </details>
@@ -4154,7 +4159,7 @@
                                         </div>
                                         <div v-else-if="pair.draft?.losatFilename" :data-linear-raw-result="pair.edgeKey" class="flex min-w-0 flex-wrap items-center justify-between gap-1 rounded bg-amber-50 px-1.5 py-1 text-[9px] text-amber-800">
                                             <span :id="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" class="min-w-0 flex-1 truncate" data-cut-text>{{ t('Not used · {name}', { name: pair.draft.losatFilename }) }}</span>
-                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse Raw LOSAT filename for #{from} to #{to}', { from: pair.queryCard + 1, to: pair.subjectCard + 1 })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
+                                            <button type="button" class="btn btn-secondary shrink-0 px-1 py-0.5 text-[9px]" :aria-describedby="`cut-pair-losat-${encodeURIComponent(pair.edgeKey)}`" :aria-label="t('Reuse name of the Raw LOSAT TSV for #{from} to #{to}', { from: linearRecordNumber(pair.queryCard), to: linearRecordNumber(pair.subjectCard) })" @click="reuseLinearComparisonLosatFilename(pair.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name') }}</button>
                                         </div>
                                     </fieldset>
                                 </section>
@@ -4174,15 +4179,15 @@
                                 >
                                     <legend class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
                                     <div class="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2" data-comparison-focus="pair-row">
-                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :aria-label="t('From record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: idx + 1 }) }}</option></template></select>
-                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :aria-label="t('To record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: idx + 1 }) }}</option></template></select>
+                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :aria-label="t('From record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :aria-label="t('To record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
                                     </div>
                                     <ul class="space-y-0.5 text-[9px] leading-snug text-amber-800">
                                         <li v-for="issue in unplaced.issues" :key="`${unplaced.draft.id}-${issue.code}`">{{ tm(issue.message) }}</li>
                                     </ul>
                                     <div v-if="unplaced.draft.losatFilename" :data-linear-raw-unplaced="unplaced.draft.id" class="min-w-0 space-y-1">
                                         <label class="linear-primary-label block" :for="`linear-raw-name-unplaced-${unplaced.draft.id}`">{{ t('Retained Raw LOSAT filename') }}</label>
-                                        <input :id="`linear-raw-name-unplaced-${unplaced.draft.id}`" type="text" v-committed-value="unplaced.draft.losatFilename" @change="setLinearComparisonLosatFilename(unplaced.draft.id, $event.target.value)" :aria-label="t('Raw LOSAT filename for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <input :id="`linear-raw-name-unplaced-${unplaced.draft.id}`" type="text" v-committed-value="unplaced.draft.losatFilename" @change="setLinearComparisonLosatFilename(unplaced.draft.id, $event.target.value)" :aria-label="t('Retained Raw LOSAT filename for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
                                         <button v-if="!unplaced.draft.losatFilenameActive" type="button" class="btn btn-secondary w-full px-1 py-0.5 text-[9px]" @click="reuseLinearComparisonLosatFilename(unplaced.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Reuse name and LOSAT') }}</button>
                                         <button v-else type="button" class="btn btn-secondary w-full px-1 py-0.5 text-[9px]" @click="deactivateLinearComparisonLosatFilename(unplaced.draft.id)" :disabled="!semanticMutationAvailable">{{ t('Use automatic filename') }}</button>
                                     </div>
@@ -4234,14 +4239,14 @@
                             <section v-if="linearComparisonUi.sectionKeys.advanced.includes('record-layout')" class="min-w-0 space-y-2">
                                 <div class="linear-primary-label">{{ t('Record Layout') }}</div>
                                 <label class="flex items-center gap-2 text-xs text-slate-600">
-                                    <input type="checkbox" :checked="linearRecordLayoutEnabled" @change="setLinearRecordLayoutEnabled($event.target.checked)" :aria-label="t('Arrange linear records in rows')" class="form-checkbox" :disabled="!semanticMutationAvailable">
+                                    <input type="checkbox" :checked="linearRecordLayoutEnabled" @change="setLinearRecordLayoutEnabled($event.target.checked)" class="form-checkbox" :disabled="!semanticMutationAvailable">
                                     {{ t('Arrange in rows') }}
                                 </label>
                                 <div v-if="linearRecordLayoutEnabled" class="min-w-0 space-y-1.5">
                                     <template v-for="cell in linearLayoutCellRows()" :key="`layout-${cell.key}`">
                                         <div v-for="{ seq, idx } in [{ seq: linearSeqs[cell.cardIndex], idx: cell.cardIndex }]" :key="`layout-cell-${cell.key}`" class="grid min-w-0 grid-cols-[minmax(0,1fr)_4.5rem] gap-1" data-linear-record-layout-cell :data-layout-window="cell.window ?? ''" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
-                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${idx + 1}`" v-bind="linearComparisonRecordName(seq.uid)" :cut-id="`cut-record-layout-name-${encodeURIComponent(cell.key)}`"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
-                                            <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-describedby="`cut-record-layout-name-${encodeURIComponent(cell.key)}`" :aria-label="cell.window === null ? t('Linear record row for sequence {n}', { n: idx + 1 }) : t('Linear record row for sequence {n}, window {window}', { n: idx + 1, window: cell.label })" :disabled="!semanticMutationAvailable">
+                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${linearRecordNumber(idx)}`" v-bind="linearComparisonRecordName(seq.uid)" :cut-id="`cut-record-layout-name-${encodeURIComponent(cell.key)}`"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
+                                            <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-describedby="`cut-record-layout-name-${encodeURIComponent(cell.key)}`" :aria-label="cell.window === null ? t('Linear record row for #{n} {record}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid) }) : t('Linear record row for #{n} {record}, window {window}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid), window: cell.label })" :disabled="!semanticMutationAvailable">
                                             <div class="col-span-2 grid min-w-0 grid-cols-2 gap-1">
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, -1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Up') }}</button>
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, 1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Down') }}</button>
@@ -4347,7 +4352,7 @@
                                 <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" :aria-label="t('Set legend label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('legend label')" :disabled="!semanticMutationAvailable">
                                 <div v-for="(item, itemIndex) in set.annotations" :key="item.id" data-annotation-row class="rounded border p-1.5 space-y-1" :class="selectedAnnotation?.setId === set.id && selectedAnnotation?.id === item.id ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-200' : 'border-slate-200 bg-slate-50'">
                                     <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto_1.5rem] items-center gap-1" :class="{ '!grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_1.5rem]': item.target.kind === 'featureIdentity' }">
-                                        <input v-committed-value="item.id" @change="renameAnnotation(set, item, $event.target.value)" :aria-label="t('Annotation id')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Name')" :disabled="!semanticMutationAvailable">
+                                        <input v-committed-value="item.id" @change="renameAnnotation(set, item, $event.target.value)" :aria-label="t('Name (annotation id)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Name')" :disabled="!semanticMutationAvailable">
                                         <template v-if="item.target.kind === 'coordinateSpan'">
                                             <input type="number" min="1" v-committed-value="item.target.start" @input="setAnnotationField(set, item, 'start', $event.target.value)" :aria-label="t('Annotation start (1-based)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Start')" :disabled="!semanticMutationAvailable">
                                             <input type="number" min="1" v-committed-value="item.target.end" @input="setAnnotationField(set, item, 'end', $event.target.value)" :aria-label="t('Annotation end (inclusive)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('End')" :disabled="!semanticMutationAvailable">
@@ -4396,10 +4401,10 @@
                                         <p v-if="annotationRecordMissing(item)" class="mt-0.5 text-[9px] text-red-600">{{ annotationRecordMissingMessage(item) }}</p>
                                     </div>
                                     <details class="text-[10px]" data-annotation-style>
-                                        <summary class="cursor-pointer text-[10px] text-slate-500"><span><i class="ph ph-paint-brush" aria-hidden="true"></i> <span class="capitalize">{{ item.mark }}</span><template v-if="item.label"> · {{ item.label }}</template></span></summary>
+                                        <summary class="cursor-pointer text-[10px] text-slate-500"><span><i class="ph ph-paint-brush" aria-hidden="true"></i> <span>{{ annotationMarkName(item.mark) }}</span><template v-if="item.label"> · {{ item.label }}</template></span></summary>
                                         <div class="mt-1 space-y-1">
                                             <div class="grid grid-cols-2 gap-1">
-                                                <select :value="item.mark" @change="setAnnotationField(set, item, 'mark', $event.target.value)" :aria-label="t('Annotation mark')" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"><option value="highlight">{{ t('Highlight (behind features)') }}</option><option value="band">{{ t('Band (annotation lane)') }}</option><option value="line">{{ t('Line') }}</option><option value="bracket">{{ t('Bracket') }}</option></select>
+                                                <select :value="item.mark" @change="setAnnotationField(set, item, 'mark', $event.target.value)" :aria-label="t('Annotation mark')" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"><option v-for="mark in annotationTrackMarkOptions" :key="mark" :value="mark">{{ annotationMarkChoice(mark) }}</option></select>
                                                 <input v-committed-value="item.label" @input="setAnnotationField(set, item, 'label', $event.target.value)" :aria-label="t('Annotation label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Label')" :disabled="!semanticMutationAvailable">
                                             </div>
                                             <div class="flex flex-wrap items-center gap-2">
@@ -4429,7 +4434,7 @@
                              A pending Session operation disables the whole panel, as every other settings control (GX-01, GX-12). -->
                         <fieldset data-history-ignore data-sequence-search :disabled="!semanticMutationAvailable" class="min-w-0 mt-2 space-y-2 pt-2 border-t border-slate-200">
                             <button v-if="sequenceSearch.panel.folded" type="button" data-sequence-search-unfold class="btn btn-secondary w-full justify-between text-[10px] px-2" @click="sequenceSearch.setFolded(false)" :aria-expanded="false">
-                                <span class="truncate" data-cut-text>{{ tn(sequenceSearch.panel.queries.length, '{count} query', '{count} queries', { count: sequenceSearch.panel.queries.length }) }} · {{ sequenceSearch.programText }} · {{ sequenceSearch.panel.colorMode === 'gradient' ? t('Gradient by query position') : t('One color per query') }}</span>
+                                <span class="truncate" data-cut-text>{{ tn(sequenceSearch.panel.queries.length, '{count} query', '{count} queries') }} · {{ sequenceSearch.programText }} · {{ sequenceSearch.panel.colorMode === 'gradient' ? t('Gradient by query position') : t('One color per query') }}</span>
                                 <i class="ph ph-caret-down" aria-hidden="true"></i>
                             </button>
                             <div v-else class="space-y-2">
@@ -4449,7 +4454,7 @@
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
                                         <span class="input-label text-[10px]">{{ t('Program') }}</span>
-                                        <p data-sequence-search-programs class="text-[10px] py-0.5">{{ sequenceSearch.programs.join(', ') }}</p>
+                                        <p data-sequence-search-programs class="text-[10px] py-0.5">{{ itemListText(sequenceSearch.programs) }}</p>
                                     </div>
                                     <div>
                                         <label for="sequence-search-task" class="input-label text-[10px]">{{ t('Task') }}</label>
@@ -4493,9 +4498,9 @@
                             <p v-if="sequenceSearch.panel.busy" role="status" class="text-[10px] text-amber-700 break-words">{{ tm(sequenceSearch.panel.busy) }}</p>
                             <p v-if="sequenceSearch.noHitText" role="status" data-sequence-search-no-hits class="text-[10px] text-slate-700">{{ sequenceSearch.noHitText }}</p>
                             <div v-if="sequenceSearch.shownOutcome && sequenceSearch.shownOutcome.setId" data-sequence-search-hits class="space-y-1">
-                                <div class="flex flex-wrap gap-1" role="group" :aria-label="t('Show the hits of')">
-                                    <button type="button" class="btn btn-secondary px-1.5 py-0.5 text-[10px]" :aria-pressed="sequenceSearch.panel.chip === ''" @click="sequenceSearch.chooseChip('')">{{ t('All') }} ({{ sequenceSearch.shownOutcome.hits.length }})</button>
-                                    <button v-for="chip in sequenceSearch.chips" :key="chip.name" type="button" class="btn btn-secondary px-1.5 py-0.5 text-[10px]" :aria-pressed="sequenceSearch.panel.chip === chip.name" @click="sequenceSearch.chooseChip(chip.name)">{{ chip.name }} ({{ chip.count }})</button>
+                                <div class="flex flex-wrap gap-1" role="group" :aria-label="t('Query whose hits are shown')">
+                                    <button type="button" class="btn btn-secondary px-1.5 py-0.5 text-[10px]" :aria-pressed="sequenceSearch.panel.chip === ''" @click="sequenceSearch.chooseChip('')">{{ t('All') }} ({{ numberText(sequenceSearch.shownOutcome.hits.length) }})</button>
+                                    <button v-for="chip in sequenceSearch.chips" :key="chip.name" type="button" class="btn btn-secondary px-1.5 py-0.5 text-[10px]" :aria-pressed="sequenceSearch.panel.chip === chip.name" @click="sequenceSearch.chooseChip(chip.name)">{{ chip.name }} ({{ numberText(chip.count) }})</button>
                                 </div>
                                 <!-- Fits the 320 px pane: the Query and Record cell takes the width left and truncates, the
                                      numbers keep their width, and short headers name their columns in full. -->
@@ -4515,7 +4520,7 @@
                                                 <td class="w-full max-w-0 pe-0.5"><span dir="ltr" class="block font-mono truncate" data-cut-text>{{ hit.query }}</span><span class="block text-slate-500 truncate" data-cut-text>{{ sequenceSearch.recordOf(hit) }}</span></td>
                                                 <td class="pe-0.5"><span dir="ltr">{{ numberText(hit.start) }}–{{ numberText(hit.end) }}</span></td>
                                                 <td class="pe-0.5 text-center">{{ hit.strand }}</td>
-                                                <td class="pe-0.5 text-end" :title="String(hit.identity)">{{ hit.identity.toFixed(1) }}</td>
+                                                <td class="pe-0.5 text-end" :title="numberText(hit.identity)">{{ numberText(hit.identity, 1) }}</td>
                                                 <td class="pe-0.5 text-end whitespace-nowrap">{{ sequenceSearch.hitLengthText(hit) }}</td>
                                                 <td class="pe-0.5 text-end whitespace-nowrap">{{ hit.evalue }}</td>
                                                 <td class="text-end">{{ hit.bitscore }}</td>
@@ -4545,7 +4550,7 @@
                             >
                                 <div class="flex items-center justify-between gap-1">
                                     <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                        <span class="shrink-0">#{{ i + 1 }}</span>
+                                        <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                         <span :id="`cut-density-track-${encodeURIComponent(track.id)}`" dir="ltr" class="truncate font-mono" data-cut-text>{{ track.id }}</span>
                                     </div>
                                     <div class="flex items-center justify-end gap-0.5">
@@ -4576,9 +4581,9 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Shortest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} minimum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.minLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'minLength', $event.target.value)" :aria-label="t('Track {id} Shortest (bp)', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Longest (bp)') }}</span>
-                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} maximum feature length', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
+                                        <input type="number" min="0" step="1" v-committed-value="track.query.maxLength ?? ''" @change="setFeatureDensityTrackField(track.id, 'maxLength', $event.target.value)" :aria-label="t('Track {id} Longest (bp)', { id: track.id })" :placeholder="t('Any')" class="form-input form-input-compact" :disabled="!semanticMutationAvailable"></label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Style') }}</span>
@@ -4593,11 +4598,11 @@
                                 <div class="field-pairs">
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Window (bp)') }}</span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} window', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityWindow')">
+                                            <input type="number" min="1" step="1" v-committed-value="track.window ?? ''" @change="setFeatureDensityTrackField(track.id, 'window', $event.target.value)" :aria-label="t('Track {id} Window (bp)', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityWindow')">
                                         </span></label>
                                     <label class="block"><span class="input-label text-[10px]">{{ t('Step (bp)') }}</span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} step', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityStep')">
+                                            <input type="number" min="1" step="1" v-committed-value="track.step ?? ''" @change="setFeatureDensityTrackField(track.id, 'step', $event.target.value)" :aria-label="t('Track {id} Step (bp)', { id: track.id })" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('featureDensityStep')">
                                         </span></label>
                                 </div>
                                 <div class="field-pairs">
@@ -4708,15 +4713,15 @@
                                     </div>
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Minimum Length') }}</label>
-                                        <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Circular comparison minimum alignment length')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
+                                        <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Minimum length for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]"><label for="circular-identity-scale-min">{{ t('Identity scale min (%)') }}</label> <help-tip id="help-circular-identity-scale" :text="t('Fix the identity color scale so figures with different thresholds share colors and Legend labels. Leave the minimum blank to color from the minimum identity to 100%.')"></help-tip></span>
-                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="circular-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Circular comparison identity scale minimum')" aria-describedby="help-circular-identity-scale" class="form-input form-input-compact" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="circular-identity-scale-min">
+                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="circular-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Identity scale min (%) for Circular comparisons')" aria-describedby="help-circular-identity-scale" class="form-input form-input-compact" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="circular-identity-scale-min">
                                     </div>
                                     <div>
                                         <label class="input-label text-[10px]">{{ t('Identity scale max (%)') }}</label>
-                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Circular comparison identity scale maximum')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
+                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
                                     </div>
                                 </div>
                             </div>
@@ -5026,7 +5031,7 @@
                                                     <span class="truncate">{{ t('Linear track stack') }}</span>
                                                     <help-tip :text="t('Rows before Axis render above it; rows after Axis render below it. A Depth slot selects one global series and does not control vertical order. A record without a file for that series does not draw it, but its space in the stack stays reserved.')"></help-tip>
                                                 </div>
-                                                <span class="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] leading-none text-slate-500">{{ linearTrackSlots().length }}</span>
+                                                <span class="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] leading-none text-slate-500">{{ numberText(linearTrackSlots().length) }}</span>
                                             </div>
                                             <div
                                                 v-for="entry in linearTrackStackEntries()"
@@ -5160,9 +5165,9 @@
                                                         </div>
                                                         <div class="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-1">
                                                             <span class="text-[9px] font-medium text-slate-500">{{ t('Marks') }}</span>
-                                                            <label v-for="mark in annotationTrackMarkOptions" :key="`linear-mark-${linearTrackSlotEditorKey(entry.slot)}-${mark}`" class="inline-flex items-center gap-1 text-[9px] capitalize">
-                                                                <input type="checkbox" :checked="linearAnnotationMarkSelected(entry.slot, mark)" :aria-label="t('Linear track slot {id} mark {mark}', { id: entry.slot.id, mark: mark })" @change="setLinearAnnotationMarkSelected(entry.slot, mark, $event.target.checked)" :disabled="!semanticMutationAvailable">
-                                                                {{ mark }}
+                                                            <label v-for="mark in annotationTrackMarkOptions" :key="`linear-mark-${linearTrackSlotEditorKey(entry.slot)}-${mark}`" class="inline-flex items-center gap-1 text-[9px]">
+                                                                <input type="checkbox" :checked="linearAnnotationMarkSelected(entry.slot, mark)" :aria-label="t('Linear track slot {id} mark {mark}', { id: entry.slot.id, mark: annotationMarkName(mark) })" @change="setLinearAnnotationMarkSelected(entry.slot, mark, $event.target.checked)" :disabled="!semanticMutationAvailable">
+                                                                {{ annotationMarkName(mark) }}
                                                             </label>
                                                         </div>
                                                     </div>
@@ -5438,7 +5443,7 @@
                                                     <span class="truncate">{{ t('Radial track stack') }}</span>
                                                     <help-tip :text="t('Rows above Axis are outside the circular axis; rows below Axis are inside it. Arrow buttons reorder within the current side only. Use Move outside Axis or Move inside Axis to cross the Axis.')"></help-tip>
                                                 </div>
-                                                <span class="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] leading-none text-slate-500">{{ circularTrackSlots().length }}</span>
+                                                <span class="shrink-0 rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[9px] leading-none text-slate-500">{{ numberText(circularTrackSlots().length) }}</span>
                                             </div>
                                             <div
                                                 v-for="entry in circularTrackStackEntries()"
@@ -5593,9 +5598,9 @@
                                                         </div>
                                                         <div class="col-span-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-1">
                                                             <span class="text-[9px] font-medium text-slate-500">{{ t('Marks') }}</span>
-                                                            <label v-for="mark in annotationTrackMarkOptions" :key="`circular-mark-${circularTrackSlotEditorKey(entry.slot)}-${mark}`" class="inline-flex items-center gap-1 text-[9px] capitalize">
-                                                                <input type="checkbox" :checked="circularAnnotationMarkSelected(entry.slot, mark)" :aria-label="t('Circular track slot {id} mark {mark}', { id: entry.slot.id, mark: mark })" @change="setCircularAnnotationMarkSelected(entry.slot, mark, $event.target.checked)" :disabled="!semanticMutationAvailable">
-                                                                {{ mark }}
+                                                            <label v-for="mark in annotationTrackMarkOptions" :key="`circular-mark-${circularTrackSlotEditorKey(entry.slot)}-${mark}`" class="inline-flex items-center gap-1 text-[9px]">
+                                                                <input type="checkbox" :checked="circularAnnotationMarkSelected(entry.slot, mark)" :aria-label="t('Circular track slot {id} mark {mark}', { id: entry.slot.id, mark: annotationMarkName(mark) })" @change="setCircularAnnotationMarkSelected(entry.slot, mark, $event.target.checked)" :disabled="!semanticMutationAvailable">
+                                                                {{ annotationMarkName(mark) }}
                                                             </label>
                                                         </div>
                                                     </div>
@@ -5635,7 +5640,7 @@
                                                         </div>
                                                     </div>
                                                     <details class="track-slot-more" :data-track-slot-more="entry.slot.id" :open="circularTrackSlotOptionsOpen(entry.slot)" @toggle="setCircularTrackSlotOptionsOpen(entry.slot, $event)">
-                                                        <summary class="cursor-pointer text-[10px] text-slate-500"><span class="sr-only">{{ t('Circular track slot {id}', { id: entry.slot.id }) }}{{ ' ' }}</span><span>{{ circularTrackSlotOptionsSummary(entry.slot) }}<span v-if="entry.slot.inner_gap_px || entry.slot.outer_gap_px" class="text-slate-700">{{ ' ' }}{{ t('· gaps set') }}</span><span v-if="entry.slot.renderer === 'dinucleotide_skew' && (circularTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') || circularTrackSlotHasSkewColorOverride(entry.slot, 'negative_color'))" class="text-slate-700">{{ ' ' }}{{ t('· custom colors') }}</span></span></summary>
+                                                        <summary class="cursor-pointer text-[10px] text-slate-500"><span class="sr-only">{{ t('Circular track slot {id}', { id: entry.slot.id }) }}{{ ' ' }}</span><span>{{ circularTrackSlotOptionsSummary(entry.slot) }}<span v-if="entry.slot.inner_gap_px || entry.slot.outer_gap_px" class="text-slate-700">{{ ' · ' }}{{ t('custom gaps') }}</span><span v-if="entry.slot.renderer === 'dinucleotide_skew' && (circularTrackSlotHasSkewColorOverride(entry.slot, 'positive_color') || circularTrackSlotHasSkewColorOverride(entry.slot, 'negative_color'))" class="text-slate-700">{{ ' · ' }}{{ t('custom colors') }}</span></span></summary>
                                                         <div class="mt-1 space-y-1">
                                                             <div v-if="entry.slot.renderer === 'dinucleotide_content' || entry.slot.renderer === 'dinucleotide_skew'" class="field-pairs track-slot-field-pairs">
                                                                 <div class="track-slot-field">
@@ -5871,7 +5876,7 @@
                                     <!-- Not v-hint-width: its automatic value carries the species and strain, a user text of any
                                          length, so it ends with an ellipsis in its row and shows whole on pointer and focus
                                          (app/field-hint.js). -->
-                                    <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" :disabled="!semanticMutationAvailable">
+                                    <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title text')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" :disabled="!semanticMutationAvailable">
                                     <markup-preview :text="form.plot_title"></markup-preview>
                                 </div>
                                 <div class="field-pairs">
@@ -5921,7 +5926,7 @@
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <span class="flex-1 text-[10px] font-semibold text-slate-700">{{ row.label }}</span>
                                             <label v-if="row.visibilityType === 'boolean'" class="option-label inline-flex items-center gap-1.5 text-[10px] text-slate-600 cursor-pointer select-none">
-                                                <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
+                                                <input type="checkbox" v-model="adv[row.visibilityKey]" class="form-checkbox" :aria-label="t('Show {label}', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                 <span>{{ t('Show') }}</span>
                                             </label>
                                             <span v-else-if="row.visibilityType === 'mode'" class="hint-width-field ms-auto min-w-28"><span data-hint-width aria-hidden="true"></span><select :id="'linear-label-visibility-' + row.key" v-model="adv[row.visibilityKey]" v-hint-width class="form-input form-input-compact text-[10px]" :aria-label="t('{label} visibility', { label: row.label })" :disabled="!semanticMutationAvailable">
@@ -5948,7 +5953,7 @@
                                                     <div class="flex items-center gap-1">
                                                         <input v-if="getDefinitionLineStyleColorMode(row.key) === 'color'" type="color" v-committed-value="getDefinitionLineStyleSwatchValue(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="h-6 w-8 p-0 border border-slate-200 rounded cursor-pointer shrink-0 bg-white" :title="t('{label} color', { label: row.label })" :aria-label="t('{label} definition line color', { label: row.label })" :disabled="!semanticMutationAvailable">
                                                         <span v-else class="h-6 min-w-8 whitespace-nowrap px-0.5 border border-slate-200 rounded shrink-0 bg-slate-50 text-[10px] text-slate-500 inline-flex items-center justify-center" :title="t('{label} color: {state}', { label: row.label, state: getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') })" :aria-label="t('{label} definition line color state', { label: row.label })" :data-definition-line-color-state="getDefinitionLineStyleColorMode(row.key)">{{ getDefinitionLineStyleColorMode(row.key) === 'none' ? t('None') : t('Auto') }}</span>
-                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('{label} definition line fill value', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
+                                                        <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text" v-hint-width v-committed-value="getDefinitionLineStyleFill(row.key)" @input="setDefinitionLineStyleColor(row.key, $event.target.value)" class="form-input form-input-compact px-1" :placeholder="t('Default')" :aria-label="t('Color value of the {label} definition line', { label: row.label })" :disabled="!semanticMutationAvailable"></span>
                                                     </div>
                                                 </div>
                                             </div>
@@ -6116,7 +6121,7 @@
                                     <!-- OV-2435: Add is disabled without a qualifier, by the check the action uses; this says why. -->
                                     <p v-if="!specificRuleHasQualifier(newSpecRule)" id="new-specific-rule-qualifier-hint" data-specific-rule-qualifier-hint class="mb-1 ui-hint break-words">{{ t('Choose or type a qualifier. A rule without one colors nothing.') }}</p>
                                     <div class="flex gap-1 mb-1">
-                                        <input v-model="newSpecRule.val" data-new-specific-rule-pattern :aria-label="t('New color rule pattern')" :placeholder="t('Regular expression (e.g. NADH)')" class="form-input form-input-compact flex-grow" :disabled="!semanticMutationAvailable">
+                                        <input v-model="newSpecRule.val" data-new-specific-rule-pattern :aria-label="t('Regular expression of the new color rule')" :placeholder="t('Regular expression (e.g. NADH)')" class="form-input form-input-compact flex-grow" :disabled="!semanticMutationAvailable">
                                         <input type="color" v-model="newSpecRule.color" :aria-label="t('New color rule color')" class="h-6 w-7 p-0 border rounded cursor-pointer shrink-0" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div class="flex flex-wrap gap-1">
@@ -6234,7 +6239,7 @@
                                     >
                                         <div class="flex items-center justify-between gap-1">
                                             <div class="min-w-0 flex items-center gap-1 text-[9px] font-semibold text-slate-500">
-                                                <span class="shrink-0">#{{ i + 1 }}</span>
+                                                <span class="shrink-0">#{{ numberText(i + 1) }}</span>
                                                 <span v-if="featureVisibilityRuleDetail(rule)" :id="`cut-visibility-rule-${encodeURIComponent(rule.id || `#${i}`)}`" class="truncate text-slate-500" data-cut-text>
                                                     {{ featureVisibilityRuleDetail(rule) }}
                                                 </span>
@@ -6684,7 +6689,7 @@
                                             :checked="linearTypographyLinked"
                                             @change="setLinearTypographyLinked($event.target.checked)"
                                             class="form-checkbox"
-                                            :aria-label="t('Link Linear scale and ruler label font sizes')" :disabled="!semanticMutationAvailable">
+                                            :disabled="!semanticMutationAvailable">
                                         <span>{{ t('Link Scale and Ruler Label Font Sizes') }}</span>
                                     </label>
                                     <p class="ui-hint">
@@ -6993,7 +6998,7 @@
 
                             <div>
                                 <strong class="block mb-1 text-slate-700 flex items-center gap-1"><i class="ph ph-quotes" aria-hidden="true"></i> {{ t('How to cite') }}</strong>
-                                <div dir="ltr" class="bg-white p-2 rounded border border-slate-200 font-mono text-[10px] select-all text-slate-500 break-all">
+                                <div dir="ltr" class="bg-white p-2 rounded border border-slate-200 font-mono text-[10px] select-all text-slate-500 long-word-wrap">
                                     Kawato, S. (2026). gbdraw: a genome diagram generator for microbes and organelles. bioRxiv. https://doi.org/10.64898/2026.04.07.716863
                                 </div>
                                 <p class="mt-1.5 text-[11px] flex items-center gap-1">
@@ -7036,7 +7041,7 @@
             <!-- UI-12 (Owner decision 2026-10-07): last in Tab order; CSS keeps the bar fixed at the bottom. Beside the
                  rail alone the bar is the button's width: the second word folds away. -->
             <div class="generate-bar shrink-0 py-4 px-1 bg-white/95 backdrop-blur-sm border-y border-slate-100 z-30">
-            <button data-history-managed type="button" :aria-label="t('Generate Diagram')" @click="runAnalysis" :disabled="!semanticMutationAvailable || (processing) || similarityAlignmentBusy"
+            <button data-history-managed type="button" :aria-label="!processing ? t('Generate Diagram') : generationCancelRequested ? t('Canceling...') : t('Processing...')" @click="runAnalysis" :disabled="!semanticMutationAvailable || (processing) || similarityAlignmentBusy"
                 :title="similarityAlignmentBusy ? similarityAlignmentWorkReason : null"
                 class="btn w-full py-4 text-lg relative overflow-hidden group text-white bg-blue-600 hover:bg-blue-700 shadow-lg shadow-blue-200 border-b-4 border-blue-800 active:border-b-0 active:translate-y-1 active:shadow-none transition-all">
                 <span v-if="!processing" class="flex items-center justify-center gap-2"><i class="ph ph-rocket-launch text-2xl" aria-hidden="true"></i> <span class="generate-bar-short">{{ t('Generate') }}</span><span class="generate-bar-long">{{ t('Generate Diagram') }}</span></span>
@@ -7141,8 +7146,8 @@
                     <div v-if="resultPanelTab === 'preview'" class="preview-toolbar flex gap-x-2 gap-y-1 items-center flex-wrap me-2" aria-describedby="session-export-help">
                         <p id="preview-layout-help" class="sr-only">{{ t('Turn on Layout edit to move a legend, title, or Linear scale. When off, drag to pan. Use the Layout edit button with click, tap, Space, or Enter.') }}</p>
                         <div class="flex items-center gap-2 bg-white px-3 py-1 rounded border border-slate-300">
-                            <span class="text-sm font-bold text-slate-700">DPI</span>
-                            <select dir="ltr" v-model="downloadDpi" aria-label="PNG DPI" class="text-sm bg-transparent border-none focus:ring-0 p-0 text-slate-600 font-mono outline-none cursor-pointer">
+                            <label for="png-dpi" class="text-sm font-bold text-slate-700">DPI</label>
+                            <select id="png-dpi" dir="ltr" v-model="downloadDpi" aria-label="PNG DPI" class="text-sm bg-transparent border-none focus:ring-0 p-0 text-slate-600 font-mono outline-none cursor-pointer">
                                 <option v-for="choice in pngDpiChoices" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
                             </select>
                             <label class="flex items-center gap-1 text-xs text-slate-600 cursor-pointer select-none">
@@ -7416,20 +7421,22 @@
                             </button>
                         </div>
                         <div v-if="hasFeatureSelection" class="mt-2 flex flex-wrap gap-2">
-                            <div class="flex grow basis-56 items-center gap-1">
+                            <!-- The name field is at least as wide as its hint; when the row has less room, Apply goes to the next line, at its end. -->
+                            <div class="flex grow basis-56 flex-wrap items-center gap-1">
                                 <input type="color"
                                        v-model="selectedFeatureBulkColor"
                                        data-history-ignore
                                        class="w-8 h-8 border border-slate-200 rounded cursor-pointer"
                                        :aria-label="t('Selected feature color')">
-                                <input type="text"
+                                <span class="hint-width-field flex-1"><span data-hint-width aria-hidden="true"></span><input type="text"
                                        v-model="selectedFeatureBulkCaption"
+                                       v-hint-width
                                        data-history-ignore
-                                       class="w-0 min-w-0 flex-1 border border-slate-200 rounded px-2 py-1 text-xs"
+                                       class="border border-slate-200 rounded px-2 py-1 text-xs"
                                        :placeholder="t('Legend name')"
-                                       :aria-label="t('Selected feature legend name')">
+                                       :aria-label="t('Selected feature legend name')"></span>
                                 <button type="button"
-                                        class="btn btn-primary btn-sm shrink-0"
+                                        class="btn btn-primary btn-sm ms-auto shrink-0"
                                         data-history-managed
                                         @click="applySelectedFeatureColor"
                                         :title="t('Apply color and legend name to selected features')"
@@ -7486,7 +7493,7 @@
                         <div v-if="selectedRecords.length" data-selected-records class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
                             <span class="inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-bold text-blue-700 break-words" role="status">
                                 <i class="ph ph-copy-simple" aria-hidden="true"></i>
-                                {{ tn(selectedRecords.length, '{count} record: {names}', '{count} records: {names}', { names: selectedRecords.map((record) => record.recordId).join(', ') }) }}
+                                {{ tn(selectedRecords.length, '{count} record: {names}', '{count} records: {names}', { names: itemListText(selectedRecords.map((record) => record.recordId)) }) }}
                             </span>
                             <button type="button" class="btn btn-secondary btn-sm" data-history-ignore data-selected-records-copy
                                     :disabled="!drawingSwitchAvailable" @click="regionDrawings.openWithRecords(selectedRecords)">
@@ -7603,7 +7610,7 @@
                             <div class="min-w-0 flex-1">
                                 <div id="cut-feature-popup-title" dir="auto" tabindex="-1" data-dialog-initial-focus class="text-base font-bold text-slate-700 truncate" data-cut-text data-feature-popup-title>{{ clickedFeatureHeading.title }}</div>
                                 <div v-if="clickedFeatureHeading.product" class="text-sm text-slate-600 break-words" data-feature-popup-product>{{ clickedFeatureHeading.product }}</div>
-                                <div class="text-xs text-slate-500 mt-0.5 break-all" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
+                                <div class="text-xs text-slate-500 mt-0.5 long-word-wrap" data-feature-popup-summary>{{ clickedFeatureSummary }}</div>
                             </div>
                             <button @click="closeFeaturePopup" class="text-slate-500 hover:text-slate-600 ms-auto text-xl shrink-0" :aria-label="t('Close feature popup')" aria-describedby="cut-feature-popup-title">
                                 <i class="ph ph-x" aria-hidden="true"></i>
@@ -8137,8 +8144,8 @@
                             <div v-if="previewItemView && previewItemView.kind === 'region'" class="min-w-0 flex-1">
                                 <div id="cut-match-popup-title" dir="auto" class="text-base font-bold text-slate-700 truncate" data-cut-text data-match-popup-title>{{ previewItemView.title }}</div>
                                 <div class="text-sm text-slate-600 break-words" data-preview-item-subtitle>{{ previewItemView.subtitle }}</div>
-                                <div class="text-xs text-slate-500 mt-0.5 break-all" data-region-span>{{ previewItemView.span }}</div>
-                                <div v-if="regionPopup" class="text-xs text-slate-500 break-all" data-region-feature-count>{{ regionPopup.featureText }}</div>
+                                <div class="text-xs text-slate-500 mt-0.5 long-word-wrap" data-region-span>{{ previewItemView.span }}</div>
+                                <div v-if="regionPopup" class="text-xs text-slate-500 long-word-wrap" data-region-feature-count>{{ regionPopup.featureText }}</div>
                             </div>
                             <div v-else-if="previewItemView" class="min-w-0">
                                 <div dir="auto" class="text-base font-bold text-slate-700 break-words" data-match-popup-title>{{ previewItemView.title }}</div>
@@ -8378,7 +8385,7 @@
                                                 <div class="text-xs font-semibold text-slate-700">{{ t('{role} span', { role: tm(entry.span.displayRole) }) }}</div>
                                                 <!-- OV-1264: a long record ID may break; a span or length stays whole. -->
                                                 <div dir="ltr" class="text-[10px] font-mono text-slate-500 break-words" data-match-span-line>
-                                                    {{ entry.span.recordId }} · <span class="whitespace-nowrap">{{ entry.span.start }}..{{ entry.span.end }}</span> · {{ entry.orientation }}<template v-if="entry.available && entry.sequenceLength"> · <span class="whitespace-nowrap">{{ numberText(entry.sequenceLength) }} bp</span></template>
+                                                    {{ entry.span.recordId }} · <span class="whitespace-nowrap">{{ entry.intervalText }}</span> · {{ entry.orientation }}<template v-if="entry.available && entry.sequenceLength"> · <span class="whitespace-nowrap">{{ numberText(entry.sequenceLength) }} bp</span></template>
                                                 </div>
                                             </div>
                                             <button type="button"
@@ -8720,7 +8727,7 @@
                                 </button>
 
                                 <p v-if="featureStyleScopeDialog.matchingRule || featureStyleScopeDialog.siblingCount > 0 || featureStyleScopeLabelOptions.displayLabel || featureStyleScopeLabelOptions.annotationLabel"
-                                   class="choice-group-label">{{ t('All features sharing') }}</p>
+                                   class="choice-group-label">{{ t('All features that share one of these') }}</p>
 
                                 <button v-if="featureStyleScopeDialog.matchingRule"
                                         @click="handleFeatureStyleScopeChoice('rule')"
@@ -8912,7 +8919,7 @@
                          class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center">
                             <h3 id="reset-color-title" class="text-lg font-bold text-slate-800 mb-2">{{ t('Reset Fill Color') }}</h3>
                             <p id="reset-color-description" class="text-sm text-slate-600 mb-4">
-                                <i18n-text :text="tn(resetColorDialog.siblingCount, 'There is {count} other feature with the legend name &quot;{name}&quot;.', 'There are {count} other features with the legend name &quot;{name}&quot;.', { count: '{count}' })"><template #count><span class="font-bold text-blue-600">{{ resetColorDialog.siblingCount }}</span></template><template #name><span class="font-bold text-blue-600">{{ shownLegendName(resetColorDialog.caption) }}</span></template></i18n-text>
+                                <i18n-text :text="tn(resetColorDialog.siblingCount, 'There is {count} other feature with the legend name &quot;{name}&quot;.', 'There are {count} other features with the legend name &quot;{name}&quot;.', { count: '{count}' })"><template #count><span class="font-bold text-blue-600">{{ numberText(resetColorDialog.siblingCount) }}</span></template><template #name><span class="font-bold text-blue-600">{{ shownLegendName(resetColorDialog.caption) }}</span></template></i18n-text>
                                 <br>{{ t('How do you want to reset the color?') }}
                             </p>
 
@@ -8959,7 +8966,7 @@
                             </div>
                             <div class="border border-slate-200 rounded p-3">
                                 <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">{{ t('Results') }}</div>
-                                <div dir="ltr" class="mt-1 font-mono font-semibold text-slate-700">{{ lastRunInfo.resultCount }}</div>
+                                <div dir="ltr" class="mt-1 font-mono font-semibold text-slate-700">{{ numberText(lastRunInfo.resultCount) }}</div>
                             </div>
                             <div class="border border-slate-200 rounded p-3">
                                 <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">{{ t('CLI rerun') }}</div>
@@ -9025,7 +9032,7 @@
                         </div>
 
                         <div class="space-y-1 text-xs text-slate-500 leading-relaxed">
-                            <p v-for="(note, idx) in shownRunInfoNoteParts(lastRunInfo.reproducibility.noteParts)" :key="`run-info-note-${idx}`">{{ errorText([note]) }}</p>
+                            <p v-for="(note, idx) in shownRunInfoNotes(lastRunInfo.reproducibility.noteParts)" :key="`run-info-note-${idx}`">{{ note }}</p>
                         </div>
                     </div>
                     <div v-else class="h-full flex items-center justify-center text-slate-500 text-sm">
@@ -9073,7 +9080,7 @@
                             </div>
                             <template v-for="group in similarityAlignmentReview.groups" :key="group.id">
                                 <h3 v-if="group.title" class="alignment-review-section" :class="{ 'is-need': group.cards.some((card) => card.needsChoice) }"
-                                    :data-alignment-section="group.id">{{ group.title }}<span class="count" aria-hidden="true">{{ group.cards.length }}</span><span class="sr-only">{{ ' ' }}{{ tn(group.cards.length, '({count} record)', '({count} records)') }}</span></h3>
+                                    :data-alignment-section="group.id">{{ group.title }}<span class="count" aria-hidden="true">{{ numberText(group.cards.length) }}</span><span class="sr-only">{{ ' ' }}{{ tn(group.cards.length, '({count} record)', '({count} records)') }}</span></h3>
                                 <template v-for="card in group.cards" :key="card.recordKey">
                                 <component :is="card.kind === 'reference' ? 'section' : 'fieldset'"
                                            v-for="record in [card.row || similarityAlignmentDraft.reference]"
@@ -9136,7 +9143,7 @@
                                         <code v-if="card.candidates[0].ids">{{ card.candidates[0].ids }}</code>
                                         <span class="alignment-review-place">{{ card.candidates[0].coordinates }} ({{ tm(card.candidates[0].displayedStrand) }})</span>
                                         <span class="alignment-review-evidence">
-                                            <span class="alignment-review-chip is-evidence">{{ card.candidates[0].evidence.map((text) => tm(text)).join(', ') || t('no direct hit') }}</span>
+                                            <span class="alignment-review-chip is-evidence">{{ itemListText(card.candidates[0].evidence.map((text) => tm(text))) || t('no direct hit') }}</span>
                                             <span v-if="card.candidates[0].representative" class="alignment-review-chip is-evidence">{{ t('group representative') }}</span>
                                             <label class="alignment-review-skip">
                                                 <input type="checkbox" class="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
@@ -9176,7 +9183,7 @@
                                                         <b>{{ alignmentFeatureName(candidate.feature).name }}</b>
                                                         <span v-if="record.recommendedKey === candidate.key" class="alignment-review-chip is-recommended">{{ t('Recommended') }}</span>
                                                     </span>
-                                                    <span class="alignment-review-facts">{{ candidate.evidence.map((text) => tm(text)).join(', ') || t('no direct hit') }}{{ candidate.representative ? ' · ' + t('group representative') : '' }}<template v-if="candidate.ids"> · <code>{{ candidate.ids }}</code></template> · {{ candidate.coordinates }} ({{ tm(candidate.displayedStrand) }})</span>
+                                                    <span class="alignment-review-facts">{{ itemListText(candidate.evidence.map((text) => tm(text))) || t('no direct hit') }}{{ candidate.representative ? ' · ' + t('group representative') : '' }}<template v-if="candidate.ids"> · <code>{{ candidate.ids }}</code></template> · {{ candidate.coordinates }} ({{ tm(candidate.displayedStrand) }})</span>
                                                 </span>
                                             </label>
                                             <label class="alignment-review-candidate is-skip" :class="{ 'is-chosen': card.skipped, 'is-busy': similarityAlignmentBusy }">
@@ -9185,7 +9192,7 @@
                                                        :checked="card.skipped"
                                                        :disabled="similarityAlignmentBusy"
                                                        @change="skipSimilarityAlignmentRecord(card.recordKey)"
-                                                       :aria-label="t('Skip {record}', { record: alignmentRecordName(record.recordNames).label })">
+                                                       :aria-label="t('Skip this record ({record})', { record: alignmentRecordName(record.recordNames).label })">
                                                 {{ t('Skip this record') }}
                                             </label>
                                         </div>
@@ -9568,7 +9575,7 @@
                         </div>
 
                         <div v-if="orthogroupDormantNames.length" class="flex items-start justify-between gap-2 px-3 py-1.5 text-[11px] text-slate-600 border-b border-slate-100" role="status">
-                            <span class="min-w-0">{{ t('Names waiting for their original members · {names}', { names: orthogroupDormantNames.join(', ') }) }}</span>
+                            <span class="min-w-0">{{ t('Names waiting for their original members · {names}', { names: itemListText(orthogroupDormantNames) }) }}</span>
                             <button type="button" @click="clearOrthogroupDormantOverrides" class="btn btn-secondary px-2 py-1 text-[10px]" :disabled="!semanticMutationAvailable">{{ t('Clear') }}</button>
                         </div>
                         <!-- The list and the selected group's detail share the free height; each scrolls on its own. -->
@@ -9688,7 +9695,7 @@
                                             <span class="text-[10px] text-slate-500">{{ candidate.source }}</span>
                                         </div>
                                         <div class="text-[10px] text-slate-500">
-                                            {{ t('{genes} · {records} · score {score}', { genes: tn(Number(candidate.memberCount), '{count} gene', '{count} genes'), records: tn(Number(candidate.recordCoverageCount), '{count} record', '{count} records'), score: Number(candidate.score || 0).toFixed(1) }) }}
+                                            {{ t('{genes} · {records} · score {score}', { genes: tn(Number(candidate.memberCount), '{count} gene', '{count} genes'), records: tn(Number(candidate.recordCoverageCount), '{count} record', '{count} records'), score: numberText(Number(candidate.score || 0), 1) }) }}
                                         </div>
                                     </div>
                                 </div>
@@ -9786,7 +9793,7 @@
                                 :aria-label="t('Toggle feature search')">
                             <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
                             <span>{{ t('Search') }}</span>
-                            <span v-if="previewFeatureSearchHiddenMatchCount !== null" class="preview-search-count">· {{ previewFeatureSearchHiddenMatchCount }}</span>
+                            <span v-if="previewFeatureSearchHiddenMatchCount !== null" class="preview-search-count">· {{ numberText(previewFeatureSearchHiddenMatchCount) }}</span>
                         </button>
                         <!-- Select region: a drag along a record's axis selects a span (turning it on turns Layout edit off). -->
                         <button v-if="svgContent" type="button" @click="regionSelect.toggle()"
@@ -9797,8 +9804,7 @@
                                 :disabled="!regionSelectAvailable"
                                 :title="regionSelectAvailable ? t('Drag along a record to select a region') : regionSelectUnavailableReason"
                                 :aria-pressed="regionSelectOn"
-                                :aria-describedby="regionSelectAvailable ? null : 'region-select-unavailable'"
-                                :aria-label="t('Toggle region selection')">
+                                :aria-describedby="regionSelectAvailable ? null : 'region-select-unavailable'">
                             <i class="ph ph-selection" aria-hidden="true"></i>
                             <span>{{ t('Select region') }}</span>
                         </button>
@@ -9912,7 +9918,7 @@
              data-linear-source-removal-dialog
              @cancel="cancelLinearSourceRemoval" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
+            <h2 id="linear-source-removal-title" class="long-word-wrap text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
             <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
                 <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
@@ -9947,7 +9953,7 @@
              data-circular-source-removal-dialog
              @cancel="circularFileCards.cancelRemoval()" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="circular-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: circularFileCards.removalTarget.value ? circularFileCards.removalTarget.value.line : t('Unavailable File') }) }}</h2>
+            <h2 id="circular-source-removal-title" class="long-word-wrap text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: circularFileCards.removalName.value }) }}</h2>
             <p id="circular-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <template v-if="!circularFileCards.removalTarget.value">{{ t('This File is no longer available. Cancel and try again.') }}</template>
                 <template v-else-if="circularFileCards.removalTarget.value.records.length">{{ tn(circularFileCards.removalTarget.value.records.length, 'It contains {count} record.', 'It contains {count} records.') }}</template>
@@ -9968,11 +9974,11 @@
                 <li v-for="row in missingBlastTsvRows" :key="row.edgeKey" :data-missing-blast-tsv-row="row.edgeKey" class="flex min-w-0 items-center gap-2 px-2 py-1.5 text-sm">
                     <span class="min-w-0 flex-1">
                         <span class="block font-semibold text-slate-800">{{ row.label }}</span>
-                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${row.queryCard + 1}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
-                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${row.subjectCard + 1}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
+                        <span v-if="row.queryUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`#${linearRecordNumber(row.queryCard)}`" v-bind="linearComparisonRecordName(row.queryUid)" :cut-id="`cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
+                        <span v-if="row.subjectUid" class="block min-w-0 text-xs text-slate-500"><record-name :prefix="`${thenArrow()} #${linearRecordNumber(row.subjectCard)}`" v-bind="linearComparisonRecordName(row.subjectUid)" :cut-id="`cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`"></record-name></span>
                         <span :id="`cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`" dir="auto" class="block truncate text-xs" :class="row.missing ? 'text-red-700' : 'text-green-700'" data-cut-text>{{ row.missing ? t('No file') : row.fileName }}</span>
                     </span>
-                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="t('Choose BLAST TSV for {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
+                    <button type="button" data-history-ignore :disabled="!semanticMutationAvailable" @click="chooseLinearComparisonPairFile(row.edgeKey)" :aria-describedby="[row.queryUid && `cut-missing-blast-tsv-query-${encodeURIComponent(row.edgeKey)}`, row.subjectUid && `cut-missing-blast-tsv-subject-${encodeURIComponent(row.edgeKey)}`, `cut-missing-blast-tsv-file-${encodeURIComponent(row.edgeKey)}`].filter(Boolean).join(' ')" :aria-label="row.missing ? t('Choose file for the BLAST TSV of {name}', { name: row.label }) : t('Change the BLAST TSV of {name}', { name: row.label })" class="btn btn-secondary btn-sm shrink-0">{{ row.missing ? t('Choose file…') : t('Change…') }}</button>
                 </li>
             </ul>
             <div class="mt-4 flex flex-wrap justify-end gap-2">
@@ -9997,7 +10003,7 @@
                 : t('Nothing was drawn.') }}</p>
             <ul class="mt-2 text-xs text-slate-500" data-label-fit-records>
                 <li v-for="(record, position) in labelFitDialog.records" :key="`${position}:${record.recordIndex}:${record.recordId}:${record.labelKind}`">
-                    <i18n-text :text="record.line"><template #record><span class="font-semibold text-slate-700">{{ record.recordId }}</span></template></i18n-text>
+                    <i18n-text :text="record.line()"><template #record><span class="font-semibold text-slate-700">{{ record.recordId }}</span></template></i18n-text>
                 </li>
             </ul>
             <fieldset v-if="labelFitDialog.rows.length" class="mt-3">
@@ -10012,12 +10018,11 @@
                             <span class="min-w-0 flex-1">
                                 <span class="block font-semibold first-letter:uppercase" :class="row.offered ? 'text-slate-800' : ''">{{ tm(row.title) }}</span>
                                 <span v-if="row.offered" class="block text-xs text-slate-600">
-                                    <template v-for="(setting, index) in row.settings" :key="setting.name">{{ index ? ', ' : '' }}{{ tm(setting.name) }} {{ typeof setting.value === 'string' ? tm(setting.value) : setting.value }}{{ setting.unit ? ` ${setting.unit}` : '' }}</template>
-                                    <template v-if="row.canvasSize"> · <span dir="ltr">{{ Math.round(row.canvasSize.width) }} × {{ Math.round(row.canvasSize.height) }} px</span></template>
-                                    <span v-if="row.note" class="block text-amber-800" data-label-fit-note>{{ row.note }}</span>
+                                    {{ row.settingsText() }}<template v-if="row.canvasSize"> · <span dir="ltr">{{ numberText(Math.round(row.canvasSize.width)) }} × {{ numberText(Math.round(row.canvasSize.height)) }} px</span></template>
+                                    <span v-if="row.note" class="block text-amber-800" data-label-fit-note>{{ row.note() }}</span>
                                 </span>
                                 <span v-else-if="row.status === 'computing'" class="block text-xs" role="status">{{ t('Computing…') }}</span>
-                                <span v-else class="block text-xs">{{ row.reason || t('Not computed.') }}</span>
+                                <span v-else class="block text-xs">{{ row.reason ? row.reason() : t('Not computed.') }}</span>
                             </span>
                         </label>
                     </li>
@@ -10047,7 +10052,7 @@
              class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
             <h2 id="record-list-title" class="text-base font-bold text-slate-800">{{ t('Choose records') }}</h2>
             <p id="record-list-description" class="mt-1 text-sm leading-relaxed text-slate-600">
-                <i18n-text :text="t('{file} · {records}')"><template #file><strong class="break-all text-slate-800">{{ recordSelection.recordListView.value.name }}</strong></template><template #records><span data-record-list-count>{{ tn(recordSelection.recordListView.value.total, '{drawn} of {count} record drawn', '{drawn} of {count} records drawn', { drawn: recordSelection.recordListView.value.drawn }) }}</span></template></i18n-text> <span data-setting="inputs"><setting-note setting="inputs"></setting-note></span>
+                <i18n-text :text="t('{file} · {records}')"><template #file><strong class="long-word-wrap text-slate-800">{{ recordSelection.recordListView.value.name }}</strong></template><template #records><span data-record-list-count>{{ tn(recordSelection.recordListView.value.total, '{drawn} of {count} record drawn', '{drawn} of {count} records drawn', { drawn: recordSelection.recordListView.value.drawn }) }}</span></template></i18n-text> <span data-setting="inputs"><setting-note setting="inputs"></setting-note></span>
             </p>
             <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label class="text-xs font-semibold text-slate-600">{{ t('Search record IDs') }}
@@ -10099,7 +10104,7 @@
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
             <h2 id="record-remove-file-title" class="text-base font-bold text-slate-800">{{ t('Remove the whole file?') }}</h2>
             <p id="record-remove-file-description" class="mt-2 text-sm leading-relaxed text-slate-600">
-                <i18n-text :text="t('{name}: every record of this file would be OFF. Remove the file instead?')"><template #name><strong class="break-all text-slate-800">{{ recordSelection.removeFileDialog.name }}</strong></template></i18n-text>
+                <i18n-text :text="t('{name}: every record of this file would be OFF. Remove the file instead?')"><template #name><strong class="long-word-wrap text-slate-800">{{ recordSelection.removeFileDialog.name }}</strong></template></i18n-text>
             </p>
             <div class="mt-4 flex justify-end gap-2">
                 <button type="button" data-history-ignore @click="recordSelection.resolveRemoveFile('cancel')" class="btn btn-secondary btn-sm">{{ t('Cancel') }}</button>
@@ -10167,7 +10172,7 @@
                     <input type="search" v-model="fontSettings.installedPicker.query" class="form-input form-input-compact" :aria-label="t('Search installed fonts')" :placeholder="t('Search installed fonts')" data-history-ignore>
                     <ul class="max-h-64 overflow-y-auto text-xs" :aria-label="t('Installed font families')">
                         <li v-for="entry in fontSettings.filteredInstalledFamilies.value" :key="entry.family">
-                            <button type="button" class="w-full text-start px-1 py-0.5 hover:bg-slate-100" :style="{ fontFamily: JSON.stringify(entry.family) }" data-history-managed @click="fontSettings.chooseInstalledFamily(entry.family)">{{ entry.family }} <span class="text-slate-400">({{ entry.faces.length }})</span></button>
+                            <button type="button" class="w-full text-start px-1 py-0.5 hover:bg-slate-100" :style="{ fontFamily: JSON.stringify(entry.family) }" data-history-managed @click="fontSettings.chooseInstalledFamily(entry.family)">{{ entry.family }} <span class="text-slate-400">({{ numberText(entry.faces.length) }})</span></button>
                         </li>
                     </ul>
                 </template>
@@ -10311,7 +10316,7 @@
                         <div v-else-if="regionDrawings.dialog.returnedToAuto.length" data-region-drawing-returned>
                             <p class="font-semibold text-slate-700">{{ t('These sizes return to Auto for the new length:') }}</p>
                             <ul class="mt-0.5 list-disc space-y-0.5 ps-5">
-                                <li v-for="item in regionDrawings.dialog.returnedToAuto" :key="item.setting" class="break-words">{{ t('{setting}: {explicit} → {auto}', { setting: item.label, explicit: item.explicit, auto: item.auto }) }}</li>
+                                <li v-for="item in regionDrawings.dialog.returnedToAuto" :key="item.setting" class="break-words">{{ t('{setting}: {change}', { setting: item.label, change: thenText(item.explicit, item.auto) }) }}</li>
                             </ul>
                         </div>
                         <p v-else class="mt-2">{{ t('Every setting is carried over.') }}</p>
@@ -10466,7 +10471,7 @@
                                         <td dir="auto" class="px-2 py-1 font-semibold">{{ window.recordId }}</td>
                                         <td class="px-2 py-1 tabular-nums whitespace-nowrap">{{ window.span }}</td>
                                         <td class="px-2 py-1">{{ window.genes }}<span v-if="window.reason" class="block text-[11px]">{{ window.reason }}</span></td>
-                                        <td class="px-2 py-1 whitespace-nowrap">{{ window.ends.join(', ') }}</td>
+                                        <td class="px-2 py-1 whitespace-nowrap">{{ window.ends }}</td>
                                         <td class="px-2 py-1 text-end"><button type="button" data-history-ignore data-find-files-edit class="text-blue-700 hover:underline" @click="findInOtherFiles.startEdit(window.key)">{{ t('Edit') }}</button></td>
                                     </tr>
                                 </template>
@@ -10483,7 +10488,7 @@
                                         <span class="tabular-nums">{{ window.number }}</span><span :id="`cut-find-files-window-${encodeURIComponent(window.key)}`" dir="auto" class="min-w-0 truncate font-semibold" data-cut-text>{{ window.recordId }}</span>
                                         <button type="button" data-history-ignore data-find-files-edit class="ms-auto text-blue-700 hover:underline" :aria-describedby="`cut-find-files-window-${encodeURIComponent(window.key)}`" @click="findInOtherFiles.startEdit(window.key)">{{ t('Edit') }}</button>
                                     </div>
-                                    <p class="tabular-nums">{{ window.span }}<span v-if="window.ends.length"> · {{ window.ends.join(', ') }}</span></p>
+                                    <p class="tabular-nums">{{ window.span }}<span v-if="window.ends"> · {{ window.ends }}</span></p>
                                     <p>{{ window.genes }}</p>
                                     <p v-if="window.reason" class="text-[11px]">{{ window.reason }}</p>
                                 </div>
@@ -10521,7 +10526,7 @@
                     <div v-if="findInOtherFiles.dialog.returnedToAuto.length" data-find-files-returned>
                         <p class="font-semibold text-slate-700">{{ t('These sizes return to Auto for the new length:') }}</p>
                         <ul class="mt-0.5 list-disc space-y-0.5 ps-5">
-                            <li v-for="item in findInOtherFiles.dialog.returnedToAuto" :key="item.setting" class="break-words">{{ t('{setting}: {explicit} → {auto}', { setting: item.label, explicit: item.explicit, auto: item.auto }) }}</li>
+                            <li v-for="item in findInOtherFiles.dialog.returnedToAuto" :key="item.setting" class="break-words">{{ t('{setting}: {change}', { setting: item.label, change: thenText(item.explicit, item.auto) }) }}</li>
                         </ul>
                     </div>
                     <div v-if="findInOtherFiles.dialog.notCarried.length" data-find-files-not-carried class="mt-1">
@@ -10532,7 +10537,7 @@
                     </div>
                 </div>
                 <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
-                    <span data-find-files-count class="me-auto text-xs text-slate-600">{{ findInOtherFiles.dialog.count }}</span>
+                    <span data-find-files-count class="me-auto text-xs text-slate-600">{{ findInOtherFiles.dialog.countText }}</span>
                     <p v-if="findInOtherFiles.dialog.createReason" data-find-files-create-reason class="basis-full text-end text-xs text-slate-600">{{ findInOtherFiles.dialog.createReason }}</p>
                     <button type="button" data-history-ignore data-find-files-back @click="findInOtherFiles.back()" class="btn btn-secondary btn-sm">{{ t('Back') }}</button>
                     <button type="button" data-history-ignore data-find-files-cancel @click="findInOtherFiles.close()" class="btn btn-secondary btn-sm">{{ t('Cancel') }}</button>
@@ -10549,8 +10554,8 @@
                  they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them,
                  also text in a layer of its own, such as the turned caret of an open Details (z-10, OV-4643).
                  data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
-            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
-            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800 long-word-wrap">{{ choicePrompt.title }}</h2>
+            <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600 long-word-wrap">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
                     <li v-for="(line, index) in choicePrompt.lines" :key="index" class="flex items-center gap-2"><i class="ph" :class="line.icon" aria-hidden="true"></i><span>{{ line.text }}</span></li>
@@ -10672,7 +10677,7 @@
                     </select>
                     <input v-committed-value="rule.qual" @change="$emit('set-field', i, 'qual', $event.target.value, $event.target)" list="specific-rule-qualifier-options" :placeholder="t('Qualifier')" :aria-label="t('Qualifier name')" :aria-describedby="specificRuleHasQualifier(rule) ? undefined : `${fieldId(rule)}-qualifier`" class="form-input form-input-compact" :disabled="!available">
                 </div>
-                <input dir="ltr" :id="fieldId(rule)" :disabled="!available" v-committed-value="patternText(rule)" @input="$emit('edit-pattern', rule, $event.target.value)" @change="$emit('retry-pattern', rule)" :aria-label="t('Color rule {n} pattern', { n: i + 1 })" :aria-describedby="patternDraft(rule) ? `${fieldId(rule)}-status` : undefined" :aria-invalid="patternDraft(rule)?.error?.code === 'REGEX_SYNTAX' ? 'true' : undefined" :aria-busy="patternDraft(rule)?.pending ? 'true' : undefined" :placeholder="t('Regular expression')" data-history-ignore class="form-input form-input-compact w-full font-mono">
+                <input dir="ltr" :id="fieldId(rule)" :disabled="!available" v-committed-value="patternText(rule)" @input="$emit('edit-pattern', rule, $event.target.value)" @change="$emit('retry-pattern', rule)" :aria-label="t('Regular expression of color rule {n}', { n: i + 1 })" :aria-describedby="patternDraft(rule) ? `${fieldId(rule)}-status` : undefined" :aria-invalid="patternDraft(rule)?.error?.code === 'REGEX_SYNTAX' ? 'true' : undefined" :aria-busy="patternDraft(rule)?.pending ? 'true' : undefined" :placeholder="t('Regular expression')" data-history-ignore class="form-input form-input-compact w-full font-mono">
                 <!-- The pattern's state under its field, once; the rule for what Save Session, Generate and the downloads use sits in the help tip. -->
                 <div v-if="patternDraft(rule)" :id="`${fieldId(rule)}-status`" class="space-y-0.5 break-words text-[10px] leading-snug" data-color-rule-pattern-status data-history-ignore>
                     <div class="flex items-center gap-1 text-amber-800">
@@ -10708,7 +10713,7 @@
         <span v-if="!seq.definition && getLinearSourceDefaultDefinition(source)" class="shrink-0 whitespace-nowrap text-[9px] font-normal text-blue-600 bg-blue-50 px-1 rounded">{{ t('Using file default') }}</span>
         <button v-if="seq.definition && getLinearSourceDefaultDefinition(source)" type="button" @click="$emit('reset-definition', seq)" class="shrink-0 whitespace-nowrap text-[9px] font-normal text-slate-500 hover:text-slate-700" :disabled="disabled">{{ t('Reset to default') }}</button>
       </div>
-      <input type="text" v-model="seq.definition" :aria-label="t('Definition for sequence {n}', { n: idx + 1 })" :aria-describedby="`linear-definition-timing-${seq.uid}`" :placeholder="resolveLinearRecordEffectiveDefinition(seq, source) || t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })" class="form-input px-1 py-0.5 text-xs" :disabled="disabled">
+      <input type="text" v-model="seq.definition" :aria-label="t('Organism / strain for sequence {n}', { n: idx + 1 })" :aria-describedby="`linear-definition-timing-${seq.uid}`" :placeholder="resolveLinearRecordEffectiveDefinition(seq, source) || t('e.g., {example}', { example: 'Escherichia coli O157:H7 Sakai' })" class="form-input px-1 py-0.5 text-xs" :disabled="disabled">
       <markup-preview :text="seq.definition || resolveLinearRecordEffectiveDefinition(seq, source)"></markup-preview>
     </div>
     <div data-setting="inputs">
@@ -10843,7 +10848,7 @@
         <nav :aria-label="t('Settings sections')">
             <button v-for="(section, order) in entries" :key="section.key" type="button" :data-settings-entry="section.key"
                     :class="rail ? { 'starts-group': Boolean(section.input) !== Boolean(entries[order - 1]?.input), 'at-end': section.railOnly } : null"
-                    :aria-label="t('Go to {section}', { section: tm(section.title) })" :aria-controls="controls" :aria-current="section.key === marked ? 'true' : null"
+                    :aria-label="settingsEntryName(section, rail)" :aria-controls="controls" :aria-current="section.key === marked ? 'true' : null"
                     v-on="tipOn(tm(section.title))" @click="activate(section.key)">
                 <i class="ph" :class="section.icon" aria-hidden="true"></i><span v-if="rail">{{ settingsShortText(section) }}</span>
             </button>

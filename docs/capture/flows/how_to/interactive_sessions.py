@@ -1196,7 +1196,7 @@ def _load_current_session(page: Page, path: Path) -> None:
 def _set_history_marker(page: Page, marker: str) -> Any:
     panel = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(panel)
-    title = page.get_by_role("textbox", name="Plot Title", exact=True)
+    title = page.get_by_role("textbox", name="Plot Title text", exact=True)
     title.fill(marker)
     title.press("Tab")
     expect(title).to_have_value(marker)

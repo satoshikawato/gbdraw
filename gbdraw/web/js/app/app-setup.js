@@ -193,6 +193,7 @@ import { createPaletteLoader } from './palettes.js';
 import { afterPaint, createRunAnalysis } from './run-analysis.js';
 import { createSimilarityAlignmentActions, featureNameParts } from './similarity-alignment.js';
 import { alignmentFeatureName, alignmentRecordName } from '../services/alignment-review-view.js';
+import { ANNOTATION_MARKS, annotationMarkChoice, annotationMarkName } from '../services/track-slot-display.js';
 import { createRecordAutoOrientation } from './record-auto-orientation.js';
 import { createFeatureAnchorAction } from './align-at-feature.js';
 import { createRecordPositionReset } from './record-position-reset.js';
@@ -215,7 +216,7 @@ import {
 import {
   diagnosticError, losatGeneticCodeHint, normalizeCaughtError, normalizeUserFacingError
 } from '../utils/error-normalization.js';
-import { shownRunInfoNoteParts } from './run-info.js';
+import { shownRunInfoNotes } from './run-info.js';
 import { createLegendLayout } from './legend-layout.js';
 import { pythonLegendRowKeys, stepRefitsDrawnLegend } from '../services/legend-draft-rows.js';
 /** @import { HistoryChangeLike } from '../services/setting-application.js' */
@@ -243,7 +244,7 @@ import {
 import { createRightDrawerController } from './right-drawer.js';
 import { createCircularTrackSlotEditor } from './circular-track-slots.js';
 import { createLinearTrackSlotEditor } from './linear-track-slots.js';
-import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts } from './track-slot-edits.js';
+import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts, depthSeriesOrdinal } from './track-slot-edits.js';
 import { createFeatureDensityTrackEditor } from './feature-density-tracks.js';
 import { createAnnotationEditor } from './annotations.js';
 import { createDrawingLegendRetirement, trackDataLegendCaptions } from './legend/track-data-styles.js';
@@ -863,7 +864,7 @@ export const createAppSetup = () => {
   // setting of a section the icon rail does not show is docked first.
   const settingsPaneActions = createSettingsPaneController({ state });
   const {
-    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
     resultRecordNumber
   } = createLinearLayoutReaders({
     state, shownDrawingOfMode, losatCacheInfo
@@ -3779,6 +3780,7 @@ export const createAppSetup = () => {
     depthTrackCountLabel,
     depthSeriesDefaultName,
     depthSeriesName,
+    depthSeriesOrdinal,
     normalizeDepthSlotTrackIndex,
     getDepthTrackLabel,
     setDepthTrackLabel,
@@ -3828,7 +3830,7 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, shownResultRecordLabel,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, resultRecordNumber, shownResultRecordLabel,
     comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
@@ -3967,7 +3969,9 @@ export const createAppSetup = () => {
     circularTrackGlobalIssues: circularTrackSlotEditor.circularTrackGlobalIssues,
     circularAnnotationAnchorOptions: circularTrackSlotEditor.circularAnnotationAnchorOptions,
     circularAnnotationAnchorIsKnown: circularTrackSlotEditor.circularAnnotationAnchorIsKnown,
-    annotationTrackMarkOptions: circularTrackSlotEditor.annotationTrackMarkOptions,
+    annotationTrackMarkOptions: ANNOTATION_MARKS,
+    annotationMarkName,
+    annotationMarkChoice,
     circularAnnotationMarkSelected: circularTrackSlotEditor.circularAnnotationMarkSelected,
     setCircularAnnotationMarkSelected: circularTrackSlotEditor.setCircularAnnotationMarkSelected,
     circularAnnotationLaneGapValue: circularTrackSlotEditor.circularAnnotationLaneGapValue,
@@ -4496,7 +4500,7 @@ export const createAppSetup = () => {
     downloadCliHelperFiles,
     runInfoElapsedText,
     runInfoReproducibilityText,
-    shownRunInfoNoteParts,
+    shownRunInfoNotes,
     runInfoHasCliHelperFiles,
     resetSettings,
     resetShownDrawing,

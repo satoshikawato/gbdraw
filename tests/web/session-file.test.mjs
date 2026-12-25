@@ -94,13 +94,13 @@ assert.deepEqual((await readSessionContainer(memorySave.blob)).document, payload
 // A temporary write the browser refuses deletes what was written and refuses the
 // Save with the storage text's facts: what it needs (inputs and settings and results),
 // what is free, and the largest inputs; with no estimate, no free size.
-const refusedSave = async (estimate) => {
+const refusedSave = async (estimate, name = 'My genome.gb') => {
   const releasedCopies = [];
   let entries = 0;
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis.navigator, 'storage');
   Object.defineProperty(globalThis.navigator, 'storage', { configurable: true, value: estimate ? { estimate } : undefined });
   try {
-    const error = await writeSessionFile({ ...payload, webFiles: { resourceOriginalNames: { 'resource-0001': 'My genome.gb' } } }, {
+    const error = await writeSessionFile({ ...payload, webFiles: { resourceOriginalNames: { 'resource-0001': name } } }, {
       readResource: async (resourceId) => streamOf(resourceId === 'resource-0001' ? genome : gzipInput),
       keep: async (data) => {
         entries += 1;
@@ -120,12 +120,16 @@ const withEstimate = await refusedSave(async () => ({ quota: 5000, usage: 1000 }
 assert.deepEqual([withEstimate.error.code, withEstimate.error.stage, withEstimate.error.operation], ['SESSION_SIZE_LIMIT', 'write', 'session-save']);
 assert.deepEqual(withEstimate.error.context, {
   storageNeedBytes: documentBytes + genome.byteLength + gzipInput.byteLength, storageFreeBytes: 4000,
-  largestInputs: 'My genome.gb, reads.tsv.gz'
+  largestInputs: ['My genome.gb', 'reads.tsv.gz']
 });
 assert.equal(withEstimate.releasedCopies.length, 2, 'the copies written before the refusal are given back');
 const withoutEstimate = await refusedSave(null);
 assert.equal(withoutEstimate.error.context.storageFreeBytes, undefined);
 assert.equal(withoutEstimate.error.context.storageNeedBytes, documentBytes + genome.byteLength + gzipInput.byteLength);
+// The refusal names an input as the error text bounds it (INPUT_NAME_CHARACTERS, 200), one bound, not a second one of
+// its own: a 120-character name reaches the text whole.
+const longName = `${'n'.repeat(117)}.gb`;
+assert.deepEqual((await refusedSave(null, longName)).error.context.largestInputs, [longName, 'reads.tsv.gz']);
 
 // A resource whose bytes are not its declared size is refused, not written short.
 await assert.rejects(writeSessionFile(payload, { ...NO_COPIES, readResource: async () => streamOf(new Uint8Array(3)) }),

@@ -768,6 +768,30 @@ const REACH_ROWS = {
 const enabledOf = (editor) => Object.fromEntries(editor.slots().map((slot) => [slot.id, slot.enabled]));
 const REACH_SENTENCE = 'This row starts at or extends to a track that this change removes or turns off. It is turned off too, as it cannot be drawn without that track.';
 
+// Each question names the rows in its own sentence key with a form per count, so that a language writes "Track row" in
+// the case and number the sentence needs: Russian writes its `few` form for two rows (no phrase is inserted into the sentence).
+test('a track row question is one sentence of the UI language, with the plural form of its count', async () => {
+  const { SOURCE_LOCALE, setUiLocale } = await import(pathToFileURL(join(tempRoot, 'utils', 'i18n.js')));
+  try {
+    await setUiLocale('ru', async () => ({ default: {
+      'Turn off Track row {row}?': 'Отключить строку дорожек {row}?',
+      'Turn off Track row {rows}': 'Отключить строку дорожек {rows}',
+      'Turn off Track rows {rows}': { other: 'Отключить строки дорожек {rows}', few: 'Отключить обе строки дорожек {rows}' },
+      'Hide GC content and turn off Track rows {rows}': { other: 'Скрыть GC и отключить строки дорожек {rows}', few: 'Скрыть GC и отключить обе строки дорожек {rows}' }
+    } }));
+    const questions = [];
+    const editor = MODES.circular(REACH_ROWS.circular(), { showDepth: true, depthFiles: [depthFile] }, async (request) => { questions.push(request); return 'hide'; });
+    const row = editor.slots().find((slot) => slot.id === 'gc_content');
+    await editor.setEnabled(row, false, { target: { checked: false } });
+    const rowNumber = editor.slots().indexOf(row) + 1;
+    const rows = new Intl.ListFormat('ru', { type: 'conjunction' }).format([String(rowNumber), '4']);
+    assert.equal(questions[0].title, `Отключить строку дорожек ${rowNumber}?`);
+    assert.deepEqual(questions[0].actions.map((action) => action.label), [`Отключить обе строки дорожек ${rows}`]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 for (const mode of ['circular', 'linear']) {
   test(`${mode}: turning off a GC or Depth row that another row reaches asks, names that row, and turns it off too`, async () => {
     for (const [rowId, reachId, number] of [['gc_content', 'tint', 4], ['depth', 'mark', 5]]) {
@@ -849,8 +873,7 @@ test('circular: Hide GC Content names the rows that reach the GC content track a
 test('circular: the Hide GC Content button with the rows it turns off is one translated sentence', async () => {
   const { setUiLocale } = await import(pathToFileURL(join(tempRoot, 'utils', 'i18n.js')));
   await setUiLocale('ja', async () => ({ default: {
-    'Hide GC content and turn off {rows}': '{rows} をオフにして GC content を隠す',
-    'Track rows {rows}': 'トラック行 {rows}'
+    'Hide GC content and turn off Track rows {rows}': 'トラック行 {rows} をオフにして GC content を隠す'
   } }));
   try {
     const questions = [];
@@ -1194,6 +1217,28 @@ for (const mode of ['circular', 'linear']) {
     const description = await firstFileRemovalQuestion(mode, { stackOn: true, showDepth: true, rows: manual });
     assert.ok(description.includes('has no Depth file left. It stays in the stack, turned off.'));
     assert.ok(!description.includes('stays empty'), 'the choice turns off the last Depth row that is on');
+  });
+}
+
+// Remove Depth file names the series it leaves with no file through the one owner of the ordinal (depthSeriesOrdinal),
+// grouped as every shown number is: "#1,000", as a File card's Replace names it (circular-replace-question.test.mjs).
+for (const mode of ['circular', 'linear']) {
+  test(`${mode}: Remove Depth file that leaves Depth series 1,000 with no file says "Depth series #1,000 stays empty"`, async () => {
+    const files = Array.from({ length: 1000 }, (_, index) => ({ ...depthFile, name: `${index + 1}.depth.tsv` }));
+    const rows = REACH_ROWS[mode]();
+    rows.find((row) => row.id === 'depth').params.track_index = 999;
+    const harness = MODES[mode](rows, { showDepth: true, depthFiles: files });
+    const drawing = harness.state.activeDrawing();
+    drawing.adv[`${mode}_track_slots_enabled`] = false;
+    const kept = [...files.slice(0, 999), null];
+    const loss = mode === 'circular'
+      ? harness.editor.circularDepthSourceLoss(drawing, kept)
+      : harness.editor.linearDepthSourceLoss(drawing, [kept]);
+    const questions = [];
+    assert.equal(await askTrackSourceRemoval(depthRemovalPorts(harness, mode, async (request) => { questions.push(request); return 'cancel'; }), {
+      kind: 'depth-file', loss, sources: () => [], label: 'Label', apply: () => assert.fail('no write')
+    }), false);
+    assert.ok(questions[0].description.startsWith('Depth series #1,000 stays empty, and Generate will ask for a file or its removal.'), questions[0].description);
   });
 }
 
