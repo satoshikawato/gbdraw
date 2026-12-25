@@ -18,6 +18,7 @@ from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis import depth as depth_module
 from gbdraw.analysis.depth import DepthCoverage, depth_df, parse_depth_tsv, read_depth_tsv
+from tests.utils.depth_runs import dense, per_base_runs
 from gbdraw.core.record_metadata import _read_coord_map, _source_to_local_index, _write_coord_map
 from gbdraw.exceptions import GbdrawError, ParseError, ValidationError
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
@@ -186,6 +187,9 @@ def test_binned_depth_equals_the_row_table_algorithm(seed: int, tmp_path: Path, 
     for case in range(30):
         monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([11, 97, 1 << 20])))
         monkeypatch.setattr(depth_module, "_SUM_CHUNK_BASES", (1, 5, 1 << 20)[case % 3])
+        spread = int(rng.choice([1, 3, 1 << 18]))
+        monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+        monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
         path = tmp_path / f"depth-{case}.tsv"
         text = _depth_text(rng)
         path.write_text(text, encoding="utf-8")
@@ -193,6 +197,7 @@ def test_binned_depth_equals_the_row_table_algorithm(seed: int, tmp_path: Path, 
         binning = _binning(rng)
         args = (binning["window"], binning["step"])
         kwargs = {key: binning[key] for key in ("min_depth", "max_depth")}
+        monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
         expected = _outcome(lambda: _reference_depth_df(record, _reference_parse(path), *args, **kwargs))
         _assert_same(_outcome(lambda: depth_df(record, parse_depth_tsv(str(path)), *args, circular=False, **kwargs)), expected)
         _assert_same(_outcome(lambda: depth_df(record, read_depth_tsv(str(path)), *args, circular=False, **kwargs)), expected)
@@ -218,18 +223,19 @@ def test_a_parsed_file_is_one_read_only_array_per_reference_in_the_smallest_exac
         "f": (np.float64, [2.5]),
     }
     for name, (dtype, values) in expected.items():
-        depths = parsed.depths[name]
-        assert depths.dtype == dtype, name
-        assert depths.tolist() == values, name
-        assert not depths.flags.writeable, name
-    assert parsed.nbytes == sum(array.nbytes for array in parsed.depths.values())
+        runs = parsed.depths[name]
+        assert runs.values.dtype == dtype, name
+        assert dense(runs).tolist() == values, name
+        assert not runs.values.flags.writeable, name
+    assert parsed.nbytes == sum(runs.nbytes for runs in parsed.depths.values())
 
 
 def test_a_whole_genome_table_takes_about_two_bytes_per_base(tmp_path: Path) -> None:
     path = tmp_path / "depth.tsv"
     path.write_text("".join(f"chr\t{position}\t{position % 400}\n" for position in range(1, 20001)), encoding="utf-8")
 
-    assert parse_depth_tsv(str(path)).nbytes == 2 * 20000
+    # Its uint16 values and its one run (a start, an end and two offsets).
+    assert parse_depth_tsv(str(path)).nbytes == 2 * 20000 + 4 * 8
 
 
 @pytest.mark.parametrize(
@@ -321,7 +327,7 @@ def test_window_sums_equal_the_per_base_running_sums(
 
     rng = np.random.default_rng([base & 0xFFFF, coord_step + 1, len(kind)])
     depths = _random_depths(rng, kind, 1000)
-    coverage = DepthCoverage(depths={"chr": depths}, extents={"chr": (1, len(depths))})
+    coverage = DepthCoverage(depths={"chr": per_base_runs(depths)}, extents={"chr": (1, len(depths))})
     for chunk in (1, 7, 64, 1 << 20):
         monkeypatch.setattr(depth_module, "_SUM_CHUNK_BASES", chunk)
         for record_len, window, step in ((1, 1, 1), (999, 10, 3), (1200, 97, 97), (640, 1000, 50)):
@@ -345,7 +351,7 @@ def test_binning_a_record_holds_no_per_base_float_array() -> None:
     depths = np.ones(length, dtype=np.uint8)
     depths.flags.writeable = False
     record = SeqRecord(Seq(None, length=length), id="chr")
-    coverage = DepthCoverage(depths={"chr": depths}, extents={"chr": (1, len(depths))})
+    coverage = DepthCoverage(depths={"chr": per_base_runs(depths)}, extents={"chr": (1, len(depths))})
 
     tracemalloc.start()
     try:
@@ -357,3 +363,25 @@ def test_binning_a_record_holds_no_per_base_float_array() -> None:
     assert binned["depth"].tolist() == [1.0] * 160
     # The stored depths take 1 byte per base; a per-base float64 array would take 8.
     assert peak < length
+
+
+def test_window_maxima_hold_one_mask_of_the_record() -> None:
+    """The window maxima lay the depths out along the record and mark the bases no window counts once: no second,
+    inverted mask of the record's length."""
+
+    length = 16_000_000
+    depths = np.ones(length, dtype=np.uint8)
+    depths.flags.writeable = False
+    record = SeqRecord(Seq(None, length=length), id="chr")
+    coverage = DepthCoverage(depths={"chr": per_base_runs(depths)}, extents={"chr": (1, len(depths))})
+
+    tracemalloc.start()
+    try:
+        binned = depth_df(record, coverage, 100_000, 100_000, circular=False, agg="max")
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert binned["depth"].tolist() == [1.0] * 160
+    # The laid-out depths and one mask take 1 byte per base each; an inverted copy of the mask would add a third.
+    assert peak < 2.5 * length

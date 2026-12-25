@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import tracemalloc
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,7 @@ from gbdraw.analysis.depth import DepthCoverage, depth_df, parse_depth_tsv, read
 from gbdraw.core.record_metadata import _write_coord_map
 from gbdraw.exceptions import GbdrawError
 from tests.utils.cli_in_process import run_gbdraw
+from tests.utils.depth_runs import dense
 
 
 def _write(path: Path, text: str) -> Path:
@@ -36,9 +38,9 @@ def _assert_same_coverage(actual: DepthCoverage, expected: DepthCoverage) -> Non
     assert list(actual.depths) == list(expected.depths)
     assert dict(actual.extents) == dict(expected.extents)
     for name, depths in expected.depths.items():
-        assert actual.depths[name].dtype == depths.dtype, name
-        assert np.array_equal(actual.depths[name], depths), name
-        assert not actual.depths[name].flags.writeable, name
+        assert actual.depths[name].values.dtype == depths.values.dtype, name
+        assert np.array_equal(dense(actual.depths[name]), dense(depths)), name
+        assert not actual.depths[name].values.flags.writeable, name
 
 
 def _windows(record: SeqRecord, coverage: DepthCoverage) -> list[pd.DataFrame]:
@@ -99,7 +101,9 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
 
     rng = np.random.default_rng(seed)
     monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([2, 7, 1 << 20])))
-    monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 64, 1 << 18])))
+    spread = int(rng.choice([1, 3, 64, 1 << 18]))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
     rows = _bedgraph_rows(rng)
     lead = "track type=bedGraph name=x\n" if rng.random() < 0.5 else ""
     suffix = ".bedgraph.gz" if rng.random() < 0.3 else ".bedgraph"
@@ -109,6 +113,8 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
         "".join(f"{n}\t{position}\t{v}\n" for n, s, e, v in rows for position in range(s + 1, e + 1)),
     )
 
+    # Runs of their own after short gaps and for short rows, and runs split across write batches.
+    monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
     parsed = parse_depth_tsv(str(bedgraph))
 
     _assert_same_coverage(parsed, parse_depth_tsv(str(per_base)))
@@ -117,13 +123,218 @@ def test_a_bedgraph_reads_as_its_per_base_rows(seed: int, tmp_path: Path, monkey
     _assert_same_windows(record, parsed, parse_depth_tsv(str(per_base)))
 
 
+@pytest.mark.parametrize("seed", range(40))
+def test_bed_rows_stack_however_they_are_read(seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A BED file's value at a base is the sum of the scores of the rows covering it: rows of one base and rows
+    longer than a run of values, in order and then overlapping or going back, read and laid out in any batches."""
+
+    rng = np.random.default_rng(seed)
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([2, 7, 1 << 20])))
+    spread = int(rng.choice([1, 3, 64, 1 << 18]))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
+    rows: list[tuple[int, int, int]] = []
+    start = int(rng.integers(0, 30))
+    for _ in range(int(rng.integers(1, 30))):
+        end = start + int(rng.choice([1, int(rng.integers(2, 80))]))
+        rows.append((start, end, int(rng.integers(0, 300))))
+        start = end + (int(rng.integers(1, 10)) if rng.random() < 0.4 else 0)
+    for _ in range(int(rng.integers(0, 30))):
+        first = int(rng.integers(0, start + 20))
+        rows.append((first, first + int(rng.choice([1, int(rng.integers(2, 80))])), int(rng.integers(0, 300))))
+    path = _write(tmp_path / "rows.bed", "".join(f"chr\t{s}\t{e}\tf\t{v}\n" for s, e, v in rows))
+    expected = np.zeros(max(e for _s, e, _v in rows), dtype=np.int64)
+    for first, end, value in rows:
+        expected[first:end] += value
+
+    monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([1, 3, 4096])))
+    parsed = parse_depth_tsv(str(path), "bed")
+
+    assert dense(parsed.depths["chr"]).tolist() == expected.tolist()
+    assert parsed.extents["chr"] == (min(s for s, _e, _v in rows) + 1, expected.size)
+
+
+_FLOAT_DEPTHS = (1e16, -1e16, 1.0, 0.1, 2.5)
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_rows_out_of_order_add_their_values_in_row_order(
+    seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base's value adds the rows covering it in row order: a BED file's sum (rows short and longer than a run
+    of values, overlapping and going back), a per-base file's sum over its count, read and laid out in any
+    batches. Values whose sum depends on the order (1e16 + 1.0 - 1e16 is 0.0, 1e16 - 1e16 + 1.0 is 1.0) pin it."""
+
+    rng = np.random.default_rng(seed)
+    run_bases = int(rng.choice([3, 64]))
+    monkeypatch.setattr(depth_module, "_RUN_BASES", run_bases)
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([1, 2, 7, 1 << 20])))
+    spread = int(rng.choice([1, 3, 64, 1 << 18]))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", spread)
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", spread)
+    bed = seed % 2 == 0
+    span = 20 * run_bases
+    rows: list[tuple[int, int, float]] = []
+    for _ in range(int(rng.integers(2, 120))):
+        short = not bed or rng.random() < 0.6
+        length = 1 if not bed else int(rng.integers(1, 4)) if short else int(rng.integers(run_bases + 1, 2 * run_bases + 2))
+        start = int(rng.integers(0, span))
+        rows.append((start, start + length, float(rng.choice(_FLOAT_DEPTHS))))
+    # The second row goes back to the first one's start: the rows are summed.
+    rows.insert(1, (rows[0][0], rows[0][0] + 1, float(rng.choice(_FLOAT_DEPTHS))))
+    if bed:
+        text = "".join(f"chr\t{s}\t{e}\tf\t{v!r}\n" for s, e, v in rows)
+    else:
+        text = "".join(f"chr\t{e}\t{v!r}\n" for _s, e, v in rows)
+    path = _write(tmp_path / ("rows.bed" if bed else "depth.tsv"), text)
+    sums = [0.0] * max(e for _s, e, _v in rows)
+    counts = [0] * len(sums)
+    for start, end, value in rows:
+        for base in range(start, end):
+            sums[base] += value
+            counts[base] += 1
+
+    parsed = parse_depth_tsv(str(path), "bed" if bed else "auto")
+
+    expected = [s if bed else s / c if c else 0.0 for s, c in zip(sums, counts, strict=True)]
+    assert dense(parsed.depths["chr"]).tolist() == expected
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_bed_rows_add_in_row_order_in_blocks_and_where_rows_cover_blocks_whole(
+    seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A BED base adds its rows in row order where short rows touch a block before, between and after long rows
+    that cover it whole, and where long rows start and end inside one another: in one chunk and across chunks,
+    in blocks of 1, 4 or 8 positions."""
+
+    rng = np.random.default_rng(seed)
+    bits = int(rng.choice([0, 2, 3]))
+    monkeypatch.setattr(depth_module, "_BLOCK_BITS", bits)
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", int(rng.choice([1, 2, 7, 1 << 20])))
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", int(rng.choice([1, 3, 1 << 15])))
+    monkeypatch.setattr(depth_module, "_SPREAD_BASES", int(rng.choice([1, 3, 64, 1 << 18])))
+    monkeypatch.setattr(depth_module, "_RUN_BASES", int(rng.choice([3, 4096])))
+    block = 1 << bits
+    span = 12 * max(block, 4)
+    rows: list[tuple[int, int, float]] = []
+    for kind in ("short", "long", "short", "long", "short"):
+        for _ in range(int(rng.integers(1, 6))):
+            start = int(rng.integers(0, span))
+            length = int(rng.integers(1, block + 1)) if kind == "short" else int(rng.integers(3 * block, span))
+            rows.append((start, start + length, float(rng.choice(_FLOAT_DEPTHS))))
+    # The second row goes back to the first one's start: the rows are summed.
+    rows.insert(1, (rows[0][0], rows[0][0] + 1, float(rng.choice(_FLOAT_DEPTHS))))
+    path = _write(tmp_path / "rows.bed", "".join(f"chr\t{s}\t{e}\tf\t{v!r}\n" for s, e, v in rows))
+    expected = [0.0] * max(e for _s, e, _v in rows)
+    for start, end, value in rows:
+        for base in range(start, end):
+            expected[base] += value
+
+    parsed = parse_depth_tsv(str(path), "bed")
+
+    assert dense(parsed.depths["chr"]).tolist() == expected
+    assert parsed.extents["chr"] == (min(s for s, _e, _v in rows) + 1, len(expected))
+
+
+class _SearchCountingNumpy:
+    """numpy, counting the values ``np.searchsorted`` looks up."""
+
+    def __init__(self) -> None:
+        self.searched = 0
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(np, name)
+
+    def searchsorted(self, a: np.ndarray, v: object, *args: object, **kwargs: object) -> object:
+        self.searched += int(np.size(v))
+        return np.searchsorted(a, v, *args, **kwargs)
+
+
+@pytest.mark.parametrize(("order", "block_bits"), [("reversed", 2), ("reversed", 12), ("random", 2), ("random", 12)])
+def test_summing_rows_out_of_order_looks_up_each_row_a_few_times(
+    order: str, block_bits: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chunk of rows finds the blocks of its rows and lays out the blocks it brings, not every block so far:
+    per-base rows in any order cost the same per row however many came before them."""
+
+    bases = 2000
+    positions = np.arange(bases, 0, -1) if order == "reversed" else np.random.default_rng(7).permutation(bases) + 1
+    path = _write(tmp_path / "depth.tsv", "".join(f"chr\t{p}\t{p % 5}\n" for p in positions.tolist()))
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 10)
+    monkeypatch.setattr(depth_module, "_BLOCK_BITS", block_bits)
+    counting = _SearchCountingNumpy()
+    monkeypatch.setattr(depth_module, "np", counting)
+
+    parsed = parse_depth_tsv(str(path))
+
+    monkeypatch.setattr(depth_module, "np", np)
+    assert dense(parsed.depths["chr"]).tolist() == [p % 5 for p in range(1, bases + 1)]
+    # Re-laying every piece on each chunk would look up about bases * chunks / 2 = 100 per row.
+    assert counting.searched <= 20 * bases
+
+
+@pytest.mark.parametrize("blocks", range(2, 21))
+def test_summed_rows_hold_no_more_than_a_sum_per_position_to_the_last_row(
+    blocks: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rows that go back, a block per chunk: the pool of sums grows by half as it fills, but never past the blocks
+    the rows reach, so it holds no more than sums per position up to the last row's end would."""
+
+    bits = 2
+    bases = blocks << bits
+    path = _write(tmp_path / "depth.tsv", "".join(f"chr\t{p}\t{p % 5}\n" for p in range(bases, 0, -1)))
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 1 << bits)
+    monkeypatch.setattr(depth_module, "_BLOCK_BITS", bits)
+    held: list[int] = []
+    finish = depth_module._SummedBlocks.finish
+
+    def recording_finish(self: depth_module._SummedBlocks) -> tuple[depth_module.DepthRuns, tuple[int, int]]:
+        held.append(self.sums.size)
+        return finish(self)
+
+    monkeypatch.setattr(depth_module._SummedBlocks, "finish", recording_finish)
+
+    parsed = parse_depth_tsv(str(path))
+
+    assert dense(parsed.depths["chr"]).tolist() == [p % 5 for p in range(1, bases + 1)]
+    assert held == [bases]
+
+
+def test_summed_rows_reach_the_store_in_batches_of_write_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sums go to the store ``_WRITE_ROWS`` rows at a time, however many positions a batch of blocks holds:
+    the joins and index arrays made for them stay small while the pool of sums is still held."""
+
+    bases = 100
+    path = _write(tmp_path / "depth.tsv", "".join(f"chr\t{p}\t{p % 7}\n" for p in range(bases, 0, -1)))
+    monkeypatch.setattr(depth_module, "_WRITE_ROWS", 8)
+    sizes: list[int] = []
+    add = depth_module._JoinedRows.add
+
+    def recording_add(
+        self: depth_module._JoinedRows, starts: np.ndarray, ends: np.ndarray, values: np.ndarray
+    ) -> None:
+        sizes.append(starts.size)
+        add(self, starts, ends, values)
+
+    monkeypatch.setattr(depth_module._JoinedRows, "add", recording_add)
+
+    parsed = parse_depth_tsv(str(path))
+
+    assert dense(parsed.depths["chr"]).tolist() == [p % 7 for p in range(1, bases + 1)]
+    assert sum(sizes) == bases
+    assert max(sizes) <= 8
+
+
 def test_a_bedgraph_of_zero_runs_covers_the_whole_reference(tmp_path: Path) -> None:
     path = _write(tmp_path / "cov.bedgraph", "chr\t0\t4\t0\nchr\t4\t6\t3\nchr\t6\t10\t0\n")
 
     parsed = parse_depth_tsv(str(path))
 
-    assert parsed.depths["chr"].tolist() == [0, 0, 0, 0, 3, 3, 0, 0, 0, 0]
-    assert parsed.depths["chr"].dtype == np.uint8
+    assert dense(parsed.depths["chr"]).tolist() == [0, 0, 0, 0, 3, 3, 0, 0, 0, 0]
+    assert parsed.depths["chr"].values.dtype == np.uint8
     assert parsed.extents["chr"] == (1, 10)
 
 
@@ -155,7 +366,7 @@ def test_comment_track_and_header_lines_before_the_rows_are_skipped(
 ) -> None:
     parsed = parse_depth_tsv(str(_write(tmp_path / "depth.txt", text)))
 
-    assert {name: depths.tolist() for name, depths in parsed.depths.items()} == expected
+    assert {name: dense(depths).tolist() for name, depths in parsed.depths.items()} == expected
 
 
 @pytest.mark.parametrize(
@@ -266,8 +477,8 @@ def test_the_form_does_not_depend_on_the_file_name(tmp_path: Path) -> None:
     _assert_same_coverage(staged, named)
 
 
-def test_parsing_a_bedgraph_holds_its_dense_values_and_one_batch(tmp_path: Path) -> None:
-    """A run of 16 Mbp costs its uint8 values (16 MB, one growth step) and one batch of bases, not 8 bytes per base."""
+def test_parsing_a_bedgraph_holds_a_value_per_row_not_per_base(tmp_path: Path) -> None:
+    """Two rows of 8 Mbp each cost a run each (one value, a start, an end and an offset), not their 16 Mbp."""
 
     length = 16_000_000
     path = _write(tmp_path / "long.bedgraph", f"chr\t0\t{length // 2}\t3\nchr\t{length // 2}\t{length}\t200\n")
@@ -279,11 +490,206 @@ def test_parsing_a_bedgraph_holds_its_dense_values_and_one_batch(tmp_path: Path)
     finally:
         tracemalloc.stop()
 
-    assert parsed.depths["chr"].dtype == np.uint8
-    assert parsed.nbytes == length
-    # The stored values, the last growth step of their array, and the transients of one batch of 256 Ki bases
-    # (36 MB measured, 49 MB allowed), where 8 bytes per base would take 128 MB.
-    assert peak < length + length // 2 + 24 * 2**20
+    assert peak < 2**20
+    runs = parsed.depths["chr"]
+    assert runs.values.dtype == np.uint8
+    assert runs.values.tolist() == [3, 200]
+    assert parsed.nbytes == 2 + 2 * 8 + 2 * 8 + 3 * 8
+    assert parsed.extents["chr"] == (1, length)
+    record = SeqRecord(Seq(None, length=length), id="chr")
+    assert depth_df(record, parsed, 4_000_000, 4_000_000, circular=False)["depth"].tolist() == [3.0, 3.0, 101.5, 200.0]
+
+
+_FAR = 2**31
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "near", "file_format"),
+    [
+        ("far.tsv", f"{_FAR}\t6\n", "", "auto"),
+        ("far.tsv", f"chr\t5\t2\nchr\t{_FAR}\t6\n", "chr\t5\t2\n", "samtools"),
+        ("far.tsv", f"chr\t{_FAR}\t6\nchr\t5\t2\n", "chr\t5\t2\n", "samtools"),
+        ("far.bedgraph", f"chr\t0\t{_FAR}\t5\n", "chr\t0\t100\t5\n", "bedgraph"),
+        ("far.bed", f"chr\t0\t{_FAR}\nchr\t3\t{_FAR + 7}\n", "chr\t0\t100\nchr\t3\t100\n", "bed"),
+        ("far.tsv", f"chr\t{2**63 - 1}\t6\n", "", "samtools"),
+    ],
+)
+def test_a_far_position_costs_its_rows_not_the_positions_before_it(
+    name: str, text: str, near: str, file_format: str, tmp_path: Path
+) -> None:
+    """A position of 2^31 (or the largest int64) neither allocates GiBs nor fails: the parsed form holds the rows,
+    and a record of 100 bases draws what the rows give its bases."""
+
+    path = _write(tmp_path / name, text)
+    record = SeqRecord(Seq(None, length=100), id="chr")
+
+    tracemalloc.start()
+    try:
+        parsed = parse_depth_tsv(str(path), file_format)
+        frame = depth_df(record, parsed, 10, 10, circular=False)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 4 * 2**20
+    assert parsed.nbytes < 256
+    if near:
+        expected = depth_df(record, parse_depth_tsv(str(_write(tmp_path / f"near-{name}", near)), file_format), 10, 10, circular=False)
+        pd.testing.assert_frame_equal(frame, expected)
+    else:
+        assert frame["depth"].tolist() == [0.0] * 10
+
+
+_EVERY_SECOND_BASES = 400_000
+
+
+def _every_second_base(tmp_path: Path) -> DepthCoverage:
+    """A per-base file without the bases of depth 0 (``samtools depth`` without ``-a``): every second base."""
+
+    rows = "".join(f"chr\t{position}\t{position % 7}\n" for position in range(2, _EVERY_SECOND_BASES + 1, 2))
+    return parse_depth_tsv(str(_write(tmp_path / "depth.tsv", rows)))
+
+
+def test_a_per_base_file_of_every_second_base_holds_a_value_per_base_of_its_span(tmp_path: Path) -> None:
+    parsed = _every_second_base(tmp_path)
+
+    # One uint8 value per base from position 2 to the last, and one run: its start, its end and two offsets.
+    assert parsed.nbytes <= (_EVERY_SECOND_BASES - 1) + 4 * 8
+    assert dense(parsed.depths["chr"]).tolist() == [
+        position % 7 if position % 2 == 0 else 0 for position in range(1, _EVERY_SECOND_BASES + 1)
+    ]
+
+
+def test_the_window_maxima_of_every_second_base_hold_the_record_twice_at_most(tmp_path: Path) -> None:
+    parsed = _every_second_base(tmp_path)
+    record = SeqRecord(Seq(None, length=_EVERY_SECOND_BASES), id="chr")
+
+    tracemalloc.start()
+    try:
+        binned = depth_df(record, parsed, 1000, 1000, circular=False, agg="max")
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert binned["depth"].tolist() == [6.0] * (_EVERY_SECOND_BASES // 1000)
+    # The depths laid out along the record and the mask of the bases no window counts take 1 byte per base each;
+    # half a byte per base more is room for the windows' own arrays, not for anything held per row.
+    assert peak < 2.5 * _EVERY_SECOND_BASES
+
+
+@pytest.mark.parametrize("rows", [255, 257])
+@pytest.mark.parametrize("form", ["samtools", "bed"])
+def test_summed_counts_widen_before_more_rows_than_they_hold_cover_a_position(
+    rows: int, form: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A position's count is at most its reference's rows, so once the rows pass what a count holds
+    (255 here, with the counts lowered to ``uint8``) the reference's counts widen to ``uint64``
+    before they could wrap: the mean of the stacked per-base rows and the stacked BED sum (its count only says
+    a row is there, in blocks and in pieces of whole blocks) read their true values. Up to 255 rows they keep
+    their width."""
+
+    monkeypatch.setattr(depth_module, "_COUNTS", np.dtype(np.uint8))
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 7)
+    monkeypatch.setattr(depth_module, "_BLOCK_BITS", 2)
+    if form == "samtools":
+        # A row that goes back sums the file; position 2's rows stack (256 of them wrap a uint8 count to 0).
+        text = "chr\t3\t5\n" + "chr\t2\t1\n" * (rows - 1)
+        expected = [0, 1, 5]
+    else:
+        # Rows over blocks 0 to 3 whole make a piece; one covering block 0 in part takes it into the directory
+        # halfway (256 whole rows wrap a uint8 count to 0).
+        whole = "chr\t0\t16\tf\t1\n"
+        text = whole * (rows // 2) + "chr\t1\t3\tf\t1\n" + whole * (rows - 1 - rows // 2)
+        expected = [rows - 1, rows, rows] + [rows - 1] * 13
+    widths: list[tuple[np.dtype, np.dtype]] = []
+    finish = depth_module._SummedBlocks.finish
+
+    def recording_finish(self: depth_module._SummedBlocks) -> tuple[depth_module.DepthRuns, tuple[int, int]]:
+        widths.append((self.counts.dtype, self.piece_counts.dtype))
+        return finish(self)
+
+    monkeypatch.setattr(depth_module._SummedBlocks, "finish", recording_finish)
+
+    parsed = parse_depth_tsv(str(_write(tmp_path / f"rows.{form}", text)), form)
+
+    assert dense(parsed.depths["chr"]).tolist() == expected
+    width = np.dtype(np.uint8 if rows <= 255 else np.uint64)
+    assert widths == [(width, width)]
+
+
+def test_rows_that_go_back_are_read_again_from_the_first_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Rows stored in order write 0 into the bases between them; a row that goes back to such a base is that
+    base's only row, not one of two rows (the 0 and its value) to average."""
+
+    monkeypatch.setattr(depth_module, "_CHUNK_ROWS", 2)
+
+    parsed = parse_depth_tsv(str(_write(tmp_path / "depth.tsv", "chr\t1\t10\nchr\t3\t20\nchr\t2\t7\n")))
+
+    assert dense(parsed.depths["chr"]).tolist() == [10, 7, 20]
+
+
+_NOT_A_POSITION = f"a value that is not a whole number from {-(2**63)} to {2**63 - 1}"
+
+
+def _refusal_text(path: Path, text: str) -> str:
+    from gbdraw.web_support.error_adapter import serialize_web_error
+
+    with warnings.catch_warnings():
+        # The refusal is the only report: no numpy warning about a cast reaches the CLI's output beside it.
+        warnings.simplefilter("error")
+        with pytest.raises(GbdrawError) as caught:
+            parse_depth_tsv(str(_write(path, text)))
+    assert caught.value.diagnostic == {"code": "DEPTH_INVALID", "reason": "DEPTH_VALUES"}
+    assert serialize_web_error(caught.value, operation="render", stage="render")["code"] == "DEPTH_INVALID"
+    prefix = f"Unable to parse depth file '{path}': "
+    message = str(caught.value)
+    assert message.startswith(prefix)
+    return message[len(prefix) :]
+
+
+@pytest.mark.parametrize("position", [2**63, 2**64 - 1, 2**64, 10**20, -(2**63) - 1, -(10**20)])
+@pytest.mark.parametrize("form", ["{p}\t6\n", "chr\t{p}\t6\n", "chr\t5\t2\nchr\t{p}\t6\n"])
+def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
+    position: int, form: str, tmp_path: Path
+) -> None:
+    """One reason past int64 in either direction, and past uint64 (which pandas does not read), naming the
+    column."""
+
+    assert _refusal_text(tmp_path / "far.tsv", form.format(p=position)) == f"column 'position' holds {_NOT_A_POSITION}"
+
+
+@pytest.mark.parametrize(
+    ("row", "columns"),
+    [
+        (f"chr\t0\t{2**63}\t6\n", "column 'end' holds"),
+        (f"chr\t{2**63}\t{2**63 + 1}\t6\n", "column 'start' and column 'end' each hold"),
+        (f"chr\t{2**63}\t{2**64 - 1}\t6\n", "column 'start' and column 'end' each hold"),
+        # pandas does not say which column holds a number past uint64, or past int64 below 0.
+        (f"chr\t0\t{2**64}\t6\n", "column 'start' or column 'end' holds"),
+        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' or column 'end' holds"),
+        # A start or end that is not whole: its column, by name.
+        ("chr\t2.5\t5\t6\n", "column 'start' holds"),
+        ("chr\t0\t1e30\t6\n", "column 'end' holds"),
+        ("chr\t-1e20\t5\t6\n", "column 'start' holds"),
+    ],
+)
+def test_a_bedgraph_start_or_end_the_reader_cannot_hold_names_its_columns(
+    row: str, columns: str, tmp_path: Path
+) -> None:
+    text = _refusal_text(tmp_path / "far.bedgraph", "chr\t0\t5\t1\n" + row)
+
+    assert text == f"{columns} {_NOT_A_POSITION}"
+
+
+@pytest.mark.parametrize("position", ["-1e400", "1e30", "2.5", "nan"])
+def test_a_position_that_is_not_whole_is_refused_without_a_warning(position: str, tmp_path: Path) -> None:
+    """Refused by the name of its column, not by pandas' 0-based column number."""
+
+    text = _refusal_text(tmp_path / "depth.tsv", f"1\t5\n{position}\t7\n3\t0\n")
+
+    assert text == f"column 'position' holds {_NOT_A_POSITION}"
 
 
 def test_the_cli_draws_a_bedgraph_as_the_per_base_file_of_the_same_values(tmp_path: Path) -> None:

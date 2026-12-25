@@ -1149,3 +1149,49 @@ def test_cli_exits_non_zero_for_a_missing_comparison_file(tmp_path: Path, gbdraw
     assert returncode != 0
     assert re.search(r"SA_SB\.tsv: the comparison file does not exist", output)
     assert not svg_path.exists()
+
+
+def _three_records() -> list[SeqRecord]:
+    return [SeqRecord(Seq("ACGT" * 50), id=f"r{number}") for number in (1, 2, 3)]
+
+
+@pytest.mark.parametrize(
+    ("positions", "subject", "refusal"),
+    [
+        (("#1@1", "#2@2", "#3@3"), "r1", "query and subject resolved to the same record"),
+        (("#1@1", "#2@1", "#3@2"), "#2", "query row 1 and subject row 1 must be in different rows"),
+        (("#1@1", "#2@2", "#3@3"), "#3", "query row 1 and subject row 3 must be in adjacent rows"),
+    ],
+    ids=["same-record", "same-row", "rows-apart"],
+)
+def test_a_comparisons_table_row_whose_records_cannot_be_joined_states_a_comparison_input(
+    positions: tuple[str, ...], subject: str, refusal: str, tmp_path: Path
+) -> None:
+    from gbdraw.api.options import LinearMultiRecordOptions
+
+    table = tmp_path / "comparisons.tsv"
+    table.write_text(f"query\tsubject\tblast\tsource\n#1\t{subject}\t\tlosat\n", encoding="utf-8")
+
+    with pytest.raises(ValidationError, match=refusal) as raised:
+        resolve_linear_options(
+            LinearDiagramOptions(comparison_table_file=str(table)),
+            records=_three_records(),
+            layout=LinearMultiRecordOptions(multi_record_positions=positions),
+        )
+
+    assert raised.value.diagnostic == {"code": "COMPARISON_INPUT", "row": 2}
+    assert _web(raised.value)["code"] == "COMPARISON_INPUT"
+
+
+def test_blast_files_beside_a_row_of_several_records_state_a_comparison_input(tmp_path: Path) -> None:
+    from gbdraw.api.options import LinearMultiRecordOptions
+
+    with pytest.raises(ValidationError, match="-b/--blast is ambiguous") as raised:
+        resolve_linear_options(
+            LinearDiagramOptions(blast_files=(str(tmp_path / "pair.tsv"),)),
+            records=_three_records(),
+            layout=LinearMultiRecordOptions(multi_record_positions=("#1@1", "#2@1", "#3@2")),
+        )
+
+    assert raised.value.diagnostic == {"code": "COMPARISON_INPUT"}
+    assert _web(raised.value)["code"] == "COMPARISON_INPUT"
