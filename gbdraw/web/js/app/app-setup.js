@@ -227,6 +227,7 @@ import {
   normalizeLegacyComposition,
   normalizeStoredLegendSide,
   readComposition,
+  readCanvasFit,
   requestedCanvasOf,
   storedLegendSideIsOfMode
 } from './legend-layout/composition-actions.js';
@@ -455,8 +456,9 @@ const COMPOSITION_ROOT_ATTRIBUTE = new RegExp(`\\s(?:${COMPOSITION_SCHEMA_ATTRIB
 // Result for the display's checks either way. `bindsComposition` is the
 // display's read of a Result's composition where its mount reads it
 // (`mountBindsComposition`, then `readComposition`: the binding and each
-// target's leading translate), which Load runs on each saved Result it admits
-// (OV-4564).
+// target's leading translate) and its canvas fit with the drawing's padding
+// (`readCanvasFit`, which the mount's `applyCanvasToSvg` runs), which Load runs
+// on each saved Result it admits (OV-4564).
 /** @type {LegacyResultSvgTransform} */
 export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement} */ svg, /** @type {LegacyResultSvgData} */ { composition, mode, repairs, path }) => {
   if (
@@ -474,9 +476,9 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
     const rootTag = /<svg\b[^>]*>/i.exec(String(content ?? ''))?.[0] || '';
     return COMPOSITION_ROOT_ATTRIBUTE.test(rootTag) ? !storedLegendSideIsOfMode(rootTag, mode) : composes;
   },
-  /** @param {SVGSVGElement} svg @param {string} sourceClass */
-  bindsComposition: (svg, sourceClass) => {
-    if (mountBindsComposition(svg, sourceClass, false)) readComposition(svg);
+  /** @param {SVGSVGElement} svg @param {string} sourceClass @param {Record<'top' | 'right' | 'bottom' | 'left', number>} canvasPadding */
+  bindsComposition: (svg, sourceClass, canvasPadding) => {
+    if (mountBindsComposition(svg, sourceClass, false)) readCanvasFit(svg, canvasPadding, readComposition(svg).binding);
   }
 });
 

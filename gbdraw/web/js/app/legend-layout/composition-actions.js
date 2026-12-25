@@ -1178,6 +1178,30 @@ const CANVAS_RECORD_ATTRIBUTES = ['data-original-view-box', 'data-original-width
  */
 
 /**
+ * The canvas fit's read of one SVG root, which writes nothing: its composition metadata, whether the drawing's padding
+ * adds to it, its moved items, and its automatic canvas (the recorded one, else its viewBox); null when the fit leaves
+ * the root as it is. It throws for a root the fit must size whose base viewBox is missing or invalid. The display runs
+ * it in `applyCanvasToSvg`, and Load on each saved Result it admits, with the drawing's padding (OV-4564).
+ * @param {Element} svg
+ * @param {Partial<Record<string, unknown>> | null | undefined} value The canvas padding.
+ * @param {CompositionBinding | null} binding The root's binding; null binds it here when it has composition metadata.
+ */
+export const readCanvasFit = (svg, value, binding) => {
+  const bound = binding
+    || (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) === String(COMPOSITION_SCHEMA_VERSION) ? bindCompositionMetadata(svg) : null);
+  const metadata = bound?.metadata ?? null;
+  const padded = Object.values(addedCanvasPadding(metadata, value)).some((number) => number !== 0);
+  const moved = movedDecorationBounds(bound);
+  const recordedBase = svg.getAttribute('data-original-view-box');
+  if (!recordedBase && !padded && !moved.length) return null;
+  // A missing viewBox gives NaN below and throws, so `base` is a string past that check.
+  const base = /** @type {string} */ (recordedBase || svg.getAttribute('viewBox'));
+  const automatic = viewBoxBounds(base);
+  if (!automatic) throw new Error('The SVG base viewBox is invalid. Regenerate the diagram.');
+  return { metadata, padded, moved, recordedBase, base, automatic };
+};
+
+/**
  * Size the canvas of one SVG root: the automatic canvas, grown so that each
  * moved Legend or plot title stays inside it with the edge padding (Owner,
  * 2026-10-23; never smaller than the automatic canvas), then the editor
@@ -1193,17 +1217,10 @@ const CANVAS_RECORD_ATTRIBUTES = ['data-original-view-box', 'data-original-width
  * @returns {boolean}
  */
 export const applyCanvasToSvg = (svg, value, { binding = null, refit = true } = {}) => {
-  const bound = binding
-    || (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) === String(COMPOSITION_SCHEMA_VERSION) ? bindCompositionMetadata(svg) : null);
-  const metadata = bound?.metadata ?? null;
-  const padded = Object.values(addedCanvasPadding(metadata, value)).some((number) => number !== 0);
-  let moved = movedDecorationBounds(bound);
-  const recordedBase = svg.getAttribute('data-original-view-box');
-  if (!recordedBase && !padded && !moved.length) return false;
-  // A missing viewBox gives NaN below and throws, so `base` is a string past that check.
-  const base = /** @type {string} */ (recordedBase || svg.getAttribute('viewBox'));
-  const automatic = viewBoxBounds(base);
-  if (!automatic) throw new Error('The SVG base viewBox is invalid. Regenerate the diagram.');
+  const fit = readCanvasFit(svg, value, binding);
+  if (!fit) return false;
+  const { metadata, padded, recordedBase, base, automatic } = fit;
+  let { moved } = fit;
   // Review M1: the canvas holds each moved item, then the padding (Owner, 2026-10-23). Moved items grow the
   // unpadded frame (the automatic canvas less the padding Python drew), and the whole drawing padding goes around it.
   const recorded = recordedCanvasPadding(metadata);

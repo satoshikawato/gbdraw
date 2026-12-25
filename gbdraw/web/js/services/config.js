@@ -486,12 +486,13 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  * Result takes the transform and so the kind of its admission plan (OV-273),
  * not whether Load parses it: Load parses each Result of a set it admits for
  * the display's checks. `bindsComposition` is the display's read of a
- * Result's composition where its mount reads it (it throws for a Result the
- * drawing cannot compose), which Load runs on every saved Result it admits
- * (OV-4564).
+ * Result's composition where its mount reads it, with its canvas fit at the
+ * drawing's Canvas padding (it throws for a Result the drawing cannot compose
+ * or fit), which Load runs on every saved Result it admits (OV-4564).
  * @typedef {((svg: SVGSVGElement, data: LegacyResultSvgData) => boolean)
  *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean,
- *     bindsComposition: (svg: SVGSVGElement, sourceClass: string) => void }} LegacyResultSvgTransform
+ *     bindsComposition: (svg: SVGSVGElement, sourceClass: string, canvasPadding: Record<'top' | 'right' | 'bottom' | 'left', number>) => void
+ *   }} LegacyResultSvgTransform
  */
 export { SESSION_VERSION };
 const LEGACY_LINEAR_TRACK_SLOT_SESSION_VERSION = 32;
@@ -1793,6 +1794,20 @@ const applyModeSliceData = (drawing, mode, slice, {
   restorePendingPaletteFromSession(drawing, ui);
   reconcileImportedLinearTypographyLink({ adv: drawing.adv, linked: drawing.linearTypographyLinked, ui });
   return draftAlignmentOf(mode, config);
+};
+
+/**
+ * The checks a loaded drawing's display runs on a saved Result (OV-4564): the composition root's composition binding
+ * and canvas fit (`LegacyResultSvgTransform.bindsComposition`), at the Canvas padding Load installs on the drawing from
+ * its slice (`applyModeSliceData`, `readCanvasPadding`); none without that port.
+ * @param {LegacyResultSvgTransform | null | undefined} transform
+ * @param {LoadedDraftPart['slice']} slice The drawing's draft part.
+ * @returns {SavedResultDisplayChecks}
+ */
+const loadedDisplayChecks = (transform, slice) => {
+  if (!transform) return { bindsComposition: null };
+  const { value: canvasPadding } = readCanvasPadding(isPlainObject(slice.ui) ? slice.ui.canvasPadding : undefined);
+  return { bindsComposition: (svg, sourceClass) => transform.bindsComposition(svg, sourceClass, canvasPadding) };
 };
 
 const SESSION_FIELDS_ERROR = () => diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
@@ -8315,17 +8330,17 @@ const importSessionDocument = async (e, options = {}) => {
   };
   // The checks each drawing's display runs on a Result it shows, which Load
   // runs on every saved Result it admits (OV-4564): the composition root's
-  // composition binding, where Load has that port.
-  /** @type {SavedResultDisplayChecks} */
-  const displayChecks = { bindsComposition: options.transformLegacyResultSvg ? options.transformLegacyResultSvg.bindsComposition : null };
+  // composition binding and canvas fit, where Load has that port
+  // (`loadedDisplayChecks`).
   // A drawing's saved Result set of a current Session, admitted with its
   // catalog; one Load cannot admit or its drawing cannot show drops the set
   // where the file holds it (A20).
   /**
    * @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults
    * @param {Omit<Parameters<typeof admitLoadedSetResults>[1], 'displayChecks'>} set
+   * @param {SavedResultDisplayChecks} displayChecks The checks of the set's drawing (`loadedDisplayChecks`).
    */
-  const admittedSetResults = (at, logicalResults, set) => admittedOrUncomposed(
+  const admittedSetResults = (at, logicalResults, set, displayChecks) => admittedOrUncomposed(
     at,
     () => admitLoadedSetResults(logicalResults, { ...set, displayChecks })
   );
@@ -8974,17 +8989,18 @@ const importSessionDocument = async (e, options = {}) => {
     // Where the file holds the committed set: a Session 51's opened drawing's own entry, a Session 46-50's top
     // level; a Session 27-44's maps through `legacyFileSets`.
     const committedSetAt = upgrade.setSources.get(committedSetDrawingId) ?? '';
+    const committedDisplayChecks = loadedDisplayChecks(options.transformLegacyResultSvg, draftPartOf(committedSetDrawingId).slice);
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
       ? admittedSetResults(committedSetAt, logicalImportedResults, {
           featureCatalog: validatedSessionCatalog, mode: committedMode, selectedFeatureTypes,
           savedEdits: committedSavedEdits,
           legacy: loadedResultNormalization(generatedMode, committedLegacyComposition, '')
-        })
+        }, committedDisplayChecks)
       // A Session 27-39's set, or a Session 40+'s whose catalog Load cannot read: the same display checks; a
       // set they refuse drops where the file holds it (the top level of a Session 27-39, `committedSetAt` else).
       : admittedOrUncomposed(currentSchemaSession ? committedSetAt : '', () => admitLegacyImportedResults(
           createLegacyImportResultSource(logicalImportedResults),
-          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, displayChecks }
+          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, displayChecks: committedDisplayChecks }
         ));
     recordSessionLifecycleEvent('svg-admission-end');
     /** @type {DiagramMode} The mode of the drawing the Load opens. */
@@ -9044,7 +9060,7 @@ const importSessionDocument = async (e, options = {}) => {
         admittedResults: admittedSetResults(at, storedLogicalResults(set.results), {
           featureCatalog: catalog, mode, selectedFeatureTypes: set.renderRequest.diagramOptions?.selectedFeaturesSet,
           savedEdits, legacy: loadedResultNormalization(mode, null, at)
-        }),
+        }, loadedDisplayChecks(options.transformLegacyResultSvg, draftPartOf(drawing.id).slice)),
         savedEdits,
         repairs,
         retainedBytes: setCharactersOf(set) * 2,

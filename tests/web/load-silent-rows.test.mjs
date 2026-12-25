@@ -1052,14 +1052,20 @@ test('Load records the Use custom stack switch of the loaded Circular draft besi
 // drawing cannot show is dropped and listed in the Load dialog (A20) instead of failing later: a Result without
 // composition metadata in a drawing Load gives no composition (the display's composition binding refuses it), and a
 // Result that holds a Legend row of one key twice (the display's Legend binding refuses it, so no saved Legend edit
-// can be shown on it). Chromium's sanitizer writes a malformed Result as a well-formed one, as here.
+// can be shown on it). Chromium's sanitizer writes a malformed Result as a well-formed one, as here. The display
+// also fits the canvas of a Result in a drawing with Canvas padding or a moved Legend (review): a Result without a
+// viewBox, or with an invalid one, cannot be fitted, while one without a viewBox that needs no fit loads.
 test('OV-4564: a saved Result its drawing cannot show drops its set with a row in the Load dialog', async () => {
   const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
   const circular = base.drawings.findIndex((drawing) => drawing.id === 'circular');
-  /** @param {string} shown @param {(content: string) => string} edit @param {boolean} [renamed] */
-  const variant = (shown, edit, renamed = false) => {
+  /**
+   * @param {string} shown @param {(content: string) => string} edit @param {boolean} [renamed]
+   * @param {Record<string, number> | null} [canvasPadding] The drawing's saved Canvas padding.
+   */
+  const variant = (shown, edit, renamed = false, canvasPadding = null) => {
     const session = structuredClone(base);
     session.ui.activeDrawingId = shown;
+    if (canvasPadding) session.drawings[circular].ui = { ...session.drawings[circular].ui, canvasPadding };
     const [result] = session.drawings[circular].results;
     result.content = edit(result.content);
     if (renamed) {
@@ -1082,6 +1088,12 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
   // The composition metadata kept, the leading translates of its primary groups gone: the display reads the
   // binding and those translates together, so the Result is not one it can show.
   const noLeadingTranslate = (content) => content.replace(/(<g data-gbdraw-composition-role="primary"[^>]*?) transform="[^"]*"/g, '$1');
+  const padding = { top: 20, right: 20, bottom: 20, left: 20 };
+  const noViewBox = (content) => content.replace(/\sviewBox="[^"]*"/, '');
+  const invalidViewBox = (content) => content.replace(/\sviewBox="[^"]*"/, ' viewBox="0 0 x y"');
+  // The Legend moved 300 px right of where Python drew it.
+  const movedLegend = (content) => content.replace(/(<g data-gbdraw-composition-role="legend" id="legend" transform="translate\()([-\d.]+)/,
+    (_, head, x) => `${head}${Number(x) + 300}`);
   /** @param {Record<string, unknown>} session */
   const loaded = async (session) => {
     /** @type {string[]} */
@@ -1100,7 +1112,12 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
     ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [results]],
     ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [results]],
     ['composition metadata without its leading translates, drawing not opened', variant('linear', noLeadingTranslate), [results]],
-    ['composition metadata without its leading translates, drawing opened', variant('circular', noLeadingTranslate), [results]]
+    ['composition metadata without its leading translates, drawing opened', variant('circular', noLeadingTranslate), [results]],
+    ['no viewBox in a drawing with Canvas padding, drawing not opened', variant('linear', noViewBox, false, padding), [results]],
+    ['no viewBox in a drawing with Canvas padding, drawing opened', variant('circular', noViewBox, false, padding), [results]],
+    ['an invalid viewBox in a drawing with Canvas padding, drawing not opened', variant('linear', invalidViewBox, false, padding), [results]],
+    ['a moved Legend in a Result without a viewBox, drawing not opened', variant('linear', (content) => noViewBox(movedLegend(content))), [results]],
+    ['a moved Legend in a Result without a viewBox, drawing opened', variant('circular', (content) => noViewBox(movedLegend(content))), [results]]
   ];
   const seen = [];
   for (const [label, session] of cases) {
@@ -1111,6 +1128,8 @@ test('OV-4564: a saved Result its drawing cannot show drops its set with a row i
   assert.equal(base.drawings[circular].name, 'Circular');
   const row = 'Saved diagram of the drawing "Circular": its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
   assert.deepEqual(seen, cases.map(([label, , listed]) => ({ label, listed, dialogs: [row] })));
+  // A Result without a viewBox whose canvas the display leaves as it is still loads.
+  assert.deepEqual(await loaded(variant('linear', noViewBox)), { rows: [], dialogs: [] });
 });
 
 // OV-4564 (review M2): the row of each drawing whose saved Results Load leaves out names that drawing, the opened
