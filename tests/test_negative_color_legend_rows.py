@@ -36,6 +36,7 @@ from gbdraw.api import (
     RenderOutputRequest,
 )
 from gbdraw.api.request_render import render_request
+from gbdraw.io.colors import paint_key
 from gbdraw.legend.row_facts import collect_legend_row_facts
 from tests.utils.cli_in_process import run_gbdraw
 
@@ -759,3 +760,73 @@ def test_the_facts_name_the_keys_a_skew_slot_takes_when_a_content_slot_of_its_la
 
     assert {"X", "X (+)", "X (-)"} <= set(facts["drawn"])
     _assert_reported(facts, {"X (2)", "X (+) (2)", "X (-) (2)"})
+
+
+# The keys the Web's ``paintKey`` (gbdraw/web/js/utils/color-utils.js) gives these spellings, written as node printed
+# them: Python's ``paint_key`` gives each the same key, so Python and the Web draw and list one paint alike.
+WEB_PAINT_KEYS = {
+    "rgb(161,161,161)": "#a1a1a1",
+    "rgb(161, 161, 161)": "#a1a1a1",
+    "rgba(161, 161, 161, 1)": "#a1a1a1",
+    "rgb(0 0 0 / 100%)": "#000000",
+    "rgb(161.5,0,0)": "#a20000",
+    "rgb(50%, 0, 0)": "#800000",
+    "rgb(1., 2, 3)": "#010203",
+    "hsl(0, 0%, 63.1373%)": "#a1a1a1",
+    "hsl(0, 50%, 20%)": "#4d1a1a",
+    "hsl(0.5turn, 100%, 50%)": "#00ffff",
+    "#a1a1a1ff": "#a1a1a1",
+    "#A1A1A1": "#a1a1a1",
+    "#AAAF": "#aaaaaa",
+    " darkgray ": "#a9a9a9",
+    "DarkGray": "#a9a9a9",
+    "#a1a1a180": "#a1a1a180",
+    "rgba(161, 161, 161, 0.5)": "rgba(161, 161, 161, 0.5)",
+    "rgba(1., 2, 3, 0.5)": "rgba(1, 2, 3, 0.5)",
+    "hsl(120 100% 50% / 0.5)": "hsl(120 100% 50% / 0.5)",
+    "none": "none",
+    "NONE": "none",
+}
+
+
+@pytest.mark.parametrize(("color", "key"), WEB_PAINT_KEYS.items())
+def test_paint_key_gives_the_key_the_web_gives(color: str, key: str) -> None:
+    assert paint_key(color) == key
+
+
+# Every spelling the command line takes for one colour is that colour (``paint_key``): rgb() with or without
+# spaces, rgba() and #RRGGBBAA of full alpha. A colour of less alpha is another colour.
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", ["rgb(161,161,161)", "rgb(161, 161, 161)", "#a1a1a1ff", "rgba(161, 161, 161, 1)"])
+def test_a_gc_content_negative_colour_in_any_spelling_of_the_track_colour_keeps_one_row(
+    mode: str, negative: str, tmp_path: Path
+) -> None:
+    rows, _facts = _render(mode, [_record("rec")], tmp_path / "spelt", **{"objects.gc_content.negative_color": negative})
+    _render(mode, [_record("rec")], tmp_path / "plain")
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+    assert _svg(tmp_path / "spelt") == _svg(tmp_path / "plain"), "the figure draws a copy below its baseline"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_gc_content_negative_colour_of_less_alpha_is_another_colour(mode: str, tmp_path: Path) -> None:
+    rows, _facts = _render(mode, [_record("rec")], tmp_path, **{"objects.gc_content.negative_color": "#a1a1a180"})
+
+    assert set(_series_rows(rows, "GC content")) == {"GC content (+)", "GC content (-)"}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_skew_with_its_two_colours_equal_in_two_rgb_spellings_has_one_row(mode: str, tmp_path: Path) -> None:
+    gbk, colours = tmp_path / "rec.gb", tmp_path / "colours.tsv"
+    SeqIO.write([_record("rec")], gbk, "genbank")
+    colours.write_text("skew_high\trgb(255, 0, 0)\nskew_low\trgb(255,0,0)\n", encoding="utf-8")
+    result = run_gbdraw(
+        [mode, "--gbk", gbk, "-d", colours, "--legend", "right", *(["--skew"] if mode == "linear" else []), "-o", "skew"],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+
+    assert set(_series_rows(_legend_rows((tmp_path / "skew.svg").read_text(encoding="utf-8")), "GC skew")) == {"GC skew"}
+

@@ -10,7 +10,7 @@ from Bio.SeqFeature import SeqFeature
 from gbdraw.core.color import normalize_hex_color
 from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.colors import browser_color_spelling
+from gbdraw.io.colors import browser_color_spelling, paint_key
 from gbdraw.io.table_text import invalid_table_regex, numbered_rows
 
 from .ids import compute_feature_hash as compute_feature_hash
@@ -123,10 +123,11 @@ def color_identity(color: object) -> str:
 
 def series_negative_color(negative_color: str | None, colour: str) -> str | None:
     """The paint of the part below a numeric series' baseline (GC content, GC skew, depth): its negative colour when
-    that is another colour than the series colour (``color_identity``: ``#A1A1A1`` is ``#a1a1a1``, ``red`` is
-    ``#ff0000``), else none (the series is one paint). The drawing and its Legend rows both read it here."""
+    that is another paint than the series colour (``paint_key``: ``#A1A1A1``, ``rgb(161, 161, 161)`` and
+    ``#a1a1a1ff`` are ``#a1a1a1``, ``red`` is ``#ff0000``), else none (the series is one paint). The drawing and its
+    Legend rows both read it here."""
 
-    if negative_color is None or color_identity(negative_color) == color_identity(colour):
+    if negative_color is None or paint_key(negative_color) == paint_key(colour):
         return None
     return negative_color
 
