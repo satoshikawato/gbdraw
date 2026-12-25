@@ -19,3 +19,6 @@
 - Changed: gbdraw keeps the features of GenBank and EMBL files in an
   internal feature table as it reads them, parsing each feature once; the
   features and every figure are the same.
+- Changed: gbdraw reads GFF3 files with its own reader and no longer needs
+  bcbio-gff to run, on the command line or in the Web app; GFF3 files read
+  the same features as before.

@@ -47,7 +47,6 @@ PYODIDE_RUNTIME_DIR = _web_assets.PYODIDE_RUNTIME_DIR
 NOTICES_PATH = WEB_ROOT / "open-source-notices.html"
 
 WHEEL_LICENSE_OVERRIDES = {
-    "bcbio-gff": "Biopython License",
     "biopython": "Biopython License",
     "fonttools": "MIT",
     "micropip": "MPL-2.0",

@@ -568,8 +568,11 @@ const read = (extra = {}) => ({
 });
 
 test('pinnedVersion reads the exact pin of a name from pyproject.toml', () => {
-  const pyproject = 'dependencies = [\n  "bcbio-gff==0.7.1",\n  "other-bcbio-gff>=1",\n]\n';
+  const pyproject = 'gff3-oracle = [\n  "bcbio-gff==0.7.1",\n  "other-bcbio-gff>=1",\n]\n';
   assert.equal(pinnedVersion(pyproject, 'bcbio-gff'), '0.7.1');
+  // The oracle's pin in the `gff3-oracle` extra of the repository's own pyproject.toml.
+  const repositoryPyproject = readFileSync(new URL('../../pyproject.toml', import.meta.url), 'utf8');
+  assert.equal(pinnedVersion(repositoryPyproject, GFF.name), '0.7.1');
   assert.equal(pinnedVersion('dependencies = ["bcbio-gff"]', 'bcbio-gff'), null);
   assert.equal(pinnedVersion('dependencies = ["bcbio-gff>=0.7"]', 'bcbio-gff'), null);
 });

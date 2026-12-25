@@ -34,7 +34,6 @@ export const PYODIDE_LOCAL_WHEELS = [
   "./vendor/pyodide-wheels/biopython-1.85-cp313-cp313-pyodide_2025_0_wasm32.whl",
   "./vendor/pyodide-wheels/fonttools-4.56.0-py3-none-any.whl",
   "./vendor/pyodide-wheels/svgwrite-1.4.3-py3-none-any.whl",
-  "./vendor/pyodide-wheels/bcbio_gff-0.7.1-py3-none-any.whl",
   "./vendor/pyodide-wheels/pandas-2.3.2-cp313-cp313-pyodide_2025_0_wasm32.whl"
 ];
 // The Pyodide distribution's wheels the diagram Worker loads by name before

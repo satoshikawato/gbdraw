@@ -650,17 +650,18 @@ item names its own window:
 - pull request CI, from the pull requests merged into `dev` in the window and
   the pull request `Tests` runs created in it (below);
 - the watched dependencies (`WATCHED_DEPENDENCIES` in
-  `tools/ci-inventory.mjs`, now `bcbio-gff`): the pinned version, the latest
-  release on PyPI and its date, the whole months since it, and the date of
-  upstream's last commit under the package's folder. The report flags a
-  release newer than the pin, and a latest release more than 48 months old;
+  `tools/ci-inventory.mjs`, now `bcbio-gff`, which the `gff3-oracle` extra pins
+  as the parser of the GFF3 test oracle; gbdraw does not run it): the pinned version,
+  the latest release on PyPI and its date, the whole months since it, and the
+  date of upstream's last commit under the package's folder. The report flags
+  a release newer than the pin, and a latest release more than 48 months old;
 - the result of the GFF3 tests on Biopython's development head, from the
   workflow's `GFF3 tests on Biopython's development head` job. `Tests`
   installs the newest Biopython release on every run, so a release is tested
   all week; this job tests the head instead, to show a break before the next
-  release brings it. It runs only `tests/test_input_variants.py`,
-  `tests/test_gff_multipart.py`, and `tests/test_bcbio_gff_policy.py`, a few
-  runner-minutes a week. The report flags a failed run;
+  release brings it. It runs only `tests/test_input_variants.py` and
+  `tests/test_gff_multipart.py`, which read GFF3 inputs through gbdraw's own
+  reader, a few runner-minutes a week. The report flags a failed run;
 - changes since the previous week in functional cases, functional
   test-minutes, runner-minutes, jobs in `test.yml`, and the four pull request
   CI numbers.
@@ -744,25 +745,16 @@ work that shortens them.
 
 A session that reads a dependency flag:
 
-- A newer `bcbio-gff` release: update `pyproject.toml`, `recipe/meta.yaml`,
-  and the Web wheel together (a new vendored path in `gbdraw/_web_assets.py`
-  and in `tools/immutable-web-assets.json`;
-  `tests/test_bcbio_gff_policy.py` checks that they agree), and run the GFF3
-  tests (`tests/test_input_variants.py`, `tests/test_gff_multipart.py`). When
-  the characterization test in `tests/test_bcbio_gff_policy.py` fails, the new
-  release splits mixed attribute separators itself and gbdraw's repair
-  (`_gff3_attributes` in `gbdraw/io/input_text.py`) can go.
-- No release for more than 48 months: tell the Owner, with upstream's last
-  commit date.
-- A failed head run: find out whether `bcbio-gff` or gbdraw breaks. Move the
-  part gbdraw uses (`BCBio.GFF.GFF.parse` and what it needs) into gbdraw, with
-  its Biopython License notice kept in the open-source notices, when one of
-  these holds: a released Biopython breaks `bcbio-gff` 0.7.1 and upstream has
-  not fixed it a month later; two GFF3 defects need an upstream fix that
-  gbdraw's repair cannot absorb; or Pyodide's Python or Biopython can no
-  longer import `bcbio-gff`. Tell the Owner which condition holds, then go
-  ahead without waiting. Writing gbdraw's own GFF3 reader instead needs the
-  Owner's decision.
+- A newer `bcbio-gff` release: no change. gbdraw reads GFF3 with its own
+  reader (`gbdraw/io/gff3_records.py`), and `bcbio-gff` 0.7.1 is pinned in the
+  `gff3-oracle` extra only for the oracle (`tests/utils/gff3_oracle.py`) that
+  `tests/test_gff3_feature_table_oracle.py` compares the reader with; the
+  oracle stays at that version on purpose (`tests/test_bcbio_gff_policy.py`
+  checks the pin and that gbdraw does not depend on `bcbio-gff`).
+- No release for more than 48 months: no change, for the same reason.
+- A failed head run: find out whether Biopython's head or gbdraw's reader
+  breaks. Fix gbdraw when the reader breaks; tell the Owner when Biopython's
+  head does.
 
 ## Trust and aggregate checks
 
