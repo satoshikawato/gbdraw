@@ -667,10 +667,11 @@ This is the rule `FEATURE-OBJECTS` of `tools/web-design-rule-guards.json`.
 
 - `gbdraw/io/feature_table.py` is the one module that reads the features of
   a GenBank or EMBL file, into a table, and builds the Biopython `SeqFeature`
-  of a row. A `SeqFeature` costs far more memory than its row, so code that
-  builds feature objects or reads them from a record does not spread.
+  of a row; `gbdraw/io/gff3_records.py` builds them from GFF3 rows. A
+  `SeqFeature` costs far more memory than its row, so code that builds feature
+  objects or reads them from a record does not spread.
 - `tests/test_feature_objects.py` reads `gbdraw/` except `gbdraw/web/` and
-  that module, and finds `SeqIO.parse` or `SeqIO.read` of a format other than
+  those two modules, and finds `SeqIO.parse` or `SeqIO.read` of a format other than
   a literal `"fasta"`; `parse`, `parse_records` or `feed` of a Biopython
   flat-file scanner (`Bio.GenBank.Scanner`); `_flip` or `_shift` called on a
   name ending in `feature` or `features`; `GFF.parse`; `SeqFeature(`
@@ -680,12 +681,15 @@ This is the rule `FEATURE-OBJECTS` of `tools/web-design-rule-guards.json`.
   parameter annotated with another type), including
   `getattr(<record>, "features", ...)`. The test's docstring gives the exact
   forms.
-- `SITES` in the same test holds, per file, function and kind, the number of
-  such sites today. The test fails on a site without an entry or beyond its
-  count, and on an entry whose sites are gone.
+- `SITES` in the same test holds, per kind, the number of such sites today;
+  the two kinds of flat-file parse (`SeqIO` and a scanner) count as one. As
+  with the two R6 site counts, a total per kind means that moving or renaming
+  a function, or moving a site to another module, changes nothing. The test
+  fails when a kind's total rises, naming its sites, and when a total falls
+  below its entry.
 - Adding or raising an entry is an authority-only change that needs the
-  Owner's approval. Lowering or removing one is optional, and is done in the
-  pull request that reads those features from the table.
+  Owner's approval. Lowering or removing one is done in the pull request that
+  removes those sites; the test fails until it is.
 
 ## Evidence examples
 
