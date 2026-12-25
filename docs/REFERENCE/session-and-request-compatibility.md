@@ -636,6 +636,19 @@ in a file without them it marks a settings-only Session. When the settings of th
 other diagram mode's saved result cannot be read, that diagram and its Results
 are left out, with a row.
 
+A Session 51 drawing holds no saved request or a request of its own mode. The
+command line and the Python API refuse a file with a drawing whose request is of
+the other mode or is not an object. The web app's Load reads such a request as
+one whose settings cannot be read and lists it in the Load dialog: the drawing
+opens with the settings and input files that the file saves as its draft, and
+its saved diagram, Results, feature list and run metadata are left out. The
+other drawings load unchanged. A file whose only drawing holds such a request
+loads the same way. A drawing whose file saves no input files of its own, as
+the command line and the Python API write it, had them named by its saved
+request alone: whether it is the open drawing or another one, Load leaves its
+input files out with that request, and its row says so and asks you to choose
+its input files again to draw it.
+
 Load checks each drawing's saved Results as the drawing shows them. A saved
 Result that its drawing cannot show, such as one without the layout data of
 its Legend and title, or one that holds a Legend row twice, leaves out that

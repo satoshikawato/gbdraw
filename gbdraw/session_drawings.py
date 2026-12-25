@@ -253,7 +253,7 @@ def session_with_stored_settings_replaced(
 def _request_mode(view: Mapping[str, Any]) -> str | None:
     request = view.get("renderRequest")
     mode = request.get("mode") if isinstance(request, Mapping) else None
-    return mode if mode in DRAWING_NAMES else None
+    return mode if isinstance(mode, str) and mode in DRAWING_NAMES else None
 
 
 def _parts(

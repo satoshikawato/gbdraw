@@ -1422,6 +1422,18 @@ export const drawingSetIndex = (at) => {
   return matched ? Number(matched[1]) : null;
 };
 /**
+ * The `inputsLeftOut` of a Load row for the set at `at` that Load keeps or
+ * leaves out without its request (`request-dropped`,
+ * `other-result-set-dropped`): a Session 51 drawing that saves no input files
+ * of its own (no `webFiles.bindings`, as the CLI and the Python API write it)
+ * had them named by its request alone. Every producer of the two rows asks here.
+ * @param {ResultSetPath} at @param {unknown} set
+ * @returns {Pick<LoadRepair, 'inputsLeftOut'>}
+ */
+export const drawingInputsRow = (at, set) => (drawingSetIndex(at) !== null
+  && !isPlainObject(/** @type {UnvalidatedFields<'bindings'>} */ (/** @type {UnvalidatedFields<'webFiles'>} */ (set)?.webFiles)?.bindings)
+  ? { inputsLeftOut: true } : {});
+/**
  * The drawing shapes of the admission description, one per mode (a Session
  * 51's `drawings`; the reader picks a drawing's by its `mode`).
  * @type {readonly Extract<ContractShape, { kind: 'object' }>[]}
@@ -1683,7 +1695,7 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
       const mode = /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode;
       repairs.push(loadRepair({
         code: 'other-result-set-dropped', path: `${at}renderRequest`, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {})
+        ...(mode === 'circular' || mode === 'linear' ? { mode } : {}), ...drawingInputsRow(at, set)
       }));
       data = withStoredResultSet(data, at, null);
     } else if (faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {

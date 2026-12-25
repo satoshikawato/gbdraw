@@ -526,4 +526,18 @@ test('a drawing whose saved request is of the other mode loads with its draft an
   assert.deepEqual(alone.saved.drawings.map((drawing) => drawing.id), ['linear']);
   keptAsDraft(alone.saved, 'linear', 'the drawing alone',
     (bindings) => JSON.parse(JSON.stringify(bindings).replace(/"resourceId":"[^"]*"/g, '"resourceId":""')));
+  // A drawing whose file saves no input files of its own (as the CLI and the
+  // Python API write it) had them named by its request alone: its row, opened
+  // or not, says that they are left out too and how to draw it again.
+  for (const [faultyId, item] of [
+    ['linear', 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.'],
+    ['circular', 'Saved Circular diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+  ]) {
+    const unbound = flipped(structuredClone(file), faultyId);
+    delete drawingOf(unbound, faultyId).webFiles;
+    const kept = JSON.stringify(unbound.drawings);
+    unbound.resources = Object.fromEntries(Object.entries(unbound.resources).filter(([id]) => kept.includes(`"${id}"`)));
+    const loaded = await saveOf(unbound);
+    assert.deepEqual(loaded.items, [item], `${faultyId} without input files of its own`);
+  }
 });

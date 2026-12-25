@@ -287,6 +287,7 @@ import {
   readSessionInput,
   assertSessionFileVersion,
   restoresNothing,
+  drawingInputsRow,
   settingsOnlySessionCandidate,
   storedRequestSchemas,
   storedResultSets,
@@ -2669,7 +2670,7 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
         repairs.push(loadRepair({
           code: entry.id === openedId ? 'request-dropped' : 'other-result-set-dropped',
           path: `${drawingSetPath(index)}renderRequest`, effect: 'dropped',
-          ...(entry.id === openedId ? { drawingStays: true } : { mode: entry.mode })
+          ...(entry.id === openedId ? { drawingStays: true } : { mode: entry.mode }), ...drawingInputsRow(drawingSetPath(index), entry)
         }));
         data = withStoredResultSet(data, drawingSetPath(index), null);
       }
@@ -2703,7 +2704,8 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
     // A Session 51 drawing (`at`, its place in the drawings) stays without its request (OV-3472).
     repairs.push(loadRepair({
-      code: 'request-dropped', path: projectedRead.path, effect: 'dropped', ...(projected.at === '' ? {} : { drawingStays: true })
+      code: 'request-dropped', path: projectedRead.path, effect: 'dropped', ...(projected.at === '' ? {} : { drawingStays: true }),
+      ...drawingInputsRow(projected.at, projected.set)
     }));
     // A Session 51 drawing whose request cannot be read stays, without its
     // set, as a stored drawing's does (`readStoredSetRequests`).
@@ -2754,7 +2756,7 @@ const readStoredSetRequests = (rawData, stored, project, repairs, version) => {
       const mode = /** @type {UnvalidatedFields<'mode'>} */ (drawingSetIndex(entry.at) === null ? entry.set.renderRequest : entry.set)?.mode;
       repairs.push(loadRepair({
         code: 'other-result-set-dropped', path: read.path, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {})
+        ...(mode === 'circular' || mode === 'linear' ? { mode } : {}), ...drawingInputsRow(entry.at, entry.set)
       }));
       data = withStoredResultSet(data, entry.at, null);
     } else {

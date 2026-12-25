@@ -70,6 +70,9 @@ import { limitedList, listWithMoreText, moreLine } from './limited-list.js';
  * @property {true} [drawingStays] `request-dropped`: the request is a Session 51 drawing's, which stays without it, with
  *   its settings and the input files its settings name (`withStoredResultSet`); absent: the file loads as settings
  *   only (a Session 27-50).
+ * @property {true} [inputsLeftOut] `request-dropped` with `drawingStays`, `other-result-set-dropped`: the Session 51
+ *   drawing saves no input files of its own (no `webFiles.bindings`, as the CLI and the Python API write it), so they
+ *   are left out with its request (`drawingInputsRow` in services/session-authority.js); absent: it keeps its own.
  * @property {number} [line] The line of a table.
  * @property {SettingKey} [setting] The setting the value is stored for, when the producer knows it (a saved diagram's
  *   request stores settings under Python's names; an app setting, a drawing's view setting or a Linear record card's
@@ -373,8 +376,10 @@ const tableLines = (repairs, describe) => [...new Set(repairs.map(({ path }) => 
  */
 const WORDING = {
   // A stored request (services/session-request.js `readStoredRenderRequest`).
-  'request-dropped': (repairs) => repairs.map(({ drawingStays }) => (drawingStays
-    ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.')
+  'request-dropped': (repairs) => repairs.map(({ drawingStays, inputsLeftOut }) => (drawingStays
+    ? (inputsLeftOut
+      ? t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.')
+      : t('Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'))
     : t('Saved diagram: the settings of the saved diagram could not be read. The file loads as settings only; the saved Results, the GenBank, GFF and FASTA inputs, the feature list and the caches are left out.'))),
   // The Session document (services/session-authority.js `readSessionDocument`).
   'session-part-dropped': (repairs) => repairs.map((repair) => {
@@ -407,7 +412,12 @@ const WORDING = {
       : t('Drawing "{label}": another drawing of this Session has the same name; it was loaded as "{used}".', { label, used })
   })),
   // One sentence per drawing; a record without a readable mode names the other one.
-  'other-result-set-dropped': (repairs) => repairs.map(({ mode }) => {
+  'other-result-set-dropped': (repairs) => repairs.map(({ mode, inputsLeftOut }) => {
+    if (inputsLeftOut) {
+      if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.');
+      if (mode === 'linear') return t('Saved Linear diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.');
+      return t('Saved other diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.');
+    }
     if (mode === 'circular') return t('Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.');
     if (mode === 'linear') return t('Saved Linear diagram: its settings could not be read; that diagram and its Results are left out.');
     return t('Saved other diagram: its settings could not be read; that diagram and its Results are left out.');

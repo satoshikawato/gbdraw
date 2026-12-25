@@ -88,6 +88,9 @@ const readRequest = (session, change = () => {}) => {
 const rows = (result) => result.repairs.map(({ code, path, used }) => ({ code, path, ...(used === undefined ? {} : { used }) }));
 // The dialog line of a Session 51 drawing whose request Load cannot read: the drawing stays without it (OV-3472).
 const DRAWING_REQUEST_DROPPED = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+// The same row for a drawing that saves no input files of its own (a Gallery publication, the CLI's): only its request
+// named them, so they are left out with it (OV-4617).
+const DRAWING_REQUEST_DROPPED_UNBOUND = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.';
 
 const input = (session) => sessionLoadEvent(asSaved(session));
 /** Load with [Load] answered; the dialog lines, their Details lines (one array per dialog) and the result. */
@@ -269,15 +272,15 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
     assert.equal(result.value.layout.multiRecordPositions[1], `#2@${row}`, row);
   }
   // At Load the drawing stays without its request and the dialog names the token's place, as for C-OD20. A Gallery
-  // publication names its input files only in its request, so its drawing keeps its settings and no input files; the
-  // sentence says the drawing keeps the input files its settings name, which are none (OV-3472).
+  // publication names its input files only in its request, so its drawing keeps its settings and no input files, and
+  // the sentence says that the input files are left out (OV-3472, OV-4617).
   tokens('2.0')(session.renderRequest);
   const { result, dialogs, details } = await load(session);
   assert.equal(result.status, 'ok', JSON.stringify(result.error));
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]),
     [['request-dropped', 'drawings[0].renderRequest.layout.multiRecordPositions[1]']]);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
   assert.deepEqual(details[0], ['drawings[0].renderRequest.layout.multiRecordPositions[1]']);
   assert.deepEqual(state.activeDrawing().linearSeqs.filter((card) => card.gb || card.gff || card.fasta), []);
   // A drawing that holds its input bindings (a Web or CLI Save) keeps its files and its Web settings; only the
@@ -667,7 +670,7 @@ test('a request that cannot be read at its root loads the Session as settings on
     assert.equal(result.status, 'ok', `${name}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0, name);
     assert.equal(dialogs.length, 1, name);
-    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED], name);
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND], name);
     assert.match(details[0][0], /^drawings\[0\]\.renderRequest(\.mode)?$/, name);
     assert.equal(details[0].length, 1, name);
     assert.ok(result.repairs.some((repair) => repair.code === 'request-dropped'), name);
@@ -682,7 +685,7 @@ test('a Session 42 to 47 with no stored request loads as settings only, listed; 
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
   assert.deepEqual(details[0], ['drawings[0].renderRequest']);
 });
 
@@ -696,7 +699,7 @@ test('a Linear layout whose record translations do not cover the drawn records d
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.layout']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
   assert.deepEqual(details[0], ['drawings[0].renderRequest.layout']);
 });
 
@@ -1066,12 +1069,13 @@ test('a schema 1 or 2 request whose record names a resource the Session lacks is
 test('a request whose schema is no integer is unreadable (K22): settings only with its Web settings, refused without them; an integer the app does not read stays a Session-format error (OV-863)', async () => {
   for (const request of UNREADABLE_REQUESTS.slice(1)) {
     const session = gallery('lambda_basic_linear');
-    session.renderRequest = clone(request);
+    // Of the drawing's mode, so that the schema is what Load cannot read (a request of no mode: OV-4617's vectors).
+    session.renderRequest = { mode: 'linear', ...clone(request) };
     const { result, dialogs, details } = await load(session);
     assert.equal(result.status, 'ok', `${JSON.stringify(request)}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0);
     assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.schema']]);
-    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED]);
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
     assert.deepEqual(details[0], ['drawings[0].renderRequest.schema']);
     for (const name of ['se08-main-linear-cli.v42.gbdraw-session.json.gz', 'scale-interval-zero-circular-cli.v44.gbdraw-session.json.gz']) {
       const cli = fixture(name);

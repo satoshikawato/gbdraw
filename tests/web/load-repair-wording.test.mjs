@@ -50,6 +50,23 @@ test('a repair without a name is one whole sentence that names no place in the f
   ]);
 });
 
+test('a drawing left without its request says whether its input files go with it', () => {
+  const drawing = 'drawings[1].renderRequest';
+  assert.deepEqual([{}, { inputsLeftOut: true }].map((inputs) => items([
+    { code: 'request-dropped', path: drawing, effect: 'dropped', drawingStays: true, ...inputs }
+  ])), [
+    ['Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
+    ['Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.']
+  ]);
+  assert.deepEqual(['circular', 'linear', undefined].map((mode) => items([
+    { code: 'other-result-set-dropped', path: drawing, effect: 'dropped', inputsLeftOut: true, ...(mode ? { mode } : {}) }
+  ])), [
+    ['Saved Circular diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.'],
+    ['Saved Linear diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.'],
+    ['Saved other diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+  ]);
+});
+
 test('in Japanese, a repair sentence is translated whole, with no English word or fragment inside', async () => {
   await inJapanese(() => {
     assert.deepEqual(items(repairsWithoutName()), [
