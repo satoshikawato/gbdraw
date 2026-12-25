@@ -80,14 +80,14 @@ In **File 5**, which is already open, open **Record options** and turn on
 **Reverse complement** only for `BGC0000713`. This changes only its display
 orientation; it does not crop, split, or alter the source record.
 
-![Five annotated BGC records selected for protein comparison](../images/t-gui-04/01-input-ready.png)
+![File 5 open with Record options and Reverse complement checked, above the Add GenBank/DDBJ files zone; Files 1 to 4 lie above the visible part](../images/t-gui-04/01-input-ready.png)
 
 ### Step 2: Draw the records before comparing them
 
 Select **Generate Diagram**. The first result contains 155 CDS features and no
 comparison ribbons.
 
-![Plain five-record BGC linear diagram](../images/t-gui-04/02-first-diagram.png)
+![Plain five-record BGC linear diagram; the sidebar shows File 5 open above the Add GenBank/DDBJ files zone](../images/t-gui-04/02-first-diagram.png)
 
 ### Step 3: Configure Similarity groups
 

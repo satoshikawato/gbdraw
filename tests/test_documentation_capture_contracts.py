@@ -153,7 +153,7 @@ GUI_INPUTS_SCREENSHOTS = {
     "id-error.png": "GFF3 and FASTA record-ID validation error",
 }
 GUI_LOSATN_SCREENSHOTS = {
-    "01-input-ready.png": "Two complete GenBank records selected for a Linear diagram",
+    "01-input-ready.png": "Two folded File cards, File 1 and File 2, for the Lambda and DE3 GenBank files, with the Add GenBank/DDBJ files zone below them",
     "02-first-diagram.png": "Two complete records in a plain linear diagram",
     "03-losatn-settings.png": (
         "LOSATN selected in LOSAT Mode with megablast and result filters"

@@ -59,7 +59,7 @@ Genomes**, keep **GenBank** selected.
 
 Each file becomes a File card, so Lambda is **File 1** and DE3 is **File 2**. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
 
-![Two complete GenBank records selected for a Linear diagram](../images/t-gui-03/01-input-ready.png)
+![Two folded File cards, File 1 and File 2, for the Lambda and DE3 GenBank files, with the Add GenBank/DDBJ files zone below them](../images/t-gui-03/01-input-ready.png)
 
 *The folded cards **File 1** and **File 2** show the file names, shortened in the middle when long, and confirm the input order: Lambda first, DE3 second.*
 

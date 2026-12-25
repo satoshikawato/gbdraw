@@ -70,8 +70,8 @@ def _assert_match_popup(page: Any) -> dict[str, str]:
         "1..21231",
         "20081..41311",
         "99.981",
-        "21232",
-        "39185",
+        "21,232",
+        "39,185",
     ):
         if expected not in popup_text:
             raise AssertionError(f"LOSATN match popup is missing {expected!r}")

@@ -353,7 +353,7 @@
       "settings": {"mode": "linear", "program": "losatn", "task": "megablast", "scheduling": "serial", "threads": 1, "pairwise_match_height": 120},
       "execution": {"kind": "playwright", "path": "docs/capture/flows/tutorials/gui_losatn.py", "tier": "extended", "expected_outputs": ["lambda-de3.losatn.tsv", "lambda-de3-losatn.svg"], "assertions": ["first_result_step=2", "comparison.rows=6", "pairwise_match_height=120", "svg.links=6", "download.endpoints_match=true"]},
       "screenshots": [
-        {"path": "docs/images/t-gui-03/01-input-ready.png", "reason": "Confirm both records and their order.", "alt": "Two complete GenBank records selected for a Linear diagram"},
+        {"path": "docs/images/t-gui-03/01-input-ready.png", "reason": "Confirm both records and their order.", "alt": "Two folded File cards, File 1 and File 2, for the Lambda and DE3 GenBank files, with the Add GenBank/DDBJ files zone below them"},
         {"path": "docs/images/t-gui-03/02-first-diagram.png", "reason": "Show the plain two-record map before comparison.", "alt": "Two complete records in a plain linear diagram"},
         {"path": "docs/images/t-gui-03/03-losatn-settings.png", "reason": "Show the LOSATN button selected in LOSAT Mode with its LOSATN task, result filters, and appearance controls.", "alt": "LOSATN selected in LOSAT Mode with megablast and result filters"},
         {"path": "docs/images/t-gui-03/04-comparison-result.png", "reason": "Verify that nucleotide links were drawn.", "alt": "Linear genome comparison with nucleotide similarity links"},
