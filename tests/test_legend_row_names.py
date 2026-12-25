@@ -125,7 +125,7 @@ def _depth_track(index: int, fill: str, label: str = "Coverage") -> SimpleNamesp
 def test_depth_tracks_with_one_label(fills, keys, drawn):
     table = sync_depth_track_legend_entries(
         LegendTable(),
-        depth_legend_sources(_depth_track(index, fill) for index, fill in enumerate(fills)),
+        depth_legend_sources((_depth_track(index, fill) for index, fill in enumerate(fills)), below=frozenset()),
         slots=legend_slot_sources(normalize_linear_track_slots([
             LinearTrackSlot(id=f"depth_{index + 1}", renderer="depth", params={"track_index": index})
             for index in range(len(fills))

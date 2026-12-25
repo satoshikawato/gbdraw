@@ -99,9 +99,9 @@ def feature_legend_presence(
 @dataclass(frozen=True)
 class DinucleotideLegendSource:
     """The rows of a GC content or GC skew track: named ``<dinucleotide> content`` or ``<dinucleotide> skew``
-    (``row_name``), in the track's colours as areas (its configurator's ``legend_paint``, whatever its style; GC
-    content's negative colour shows no row). A paint of one fill shows one row; one whose fill below its baseline
-    differs (GC skew) shows a ``(+)`` and a ``(-)`` row. Each kind
+    (``row_name``), in the track's colours as areas (its configurator's ``legend_paint``, whatever its style). A
+    paint of one fill shows one row; one whose fill below its baseline differs (GC skew, a GC content track that
+    draws below its baseline in its negative colour) shows a ``(+)`` and a ``(-)`` row. Each kind
     is a type of its own (``GcContentLegendSource``, ``GcSkewLegendSource``), so a source of one kind passed where
     the other is expected fails the type check."""
 
@@ -128,13 +128,34 @@ class DinucleotideLegendSource:
 
 @dataclass(frozen=True)
 class GcContentLegendSource(DinucleotideLegendSource):
-    """The rows of a GC content track; every slot draws in the track's paint."""
+    """The rows of a GC content track: one row in its colour, or, for a series that paints a part below its
+    baseline in its negative colour (``negative_fill``) on some record the figure draws (``below``, the series'
+    dinucleotides in upper case; ``DinucleotideSeriesSides.below``), a ``(+)`` row in its colour and a ``(-)`` row in
+    the negative colour (OV-4541). ``paint`` is the paint of the rows of the track's own dinucleotide (the track
+    without a slot); a slot of any dinucleotide draws in ``dinucleotide_paint``."""
 
     kind: ClassVar[Literal["content", "skew"]] = "content"
+    # None: the track has no negative colour (or one equal to its colour).
+    negative_fill: str | None = None
+    below: frozenset[str] = frozenset()
 
     @classmethod
-    def of(cls, config: GcContentConfigurator) -> GcContentLegendSource:
-        return cls(config.dinucleotide, config.legend_paint)
+    def of(cls, config: GcContentConfigurator, *, below: Iterable[str]) -> GcContentLegendSource:
+        paint = config.legend_paint
+        source = cls(config.dinucleotide, paint, paint.below_fill, frozenset(nt.upper() for nt in below))
+        return replace(source, paint=source.dinucleotide_paint(config.dinucleotide))
+
+    def dinucleotide_paint(self, dinucleotide: str) -> SeriesPaint:
+        """The paint of the rows of the track's series of ``dinucleotide``: its negative colour below its baseline
+        when that series draws there."""
+
+        below_fill = self.negative_fill if dinucleotide.upper() in self.below else None
+        return replace(self.paint, below_fill=below_fill)
+
+    def slot_paint(self, slot: LegendSlotSource) -> SeriesPaint:
+        """The paint a slot of this track draws with: that of its dinucleotide's series."""
+
+        return self.dinucleotide_paint(slot_dinucleotide(slot.params, self.dinucleotide))
 
 
 @dataclass(frozen=True)
@@ -156,6 +177,19 @@ class GcSkewLegendSource(DinucleotideLegendSource):
 
 # One GC content or GC skew series of a figure: its kind and its dinucleotide, the two words of its Legend row's name.
 DinucleotideSeries = tuple[Literal["content", "skew"], str]
+
+
+@dataclass(frozen=True)
+class DinucleotideSeriesSides:
+    """What the GC content and GC skew series of a figure paint on the records it draws together, as its Legend
+    reads it (``dinucleotide_series_sides``): the series that draw nothing (``left_out``), whose rows the Legend
+    leaves out, and the GC content series that paint a part below their baseline in their negative colour
+    (``below``), whose rows are ``(+)`` and ``(-)``. Empty: no series left out, none drawn below."""
+
+    left_out: frozenset[DinucleotideSeries] = frozenset()
+    below: frozenset[DinucleotideSeries] = frozenset()
+
+
 _SERIES_RENDERERS: dict[str, Literal["content", "skew"]] = {
     "dinucleotide_content": "content",
     "dinucleotide_skew": "skew",
@@ -183,29 +217,39 @@ def drawn_dinucleotide_series(
 
 @dataclass(frozen=True)
 class DepthLegendSource:
-    """The row of a depth track, in its colour (its configurator's ``legend_paint``: one row whatever its style and
-    negative colour). ``label`` and ``track_index`` name one of several logical tracks (``depth_track_legend_name``);
-    a lone track's row is ``Depth`` (``lone``)."""
+    """The rows of a depth track, in its colour as an area (its configurator's ``legend_paint``, whatever its
+    style): one row, or, for a track that paints a part below its baseline in its negative colour on some record the
+    figure draws (``draws_below``, ``depth_tracks_drawing_below``), a ``(+)`` row in its colour and a ``(-)`` row in
+    the negative colour (OV-4541). ``label`` and ``track_index`` name one of several logical tracks
+    (``depth_track_legend_name``); a lone track's row is ``Depth`` (``lone``)."""
 
     label: str
     track_index: int
     paint: SeriesPaint
 
     @classmethod
-    def of(cls, config: DepthConfigurator, label: str, track_index: int) -> DepthLegendSource:
-        return cls(label, track_index, config.legend_paint)
+    def of(cls, config: DepthConfigurator, label: str, track_index: int, *, draws_below: bool) -> DepthLegendSource:
+        paint = config.legend_paint
+        return cls(label, track_index, paint if draws_below else replace(paint, below_fill=None))
 
     @classmethod
-    def lone(cls, config: DepthConfigurator) -> DepthLegendSource:
-        """The source of a record's only depth track, which has no label of its own."""
+    def lone(cls, config: DepthConfigurator, *, below: frozenset[int]) -> DepthLegendSource:
+        """The source of a record's only depth track (track 0), which has no label of its own; ``below``: the
+        track indices that draw below their baseline (``LegendSources.depth_below``)."""
 
-        return cls.of(config, "", 0)
+        return cls.of(config, "", 0, draws_below=0 in below)
 
 
-def depth_legend_sources(tracks: Iterable[DepthTrackData] | None) -> tuple[DepthLegendSource, ...]:
-    """The legend sources of the drawn depth tracks, each with its name and ring."""
+def depth_legend_sources(
+    tracks: Iterable[DepthTrackData] | None, *, below: frozenset[int]
+) -> tuple[DepthLegendSource, ...]:
+    """The legend sources of the drawn depth tracks, each with its name and ring; ``below``: the track indices that
+    draw below their baseline on some drawn record (``LegendSources.depth_below``)."""
 
-    return tuple(DepthLegendSource.of(track.config, track.label, track.track_index) for track in tracks or ())
+    return tuple(
+        DepthLegendSource.of(track.config, track.label, track.track_index, draws_below=track.track_index in below)
+        for track in tracks or ()
+    )
 
 
 @dataclass(frozen=True)
@@ -227,8 +271,10 @@ class FeatureDensityLegendSource:
 
 @dataclass(frozen=True)
 class LegendSources:
-    """The feature, GC content, GC skew and feature density sources of one drawing's legend, and the GC content
-    and GC skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out.
+    """The feature, GC content, GC skew and feature density sources of one drawing's legend, the GC content and GC
+    skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out, and the depth
+    tracks (by track index) that draw below their baseline in their negative colour (``depth_below``), whose rows
+    are ``(+)`` and ``(-)``; the GC content series that do are in ``gc`` (``GcContentLegendSource.below``).
 
     ``regions_left_out`` are the annotation slots (by slot id) and the records (by index) where the slot draws none
     of its regions, for it has nothing to draw on there: the legend lists a region only where some slot draws it."""
@@ -239,6 +285,7 @@ class LegendSources:
     feature_density: tuple[FeatureDensityLegendSource, ...] = ()
     left_out: frozenset[DinucleotideSeries] = frozenset()
     regions_left_out: frozenset[tuple[str, int]] = frozenset()
+    depth_below: frozenset[int] = frozenset()
 
     @classmethod
     def of(
@@ -247,16 +294,19 @@ class LegendSources:
         gc_config: GcContentConfigurator,
         skew_config: GcSkewConfigurator,
         feature_density: Sequence[FeatureDensityLegendSource] = (),
-        left_out: Iterable[DinucleotideSeries] = (),
+        *,
+        series: DinucleotideSeriesSides,
+        depth_below: frozenset[int],
         regions_left_out: Iterable[tuple[str, int]] = (),
     ) -> LegendSources:
         return cls(
             FeatureLegendSource.of(feature_config),
-            GcContentLegendSource.of(gc_config),
+            GcContentLegendSource.of(gc_config, below=(nt for kind, nt in series.below if kind == "content")),
             GcSkewLegendSource.of(skew_config),
             tuple(feature_density),
-            frozenset(left_out),
+            series.left_out,
             frozenset(regions_left_out),
+            depth_below,
         )
 
     def series_shown(self, *, show_gc: bool, show_skew: bool) -> tuple[bool, bool]:
@@ -351,6 +401,7 @@ __all__ = [
     "DepthLegendSource",
     "DinucleotideLegendSource",
     "DinucleotideSeries",
+    "DinucleotideSeriesSides",
     "FeatureDensityLegendSource",
     "FeatureLegendSource",
     "GcContentLegendSource",

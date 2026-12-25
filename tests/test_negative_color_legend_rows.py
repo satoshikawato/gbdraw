@@ -1,0 +1,377 @@
+"""A GC content or depth track with a negative colour shows a ``(+)`` and a ``(-)`` Legend row when it draws below
+its baseline on some record the figure draws (OV-4541, Owner choice A2 of 2026-12-25).
+
+The rows are named as GC skew's are: ``<name> (+)`` in the series colour and ``<name> (-)`` in the negative colour.
+A track that draws nothing below its baseline keeps its one row, as does a track with no negative colour (or one
+equal to its colour). The answer is the drawing's own (``NumericSeriesPlot.draws_below``), one for the figure: below
+on any record it draws together (Linear with several records, a Multi-Record Canvas, One circle).
+"""
+
+from __future__ import annotations
+
+import random
+import re
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pytest
+from Bio import SeqIO
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
+
+from gbdraw.api import (
+    CircularDiagramOptions,
+    CircularDiagramRequest,
+    CircularMultiRecordOptions,
+    CircularOutputOptions,
+    InMemoryRecordSource,
+    LinearDiagramOptions,
+    LinearDiagramRequest,
+    LinearOutputOptions,
+    RecordInput,
+    RenderOutputRequest,
+)
+from gbdraw.api.request_render import render_request
+from gbdraw.legend.row_facts import collect_legend_row_facts
+from tests.utils.cli_in_process import run_gbdraw
+
+_SVG = "{http://www.w3.org/2000/svg}"
+GC_COLOUR = "#a1a1a1"
+NEGATIVE = "#ff0000"
+DEPTH_COLOUR = "#2563eb"
+DEPTH_NEGATIVE = "#dc2626"
+MODES = ["circular", "linear"]
+# GC content in percent from a baseline of 50: a record whose windows fall below 50 % draws below it, a GC-rich one
+# never does.
+PERCENT_50 = {"objects.gc_content.mode": "percent", "objects.gc_content.baseline": 50}
+
+
+def _record(record_id: str, *, gc_rich: bool = False, length: int = 2000) -> SeqRecord:
+    """A record whose GC content varies between blocks: from 30 % to 70 %, or (``gc_rich``) from 60 % to 90 %."""
+
+    rng = random.Random(record_id)
+    low, high = (0.6, 0.9) if gc_rich else (0.3, 0.7)
+    bases = []
+    for block in range(length // 100):
+        share = low + (high - low) * (block % 5) / 4
+        bases.extend(rng.choice("GC") if rng.random() < share else rng.choice("AT") for _ in range(100))
+    record = SeqRecord(Seq("".join(bases)), id=record_id, name=record_id)
+    record.annotations.update(molecule_type="DNA", topology="circular")
+    return record
+
+
+def _legend_rows(svg: str) -> dict[str, str]:
+    """Each Legend row's key and the fill of its swatch (a Linear figure writes its Legend laid out both ways)."""
+
+    rows: dict[str, str] = {}
+    for row in ET.fromstring(svg).iter(f"{_SVG}g"):
+        key = row.get("data-legend-key")
+        if key is not None:
+            swatch = row.find(f"{_SVG}path")
+            assert swatch is not None
+            rows[key] = str(swatch.get("fill")).lower()
+    return rows
+
+
+def _series_rows(rows: dict[str, str], name: str) -> dict[str, str]:
+    return {key: fill for key, fill in rows.items() if key == name or key.startswith(f"{name} (")}
+
+
+def _render(
+    mode: str,
+    records: list[SeqRecord],
+    tmp_path: Path,
+    *,
+    layout: str | None = None,
+    legend: str = "right",
+    **overrides: object,
+):
+    """The Legend rows of the SVG and the row facts of the Result, through the typed API (Legend at ``legend``)."""
+
+    output = RenderOutputRequest(output_prefix="rows", formats=("svg",), output_directory=tmp_path, overwrite=True)
+    inputs = tuple(RecordInput(source=InMemoryRecordSource(record), record_key=record.id) for record in records)
+    if mode == "linear":
+        # Linear draws no GC track by default.
+        overrides = {"canvas.show_gc": True, "canvas.show_skew": True, **overrides}
+        request: CircularDiagramRequest | LinearDiagramRequest = LinearDiagramRequest(
+            records=inputs,
+            options=LinearDiagramOptions(config_overrides=overrides, output=LinearOutputOptions(legend=legend)),
+            output=output,
+        )
+    else:
+        extra: dict[str, object] = {}
+        if layout is not None:
+            extra = {"layout": CircularMultiRecordOptions(record_layout=layout), "grouping": "grid"}  # type: ignore[arg-type]
+        request = CircularDiagramRequest(
+            records=inputs,
+            options=CircularDiagramOptions(config_overrides=overrides, output=CircularOutputOptions(legend=legend)),
+            output=output,
+            **extra,
+        )
+    result = render_request(request, include_feature_catalog=True)
+    (item,) = result.items if hasattr(result, "items") else (result,)
+    svg = Path(item.output_paths[0]).read_text(encoding="utf-8")
+    facts = collect_legend_row_facts(item.drawing, result_index=0, result_name="rows.svg")
+    rows = _legend_rows(svg)
+    assert list(facts["drawn"]) == list(dict.fromkeys(re.findall(r'data-legend-key="([^"]*)"', svg)))
+    return rows, facts
+
+
+# GC content.
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("style", ["area", "line"])
+def test_gc_content_drawing_below_its_baseline_in_its_negative_colour_has_a_plus_and_a_minus_row(
+    mode: str, style: str, tmp_path: Path
+) -> None:
+    rows, facts = _render(
+        mode, [_record("rec")], tmp_path,
+        **{"objects.gc_content.negative_color": NEGATIVE, "objects.gc_content.style": style},
+    )
+
+    assert _series_rows(rows, "GC content") == {"GC content (+)": GC_COLOUR, "GC content (-)": NEGATIVE}
+    assert {"GC content (+)", "GC content (-)"} <= set(facts["drawn"]) and "GC content" not in facts["drawn"]
+    # GC skew's rows are its own, as before.
+    assert set(_series_rows(rows, "GC skew")) == {"GC skew (+)", "GC skew (-)"}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_content_that_never_draws_below_its_baseline_keeps_its_one_row(mode: str, tmp_path: Path) -> None:
+    rows, facts = _render(
+        mode, [_record("rich", gc_rich=True)], tmp_path, **PERCENT_50, **{"objects.gc_content.negative_color": NEGATIVE}
+    )
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+    assert "GC content (-)" not in facts["drawn"] + facts["suppressed"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_content_without_a_negative_colour_keeps_its_one_row(mode: str, tmp_path: Path) -> None:
+    rows, _facts = _render(mode, [_record("rec")], tmp_path)
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+
+
+@pytest.mark.parametrize(
+    ("mode", "layout"), [("linear", None), ("circular", "grid"), ("circular", "one_circle")],
+    ids=["linear", "multi_record_canvas", "one_circle"],
+)
+def test_gc_content_below_its_baseline_on_one_record_only_has_two_rows(
+    mode: str, layout: str | None, tmp_path: Path
+) -> None:
+    negative = {"objects.gc_content.negative_color": NEGATIVE}
+    records = [_record("rich", gc_rich=True), _record("mixed")]
+
+    rows, _facts = _render(mode, records, tmp_path, layout=layout, **PERCENT_50, **negative)
+    assert _series_rows(rows, "GC content") == {"GC content (+)": GC_COLOUR, "GC content (-)": NEGATIVE}
+
+    rich = [_record("rich", gc_rich=True), _record("richer", gc_rich=True)]
+    rows, _facts = _render(mode, rich, tmp_path / "rich", layout=layout, **PERCENT_50, **negative)
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+
+
+def test_a_legend_label_names_both_rows(tmp_path: Path) -> None:
+    """A slot's ``legend_label`` is the name both rows take, before their sign."""
+
+    gbk = tmp_path / "rec.gb"
+    SeqIO.write([_record("rec")], gbk, "genbank")
+    result = run_gbdraw(
+        [
+            "circular", "--gbk", gbk, "--gc_content_negative_color", NEGATIVE, "--legend", "right",
+            "--circular_track_slot", "gc_content:dinucleotide_content@side=inside,nt=GC,legend_label=GC content (%)",
+            "-o", "labelled",
+        ],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+
+    rows = _legend_rows((tmp_path / "labelled.svg").read_text(encoding="utf-8"))
+    assert _series_rows(rows, "GC content (%)") == {"GC content (%) (+)": GC_COLOUR, "GC content (%) (-)": NEGATIVE}
+
+
+# Depth: a track of a slot of its own (labelled) and a lone track (its row is ``Depth``).
+
+
+def _bedgraph(path: Path, records: dict[str, list[float]]) -> Path:
+    path.write_text(
+        "".join(
+            f"{record_id}\t{index * 100}\t{index * 100 + 100}\t{value}\n"
+            for record_id, values in records.items()
+            for index, value in enumerate(values)
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+SIGNED = [1.5, 0.5, -0.5, -1.0, 0.0, 1.0, 2.0, -0.25, 0.75, 1.25] * 2
+POSITIVE = [1.5, 0.5, 0.25, 1.0, 0.0, 1.0, 2.0, 0.25, 0.75, 1.25] * 2
+
+
+def _depth_svg(
+    mode: str, tmp_path: Path, tracks: dict[str, list[float]], *extra: object, label: bool = True, log_scale: bool = False
+) -> str:
+    records = [_record(record_id) for record_id in tracks]
+    gbk = tmp_path / "records.gb"
+    SeqIO.write(records, gbk, "genbank")
+    bedgraph = _bedgraph(tmp_path / "signal.bedgraph", tracks)
+    args: list[object] = [
+        mode, "--gbk", gbk, "--depth_track", bedgraph, "--depth_track_format", "bedgraph",
+        "--depth_track_color", DEPTH_COLOUR, "--depth_track_baseline", "0",
+        "--depth_window", "100", "--depth_step", "100", "--legend", "right",
+        "--depth_log_scale" if log_scale else "--no_depth_log_scale", *(["--depth_track_label", "Signal"] if label else []), *extra, "-o", "depth",
+    ]
+    if mode == "circular" and len(records) > 1:
+        args.append("--multi_record_canvas")
+    result = run_gbdraw(args, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    return (tmp_path / "depth.svg").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("label", [True, False], ids=["slot", "lone"])
+@pytest.mark.parametrize("style", ["area", "line"])
+def test_a_depth_track_drawing_below_its_baseline_in_its_negative_colour_has_a_plus_and_a_minus_row(
+    mode: str, label: bool, style: str, tmp_path: Path
+) -> None:
+    svg = _depth_svg(
+        mode, tmp_path, {"rec": SIGNED}, "--depth_track_style", style,
+        "--depth_track_negative_color", DEPTH_NEGATIVE, label=label,
+    )
+
+    name = "Signal" if label else "Depth"
+    assert _series_rows(_legend_rows(svg), name) == {f"{name} (+)": DEPTH_COLOUR, f"{name} (-)": DEPTH_NEGATIVE}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("label", [True, False], ids=["slot", "lone"])
+def test_a_depth_track_that_never_draws_below_its_baseline_keeps_its_one_row(
+    mode: str, label: bool, tmp_path: Path
+) -> None:
+    svg = _depth_svg(
+        mode, tmp_path, {"rec": POSITIVE}, "--depth_track_negative_color", DEPTH_NEGATIVE, label=label
+    )
+
+    name = "Signal" if label else "Depth"
+    assert _series_rows(_legend_rows(svg), name) == {name: DEPTH_COLOUR}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_depth_track_below_its_baseline_on_one_record_only_has_two_rows(mode: str, tmp_path: Path) -> None:
+    svg = _depth_svg(
+        mode, tmp_path, {"up": POSITIVE, "down": SIGNED}, "--depth_track_negative_color", DEPTH_NEGATIVE
+    )
+
+    assert _series_rows(_legend_rows(svg), "Signal") == {"Signal (+)": DEPTH_COLOUR, "Signal (-)": DEPTH_NEGATIVE}
+
+
+def test_two_depth_tracks_take_their_rows_each_from_its_own_drawing(tmp_path: Path) -> None:
+    """One negative colour for two tracks: the signed one gains a ``(-)`` row, the one that never falls below its
+    baseline keeps its one row (the T-CLI-05 tutorial figure)."""
+
+    gbk = tmp_path / "rec.gb"
+    SeqIO.write([_record("rec")], gbk, "genbank")
+    signed = _bedgraph(tmp_path / "signed.bedgraph", {"rec": SIGNED})
+    positive = _bedgraph(tmp_path / "positive.bedgraph", {"rec": POSITIVE})
+    result = run_gbdraw(
+        [
+            "circular", "--gbk", gbk, "--depth_track", signed, "--depth_track", positive,
+            "--depth_track_format", "bedgraph", "bedgraph", "--depth_track_label", "Signed", "Positive",
+            "--depth_track_color", DEPTH_COLOUR, "#b45309", "--depth_track_baseline", "0",
+            "--depth_track_negative_color", DEPTH_NEGATIVE, "--depth_window", "100", "--depth_step", "100",
+            "--no_depth_log_scale", "--legend", "right", "-o", "two",
+        ],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+
+    rows = _legend_rows((tmp_path / "two.svg").read_text(encoding="utf-8"))
+    assert _series_rows(rows, "Signed") == {"Signed (+)": DEPTH_COLOUR, "Signed (-)": DEPTH_NEGATIVE}
+    assert _series_rows(rows, "Positive") == {"Positive": "#b45309"}
+
+
+# Edges of the rule (OV-4541 receipt): each answer is the drawing's own.
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_content_drawing_only_below_its_baseline_has_both_rows(mode: str, tmp_path: Path) -> None:
+    """Every window lies below a baseline of 90 %: nothing is drawn above it, and the rows are still (+) and (-), as
+    GC skew's are whatever its windows."""
+
+    rows, _facts = _render(
+        mode, [_record("rec")], tmp_path,
+        **{"objects.gc_content.mode": "percent", "objects.gc_content.baseline": 90},
+        **{"objects.gc_content.negative_color": NEGATIVE},
+    )
+
+    assert _series_rows(rows, "GC content") == {"GC content (+)": GC_COLOUR, "GC content (-)": NEGATIVE}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_depth_track_drawing_only_below_its_baseline_has_both_rows(mode: str, tmp_path: Path) -> None:
+    """A baseline above the axis end lies at the band's top: the whole series is drawn below it."""
+
+    svg = _depth_svg(
+        mode, tmp_path, {"rec": POSITIVE}, "--depth_track_baseline", "5",
+        "--depth_track_negative_color", DEPTH_NEGATIVE,
+    )
+
+    assert _series_rows(_legend_rows(svg), "Signal") == {"Signal (+)": DEPTH_COLOUR, "Signal (-)": DEPTH_NEGATIVE}
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_content_that_draws_nothing_is_left_out_whatever_its_negative_colour(mode: str, tmp_path: Path) -> None:
+    """Every window holds the same GC content, so the deviation track draws nothing: its rows are left out
+    (PD-OI-2266), neither one row nor two."""
+
+    record = SeqRecord(Seq("ATGC" * 500), id="flat", name="flat")
+    record.annotations.update(molecule_type="DNA", topology="circular")
+    rows, facts = _render(mode, [record], tmp_path, **{"objects.gc_content.negative_color": NEGATIVE})
+
+    assert _series_rows(rows, "GC content") == {}
+    assert not [key for key in facts["drawn"] if key.startswith("GC content")]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_content_whose_baseline_lies_under_its_axis_keeps_its_one_row(mode: str, tmp_path: Path) -> None:
+    """A baseline of 20 % on an axis from 40 % lies at the band's bottom: the windows under 40 % are drawn at it,
+    nothing below it."""
+
+    rows, _facts = _render(
+        mode, [_record("rec")], tmp_path,
+        **{"objects.gc_content.mode": "percent", "objects.gc_content.baseline": 20},
+        **{"objects.gc_content.min_percent": 40, "objects.gc_content.negative_color": NEGATIVE},
+    )
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+
+
+@pytest.mark.parametrize(("log_scale", "expected"), [(True, {"Signal": DEPTH_COLOUR}), (False, {"Signal (+)": DEPTH_COLOUR, "Signal (-)": DEPTH_NEGATIVE})], ids=["log", "linear"])
+def test_a_depth_baseline_under_its_log_axis_lies_at_the_band_bottom(
+    log_scale: bool, expected: dict[str, str], tmp_path: Path
+) -> None:
+    """A baseline of 0.05 on a log axis from 0 lies under the axis (log10(0.05) + 1 < 0) and is drawn at the band's
+    bottom, where the windows of 0 lie too: nothing is drawn below it, one row. On a linear axis the windows of 0 lie
+    below 0.05: two rows. (The rule reads the drawn windows, not the input's intervals.)"""
+
+    gaps = [0.0] * 5 + [1.0] * 5
+    svg = _depth_svg(
+        "circular", tmp_path, {"rec": gaps * 2}, "--depth_track_baseline", "0.05",
+        "--depth_track_negative_color", DEPTH_NEGATIVE, log_scale=log_scale,
+    )
+
+    assert _series_rows(_legend_rows(svg), "Signal") == expected
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_a_figure_without_a_legend_draws_no_row(mode: str, tmp_path: Path) -> None:
+    """Legend position none: no row is drawn, and the facts name none as drawn. A later Generate with a visible
+    Legend renders the figure again and draws the (+) and (-) rows
+    (test_gc_content_drawing_below_its_baseline_in_its_negative_colour_has_a_plus_and_a_minus_row)."""
+
+    rows, facts = _render(
+        mode, [_record("rec")], tmp_path, legend="none", **{"objects.gc_content.negative_color": NEGATIVE}
+    )
+
+    assert rows == {} and list(facts["drawn"]) == []

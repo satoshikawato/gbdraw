@@ -94,11 +94,12 @@ class DepthConfigurator:
 
     @property
     def legend_paint(self) -> SeriesPaint:
-        """The paint of the track's one Legend row: its colour as an area, whatever its style and negative colour
-        (one row per series)."""
+        """The paint of the track's Legend rows: its colour as an area, whatever its style, and below its baseline
+        its negative colour when that is another colour. The Legend shows the part below as a ``(-)`` row only for a
+        track that draws there (``DepthLegendSource``, ``NumericSeriesPlot.draws_below``)."""
 
         return SeriesPaint.of_style(
-            "area", self.fill_color, None,
+            "area", self.fill_color, series_negative_color(self.negative_color, self.fill_color),
             stroke=self.stroke_color, stroke_width=self.stroke_width, fill_opacity=self.fill_opacity,
         )
 

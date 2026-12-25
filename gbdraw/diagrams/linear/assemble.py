@@ -88,6 +88,7 @@ from ...legend.sources import (
     ComparisonLegendSource,
     DepthLegendSource,
     DinucleotideLegendSource,
+    DinucleotideSeriesSides,
     GcContentLegendSource,
     GcSkewLegendSource,
     LegendSlotSource,
@@ -253,7 +254,8 @@ from ...render.numeric_series import (
     depth_axis,
     gc_content_axis,
     gc_content_band_frame,
-    left_out_dinucleotide_series,
+    depth_tracks_drawing_below,
+    dinucleotide_series_sides,
 )
 from ...render.composition import CompositionPrimary, compose_drawing, place_legend, place_title
 
@@ -3389,8 +3391,8 @@ def _linear_legend_table(
         configurators.skew,
         feature_density_legend(tracks.record_feature_density[0] if tracks.record_feature_density else None, profile),
         # Read only where the table is built.
-        left_out=(
-            left_out_dinucleotide_series(
+        series=(
+            dinucleotide_series_sides(
                 slots,
                 [
                     RecordSeriesFrames({nt: frames[index] for nt, frames in gc_frames.by_dinucleotide.items()}, None)
@@ -3403,7 +3405,12 @@ def _linear_legend_table(
                 legend_position=canvas_config.legend_position,
             )
             if canvas_config.legend_position != "none"
-            else ()
+            else DinucleotideSeriesSides()
+        ),
+        depth_below=(
+            depth_tracks_drawing_below(row.values() for row in depth.record_depth_by_index)
+            if canvas_config.legend_position != "none"
+            else frozenset()
         ),
         regions_left_out=(
             (slot_id, record_index)
@@ -3427,7 +3434,7 @@ def _linear_legend_table(
                 or PairwiseIdentityLegend()
             ),
             depth=(
-                DepthLegendSource.lone(depth_config)
+                DepthLegendSource.lone(depth_config, below=legend_sources.depth_below)
                 if singleton_depth and depth_config is not None
                 else None
             ),
@@ -3435,7 +3442,9 @@ def _linear_legend_table(
             show_skew=profile.show_skew,
             slots=slots,
             depth_tracks=(
-                depth_legend_sources(depth.representative_depth_data) if render_context.depth_enabled else None
+                depth_legend_sources(depth.representative_depth_data, below=legend_sources.depth_below)
+                if render_context.depth_enabled
+                else None
             ),
             annotations=tracks.resolved_annotations,
             edits=LegendRowEdits.of_config(cfg.objects.legends),

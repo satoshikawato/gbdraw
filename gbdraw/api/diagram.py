@@ -321,7 +321,7 @@ from gbdraw.render.groups.circular.definition import (
 )
 from gbdraw.render.groups.circular.legend import circular_legend_content
 from gbdraw.render.groups.linear.plot_title import plot_title_content as linear_plot_title_content
-from gbdraw.render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series
+from gbdraw.render.numeric_series import RecordSeriesFrames, depth_tracks_drawing_below, dinucleotide_series_sides
 from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry
 from gbdraw.render_stages import render_stage
 from gbdraw.svg.elements import Group
@@ -4010,7 +4010,7 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
         gc_config,
         skew_config,
         feature_density_legend(grid.feature_density[0] if grid.feature_density else None, profile),
-        left_out=left_out_dinucleotide_series(
+        series=dinucleotide_series_sides(
             circular_legend_slot_sources(tracks.slots, tracks.axis_index),
             # Each record of a Multi-Record Canvas draws about its own windows.
             [RecordSeriesFrames(frames, None) for _gc_df, frames in gc_frames],
@@ -4020,6 +4020,8 @@ def _circular_grid_legend(grid: _CircularGrid) -> _CircularGridLegend:
             skew_config=skew_config,
             legend_position=legend_canvas_config.legend_position,
         ),
+        # Each record draws its own depth tracks.
+        depth_below=depth_tracks_drawing_below(grid.depth_data or ()),
     )
     legend_table, ring_names = _canvas_legend_table_and_ring_names(
         grid.records.records,

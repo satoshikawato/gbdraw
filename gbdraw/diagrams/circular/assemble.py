@@ -145,6 +145,7 @@ from ...comparisons.identity_scale import IdentityColorDomain, identity_color_do
 from ...legend.row_facts import LegendRowFacts, attach_legend_row_facts
 from ...legend.sources import (
     DepthLegendSource,
+    DinucleotideSeriesSides,
     GcContentLegendSource,
     GcSkewLegendSource,
     LegendSlotSource,
@@ -196,7 +197,12 @@ from ...render.drawers.circular.record_band import (
     RecordBandArc,
     record_band_group,
 )
-from ...render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series, numeric_series_plot
+from ...render.numeric_series import (
+    RecordSeriesFrames,
+    depth_tracks_drawing_below,
+    dinucleotide_series_sides,
+    numeric_series_plot,
+)
 from ...render.groups.circular.conservation import conservation_ring_ink, conservation_ring_paints_band_edges
 from ...render.groups.circular.ticks import TickGroup
 from ...svg.circular_tracks import CircularTrackPlace
@@ -4938,9 +4944,9 @@ def circular_legend_table(
         show_gc=profile.show_gc,
         show_skew=profile.show_skew,
         show_depth=profile.show_depth,
-        depth=DepthLegendSource.lone(depth_config) if depth_config is not None else None,
+        depth=DepthLegendSource.lone(depth_config, below=sources.depth_below) if depth_config is not None else None,
         has_depth_frame=depth_df is not None,
-        depth_tracks=depth_legend_sources(depth_tracks) if depth_tracks is not None else None,
+        depth_tracks=depth_legend_sources(depth_tracks, below=sources.depth_below) if depth_tracks is not None else None,
         depth_track_count_value=depth_track_count_value,
         slots=slots,
         annotation_slots=slots if annotations is not None else None,
@@ -5016,8 +5022,8 @@ def _assemble_circular_record(
         configurators.gc,
         configurators.skew,
         feature_density_legend(record.feature_density, profile),
-        left_out=(
-            left_out_dinucleotide_series(
+        series=(
+            dinucleotide_series_sides(
                 legend_slots,
                 [
                     RecordSeriesFrames(
@@ -5035,8 +5041,10 @@ def _assemble_circular_record(
                 legend_position=canvas_config.legend_position,
             )
             if builds_table
-            else ()
+            else DinucleotideSeriesSides()
         ),
+        # One circle draws no depth track: the record's own tracks are the ones drawn.
+        depth_below=depth_tracks_drawing_below([record.depth_tracks or ()]) if builds_table else frozenset(),
     )
     legend_table = LegendTable()
     if builds_table:
