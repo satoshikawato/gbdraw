@@ -2441,6 +2441,9 @@ _REGION_CASES = {
                               (570, 590, "Region B with a very long label2", {"label_offset": 45}),
                               (840, 860, "Region B with a very long label3", {"label_offset": 12}),
                               (820, 840, "Rc4", {"label_offset": 6})), 10.0),
+    # One short region label over the tRNA-Leu leader, placed inside its wide highlight instead.
+    "inside_at_negative_spacing": (((1000, 1015, "tRNA-Leu", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                                   ((925, 1075, "Rx"),), 10.0),
 }
 
 
@@ -4042,6 +4045,46 @@ def test_linear_moved_label_letters_may_pass_the_bar_end(
     assert moved.x == pytest.approx(placed)
     assert (moved.ink.min_x, moved.ink.max_x) == pytest.approx((-5.0, 35.0) if x < 500 else (965.0, 1005.0))
     assert moved.ink.min_x >= feature_label.max_x + 3.0 or moved.ink.max_x <= feature_label.min_x - 3.0
+
+
+def test_a_negative_label_spacing_lets_a_region_label_come_that_far_into_what_it_keeps_clear_of() -> None:
+    """``labels.spacing.linear`` below 0 means for a region label what it means for feature label rows, which it
+    pitches closer than their labels' height so that they overlap that much: the label may come that far into what
+    it keeps clear of. Here "Rx" sits inside its highlight, clear of the tRNA-Leu leader; each step of the spacing
+    below 0 takes its letters that far further toward the box edge and the leader, and the figure is drawn with
+    no warning. Before, any spacing below 0 stopped the region label placement with a ``ValueError``."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    def letters(spacing: float) -> tuple[float, float, float, float]:
+        drawing, messages = _region_case("inside_at_negative_spacing", {"labels.spacing.linear": spacing}, style=RegionAnnotationStyle())
+        assert messages == [] and label_fit_report(drawing) is None
+        return _region_labels_with_their_marks(drawing)["r0"][0]
+
+    left, top, right, bottom = letters(0.0)
+    for spacing in (-0.5, -1.0):
+        assert letters(spacing) == pytest.approx((left - spacing, top + spacing, right - spacing, bottom + spacing), abs=1e-6)
+
+
+@pytest.mark.parametrize("gap", [-8.0, -4.0, -2.0, 0.0, 3.0])
+def test_linear_label_search_finds_no_conflict_where_a_negative_gap_leaves_none(gap: float) -> None:
+    """With a gap below 0, a narrow label beside a thin, tall leader is clear where ``Aabb.intersects`` with that
+    clearance says so, and stays at its own x there. The anchor x that would bring it within the gap is empty once
+    the gap is more negative than the two boxes are wide; before, that empty range counted as a conflict closed
+    before it opened, a count below 0, and the label moved off its own x to that place."""
+
+    from gbdraw.diagrams.linear.annotation_labels import LabelObstacle, _place_along_span
+    from gbdraw.layout.spatial import Aabb
+    from gbdraw.render.drawers.linear.annotations import LinearAnnotationLabel
+
+    x = 500.0
+    label = LinearAnnotationLabel("a", "1", x, 0.0, "middle", 10.0, "#000", Aabb(x - 2, -4, x + 2, 4), ((x - 10, x + 10),), 8.0)
+    leader = Aabb(x + 3, -20.0, x + 4, 20.0)
+    placed = label.moved_to(_place_along_span(label, 0.0, [LabelObstacle(leader, (0, "feature", 0), leader=True)], gap))
+    if label.ink.intersects(leader, gap):
+        assert not placed.ink.intersects(leader, gap)
+    else:
+        assert placed.x == pytest.approx(x)
 
 
 def test_linear_label_search_matches_a_full_scan() -> None:

@@ -344,9 +344,13 @@ def _place_along_span(label: LinearAnnotationLabel, origin_y: float, obstacles: 
     centre = 0.5 * (ink.min_x + ink.max_x) - label.x
 
     def near(box: Aabb | None, cover: Aabb, gap: float) -> tuple[float, float] | None:
-        # The open interval of anchor x that puts ``cover`` within ``gap`` of ``box``, when it is in their rows.
+        # The open interval of anchor x that puts ``cover`` within ``gap`` of ``box``, when it is in their rows and
+        # not empty (a ``gap`` below minus half the two boxes' widths leaves none, as ``Aabb.intersects`` measures it).
         if box is not None and box.min_y < cover.max_y + gap and box.max_y > cover.min_y - gap:
-            return box.min_x - gap - (cover.max_x - label.x), box.max_x + gap - (cover.min_x - label.x)
+            low = box.min_x - gap - (cover.max_x - label.x)
+            high = box.max_x + gap - (cover.min_x - label.x)
+            if low < high:
+                return low, high
         return None
 
     # Per obstacle, the anchor x where the letters come near what it covers or what the label covers comes near its

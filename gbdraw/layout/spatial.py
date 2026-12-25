@@ -99,11 +99,13 @@ class Aabb:
         """Return whether the boxes overlap with less than ``clearance`` between them.
 
         Edge contact is not an intersection. Consequently, two boxes separated
-        by exactly ``clearance`` satisfy that clearance.
+        by exactly ``clearance`` satisfy that clearance. A negative
+        ``clearance`` lets the boxes overlap by up to its size on each axis,
+        as rows pitched closer than their labels' height overlap.
         """
         if not isinstance(other, Aabb):
             raise TypeError("other must be an Aabb")
-        clearance = _validate_padding(clearance)
+        clearance = _validate_finite_value(clearance, name="clearance")
         return (
             self.min_x < other.max_x + clearance
             and self.max_x > other.min_x - clearance

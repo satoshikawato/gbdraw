@@ -43,6 +43,21 @@ def _bboxes_overlap(left: Aabb, right: Aabb, padding: float = 0.0) -> bool:
     )
 
 
+def test_aabb_intersects_reads_a_negative_clearance_as_the_overlap_it_allows() -> None:
+    """A clearance below 0 lets two boxes overlap by up to its size on each axis before they meet, as label rows
+    pitched closer than their labels' height overlap (``labels.spacing.linear`` below 0); a clearance that is
+    not finite is still refused."""
+
+    first = Aabb(0.0, 0.0, 10.0, 10.0)
+    overlapping = Aabb(9.0, 0.0, 19.0, 10.0)  # 1 unit into ``first`` on x
+    assert first.intersects(overlapping) and first.intersects(overlapping, -0.5)
+    assert not first.intersects(overlapping, -1.0) and not first.intersects(overlapping, -2.0)
+    assert overlapping.intersects(first, -0.5) and not overlapping.intersects(first, -1.0)
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="clearance must be finite"):
+            first.intersects(overlapping, bad)
+
+
 def test_interval_and_aabb_normalize_reversed_bounds() -> None:
     assert Interval(10, 2) == Interval(2, 10)
     assert Aabb(10, 20, 1, 3) == Aabb(1, 3, 10, 20)
