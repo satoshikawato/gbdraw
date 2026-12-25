@@ -41,6 +41,7 @@ from flows.web_capture import (
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
+    drag_popup_below_app_header,
     show_drawing,
     generate_and_inspect,
     open_ancestor_details,
@@ -358,6 +359,25 @@ def capture_gui_precomputed_circular_rings(
         ):
             raise AssertionError("HSP FASTA lacks its comparison-record span")
 
+        drag_popup_below_app_header(page, popup)
+        # End the popup body on the last whole row: no row is cut at its edge.
+        popup.evaluate(
+            """
+            (element) => {
+              const body = element.querySelector('.pairwise-match-popup-body');
+              element.style.height = 'auto';
+              const limit = body.getBoundingClientRect().top + body.clientHeight;
+              const rows = [...body.querySelectorAll('.pairwise-match-popup-row')];
+              const last = rows.filter((row) => row.getBoundingClientRect().bottom <= limit - 4).pop();
+              if (!last) throw new Error('No whole row fits in the popup body.');
+              const lastBottom = last.getBoundingClientRect().bottom;
+              if (rows[rows.length - 1] !== last) {
+                body.style.maxHeight = `${Math.ceil(lastBottom - body.getBoundingClientRect().top) + 2}px`;
+              }
+            }
+            """
+        )
+        expect(popup).to_be_in_viewport()
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[4]] = (
             capture_screenshot(
                 page,

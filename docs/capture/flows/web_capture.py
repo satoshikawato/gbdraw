@@ -876,6 +876,32 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
     )
 
 
+def drag_popup_below_app_header(page: Page, popup: Locator) -> None:
+    """Drag a popup up by its header as a user would, then assert it lies below the app header.
+
+    The app stops the popup below `header.app-header` and raises its maximum
+    height, so the popup body shows as much as the viewport allows.
+    """
+
+    header_box = popup.locator("[data-popup-header]").bounding_box()
+    assert header_box is not None
+    grab_x = header_box["x"] + header_box["width"] / 2
+    grab_y = header_box["y"] + header_box["height"] / 2
+    page.mouse.move(grab_x, grab_y)
+    page.mouse.down()
+    page.mouse.move(grab_x, grab_y - 400, steps=12)
+    page.mouse.up()
+    app_header_box = page.locator("header.app-header").bounding_box()
+    popup_box = popup.bounding_box()
+    assert app_header_box is not None and popup_box is not None
+    app_header_bottom = app_header_box["y"] + app_header_box["height"]
+    if popup_box["y"] < app_header_bottom - 0.5:
+        raise AssertionError(
+            "The popup lies over the app header: "
+            f"top {popup_box['y']}, header bottom {app_header_bottom}."
+        )
+
+
 def capture_screenshot(page: Page, path: Path) -> int:
     """Write one pinned full-viewport PNG and enforce its size contract."""
 
