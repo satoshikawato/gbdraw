@@ -58,7 +58,8 @@ test('the choice prompt resolves to the chosen action, and a new question cancel
 });
 
 // OV-3761: a dotted path in a listed item (a Load repair's place in the file) may break after each `.` and `[`, so a
-// long path does not widen the dialog past a phone screen; the rest of the item breaks only between words.
+// long path does not widen the dialog past a phone screen; the rest of the item gets no `<wbr>`: it breaks between
+// words, and inside a word only when the word is wider than its line (`long-word-wrap`).
 test('the choice prompt breaks a listed item only inside the paths the question names', async () => {
   const { prompt, ask, itemParts } = createChoicePrompt({ reactive });
   const path = 'drawings[0].renderRequest.layout.multiRecordPositions[0]';

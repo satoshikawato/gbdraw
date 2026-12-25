@@ -36,7 +36,8 @@ import { t, tm, tx } from '../utils/i18n.js';
  * @property {string[]} [items] Short lines listed under the description.
  * @property {string[]} [breakPaths] Dotted paths inside the items (a Load repair's place in the file): the dialog may
  *   break a line after each `.` and `[` of one (`itemParts`), so a long path fits a phone screen (OV-3761). The rest
- *   of an item, a file name included, breaks only between words.
+ *   of an item breaks between words, and inside a word only when the word is wider than its line (`long-word-wrap`,
+ *   see `itemParts`).
  * @property {string} [note] A sentence under the list, before the Details when the question has them.
  * @property {string[]} [details] Lines under a closed Details disclosure below the list (a Load repair's places in the
  *   file, for a bug report; OV-4501, the disclosure's summary says so); they break as the items do. A question without
