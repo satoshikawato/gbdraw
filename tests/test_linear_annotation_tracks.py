@@ -2115,6 +2115,16 @@ _REGION_CASES = {
                              ((1380, 1400, "Rc0", {"label_offset": 60}), (1510, 1530, "Ra label1", {"label_offset": 6}),
                               (1550, 1570, "Rc2", {"label_offset": 0}), (1400, 1420, "Ra label3", {"label_offset": 36}),
                               (1180, 1200, "A long region label here4", {"label_offset": 12})), 10.0),
+    # Five region labels around 1380-1880; with a halo and the default label spacing, "Region B with a very long
+    # label4" has no place over its mark that keeps the label spacing from the letters of NADH dehydrogenase subunit
+    # 4L 1, only one with its letters at the edge of that label's halo.
+    "letters_by_a_halo": (((500, 515, "tRNA-Ser long name 0", 1), (700, 715, "NADH dehydrogenase subunit 4L 1", 1),
+                           (1175, 1190, "tRNA-Leu with a long product name 2", 1),
+                           (3000, 3300, "photosystem II protein D1", 1)),
+                          ((1680, 1700, "Ra label0", {"label_offset": 60}), (1840, 1860, "Ra label1", {"label_offset": 45}),
+                           (1670, 1690, "Rc2", {"label_offset": 24}),
+                           (1380, 1400, "A long region label here3", {"label_offset": 24}),
+                           (1470, 1490, "Region B with a very long label4", {"label_offset": 45})), 10.0),
     # Two close regions with long labels: they overlap each other.
     "adjacent": (((3000, 3300, "photosystem II protein D1", 1),),
                  ((1000, 1100, "First region with a long label"), (1120, 1220, "Second region with a long label")), 10.0),
@@ -2570,6 +2580,43 @@ def test_a_region_label_drawn_behind_keeps_its_letters_off_a_feature_label_halo(
     svg = drawing.tostring()
 
     assert "<use" in svg and "Ra label3" not in [text.text for _target, _rect, text in _front_labels(svg)]
+    assert _region_label_crossings(svg) == []
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_region_label_keeps_the_label_spacing_from_a_feature_label_halo() -> None:
+    """With a halo round the feature labels and the default label spacing, the letters of "Region B with a very
+    long label4" find no place over their mark that keeps the label spacing from the letters of NADH dehydrogenase
+    subunit 4L 1; the only place that touches neither stands at the edge of its halo, which is drawn as part of
+    the letters. The region label keeps the label spacing from a halo's edge as from letters: the feature label
+    makes way, and the figure is drawn with every region label's letters the label spacing clear of every halo and
+    no message."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    spacing = 3.0
+    overrides = {"labels.linear.line": "none", "labels.linear.protection": "halo", "labels.spacing.linear": spacing}
+    drawing, messages = _region_case("letters_by_a_halo", overrides, style=RegionAnnotationStyle())
+    svg = drawing.tostring()
+    root = ElementTree.fromstring(svg)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    by_id = {element.attrib["id"]: element for element in root.iter() if "id" in element.attrib}
+    halos = []
+    for use in root.iter():
+        if use.tag.endswith("use") and use.attrib.get("stroke") == "#ffffff":
+            reach = 0.5 * float(use.attrib["stroke-width"])
+            left, top, right, bottom = _text_ink_box(by_id[use.attrib["{http://www.w3.org/1999/xlink}href"].lstrip("#")], parents)
+            halos.append((left - reach - spacing, top - reach - spacing, right + reach + spacing, bottom + reach + spacing))
+    regions = [
+        _text_ink_box(text, parents)
+        for group in root.iter()
+        if group.attrib.get("data-gbdraw-annotation-label")
+        for text in group
+        if text.tag.endswith("text")
+    ]
+
+    assert halos and len(regions) == 5
+    assert [region for region in regions for halo in halos if _boxes_overlap(region, halo)] == []
     assert _region_label_crossings(svg) == []
     assert messages == [] and label_fit_report(drawing) is None
 
