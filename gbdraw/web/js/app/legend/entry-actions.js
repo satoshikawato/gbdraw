@@ -533,12 +533,13 @@ export const createLegendEntryActions = ({
   const shownLegendEntryName = (entry) => legendRowNames.value.get(legendEntryKey(entry))?.drawnName ?? legendEntryName(entry);
   // Whether `typed` names the row of the key `caption`: its key, its name, or
   // its drawn name. Typing one of them into the row's name field is no rename.
-  // The typed text reads as the Legend reads a caption (`writtenLegendCaption`).
+  // The typed text reads as the Legend reads a caption (`writtenLegendCaption`),
+  // trimmed as the sanitized Result's keys and names are (OV-4826).
   /** @param {unknown} caption @param {unknown} typed */
   const legendRowIsNamed = (caption, typed) => {
     const key = /** @type {PythonLegendKey} */ (String(caption ?? '').trim());
     /** @type {string} */
-    const text = writtenLegendCaption(typed);
+    const text = writtenLegendCaption(typed).trim();
     const names = legendRowNames.value.get(key);
     return text === key || (Boolean(names) && (text === names?.name || text === names?.drawnName));
   };
@@ -548,10 +549,11 @@ export const createLegendEntryActions = ({
   // else a listed or deleted row whose name is the text ignoring case, the one
   // in `color` first, else the first in legend order. Null when no row has
   // the name (a color rule's name that no row shows is the rule owner's). The
-  // text reads as the Legend reads a caption (`writtenLegendCaption`).
+  // text reads as the Legend reads a caption (`writtenLegendCaption`), trimmed
+  // as the sanitized Result's keys and names are (OV-4826).
   /** @param {unknown} typed @param {unknown} color @returns {PythonLegendKey | null} */
   const findLegendRowNamed = (typed, color) => {
-    const text = writtenLegendCaption(typed);
+    const text = writtenLegendCaption(typed).trim();
     if (!text) return null;
     const lower = text.toLowerCase();
     const drawing = state.activeDrawing();

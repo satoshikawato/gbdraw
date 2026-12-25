@@ -163,6 +163,12 @@ test('a typed name is read as the Legend reads a caption when it names a row', (
   owner.actions.readLegendRowNames();
   assert.equal(owner.actions.legendRowIsNamed('Ribo somal', 'Ribo\u000bsomal'), true, 'the key, typed with a forbidden character');
   assert.equal(owner.actions.findLegendRowNamed('Ribo\u000bsomal', ''), 'Ribo somal');
+  // The sanitized Result holds keys and names trimmed as JavaScript trims (OV-4826), so a U+FEFF at an edge of the typed
+  // name still names the row: no rename by an invisible character, and the Merge / Keep both dialog still finds it.
+  for (const typed of ['Ribo somal\ufeff', '\ufeffRibo somal']) {
+    assert.equal(owner.actions.legendRowIsNamed('Ribo somal', typed), true, `${JSON.stringify(typed)} names the row`);
+    assert.equal(owner.actions.findLegendRowNamed(typed, ''), 'Ribo somal', `${JSON.stringify(typed)} finds the row`);
+  }
   for (const blank of ['\u0001', '\u200b', '\ufeff', '\u0085']) {
     assert.equal(owner.actions.legendRowIsNamed('Ribo somal', blank), false, `${JSON.stringify(blank)} is no name of the row`);
     assert.equal(owner.actions.findLegendRowNamed(blank, ''), null, `${JSON.stringify(blank)} names no row`);
