@@ -167,7 +167,7 @@ for (const [mode, file] of [['circular', TOBACCO], ['linear', LAMBDA]]) {
       if (!(await gc.isChecked())) await gc.click();
       await generateNow(page);
     }
-    const input = page.locator('input[aria-label="Window"]');
+    const input = page.locator('#gc-window-size');
     await reveal(input);
     const current = await input.inputValue();
     const windowSize = current === '' ? 3000 : Number(current) * 2;

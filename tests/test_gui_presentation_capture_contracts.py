@@ -197,8 +197,8 @@ def test_presentation_accessibility_labels_are_public_ui_contracts() -> None:
         "t('Visibility rule {n} qualifier', { n: i + 1 })",
         "t('Visibility rule {n} action', { n: i + 1 })",
         "t('Visibility rule {n} value regex', { n: i + 1 })",
-        'aria-label="Block Stroke Width"',
-        'aria-label="Line Stroke Width"',
+        '<label for="feature-block-stroke-width">Block Stroke Width</label>',
+        '<label for="feature-line-stroke-width">Line Stroke Width</label>',
     ):
         assert label in source
 

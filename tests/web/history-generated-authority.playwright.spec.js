@@ -527,7 +527,7 @@ for (const mode of ['linear', 'circular']) {
       await generate(page);
       await noDerivedStatus(page);
       const generated = await resultContent(page);
-      await page.locator('input[aria-label="Block Stroke Width"]').evaluate(
+      await page.locator('#feature-block-stroke-width').evaluate(
         element => { element.closest('details').open = true; });
       const field = page.getByLabel('Block Stroke Width', { exact: true });
       await field.fill('2');
