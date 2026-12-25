@@ -16,7 +16,7 @@ import {
 import { normalizeUserFacingError, operationErrorTitle, generationRecoveryGuidance } from './utils/error-normalization.js';
 import { italicSegments } from './utils/markup-preview.js';
 import { parseMarkupInertly } from './utils/inert-markup.js';
-import { msg, t, textParts, tm, uiLocale } from './utils/i18n.js';
+import { joinSentences, msg, t, textParts, tm, tn, uiLocale } from './utils/i18n.js';
 import { limitedList, listWithMoreText, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
@@ -31,6 +31,9 @@ import { showChosenFileRefusal } from './services/file-content-cache.js';
 import { projectPreviewSurface } from './app/ui.js';
 import { settleCommittedField } from './app/committed-value.js';
 import { sessionFilesOfKind } from './services/drawing/inputs.js';
+import { droppedItems, filesOfDrop } from './services/dropped-files.js';
+import { matchesFileNames } from './services/input-types.js';
+/** @import { DroppedFiles } from './services/dropped-files.js' */
 /** @import { UserFacingError } from './utils/error-normalization.js' */
 /** @import { TranslationParams } from './utils/i18n.js' */
 /** @import { SettingApplicationClass, SettingApplicationId } from './services/setting-application.js' */
@@ -855,6 +858,7 @@ export const ColorValueControl = {
  * What FileUploader reads of its props. A static `request-clear="true"`
  * attribute arrives as the string `'true'`.
  * @typedef {object} FileUploaderProps
+ * @property {string} [label] what the zone takes ("GenBank/DDBJ files")
  * @property {{ name?: string } | { name?: string }[] | null} [modelValue] the selected file, or the files of a `multiple` slot
  * @property {boolean | string} [multiple]
  * @property {boolean | string} [requestClear]
@@ -872,8 +876,13 @@ export const ColorValueControl = {
  * @property {boolean} [replace] a chosen file shows Replace (choose another file for this slot) in
  *   place of Remove: the slot's file leaves only with its File card (Circular File cards)
  * @property {boolean} [drop] the zone also takes files dropped on it, as one selection of them: its name and
- *   visible label are "Add {label}", and a second line, its description, says it takes several or a drop (the
- *   Circular Add files zone)
+ *   visible label are "Add {label}", and a second line, its description, says it takes several, files or a folder
+ *   (the Add files zone)
+ * @property {readonly string[]} [folderNames] with `drop`: the file name ends a dropped folder's files are added by
+ *   (`inputTypeFileNames` in services/input-types.js); its other files are skipped and counted in the drop's line
+ * @property {object | null} [target] with `drop`: what the zone adds to (the drawing it shows, compared as the same
+ *   object, D-19); a drop that adds after a folder read adds only while the zone shows the drop's target then, else
+ *   nothing, and its line says so
  * @property {boolean} [parentStep] the parent's `update:modelValue` handler records the History step itself
  *   (the Circular Add files writer's "Add File"): the uploader opens none
  * @property {string} [addOff] why no file can be chosen now, shown under the zone ('' or absent: files can be chosen); a
@@ -894,16 +903,66 @@ export const refuseStrayFileDrop = (event) => {
 };
 
 /**
+ * The line a drop leaves under its zone (D-04): a dropped folder that could
+ * not be read, the files that could not be read (D-22), and what the folders
+ * skipped or that they held none of the zone's files, one sentence each,
+ * joined as the UI language joins sentences (`joinSentences`); '' when it
+ * says nothing.
+ * @param {DroppedFiles} found
+ * @param {string} name the zone's label, the files it takes ("GenBank/DDBJ files")
+ * @returns {string}
+ */
+export const dropNoteText = (found, name) => joinSentences(...[
+  found.unreadFolders > 0 ? t('The dropped folder could not be read.') : '',
+  found.unreadFiles > 0
+    ? tn(found.unreadFiles, '{count} file could not be read.', '{count} files could not be read.') : '',
+  found.skipped > 0
+    ? tn(found.skipped, 'Skipped {count} item: only {name} at the top level of a folder are added.',
+      'Skipped {count} items: only {name} at the top level of a folder are added.', { name })
+    : (found.emptyFolders > 0 ? t('No {name} at the top level of the dropped folder.', { name }) : '')
+].filter(Boolean));
+
+/**
  * The drop of a FileUploader that takes drops (`drop`): a file dragged over the
  * zone shows it as a press would, and the dropped files are one selection of
- * them; a drop elsewhere opens nothing (`refuseStrayFileDrop`).
+ * them; a drop elsewhere opens nothing (`refuseStrayFileDrop`). A dropped
+ * folder adds its files of the zone's kind (`folderNames`, services/dropped-files.js)
+ * once they are read, and its line (`dropNote`) says what it skipped. A drop
+ * that holds no folder, with no walk running, is one selection at once, as a
+ * pick; else it adds after the drops before it, so drops add in drop order,
+ * and only if the zone shows the `target` it was dropped on when the read
+ * ends: else it adds nothing, and the line says so.
+ * Every selection goes through its `select`, which clears the line.
  * @param {FileUploaderProps} props
  * @param {{ readonly value: boolean }} uploadAvailable
- * @param {(files: File[], pickTop: null) => void} select
+ * @param {(files: (File | InputFileRef)[], pickTop: number | null) => void} store the uploader's store of a selection
  */
-const useFileDrop = (props, uploadAvailable, select) => {
+const useFileDrop = (props, uploadAvailable, store) => {
   const dragging = ref(false);
   const dropHintId = `file-drop-hint-${useId()}`;
+  const dropNoteId = `file-drop-note-${useId()}`;
+  /**
+   * The counts of the last walked drop, or that it was dropped on another drawing than the one shown when it was
+   * read (`target`), until the next selection.
+   * @type {Ref<DroppedFiles | 'elsewhere' | null>}
+   */
+  const dropNote = ref(null);
+  const dropNoteLine = computed(() => {
+    if (dropNote.value === 'elsewhere') return t('Nothing was added: the drop was on another drawing.');
+    return dropNote.value ? dropNoteText(dropNote.value, props.label ?? '') : '';
+  });
+  // The walk of the last walked drop, and how many walked drops have not added yet.
+  let lastWalk = Promise.resolve();
+  let walking = 0;
+  let unmounted = false;
+  onBeforeUnmount(() => { unmounted = true; });
+  // Another input type's or another drawing's zone: the line named the drop on the one before.
+  watch([() => props.label, () => props.target], () => { dropNote.value = null; });
+  /** @param {(File | InputFileRef)[]} files @param {number | null} pickTop */
+  const select = (files, pickTop) => {
+    dropNote.value = null;
+    store(files, pickTop);
+  };
   /** @param {DragEvent} event */
   const dragOver = (event) => {
     if (!props.drop || !uploadAvailable.value || !event.dataTransfer?.types.includes('Files')) return;
@@ -914,15 +973,37 @@ const useFileDrop = (props, uploadAvailable, select) => {
   /** @param {DragEvent} event */
   const dropFiles = (event) => {
     dragging.value = false;
-    if (!props.drop || !uploadAvailable.value) return undefined;
+    if (!props.drop || !uploadAvailable.value || !event.dataTransfer) return undefined;
     event.preventDefault();
     const busy = state.sessionOperationAvailability();
     if (busy) return busy;
-    const dropped = Array.from(event.dataTransfer?.files || []);
-    if (dropped.length) select(dropped, null);
+    const { items, holdsFolder } = droppedItems(event.dataTransfer);
+    if (!holdsFolder && walking === 0) {
+      const dropped = Array.from(event.dataTransfer.files || []);
+      if (dropped.length) select(dropped, null);
+      return undefined;
+    }
+    const folderNames = props.folderNames ?? [];
+    const { target } = props;
+    const walk = async () => {
+      try {
+        const found = await filesOfDrop(items, (name) => matchesFileNames(name, folderNames));
+        if (unmounted || !uploadAvailable.value || state.sessionOperationAvailability()) return;
+        if (props.target !== target) {
+          dropNote.value = 'elsewhere';
+          return;
+        }
+        if (found.files.length) select(found.files, null);
+        dropNote.value = found;
+      } finally {
+        walking -= 1;
+      }
+    };
+    walking += 1;
+    lastWalk = lastWalk.then(walk).catch(reportError);
     return undefined;
   };
-  return { dragging, dragOver, dropFiles, dropHintId };
+  return { dragging, dragOver, dropFiles, dropHintId, dropNoteId, dropNoteLine, select };
 };
 
 /**
@@ -963,7 +1044,7 @@ const fileUploaderAvailability = (props) => {
 export const FileUploader = {
   template: '#file-uploader-template',
   components: { HelpTip },
-  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'parentStep', 'addOff'],
+  props: ['label', 'accept', 'modelValue', 'small', 'multiple', 'testId', 'afterChange', 'requestClear', 'importStep', 'inspectionFailed', 'fileKind', 'help', 'replace', 'drop', 'folderNames', 'parentStep', 'addOff', 'target'],
   emits: ['update:modelValue', 'clearRequest'],
   /**
    * @param {FileUploaderProps} props
@@ -1035,11 +1116,11 @@ export const FileUploader = {
     /**
      * Store a selection: the files an upload chose, or a Session file's ref
      * (a `multiple` uploader adds it to the ones it shows). One History step,
-     * as an upload.
+     * as an upload. A selection reaches it through `useFileDrop`'s `select`.
      * @param {(File | InputFileRef)[]} nextFiles
      * @param {number | null} pickTop the zone's viewport top at the pick, held after the selection (`holdZoneAt`)
      */
-    const select = (nextFiles, pickTop) => {
+    const store = (nextFiles, pickTop) => {
       startChosenFileWork(props, nextFiles);
       const update = () => {
         if (props.multiple) {
@@ -1065,13 +1146,13 @@ export const FileUploader = {
         update();
       }
     };
+    const { dragging, dragOver, dropFiles, dropHintId, dropNoteId, dropNoteLine, select } = useFileDrop(props, uploadAvailable, store);
     const handleFile = (/** @type {{ target: HTMLInputElement }} */ e) => {
       const busy = state.sessionOperationAvailability();
       if (busy) { e.target.value = ''; return busy; }
       select(Array.from(e.target.files || []), pickTopNow());
       e.target.value = '';
     };
-    const { dragging, dragOver, dropFiles, dropHintId } = useFileDrop(props, uploadAvailable, select);
     const chooseSessionFile = (/** @type {{ target: HTMLSelectElement }} */ e) => {
       const chosen = sessionFiles.value.find((/** @type {InputFileRef} */ ref) => ref.fileId === e.target.value);
       e.target.value = '';
@@ -1106,7 +1187,7 @@ export const FileUploader = {
     };
     return {
       input, root, zone, helpId, handleFile, chooseSessionFile, clearFile, hasSelection, selectedLabel, sessionFiles, uploadAvailable, removeAvailable,
-      dragging, dragOver, dropFiles, dropHintId
+      dragging, dragOver, dropFiles, dropHintId, dropNoteId, dropNoteLine
     };
   }
 };

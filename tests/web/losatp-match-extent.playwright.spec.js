@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { evaluateWithRetainedPromise, expectSessionLoadedWithoutWarnings, openApp } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { generateAndCollect, installLosatStandIn } = require('./helpers/losat-stand-in.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 // Issue #2166: LOSATP Pairwise matches draw each protein match over both whole CDSs ("Whole CDS", cds) or over the
 // codons each aligned region (HSP) aligns ("Aligned regions (HSP)", hsp). The control shows only for Pairwise matches,
@@ -65,12 +66,10 @@ const openPair = async (page, mode) => {
   await installProteinExecutor(page);
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
-  for (const [index, source] of SOURCES.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Add sequence' }).first().click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Choose GenBank / DDBJ File' }).nth(index).click();
-    await (await chooser).setFiles({ name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content) });
-  }
+  // One pick in the Add files zone: one File card per file, the first in place of the blank File 1.
+  await linearFileAdd(page).setInputFiles(SOURCES.map((source) => ({
+    name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content)
+  })));
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearSeqs.map((sequence) => sequence.gb?.name || '')
   ))).toEqual(SOURCES.map((source) => source.name));

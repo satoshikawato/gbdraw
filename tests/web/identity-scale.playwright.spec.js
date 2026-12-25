@@ -23,9 +23,10 @@ const openLinearComparison = async (page) => {
     const app = window.__GBDRAW_APP__;
     // A file put in the plan directly is registered as the upload control registers it.
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([first], 'MjeNMV.gb', { type: 'text/plain' }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([second], 'MelaMJNV.gb', { type: 'text/plain' }));
+    await app.addLinearSourceFiles([
+      new File([first], 'MjeNMV.gb', { type: 'text/plain' }),
+      new File([second], 'MelaMJNV.gb', { type: 'text/plain' })
+    ]);
     app.linearComparisonPlan.mode = 'adjacent';
     app.linearComparisonPlan.defaultSource = 'upload';
     app.linearComparisonPlan.edges.splice(0, app.linearComparisonPlan.edges.length, {

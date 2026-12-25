@@ -165,7 +165,7 @@
     },
     {
       "title": "Add the other two genomes",
-      "body": "Click Add sequence and choose NZ_CP065372.1.gbk in File 2. Click Add sequence again and choose GCF_019780985.1_ASM1978098v1_genomic.gbff.gz in File 3. GCF_019780985.1_ASM1978098v1_genomic.gbff.gz is a draft assembly of 97 records: the Choose records dialog opens, and all records stay selected; click Close. The figure does not change until the next Generate.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose NZ_CP065372.1.gbk; it becomes File 2. Choose GCF_019780985.1_ASM1978098v1_genomic.gbff.gz in the same zone; it becomes File 3. GCF_019780985.1_ASM1978098v1_genomic.gbff.gz is a draft assembly of 97 records: the Choose records dialog opens, and all records stay selected; click Close. The figure does not change until the next Generate.",
       "operations": [
         {
           "dataDependent": true,
@@ -205,21 +205,13 @@
       ],
       "replay": [
         {
-          "type": "click",
-          "selector": "[data-linear-file-add]"
-        },
-        {
           "type": "upload",
-          "selector": ".upload-zone:has(input[data-testid=\"linear-genbank-2\"])",
+          "selector": "[data-linear-file-add] .upload-zone",
           "sessionFile": "NZ_CP065372.1.gbk"
         },
         {
-          "type": "click",
-          "selector": "[data-linear-file-add]"
-        },
-        {
           "type": "upload",
-          "selector": ".upload-zone:has(input[data-testid=\"linear-genbank-3\"])",
+          "selector": "[data-linear-file-add] .upload-zone",
           "sessionFile": "GCF_019780985.1_ASM1978098v1_genomic.gbff.gz"
         },
         {

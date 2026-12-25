@@ -876,20 +876,20 @@ test('rev 7: a typed Linear Depth height: the row leaves with its last file, the
 });
 
 // One File of two records: its Depth controls are the mixed row's Remove from
-// all records and each record's own uploader. The records are stubs, so these
-// stop before Generate.
+// all records and each record's own uploader. These stop before Generate.
+const TWO_RECORDS = ['BGC0000708', 'BGC0000709']
+  .map((name) => readFileSync(join(__dirname, `../test_inputs/${name}.gbk`), 'utf8')).join('\n');
 const twoRecordFile = async (browser) => {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   const page = await context.newPage();
   await openApp(page, { waitForPalette: false });
   await showDrawing(page, { kind: 'linear' });
-  await page.evaluate(async () => {
+  await page.evaluate((content) => window.__GBDRAW_APP__.addLinearSourceFiles([
+    new File([content], 'multi.gbk', { type: 'text/plain', lastModified: 1 })]), TWO_RECORDS);
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.region_record_id)),
+    { timeout: 180_000 }).toEqual(['BGC0000708', 'BGC0000709']);
+  await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    // B's record cards hold input-file refs from the project's file store.
-    const gb = (await import('./js/state.js')).state.inputFiles.registerFile(new File(['LOCUS       MULTI\n'], 'multi.gbk', { type: 'text/plain' }));
-    app.linearSeqs[0].gb = gb;
-    app.linearSeqs[1].gb = gb;
     app.setLinearTrackSlotsEnabled(true);
     app.setLinearDepthFile(app.linearSeqs[0], 0, new File(['a\t1\t1\n'], 's1.tsv'));
   });
@@ -1313,8 +1313,7 @@ const twoFiles = async (browser, { holding = [0], other = [], gb = TESTA_GB } = 
   const page = await openReachFixture(browser, 'linear');
   await evaluateWithRetainedPromise(page, async ({ text, on, off, tsvOf, lambdaTsv }) => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([text], 'testa.gb', { type: 'text/plain', lastModified: 1 }));
+    await app.addLinearSourceFiles([new File([text], 'testa.gb', { type: 'text/plain', lastModified: 1 })]);
     await app.refreshLinearRecordSelectors();
     await window.__GBDRAW_HISTORY__.runUndoable('Setup', () => {
       on.forEach((series) => app.setLinearDepthFile(app.linearSeqs[1], series, new File([tsvOf[series]], `s${series + 1}.tsv`)));

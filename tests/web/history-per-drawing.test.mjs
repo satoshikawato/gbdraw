@@ -841,11 +841,10 @@ test('replacing a Linear row file or a comparison file for every drawing that us
   const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
   app.selectDrawing('linear');
   const linear = state.drawingOf('linear');
+  app.setLinearInputType('gb');
   const shared = state.inputFiles.registerFile(genbank('shared.gb'));
-  await history.runUndoable('Change uploaded file', () => { app.setLinearSeqPrimaryFile(0, 'gb', shared); });
-  if (linear.linearSeqs.length < 2) app.addLinearSeq();
-  await history.runUndoable('Change uploaded file', () => { app.setLinearSeqPrimaryFile(1, 'gb', genbank('other.gb')); });
-  const [query, subject] = linear.linearSeqs;
+  await app.addLinearSourceFiles([shared, genbank('other.gb')]);
+  const [query, subject] = linear.linearSeqs.slice(-2);
   const edgeId = 'edge-1';
   // The comparison the File cards' Add comparison makes, written through its slice (no record discovery here).
   await history.runUndoable('Change comparisons', () => SETTINGS_SLICE.install(linear.slices.settings, { linearComparisonPlan: {
@@ -1022,7 +1021,7 @@ test('an upload over a file another drawing uses writes the chosen card; only "E
     const { drawingId: lId } = app.drawingList.newDrawing('linear');
     app.selectDrawing(lId);
     const l = state.drawingOf(lId);
-    while (l.linearSeqs.length < 2) app.addLinearSeq();
+    await app.addLinearSourceFiles([new File([''], `${answer}-one.gb`), new File([''], `${answer}-two.gb`)]);
     const [one, two] = l.linearSeqs.map((seq) => seq.uid);
     const x = state.inputFiles.registerFile(depthTsv(`${answer}-x.tsv`));
     const rowOf = (drawing, uid) => drawing.linearSeqs.find((seq) => seq.uid === uid);
@@ -1072,7 +1071,7 @@ test('an upload into an excluded comparison card makes it an included active Upl
     const { drawingId: lId } = app.drawingList.newDrawing('linear');
     app.selectDrawing(lId);
     const l = state.drawingOf(lId);
-    while (l.linearSeqs.length < 2) app.addLinearSeq();
+    await app.addLinearSourceFiles([new File([''], `${answer}-one.gb`), new File([''], `${answer}-two.gb`)]);
     const [query, subject] = l.linearSeqs;
     const edgeId = `edge-r1730-${answer}`;
     await history.runUndoable('Change comparisons', () => SETTINGS_SLICE.install(l.slices.settings, { linearComparisonPlan: {
@@ -1115,7 +1114,7 @@ test('the template row reader answers from the shown Linear drawing', async () =
   const app = createAppSetup();
   app.selectDrawing('linear');
   const linear = state.drawingOf('linear');
-  if (linear.linearSeqs.length < 2) app.addLinearSeq();
+  await app.addLinearSourceFiles([new File([''], 'one.gb'), new File([''], 'two.gb')]);
   const second = linear.linearSeqs[1];
   app.setLinearRecordLayoutEnabled(true);
   app.setLinearRecordRow(second.uid, 3);
@@ -1142,7 +1141,7 @@ test('replacing a file for every drawing reaches an inactive or hidden compariso
   const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
   app.selectDrawing('linear');
   const linear = state.drawingOf('linear');
-  if (linear.linearSeqs.length < 2) app.addLinearSeq();
+  await app.addLinearSourceFiles([new File([''], 'one.gb'), new File([''], 'two.gb')]);
   const [query, subject] = linear.linearSeqs;
   const edgeId = 'edge-d2';
   await history.runUndoable('Change comparisons', () => SETTINGS_SLICE.install(linear.slices.settings, { linearComparisonPlan: {
@@ -1182,7 +1181,7 @@ test('replacing a comparison file keeps the edge source, inclusion, and file sta
   const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
   app.selectDrawing('linear');
   const linear = state.drawingOf('linear');
-  if (linear.linearSeqs.length < 2) app.addLinearSeq();
+  await app.addLinearSourceFiles([new File([''], 'one.gb'), new File([''], 'two.gb')]);
   const [query, subject] = linear.linearSeqs;
   const edgeId = 'edge-r1728';
   const edgeOf = (drawing) => drawing.linearComparisonPlan.edges.find((edge) => edge.id === edgeId);

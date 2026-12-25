@@ -583,10 +583,7 @@ test('Linear: a hit on a record whose card was deleted after Generate is refused
   await open(page, { mode: 'linear', results: 'single', reflow: 'off', genbank: contigs[0] });
   await page.evaluate(async (texts) => {
     const app = window.__GBDRAW_APP__;
-    texts.forEach((text, index) => {
-      app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(index + 1, 'gb', new File([text], `contig-${index + 2}.gb`, { type: 'text/plain', lastModified: 1000 }));
-    });
+    await app.addLinearSourceFiles(texts.map((text, index) => new File([text], `contig-${index + 2}.gb`, { type: 'text/plain', lastModified: 1000 })));
     await window.Vue.nextTick();
   }, contigs.slice(1));
   await generate(page);

@@ -2769,10 +2769,10 @@
                             <label class="flex items-center gap-1 cursor-pointer hover:text-blue-600"><input type="radio" :checked="inputType === 'fasta'" @change="setCircularInputType('fasta')" value="fasta" class="text-blue-600 focus:ring-blue-500" :disabled="!semanticMutationAvailable"> FASTA</label>
                         </div>
                         <!-- Add files: a pick or a drop of several files at once; each file (or GFF3 + FASTA pair by file-name stem) becomes a File card,
-                             whose inspection shows a read failure under Source records (no second report). -->
+                             whose card and Source records line show its read failure (no second report). -->
                         <file-uploader data-circular-file-add :label="circularFileCards.addZone.value.label" :model-value="[]" :multiple="true" :drop="true" :parent-step="true"
-                                       :inspection-failed="circularRecordDiscoveryState.status === 'error'"
-                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept"
+                                       :inspection-failed="false" :target="circularFileCards.addTarget.value"
+                                       :file-kind="circularFileCards.addZone.value.fileKinds" :accept="circularFileCards.addZone.value.accept" :folder-names="circularFileCards.addZone.value.fileNames"
                                        @update:model-value="circularFileCards.addFiles($event)"></file-uploader>
                         <p v-if="inputType === 'fasta'" class="ui-hint">{{ t('Records are drawn without features.') }}</p>
                         <!-- The source files: one File card per file (or GFF3 + FASTA pair), in drawing order, in the Linear File card shell. -->
@@ -2785,7 +2785,7 @@
                                 :index="card.index"
                                 :count="circularFileCards.cards.value.length"
                                 :label="t('Circular input file {n}', { n: card.index + 1 })"
-                                :line="card.line"
+                                :line-parts="card.lineParts"
                                 :ready="card.ready"
                                 :failed="card.failed"
                                 :folded="circularFileCards.isFolded(card.uid)"
@@ -2798,11 +2798,11 @@
                                 @remove="circularFileCards.requestRemoval(card.uid)"
                             >
                             <div class="space-y-2 pt-1">
-                                <file-uploader v-if="inputType === 'gb'" :label="t('GenBank/DDBJ File')" data-circular-source-slot="gb" :model-value="card.source.gb" @update:model-value="uploadCircularSourceFile(card.uid, 'gb', $event)" file-kind="genbank" :inspection-failed="card.failed" :replace="true" accept=".gb,.gbk,.gbff,.genbank,.ddbj,.embl,.emb,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
-                                <file-uploader v-else-if="inputType === 'fasta'" :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" accept=".fa,.fas,.fasta,.fna,.ffn,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
+                                <file-uploader v-if="inputType === 'gb'" :label="t('GenBank/DDBJ File')" data-circular-source-slot="gb" :model-value="card.source.gb" @update:model-value="uploadCircularSourceFile(card.uid, 'gb', $event)" file-kind="genbank" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('gb')"></file-uploader>
+                                <file-uploader v-else-if="inputType === 'fasta'" :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('fasta')"></file-uploader>
                                 <template v-else>
-                                    <file-uploader :label="t('GFF3 File')" data-circular-source-slot="gff" :model-value="card.source.gff" @update:model-value="uploadCircularSourceFile(card.uid, 'gff', $event)" file-kind="gff" :inspection-failed="card.failed" :replace="true" accept=".gff,.gff3,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
-                                    <file-uploader :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" accept=".fa,.fas,.fasta,.fna,.ffn,.faa,.txt,text/plain,text/*,.gz,application/gzip"></file-uploader>
+                                    <file-uploader :label="t('GFF3 File')" data-circular-source-slot="gff" :model-value="card.source.gff" @update:model-value="uploadCircularSourceFile(card.uid, 'gff', $event)" file-kind="gff" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('gff')"></file-uploader>
+                                    <file-uploader :label="t('FASTA File')" data-circular-source-slot="fasta" :model-value="card.source.fasta" @update:model-value="uploadCircularSourceFile(card.uid, 'fasta', $event)" file-kind="fasta" :inspection-failed="card.failed" :replace="true" :accept="circularFileCards.slotAccept('fasta')"></file-uploader>
                                 </template>
                                 <p v-if="card.recordsLine" data-circular-file-records class="text-xs text-slate-500">{{ card.recordsLine }}</p>
                             </div>
@@ -3173,7 +3173,7 @@
                                 :index="sourceIndex"
                                 :count="linearSourceGroups.length"
                                 :label="t('Linear input file {n}', { n: sourceIndex + 1 })"
-                                :line="linearCardFileLine(source)"
+                                :line-parts="linearCardLineParts(source)"
                                 :ready="linearCardHoldsInput(source)"
                                 :failed="linearSourceInspectionFailed(source)"
                                 :folded="isLinearSourceFolded(source)"
@@ -3182,15 +3182,17 @@
                                 :can-move-down="canMoveLinearSource(sourceIndex, 1)"
                                 :move-blocked-reason="linearSourceMoveBlockedReason || ''"
                                 :describedby="linearSourceGencodeProblem(source) ? `linear-file-gencode-${source.uid}` : ''"
+                                :removable="linearSourceRemovable(source)"
                                 @fold="syncLinearSourceFold(source, $event)"
                                 @move="moveLinearSource(sourceIndex, $event)"
+                                @remove="requestLinearSourceRemoval(source, $event)"
                             >
                                 <template #status><span v-if="linearSourceGencodeProblem(source)" :id="`linear-file-gencode-${source.uid}`" class="font-normal text-red-700">{{ linearGencodeMark(linearSourceGencodeProblem(source)) }}</span></template>
                             <div v-if="inputType === 'gb'" class="space-y-2">
                                 <file-uploader
                                     :label="t('GenBank / DDBJ File')"
                                     :test-id="`linear-genbank-${sourceIndex + 1}`"
-                                    accept=".gb,.gbk,.gbff,.genbank,.ddbj,.embl,.emb,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('gb')"
                                     :model-value="source.sequence.gb"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3202,7 +3204,7 @@
                                 <file-uploader
                                     label="FASTA"
                                     :test-id="`linear-fasta-${sourceIndex + 1}`"
-                                    accept=".fa,.fas,.fasta,.fna,.ffn,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('fasta')"
                                     :model-value="source.sequence.fasta"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3213,7 +3215,7 @@
                             <div v-else class="space-y-2 mb-2">
                                 <file-uploader
                                     label="GFF3"
-                                    accept=".gff,.gff3,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('gff')"
                                     :model-value="source.sequence.gff"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3222,7 +3224,7 @@
                                 ></file-uploader>
                                 <file-uploader
                                     label="FASTA"
-                                    accept=".fa,.fas,.fasta,.fna,.ffn,.faa,.txt,text/plain,text/*,.gz,application/gzip"
+                                    :accept="linearFileCards.slotAccept('fasta')"
                                     :model-value="source.sequence.fasta"
                                     :inspection-failed="linearSourceInspectionFailed(source)"
                                     :request-clear="true"
@@ -3524,10 +3526,12 @@
                             </div>
                             </file-card>
                         </div>
-                        <div :class="linearSourceGroups.length > 1 ? 'grid-cols-2' : 'grid-cols-1'" class="grid min-w-0 gap-2" role="group" :aria-label="t('Linear File actions')">
-                            <button type="button" :aria-label="t('Add sequence')" data-linear-file-add @click="addLinearSeq()" class="btn btn-primary min-w-0 w-full bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700" :disabled="!semanticMutationAvailable"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add sequence') }}</button>
-                            <button v-if="linearSourceGroups.length > 1" type="button" :aria-label="t('Remove last sequence')" data-history-managed @click="removeLastLinearSeq($event)" class="btn btn-danger min-w-0 w-full py-2.5 text-sm font-bold" :disabled="!semanticMutationAvailable"><i class="ph ph-minus" aria-hidden="true"></i> {{ t('Remove') }}</button>
-                        </div>
+                        <!-- Add files, below the File cards: a pick, drop or Session-file choice of several files at once; each file (or GFF3 + FASTA
+                             pair by file-name stem) becomes a File card, whose card shows its read failure (no second report). -->
+                        <file-uploader data-linear-file-add :label="linearFileCards.addZone.value.label" :model-value="[]" :multiple="true" :drop="true" :parent-step="true"
+                                       :inspection-failed="false" :target="linearFileCards.addTarget.value"
+                                       :file-kind="linearFileCards.addZone.value.fileKinds" :accept="linearFileCards.addZone.value.accept" :folder-names="linearFileCards.addZone.value.fileNames"
+                                       @update:model-value="linearFileCards.addFiles($event)"></file-uploader>
                         <details v-if="linearSeqs.some((seq) => hasLinearDepthFiles(seq))" data-linear-depth-settings data-setting="depth-sources" class="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
                             <summary role="button" :aria-label="t('Depth track settings')" class="linear-primary-label">
                                 <i class="ph ph-chart-bar" aria-hidden="true"></i>
@@ -9928,7 +9932,7 @@
             </footer>
         </section>
         </div>
-        <!-- A Linear File card's Remove and Remove last sequence: Empty this slot or Remove file (one History step) -->
+        <!-- A Linear File card's Remove (its header's or a slot's): Empty this slot or Remove file (one History step) -->
         <choice-dialog v-if="linearSourceRemovalDialog.open" labelledby="linear-source-removal-title" describedby="linear-source-removal-description"
              data-linear-source-removal-dialog
              @cancel="cancelLinearSourceRemoval" @keydown.tab="trapDialogFocus"
@@ -9944,7 +9948,6 @@
             <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
                 <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
                 <button
-                    v-if="linearSourceRemovalDialog.origin === 'card'"
                     type="button"
                     data-dialog-initial-focus
                     :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
@@ -9953,13 +9956,12 @@
                 >{{ t('Empty this slot') }}</button>
                 <button
                     type="button"
-                    :data-dialog-initial-focus="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
                     :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
                     @click="applyLinearSourceRemoval('delete')"
                     class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
                 >{{ t('Remove file') }}</button>
             </div>
-            <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
+            <p v-if="!linearSourceRemovalCanDelete" class="ui-hint mt-2">
                 {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
             </p>
         </choice-dialog>
@@ -10744,18 +10746,25 @@
 
 <!-- The File card shell of the Linear and the Circular input lists (app/file-card.js): it folds to its header line. -->
 <script type="text/x-template" id="file-card-template">
-    <section v-bind="dataOf('card')" class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
+    <section v-bind="dataOf('card')" v-file-card-fit="fitKey()" class="file-card min-w-0 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" :aria-label="label">
     <details class="file-card-fold min-w-0" v-bind="dataOf('fold')" :open="!folded" @toggle="$emit('fold', !$event.currentTarget.open)">
-        <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line })" :aria-describedby="describedIds()">
-            <span class="shrink-0">{{ t('File {n}', { n: index + 1 }) }}</span>
+        <summary class="min-w-0 text-[10px] font-semibold text-slate-500" :aria-label="t('File {n}: {line}', { n: index + 1, line: lineText() })" :aria-describedby="describedIds()">
+            <span class="shrink-0 tabular-nums">{{ t('File {n}', { n: index + 1 }) }}</span>
             <span class="file-card-fold-line">
                 <span class="file-card-fold-names">
-                    <!-- The ready look only when every slot the card shows holds a file. -->
+                    <!-- The ready look only when every slot the card shows holds a file. Each name's start shortens
+                         and its end shows whole (D-16); the start's data-cut-text gives the tooltip the whole name. -->
                     <span v-if="ready" class="file-card-chip" :class="{ failed }">
                         <i :class="failed ? 'ph ph-warning-circle' : 'ph ph-check-circle'" aria-hidden="true"></i>
-                        <span class="truncate" data-cut-text>{{ line }}</span>
+                        <span class="file-card-chip-names">
+                            <template v-for="(chip, chipIndex) in chipNames()" :key="chipIndex">
+                                <span v-if="chipIndex">{{ ' + ' }}</span>
+                                <span v-if="chip.start" class="file-card-chip-start" :data-cut-text="chip.name">{{ chip.start }}</span>
+                                <span data-file-name-end>{{ chip.end }}</span>
+                            </template>
+                        </span>
                     </span>
-                    <span v-else class="truncate font-normal" data-cut-text>{{ line }}</span>
+                    <span v-else class="truncate font-normal" data-cut-text>{{ lineText() }}</span>
                 </span>
                 <span v-if="failed" :id="failedId()" class="sr-only">{{ t('This file could not be read.') }}</span>
                 <slot name="status"></slot>
@@ -10763,7 +10772,8 @@
         </summary>
         <slot></slot>
     </details>
-    <!-- The header's buttons follow the disclosure, outside its summary; tailwind.input.css lays them over the header line. -->
+    <!-- The header's buttons follow the disclosure, outside its summary; tailwind.input.css lays them over the header line,
+         or over its second line on a narrow card (v-file-card-fit, app/file-card.js). -->
     <div v-if="count > 1 || removable" class="file-card-actions">
         <template v-if="count > 1">
             <button type="button" class="btn btn-secondary p-0 text-xs" @click="$emit('move', -1)" :disabled="disabled || !canMoveUp"
@@ -10911,7 +10921,7 @@
             class="upload-zone flex-1 min-w-0"
             :class="{'ready': hasSelection && !inspectionFailed, 'failed': hasSelection && inspectionFailed, 'drag-over': dragging}"
             role="button"
-            :aria-describedby="[help ? helpId : '', drop ? dropHintId : ''].filter(Boolean).join(' ') || undefined"
+            :aria-describedby="[help ? helpId : '', drop ? dropHintId : '', dropNoteLine ? dropNoteId : ''].filter(Boolean).join(' ') || undefined"
             :tabindex="uploadAvailable ? 0 : -1"
             :aria-disabled="!uploadAvailable"
             :aria-label="drop ? t('Add {name}', { name: $attrs['data-input-aria-label'] || label }) : t('Choose {name}', { name: $attrs['data-input-aria-label'] || label })"
@@ -10939,7 +10949,9 @@
         <help-tip v-if="help" :id="helpId" :text="help" :label="t('Help: {name}', { name: $attrs['data-input-aria-label'] || label })"></help-tip>
         </div>
         <!-- Outside the role=button zone, so the button's text equals its name; the zone's aria-describedby points here. -->
-        <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several or drop them here.') }}</span>
+        <span v-if="drop" :id="dropHintId" class="block mt-1 text-center text-[10px] text-slate-500">{{ t('Choose several, or drop files or a folder here.') }}</span>
+        <!-- What the last folder drop skipped or could not read (D-04); the next selection clears it. -->
+        <p v-if="dropNoteLine" :id="dropNoteId" role="status" data-file-drop-skipped class="ui-hint mt-1">{{ dropNoteLine }}</p>
         <p v-if="addOff" class="ui-hint mt-1" data-file-add-off>{{ addOff }}</p>
         <select
             v-if="sessionFiles.length"

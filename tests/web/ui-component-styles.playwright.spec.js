@@ -22,6 +22,7 @@ const { join } = require('node:path');
 const { openApp, reveal } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 
 const genbank = readFileSync(join(__dirname, '../test_inputs/HmmtDNA.gbk'));
 const depthTsv = ['reference_name\tposition\tdepth', 'NC_012920.1\t1\t10', 'NC_012920.1\t8000\t20', ''].join('\n');
@@ -395,11 +396,8 @@ for (const mode of ['circular', 'linear']) {
     await page.locator(mode === 'linear' ? '#linear-show-labels' : '#circular-label-mode')
       .selectOption(mode === 'linear' ? 'all' : 'out');
     if (mode === 'linear') {
-      await page.evaluate(async () => {
-        const app = window.__GBDRAW_APP__;
-        app.addLinearSeq();
-        await app.setLinearComparisonGlobalAction('losat');
-      });
+      await addBlankLinearFiles(page, 1);
+      await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonGlobalAction('losat'));
       await openAllDetails(page);
       await page.getByRole('group', { name: 'LOSAT Mode' }).getByRole('button', { name: 'LOSATP', exact: true }).click();
       await page.getByRole('combobox', { name: 'LOSATP mode' }).selectOption('collinear');
@@ -476,6 +474,7 @@ test('an upload zone whose file failed inspection does not look ready (UI-08)', 
 // OV-600: a file name wider than the zone is cut at its end with an ellipsis and the
 // icon stays, in the ready and the failed row; the pointer on the name shows it whole in the
 // house tooltip (app/field-hint.js), which stands in for the native title the name had before.
+// A folded File header's chip cuts the name's start instead and shows its end whole (D-16).
 test('an upload zone cuts a long file name at its end and keeps its icon (OV-600)', async ({ page }) => {
   test.setTimeout(240_000);
   await openApp(page);
@@ -486,16 +485,20 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
       const rect = child.getBoundingClientRect();
       return rect.width > 0 && rect.left >= box.left && rect.right <= box.right;
     };
-    const name = element.querySelector('i + span');
+    // The name the tooltip shows whole: the zone's name, or the chip's name start (D-16), after the icon.
+    const name = element.querySelector('i + [data-cut-text], i + * > [data-cut-text]');
+    const end = element.querySelector('[data-file-name-end]');
     return {
       icon: inside(element.querySelector('i')), name: inside(name), cut: name.scrollWidth > name.clientWidth,
-      overflow: getComputedStyle(name).textOverflow, cutText: name.matches('[data-cut-text]')
+      overflow: getComputedStyle(name).textOverflow,
+      end: end && inside(end) && end.scrollWidth <= end.clientWidth ? end.textContent : null
     };
   });
-  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', cutText: true };
+  const cutAtTheEnd = { icon: true, name: true, cut: true, overflow: 'ellipsis', end: null };
+  const chipKeepsTheEnd = { ...cutAtTheEnd, end: 'ame-.gbk' };
   const tooltip = page.locator('.ui-tooltip');
   const hoverShowsWhole = async (zone) => {
-    await zone.locator('i + span').hover();
+    await zone.locator('[data-cut-text]').hover();
     await expect(tooltip).toHaveText(longName);
     await page.mouse.move(0, 0);
     await expect(tooltip).toHaveCount(0);
@@ -507,13 +510,13 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: Buffer.from('hello world\n') });
   await expect(zone).toHaveClass(/\bfailed\b/, { timeout: 120_000 });
   await expect(zone).toContainText(longName);
-  expect(await shown(zone), 'Circular, failed').toEqual(cutAtTheEnd);
+  expect(await shown(zone), 'Circular, failed').toEqual(chipKeepsTheEnd);
   await hoverShowsWhole(zone);
   await circularFileInput(page, 'gb')
     .setInputFiles({ name: longName, mimeType: 'text/plain', buffer: genbank });
   await expect(zone.locator('.ph-check-circle')).toHaveCount(1, { timeout: 120_000 });
   await expect(zone).not.toHaveClass(/\bfailed\b/);
-  expect(await shown(zone), 'Circular, ready').toEqual(cutAtTheEnd);
+  expect(await shown(zone), 'Circular, ready').toEqual(chipKeepsTheEnd);
   await hoverShowsWhole(zone);
 
   await showDrawing(page, { kind: 'linear' });

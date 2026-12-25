@@ -1091,8 +1091,11 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
     'ORIGIN', `        1 ${'acgtacgtac '.repeat(6).trim()}`, `       61 ${'acgtacgtac '.repeat(6).trim()}`, '//', ''].join('\n');
   await circularFileInput(page, 'gb').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(ids.map(record).join('')) });
   const header = page.locator('summary:has(.file-card-chip)').first();
-  const file = header.locator('.file-card-chip .truncate');
-  await expect(file).toHaveText(name);
+  // The chip cuts the name's start and shows its end whole (`fileNameEnd` in app/file-card.js); the start holds the
+  // whole name for the tooltip.
+  const file = header.locator('.file-card-chip-start');
+  await expect(header.locator('.file-card-chip-names')).toHaveText(name);
+  await expect(file).toHaveAttribute('data-cut-text', name);
   expect(await file.evaluate((element) => element.scrollWidth > element.clientWidth), 'the file name is cut').toBe(true);
   await expect.soft(header.locator('[title]'), 'the cut file name has no title').toHaveCount(0);
   await file.hover();

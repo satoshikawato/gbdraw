@@ -10,6 +10,7 @@ const { CURRENT_REQUEST_SCHEMA, answerLoadRepairs, answerSessionTitle, openApp, 
 const { generate: generateFromButton } = require('./helpers/mode-transition.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
+const { addBlankLinearFiles, linearFileAdd } = require('./helpers/linear-inputs.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
@@ -820,11 +821,9 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 4);
   const setup = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
-    app.addLinearSeq();
     app.files.linearCanonicalComparisons = [{ id: 'stale' }];
     app.losatCacheInfo = [
       { edgeKey: 'stale->edge', key: 'linear-cache' },
@@ -935,9 +934,9 @@ test('Linear records precede comparison pairs in DOM and keyboard order at narro
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 5);
   const uids = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < 5) app.addLinearSeq();
     app.linearSeqs.forEach((sequence, index) => {
       sequence.definition = `Timeline record ${index + 1}`;
     });
@@ -982,7 +981,7 @@ test('Linear records precede comparison pairs in DOM and keyboard order at narro
       ?.dataset.linearRecordCard || ''
   }))).toMatchObject({ edgeKey: '' });
 
-  await page.getByRole('button', { name: 'Add sequence' }).last().focus();
+  await page.locator('[data-linear-file-add]').getByRole('button').first().focus();
   const focusTrail = [];
   for (let step = 0; step < 5; step += 1) {
     await page.keyboard.press('Tab');
@@ -1098,10 +1097,9 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 3);
   const uids = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
     app.linearSeqs.forEach((sequence, index) => {
       sequence.definition = `Advanced record ${index + 1}`;
     });
@@ -1162,9 +1160,9 @@ test('Comparison card actions target the active owner of duplicate directional d
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
+  await addBlankLinearFiles(page, 2);
   const [uidA, uidB] = await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
     const [first, second] = app.linearSeqs;
     app.linearComparisonPlan.mode = 'selected';
     app.linearComparisonPlan.defaultSource = 'losat';
@@ -1233,8 +1231,7 @@ test('Normalize Record Lengths rejects a shared Linear row and remains recoverab
   const sharedRowUids = await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(records.map((content, index) => new File(
       [content], `normalize-record-${index + 1}.gbk`, {
         type: 'text/plain',
         lastModified: index + 1
@@ -1320,9 +1317,7 @@ test('No comparison completes a real render without touching dormant comparison 
     const app = window.__GBDRAW_APP__;
     const { state } = await import('./js/state.js');
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(records.map((content, index) => new File(
       [content], `none-record-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 }
     )));
     Object.assign(app.form, {
@@ -1664,8 +1659,11 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
   };
   await chooseSource(0);
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
-  await page.getByRole('button', { name: 'Add sequence' }).first().click();
-  await chooseSource(1);
+  await linearFileAdd(page).setInputFiles({
+    name: sources[1].name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(sources[1].content)
+  });
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearSeqs.map((sequence) => (
       window.__GBDRAW_APP__.linearRecordOptions(sequence).length
@@ -1832,9 +1830,7 @@ test('Sparse upload and mixed selected renders keep snapshots and raw cache iden
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
     app.setLinearRecordLayoutEnabled(false);
-    app.addLinearSeq();
-    app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(records.map((content, index) => new File(
       [content], `mixed-record-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 10 }
     )));
     Object.assign(app.form, {
@@ -2281,7 +2277,7 @@ test('BGC Gallery Session: edge-owned raw LOSAT cache, the File name disclosure 
     });
 
     // Remove the last File through its controls.
-    const removeLast = page.getByRole('button', { name: 'Remove last sequence', exact: true });
+    const removeLast = page.getByRole('button', { name: 'Remove File 5', exact: true });
     await reveal(removeLast);
     await removeLast.click();
     const dialog = page.locator('[data-linear-source-removal-dialog]');
@@ -2466,16 +2462,13 @@ ${origin}
   await openApp(page, { waitForPalette: false });
 
   await showDrawing(page, { kind: 'linear' });
-  await page.evaluate(({ firstRecord, secondRecord }) => {
+  await page.evaluate(async ({ firstRecord, secondRecord }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([firstRecord], 'record-a.gbk', {
-      type: 'text/plain', lastModified: 1
-    }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([secondRecord], 'record-b.gbk', {
-      type: 'text/plain', lastModified: 2
-    }));
+    await app.addLinearSourceFiles([
+      new File([firstRecord], 'record-a.gbk', { type: 'text/plain', lastModified: 1 }),
+      new File([secondRecord], 'record-b.gbk', { type: 'text/plain', lastModified: 2 })
+    ]);
     Object.assign(app.form, {
       legend: 'bottom',
       show_gc: false,
@@ -2990,11 +2983,10 @@ test('A number field that commits on change keeps typed text through a render of
 test('A field that stores each keystroke keeps a refused text through a render of the page', async ({ page }) => {
   await openApp(page, { waitForPalette: false });
   await showDrawing(page, { kind: 'linear' });
-  await page.evaluate((records) => {
+  await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(records.map((content, index) => new File(
       [content], `typed-row-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })));
     app.setLinearRecordLayoutEnabled(true);
   }, [makeComparisonGenbank('TypedRowA', 'atg'), makeComparisonGenbank('TypedRowB', 'gct')]);
@@ -3373,15 +3365,12 @@ test('protein raw cache survives cancellation and derived options preserve searc
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
-      new File([content], `derived-${index + 1}.gbk`, {
+    await app.addLinearSourceFiles(records.map((content, index) => new File(
+      [content], `derived-${index + 1}.gbk`, {
         type: 'text/plain',
         lastModified: index + 1
-      })
-    ));
+      }
+    )));
     Object.assign(app.form, {
       legend: 'bottom',
       show_gc: false,
@@ -3641,15 +3630,11 @@ const uploadCompleteRecordSources = async (page, contents =
   await page.evaluate(async (contents) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    const upload = async (index, chunks, name) => {
-      app.setLinearSeqPrimaryFile(index, 'gb', new File(chunks, name, {
-        type: 'text/plain', lastModified: 1
-      }));
-      await app.refreshLinearRecordSelectors();
-    };
-    await upload(0, contents.slice(0, 2), 'upper.gbff');
-    app.addLinearSeq();
-    await upload(app.linearSeqs.length - 1, contents.slice(2), 'lower.gbff');
+    await app.addLinearSourceFiles([
+      new File(contents.slice(0, 2), 'upper.gbff', { type: 'text/plain', lastModified: 1 }),
+      new File(contents.slice(2), 'lower.gbff', { type: 'text/plain', lastModified: 1 })
+    ]);
+    await app.refreshLinearRecordSelectors();
     Object.assign(app.form, {
       show_gc: false, show_skew: false, show_depth: false,
       show_labels_linear: 'none', legend: 'bottom'
@@ -3792,7 +3777,8 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await showPhonePane(page, 'settings');
   await sources.first().scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeVisible();
-  await expect(sources.first().getByRole('button', { name: 'Remove' })).toBeVisible();
+  await expect(sources.first().getByRole('button', { name: 'Remove File 1', exact: true })).toBeVisible();
+  await expect(sources.first().getByRole('button', { name: 'Remove GenBank / DDBJ File' })).toBeVisible();
   expect(await sources.evaluateAll((cards) => cards.every((card) => card.scrollWidth <= card.clientWidth))).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('file-source-order-mobile.png') });
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -4009,15 +3995,17 @@ test('Replace on a loaded whole multi-record card splits it on Generate and sear
 test('@comparison-contract source order survives pending multi-record discovery', async ({ page }) => {
   await openApp(page, { waitForPalette: false });
   await showDrawing(page, { kind: 'linear' });
-  await page.evaluate(async ({ readyText, delayedText }) => {
+  await page.evaluate(async ({ readyText }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
     app.setLinearSeqPrimaryFile(0, 'gb', new File([readyText], 'ready.gbff', {
       type: 'text/plain', lastModified: 1
     }));
     await app.refreshLinearRecordSelectors();
-    app.addLinearSeq();
-
+  }, { readyText: makeDerivedOptionGenbank('Ready') });
+  await addBlankLinearFiles(page, 1);
+  await page.evaluate(async ({ delayedText }) => {
+    const app = window.__GBDRAW_APP__;
     const delayedBytes = new TextEncoder().encode(delayedText).buffer;
     const delayedFile = new File([delayedText], 'delayed.gbff', {
       type: 'text/plain', lastModified: 2
@@ -4027,10 +4015,7 @@ test('@comparison-contract source order survives pending multi-record discovery'
     });
     app.setLinearSeqPrimaryFile(app.linearSeqs.length - 1, 'gb', delayedFile);
     window.__GBDRAW_DELAYED_DISCOVERY__ = app.refreshLinearRecordSelectors();
-  }, {
-    readyText: makeDerivedOptionGenbank('Ready'),
-    delayedText: makeDerivedOptionGenbank('DelayedA') + makeDerivedOptionGenbank('DelayedB')
-  });
+  }, { delayedText: makeDerivedOptionGenbank('DelayedA') + makeDerivedOptionGenbank('DelayedB') });
 
   await page.getByRole('button', { name: 'Move File 2 up' }).click();
   await expect(page.locator('[data-linear-source-card]').first()).toContainText('delayed.gbff');
@@ -4055,18 +4040,12 @@ test('@comparison-contract GFF3 and FASTA source order moves both bindings with 
   await page.evaluate(async ({ first, second }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gff');
-    const upload = async (index, source, stem) => {
-      app.setLinearSeqPrimaryFile(index, 'gff', new File([source.gff], `${stem}.gff3`, {
-        type: 'text/plain', lastModified: 1
-      }));
-      app.setLinearSeqPrimaryFile(index, 'fasta', new File([source.fasta], `${stem}.fasta`, {
-        type: 'text/plain', lastModified: 2
-      }));
-      await app.refreshLinearRecordSelectors();
-    };
-    await upload(0, first, 'first');
-    app.addLinearSeq();
-    await upload(app.linearSeqs.length - 1, second, 'second');
+    const sourceFiles = (source, stem) => [
+      new File([source.gff], `${stem}.gff3`, { type: 'text/plain', lastModified: 1 }),
+      new File([source.fasta], `${stem}.fasta`, { type: 'text/plain', lastModified: 2 })
+    ];
+    await app.addLinearSourceFiles([...sourceFiles(first, 'first'), ...sourceFiles(second, 'second')]);
+    await app.refreshLinearRecordSelectors();
   }, { first: sourceText(['GffA', 'GffB']), second: sourceText(['GffC']) });
 
   const sources = page.locator('[data-linear-source-card]');
@@ -4152,11 +4131,10 @@ for (const engine of ['threaded', 'serial']) test(`@comparison-contract a croppe
   await page.evaluate(async ({ contents, engine }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    for (const [index, text] of contents.entries()) {
-      if (index > 0) app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(index, 'gb', new File([text], `genome${index}.gbff`, { type: 'text/plain', lastModified: 1 }));
-      await app.refreshLinearRecordSelectors();
-    }
+    await app.addLinearSourceFiles(contents.map((text, index) => (
+      new File([text], `genome${index}.gbff`, { type: 'text/plain', lastModified: 1 })
+    )));
+    await app.refreshLinearRecordSelectors();
     Object.assign(app.form, { show_gc: false, show_skew: false, show_depth: false, show_labels_linear: 'none' });
     Object.assign(app.adv, { min_bitscore: 0, evalue: 1, identity: 0, alignment_length: 0 });
     app.losatExecution.executionMode = engine;
@@ -4199,11 +4177,10 @@ for (const engine of ['threaded', 'serial']) test(`@comparison-contract a croppe
   await page.evaluate(async ({ contents, engine }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    for (const [index, text] of contents.entries()) {
-      if (index > 0) app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(index, 'gb', new File([text], `protein${index}.gbff`, { type: 'text/plain', lastModified: 1 }));
-      await app.refreshLinearRecordSelectors();
-    }
+    await app.addLinearSourceFiles(contents.map((text, index) => (
+      new File([text], `protein${index}.gbff`, { type: 'text/plain', lastModified: 1 })
+    )));
+    await app.refreshLinearRecordSelectors();
     Object.assign(app.form, { show_gc: false, show_skew: false, show_depth: false, show_labels_linear: 'none' });
     Object.assign(app.adv, { min_bitscore: 0, evalue: 1, identity: 0, alignment_length: 0 });
     app.losatExecution.executionMode = engine;

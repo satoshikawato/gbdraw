@@ -6,6 +6,7 @@ const { showDrawing, shownDrawing } = require('./helpers/drawing-bar.cjs');
 const { shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
 const { generateAndCollect, installLosatStandIn } = require('./helpers/losat-stand-in.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 // F-4 (OD-3, #694): a LOSAT derived payload holds the displayed direction of
 // each record pair and, for Collinear blocks, whether a CLI grid limits the
@@ -123,14 +124,10 @@ const openSimilarityGroups = async (page, rows) => {
   await installProteinExecutor(page);
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
-  for (const [index, source] of PAIR_SOURCES.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Add sequence' }).first().click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Choose GenBank / DDBJ File' }).nth(index).click();
-    await (await chooser).setFiles({
-      name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content)
-    });
-  }
+  // One pick in the Add files zone: one File card per file, the first in place of the blank File 1.
+  await linearFileAdd(page).setInputFiles(PAIR_SOURCES.map((source) => ({
+    name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content)
+  })));
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearSeqs.map((sequence) => sequence.gb?.name || '')
   ))).toEqual(PAIR_SOURCES.map((source) => source.name));
@@ -304,14 +301,10 @@ test('A grid arranged in the Web draws LOSATP Collinear blocks between every rec
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
   const sources = [['GridA', [1, 121, 241]], ['GridB', [31, 151, 271]], ['GridC', [61, 181, 271]]];
-  for (const [index, [recordId, starts]] of sources.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Add sequence' }).first().click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Choose GenBank / DDBJ File' }).nth(index).click();
-    await (await chooser).setFiles({
-      name: `${recordId}.gbk`, mimeType: 'text/plain', buffer: Buffer.from(makeGenbank(recordId, starts))
-    });
-  }
+  // One pick in the Add files zone: one File card per file, the first in place of the blank File 1.
+  await linearFileAdd(page).setInputFiles(sources.map(([recordId, starts]) => ({
+    name: `${recordId}.gbk`, mimeType: 'text/plain', buffer: Buffer.from(makeGenbank(recordId, starts))
+  })));
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(3);
   await chooseLosatp(page, 'collinear');
   await page.getByRole('checkbox', { name: 'Build similarity groups with within-record searches', exact: true }).check();
@@ -330,14 +323,10 @@ test('The windows of one record each draw their LOSATP Collinear blocks to the r
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
   const sources = [['GridA', [1, 121, 241]], ['GridB', [31, 151, 271]]];
-  for (const [index, [recordId, starts]] of sources.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Add sequence' }).first().click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Choose GenBank / DDBJ File' }).nth(index).click();
-    await (await chooser).setFiles({
-      name: `${recordId}.gbk`, mimeType: 'text/plain', buffer: Buffer.from(makeGenbank(recordId, starts))
-    });
-  }
+  // One pick in the Add files zone: one File card per file, the first in place of the blank File 1.
+  await linearFileAdd(page).setInputFiles(sources.map(([recordId, starts]) => ({
+    name: `${recordId}.gbk`, mimeType: 'text/plain', buffer: Buffer.from(makeGenbank(recordId, starts))
+  })));
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
   const uid = await page.evaluate(() => window.__GBDRAW_APP__.linearSeqs[0].uid);
   await page.locator(`[data-record-selector-uid="${uid}"]`).evaluate((select) => {
@@ -377,14 +366,10 @@ const openOriginCds = async (page, mode) => {
   await installProteinExecutor(page);
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
-  for (const [index, source] of ORIGIN_SOURCES.entries()) {
-    if (index > 0) await page.getByRole('button', { name: 'Add sequence' }).first().click();
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'Choose GenBank / DDBJ File' }).nth(index).click();
-    await (await chooser).setFiles({
-      name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content)
-    });
-  }
+  // One pick in the Add files zone: one File card per file, the first in place of the blank File 1.
+  await linearFileAdd(page).setInputFiles(ORIGIN_SOURCES.map((source) => ({
+    name: source.name, mimeType: 'text/plain', buffer: Buffer.from(source.content)
+  })));
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearSeqs.map((sequence) => sequence.gb?.name || '')
   ))).toEqual(ORIGIN_SOURCES.map((source) => source.name));

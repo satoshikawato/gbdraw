@@ -8,6 +8,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { answerChoicePrompt, generateAndWaitForResult, reveal, evaluateWithRetainedPromise } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 const {
   BATCH_FIXTURE,
   HMMT,
@@ -64,9 +65,10 @@ test('a non-numeric comparison e-value is rejected instead of using the default 
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     const app = window.__GBDRAW_APP__;
     await window.Vue.nextTick();
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([first], 'MjeNMV.gb', { type: 'text/plain' }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([second], 'MelaMJNV.gb', { type: 'text/plain' }));
+    await app.addLinearSourceFiles([
+      new File([first], 'MjeNMV.gb', { type: 'text/plain' }),
+      new File([second], 'MelaMJNV.gb', { type: 'text/plain' })
+    ]);
     app.linearComparisonPlan.mode = 'adjacent';
     app.linearComparisonPlan.defaultSource = 'upload';
     app.linearComparisonPlan.edges.splice(0, app.linearComparisonPlan.edges.length, {
@@ -193,8 +195,7 @@ test('a Linear Depth file adds one managed row to the custom stack', async ({ pa
 test('deleting the Linear File that held a series source removes its managed row', async ({ page }) => {
   test.setTimeout(300_000);
   await openLinearStack(page);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-  await page.getByTestId('linear-genbank-2').setInputFiles(HMMT);
+  await linearFileAdd(page).setInputFiles(HMMT);
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs[1]?.gb?.name)).toBe('HmmtDNA.gbk');
   await page.evaluate((text) => {
     const app = window.__GBDRAW_APP__;
@@ -446,10 +447,9 @@ test('default threaded LOSAT without cross-origin isolation reports a recognized
   expect(await page.evaluate(() => globalThis.crossOriginIsolated)).toBe(false);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < records.length) app.addLinearSeq();
-    records.forEach((text, index) => app.setLinearSeqPrimaryFile(
-      index, 'gb', new File([text], `record-${index + 1}.gb`, { type: 'text/plain', lastModified: 1000 + index })
-    ));
+    await app.addLinearSourceFiles(records.map((text, index) => (
+      new File([text], `record-${index + 1}.gb`, { type: 'text/plain', lastModified: 1000 + index })
+    )));
     await window.Vue.nextTick();
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonLosatMode('blastp');

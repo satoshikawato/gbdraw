@@ -929,6 +929,26 @@ export const asLinearFileCardView = (view) => {
 };
 
 /**
+ * A new file of the same bytes as `file` for a new Linear File card, so the card is a File of its own when the
+ * drawing's list already reads `file` (OV-4587): for a Session resource view, another view of its resource as the
+ * view of one card, as Load makes one per card (`asLinearFileCardView`); for a chosen File, another File of its
+ * bytes, as a second pick of it is.
+ * @param {FileLike} file A Session resource view or a File.
+ * @returns {FileLike}
+ */
+export const newLinearFileCardFile = (file) => {
+  const backing = fileViewBackings.get(file);
+  if (!backing) {
+    const blob = /** @type {File} */ (file);
+    return new File([blob], blob.name, { type: blob.type, lastModified: blob.lastModified });
+  }
+  const { name, type, size, lastModified } = /** @type {SessionResourceFileView} */ (file);
+  const view = Object.freeze({ name, type, size, lastModified });
+  fileViewBackings.set(view, backing);
+  return asLinearFileCardView(view);
+};
+
+/**
  * The stored resource whose bytes `file` reads: the descriptor of its source (`sessionResourceSource`, the one rule
  * of a Session resource view), null for any other file.
  * Every view of one resource reads it, a Linear File card's view too: what the request names the resource by after

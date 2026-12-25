@@ -706,8 +706,7 @@ test('Linear: Add to annotation set on a record whose card was deleted after Gen
   try {
     await page.evaluate(async (text) => {
       const app = window.__GBDRAW_APP__;
-      app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(1, 'gb', new File([text], 'HmmtDNA.gbk', { type: 'text/plain', lastModified: 1000 }));
+      await app.addLinearSourceFiles([new File([text], 'HmmtDNA.gbk', { type: 'text/plain', lastModified: 1000 })]);
       await window.Vue.nextTick();
     }, readFileSync(HMMT, 'utf8'));
     await generate(page);

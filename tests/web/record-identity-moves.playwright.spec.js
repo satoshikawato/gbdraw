@@ -89,9 +89,8 @@ const startLinear = async (page, files = 1) => {
   for (let file = 0; file < files; file += 1) {
     await page.evaluate(({ content, file: number }) => {
       const app = window.__GBDRAW_APP__;
-      if (number > 0) app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(app.linearSeqs.length - 1, 'gb',
-        new File([content], `two-records-${number + 1}.gbk`, { type: 'text/plain', lastModified: 1 }));
+      return app.addLinearSourceFiles([
+        new File([content], `two-records-${number + 1}.gbk`, { type: 'text/plain', lastModified: 1 })]);
     }, { content: twoRecords, file });
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.region_record_id)),
       { timeout: 180_000 }).toEqual(Array(file + 1).fill(['BGC0000708', 'BGC0000709']).flat());

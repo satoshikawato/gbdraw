@@ -31,8 +31,7 @@ const openLinear = async (page, texts, configure) => {
   await page.waitForFunction(() => window.__GBDRAW_APP__?.mode === 'linear');
   await page.evaluate(async (inputs) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < inputs.length) app.addLinearSeq();
-    inputs.forEach((text, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(inputs.map((text, index) => new File(
       [text], `record-${index}.gb`, { type: 'text/plain', lastModified: 1000 + index }
     )));
     await window.Vue.nextTick();

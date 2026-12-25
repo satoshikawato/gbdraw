@@ -61,11 +61,9 @@ In the drawing bar, choose the **Linear** tab to make the Linear drawing. Under
 **Input Genomes**, keep **GenBank** selected and confirm that **No comparison**
 is pressed in the **Comparison** command group.
 
-1. In the first **GenBank / DDBJ File** control, choose `AP027078.gb`.
-2. Select **Add sequence** below the File list, then choose
-   `AP027131.gb` in the new card.
-3. Repeat the **Add sequence** action for `AP027133.gb`, `AP027132.gb`, and
-   `NZ_CP006932.gb`, in that order.
+1. In the **Add GenBank/DDBJ files** zone below the File list, choose
+   `AP027078.gb`, `AP027131.gb`, `AP027133.gb`, `AP027132.gb`, and
+   `NZ_CP006932.gb` in one pick, in that order.
 
 Keep all optional regions empty so every row uses its complete record. Confirm
 that the five green file controls show the filenames in the same order as the

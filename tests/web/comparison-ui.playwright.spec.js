@@ -4,6 +4,7 @@ const { readSessionFile } = require('./helpers/session-file.cjs');
 const sessionDocuments = () => import(require('node:url').pathToFileURL(require('node:path').join(__dirname, 'helpers/session-documents.mjs')).href);
 const { answerLoadRepairs, evaluateWithRetainedPromise, expectSessionLoadedWithoutWarnings } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 
 const bgcSessionPath = 'tests/test_inputs/BGC0000708-BGC0000713.gbdraw';
@@ -86,6 +87,8 @@ const openLinear = async (page) => {
   await expect(page.locator('[data-linear-comparison-card]')).toBeVisible();
 };
 
+// A fresh list is the blank File 1, which the first added File takes over: two added Files make two cards.
+// The Add files zone below the File list (a pick of files; it replaced the Add sequence button).
 const inputAddAction = (page) => page.locator('[data-linear-file-add]');
 
 const comparisonCard = (page) => page.locator('[data-linear-comparison-card]');
@@ -164,8 +167,9 @@ test('Phase 1 keeps secondary controls quiet until they are useful', { tag: '@pr
   expect(await layoutSummary.evaluate((summary) => summary.parentElement.open)).toBe(false);
 
   await showDrawing(page, { kind: 'linear' });
-  await expect(page.getByRole('button', { name: 'Add sequence', exact: true })).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Remove last sequence', exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-linear-file-add]')).toHaveCount(1);
+  // The sole blank File 1 has no Remove.
+  await expect(page.getByRole('button', { name: 'Remove File 1', exact: true })).toHaveCount(0);
   await expect(page.locator('[data-linear-source-move]')).toHaveCount(0);
   await expect(page.locator('[data-linear-depth-settings]')).toHaveCount(0);
   await expect(page.locator('[data-linear-source-depth]').first()).not.toHaveAttribute('open', '');
@@ -179,13 +183,11 @@ test('Phase 1 keeps secondary controls quiet until they are useful', { tag: '@pr
   const typography = await page.evaluate(() => {
     const secondary = document.querySelector('details[data-linear-record-options] > summary');
     const helper = document.querySelector('[data-linear-source-card] > details > [data-linear-record-names] span');
-    const add = document.querySelector('[data-linear-file-add]');
     const fileActions = document.querySelector('.app-file-actions');
     return {
       secondarySize: getComputedStyle(secondary).fontSize,
       secondaryWeight: getComputedStyle(secondary).fontWeight,
       helperSize: getComputedStyle(helper).fontSize,
-      addBackground: getComputedStyle(add).backgroundColor,
       toolbarSeparator: getComputedStyle(fileActions).borderLeftWidth
     };
   });
@@ -193,7 +195,6 @@ test('Phase 1 keeps secondary controls quiet until they are useful', { tag: '@pr
     secondarySize: '12px',
     secondaryWeight: '600',
     helperSize: '11px',
-    addBackground: 'rgb(37, 99, 235)',
     toolbarSeparator: '1px'
   });
 });
@@ -259,10 +260,10 @@ test('fresh Linear keeps primary input visible and uses command/status semantics
   });
   expect(order).toEqual({ present: true, ordered: true, pairInRecordList: 0 });
 
-  // Scroll only as far as a user must to reach Add: Playwright centers a target
+  // Scroll only as far as a user must to reach the Add files zone: Playwright centers a target
   // that is entirely below the fold, which alone moves the first card out of view.
   await inputAddAction(page).evaluate((button) => button.scrollIntoView({ block: 'nearest' }));
-  await inputAddAction(page).click();
+  await addBlankLinearFiles(page, 2);
   await expect(page.locator('[data-linear-record-card]')).toHaveCount(2);
   await expectInside(firstUploader, settingsPane);
   await page.evaluate(async () => {
@@ -301,7 +302,7 @@ test('fresh Linear keeps primary input visible and uses command/status semantics
 
 test('uploader, comparison commands, and native summaries work from the keyboard', { tag: '@pr-smoke' }, async ({ page }) => {
   await openLinear(page);
-  await inputAddAction(page).click();
+  await addBlankLinearFiles(page, 2);
 
   const uploaders = page.getByRole('button', {
     name: 'Choose GenBank / DDBJ File', exact: true
@@ -495,7 +496,7 @@ test('uploader, comparison commands, and native summaries work from the keyboard
 test('imported comparison resolutions are explicit and create one History entry each', async ({ page }) => {
   test.setTimeout(300000);
   await openLinear(page);
-  await inputAddAction(page).click();
+  await addBlankLinearFiles(page, 2);
   await page.evaluate(async () => {
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     const app = window.__GBDRAW_APP__;
@@ -717,12 +718,8 @@ test('preserved imported comparison generates only after explicit inheritance', 
 
 test('LOSAT and LOSATP modes own their controls and mixed plans require explicit topology change', async ({ page }) => {
   await openLinear(page);
-  await page.evaluate(async () => {
-    const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
-    app.addLinearSeq();
-    await app.setLinearComparisonGlobalAction('losat');
-  });
+  await addBlankLinearFiles(page, 3);
+  await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonGlobalAction('losat'));
   await expect(comparisonSettings(page)).toHaveAttribute('open', '');
   const losatMode = page.getByRole('group', { name: 'LOSAT Mode' });
   const losatpMode = page.getByRole('combobox', { name: 'LOSATP mode' });
@@ -911,9 +908,9 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
 
 test('LOSAT and LOSATP mode setters preserve inactive drafts, appearance, and filters', async ({ page }) => {
   await openLinear(page);
+  await addBlankLinearFiles(page, 2);
   const transitions = await page.evaluate(async () => {
     const app = window.__GBDRAW_APP__;
-    app.addLinearSeq();
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonLosatMode('blastn');
     app.losat.blastn.task = 'dc-megablast';
@@ -1021,15 +1018,10 @@ test('comparison controls drive appearance and current Session round trips', { t
   await openLinear(page);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
-      new File([content], `ui04-record-${index + 1}.gbk`, {
-        type: 'text/plain',
-        lastModified: index + 1
-      })
-    ));
+    await app.addLinearSourceFiles(records.map((content, index) => new File([content], `ui04-record-${index + 1}.gbk`, {
+      type: 'text/plain',
+      lastModified: index + 1
+    })));
     Object.assign(app.form, {
       legend: 'none',
       show_gc: false,
@@ -1269,18 +1261,13 @@ test('comparison controls drive appearance and current Session round trips', { t
   await expect(memberHits).toHaveCount(0);
 });
 
-const configureLinearRecords = (page, records) => page.evaluate((contents) => {
+const configureLinearRecords = (page, records) => page.evaluate(async (contents) => {
   const app = window.__GBDRAW_APP__;
   app.setLinearInputType('gb');
-  while (app.linearSeqs.length < contents.length) app.addLinearSeq();
-  contents.forEach((content, index) => app.setLinearSeqPrimaryFile(
-    index,
-    'gb',
-    new File([content], `error-record-${index + 1}.gbk`, {
-      type: 'text/plain',
-      lastModified: index + 1
-    })
-  ));
+  await app.addLinearSourceFiles(contents.map((content, index) => new File([content], `error-record-${index + 1}.gbk`, {
+    type: 'text/plain',
+    lastModified: index + 1
+  })));
 }, records);
 
 // OV-3351, OV-3462, OV-3463: a cleared number field holds one blank, null, through History, Save and Load: a
@@ -1657,15 +1644,10 @@ const prepareUploadedTablePair = async (page) => {
   await openLinear(page);
   await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
-      new File([content], `co06-record-${index + 1}.gbk`, {
-        type: 'text/plain',
-        lastModified: index + 1
-      })
-    ));
+    await app.addLinearSourceFiles(records.map((content, index) => new File([content], `co06-record-${index + 1}.gbk`, {
+      type: 'text/plain',
+      lastModified: index + 1
+    })));
     Object.assign(app.form, {
       legend: 'none',
       show_gc: false,
@@ -1836,12 +1818,9 @@ test('Generate asks how to resolve Upload pairs without a BLAST TSV', async ({ p
   await openLinear(page);
   const edgeCount = await page.evaluate(async (records) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < 3) app.addLinearSeq();
-    records.forEach((content, index) => app.setLinearSeqPrimaryFile(
-      index,
-      'gb',
+    await app.addLinearSourceFiles(records.map((content, index) => (
       new File([content], `tsv-dialog-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })
-    ));
+    )));
     Object.assign(app.form, {
       legend: 'none', show_gc: false, show_skew: false, show_depth: false, show_labels_linear: 'none'
     });
@@ -2004,7 +1983,7 @@ test('unmatched uploaded table IDs show a notice that follows the Result through
 test('mobile layout has no overflow, fixed-action overlap, or semantic tab-order drift', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openLinear(page);
-  await inputAddAction(page).click();
+  await addBlankLinearFiles(page, 2);
   await page.evaluate(async () => {
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     const app = window.__GBDRAW_APP__;
