@@ -5,10 +5,15 @@
 - Fixed: an empty line inside a GenBank feature table no longer drops the
   tab-indented features after it (OV-4076).
 - Changed: when a record selector picks one record of a GenBank or EMBL
-  file, the feature tables of the other records are no longer parsed: an
-  error or a non-UTF-8 byte in their feature lines no longer stops the read
-  or switches the whole file to the locale encoding, and an invalid selector
-  is reported before an unreadable file.
+  file, an error in the feature lines of the other records no longer stops
+  the read, and an invalid selector is reported before an unreadable file. A
+  Circular LOSATP ring search still reads the proteins of every record of its
+  subject file, so an unreadable record there still stops that search.
+- Changed: accented letters and other non-ASCII text in a record's features
+  read the same whatever the other records of its file hold, with or without
+  a record selector: on a system whose locale encoding is not UTF-8 (such as
+  Windows), a UTF-8 record keeps its text when another record of the file was
+  saved in that locale encoding.
 - Changed: gbdraw keeps the features of GenBank and EMBL files in an
   internal feature table as it reads them, parsing each feature once; the
   features and every figure are the same.

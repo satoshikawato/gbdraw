@@ -29,6 +29,7 @@ import gbdraw.api
 from gbdraw.exceptions import InputFileError
 from gbdraw.io import record_sequences
 from gbdraw.io.genome import _read_fasta_records, read_flat_file_records
+from gbdraw.io.record_select import parse_record_selector
 from gbdraw.io.record_sequences import RecordSequence
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -612,3 +613,61 @@ def test_a_gzip_input_replaced_between_two_passes_is_refused(tmp_path: Path, mon
     monkeypatch.setattr(input_text.locale, "getpreferredencoding", replaced)
     with pytest.raises(InputFileError, match="changed after gbdraw read it"):
         read_flat_file_records(str(path))
+
+
+def _record_with_note(name: str, note: bytes) -> bytes:
+    """A GenBank record of 60 bases with one gene whose ``/note`` is ``note`` (bytes as written in the file)."""
+
+    return (
+        f"LOCUS       {name:<16}{60:>11} bp    DNA     linear   UNK 01-JAN-1980\n"
+        f"DEFINITION  {name}.\nACCESSION   {name}\nVERSION     {name}\n"
+        "FEATURES             Location/Qualifiers\n"
+        "     gene            1..30\n"
+        '                     /note="'
+    ).encode() + note + (
+        '"\n'
+        "ORIGIN\n"
+        "        1 acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt acgtacgtac gtacgtacgt\n"
+        "//\n"
+    ).encode()
+
+
+def _notes(records: list) -> list[str]:
+    return [record.features[0].qualifiers["note"][0] for record in records]
+
+
+def test_each_record_s_feature_lines_are_decoded_on_their_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A record's feature text never depends on another record of its file or on the order records are built in:
+    record 1 is UTF-8, record 2 is cp1252 (the locale's encoding), with or without a selector."""
+
+    from gbdraw.io import input_text
+    from gbdraw.io.genome import read_flat_file_headers, record_with_features
+
+    monkeypatch.setattr(input_text.locale, "getpreferredencoding", lambda _do_setlocale=True: "cp1252")
+    path = tmp_path / "mixed.gb"
+    path.write_bytes(_record_with_note("UTF8REC", "café".encode()) + _record_with_note("CP1252R", b"caf\xe9"))
+    for order in ((0, 1), (1, 0)):
+        headers = read_flat_file_headers(str(path))
+        built = {index: record_with_features(headers[index]) for index in order}
+        assert _notes([built[0], built[1]]) == ["café", "café"], order
+    assert _notes(read_flat_file_records(str(path))) == ["café", "café"]
+    alone = [read_flat_file_records(str(path), selector=parse_record_selector(f"#{n}"))[0] for n in (1, 2)]
+    assert _notes(alone) == ["café", "café"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
+def test_a_file_in_one_encoding_reads_its_features_as_biopython_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    from gbdraw.io import input_text
+
+    monkeypatch.setattr(input_text.locale, "getpreferredencoding", lambda _do_setlocale=True: "cp1252")
+    path = tmp_path / "one.gb"
+    note = "café".encode(encoding)
+    path.write_bytes(_record_with_note("FIRST", note) + _record_with_note("SECOND", note))
+    with open(path, encoding=encoding) as handle:
+        expected = list(SeqIO.parse(handle, "genbank"))
+    records = read_flat_file_records(str(path))
+    assert [[(f.type, str(f.location), dict(f.qualifiers)) for f in r.features] for r in records] == [
+        [(f.type, str(f.location), dict(f.qualifiers)) for f in r.features] for r in expected
+    ]

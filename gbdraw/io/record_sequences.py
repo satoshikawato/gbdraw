@@ -1675,10 +1675,11 @@ def _attach(records: list[SeqRecord], slots: list[_Slot]) -> list[SeqRecord]:
     return records
 
 
-def _region_pieces(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: int) -> Iterator[RegionPiece]:
+def _region_pieces(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: int, *,
+                   encoding: str) -> Iterator[RegionPiece]:
     """The whole lines of the file's bytes ``start`` to ``end`` (in a feature table), as the parser reads them:
-    decoded, line ends as ``\\n``, repaired with the tab repair on from the first line; read through ``read_at`` in
-    blocks of whole lines, each decoded and repaired at once."""
+    decoded in ``encoding``, line ends as ``\\n``, repaired with the tab repair on from the first line; read through
+    ``read_at`` in blocks of whole lines, each decoded and repaired at once."""
 
     repairer = FlatLineRepair(fmt, on=True)
     position = start
@@ -1692,30 +1693,32 @@ def _region_pieces(source: _SequenceFile, fmt: FlatFileFormat, start: int, end: 
         carry = raw.pop() if position < end and raw else b""  # it may go on (or end in "\r" before "\n")
         if not raw:
             continue
-        lines = repairer.lines(_text_mode_endings(data[:len(data) - len(carry)].decode(source.encoding)))
+        lines = repairer.lines(_text_mode_endings(data[:len(data) - len(carry)].decode(encoding)))
         if len(lines) != len(raw):
             raise ValueError(f"the text decoded from byte {offset} on has other line ends than its bytes")
         yield RegionPiece(lines, list(itertools.accumulate(map(len, raw), initial=offset)))
 
 
 class _FileBlocks:
-    """The feature blocks of a flat file, read again from the file (a :class:`FeatureBlockSource`)."""
+    """The feature blocks of one record of a flat file, read again from the file in the encoding its region was
+    read in (a :class:`FeatureBlockSource`)."""
 
-    def __init__(self, source: _SequenceFile, fmt: FlatFileFormat) -> None:
+    def __init__(self, source: _SequenceFile, fmt: FlatFileFormat, encoding: str) -> None:
         self._source = source
         self._fmt = fmt
+        self._encoding = encoding
 
     def feature_block(self, offset: int, size: int) -> Iterator[RegionPiece]:
-        return _region_pieces(self._source, self._fmt, offset, offset + size)
+        return _region_pieces(self._source, self._fmt, offset, offset + size, encoding=self._encoding)
 
 
 def _read_features(source: _SequenceFile, fmt: FlatFileFormat, record: SeqRecord, context: LocationContext,
-                   span: tuple[int, int] | None) -> None:
-    """Give ``record`` the feature table of its feature region (``span``, read again from the file) and its
-    features, from one parse of each feature."""
+                   span: tuple[int, int] | None, *, encoding: str) -> None:
+    """Give ``record`` the feature table of its feature region (``span``, read again from the file in
+    ``encoding``) and its features, from one parse of each feature."""
 
-    pieces = iter(()) if span is None else _region_pieces(source, fmt, *span)
-    table, record.features = from_flat_region(pieces, fmt, context, _FileBlocks(source, fmt))
+    pieces = iter(()) if span is None else _region_pieces(source, fmt, *span, encoding=encoding)
+    table, record.features = from_flat_region(pieces, fmt, context, _FileBlocks(source, fmt, encoding))
     attach_feature_table(record, table)
 
 
@@ -1746,7 +1749,8 @@ class FlatFeatureRegion:
         of the region; ``record`` stays without them, so a reader that shares it sees it unchanged.
 
         The region is read in the encoding the file's read ended in; when that is UTF-8 and the region is not, in
-        the encoding of every sequence file's second read (:func:`in_sequence_encoding`), which the file keeps.
+        the encoding of every sequence file's second read (:func:`in_sequence_encoding`), for this region only: the
+        file's encoding stays, so a record's features never depend on another record or on the order of builds.
         """
 
         built = copy.copy(record)
@@ -1754,9 +1758,8 @@ class FlatFeatureRegion:
         source = self.source
 
         def build_in(encoding: str) -> SeqRecord:
-            source.encoding = encoding
             try:
-                _read_features(source, self.fmt, built, self.context, self.span)
+                _read_features(source, self.fmt, built, self.context, self.span, encoding=encoding)
             finally:
                 _OPEN.close(source.key)  # the read leaves the file closed: a later read opens it again
             return built
