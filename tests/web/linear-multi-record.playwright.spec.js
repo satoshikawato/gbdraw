@@ -126,7 +126,7 @@ test('Linear automatic replicon names follow Generate and preserve saved subtitl
   expect(await page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((s) => s.record_subtitle)))
     .toEqual(['', '', '', '']);
   await page.locator('summary[aria-label="Titles and Record Labels"]').press('Enter');
-  const show = page.getByRole('checkbox', { name: 'Replicon visibility', exact: true });
+  const show = page.getByRole('checkbox', { name: 'Show Replicon', exact: true });
   for (const enabled of [false, true, false]) {
     await show.setChecked(enabled);
     expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis())).toEqual({ status: 'ok' });
@@ -199,7 +199,7 @@ test('Linear automatic replicon names follow Generate and preserve saved subtitl
   expect((await definitionLines(page)).filter((line) => line.kind === 'subtitle')).toMatchObject([{ text: 'p1' }]);
   // An explicit clear returns to the file default, including after another load.
   await openLinearFileCards(page);
-  await page.getByLabel('Default subtitle for file 1').fill('File default');
+  await page.getByLabel('Subtitle / title for file 1').fill('File default');
   await page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
     app.linearSeqs[0].record_subtitle = '';
@@ -863,7 +863,7 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
   );
   await advancedComparison.locator(':scope > summary').press('Enter');
   await expect(page.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   })).toHaveCount(4);
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(4);
   await expect(page.locator('[data-linear-comparison-boundary]')).toHaveCount(1);
@@ -915,7 +915,7 @@ test('Linear record rows and N-to-M comparison batches remain keyed by sequence 
     name: 'Run LOSAT for all adjacent pairs'
   })).toBeVisible();
   await expect(globalComparisonControls.getByRole('button', {
-    name: 'Use uploaded BLAST TSV for all adjacent pairs'
+    name: 'Upload BLAST TSV for all adjacent pairs'
   })).toBeVisible();
   await globalComparisonControls.getByRole('button', {
     name: 'Set no comparison'
@@ -1417,7 +1417,7 @@ test('No comparison completes a real render without touching dormant comparison 
     'Not used · dormant-losat-name.tsv'
   );
 
-  await dormantPair.getByRole('button', { name: 'Reuse BLAST TSV for #1 to #2' }).click();
+  await dormantPair.getByRole('button', { name: 'Reuse TSV for #1 to #2' }).click();
   await expect(dormantUpload).toHaveCount(1);
   await expect(dormantPair).toContainText('dormant-comparison.tsv');
   expect(await page.evaluate(() => {
@@ -1440,7 +1440,7 @@ test('No comparison completes a real render without touching dormant comparison 
   })).toEqual([false, true, 'dormant-comparison.tsv', 'dormant-losat-name.tsv']);
 
   await dormantRawResult.getByRole('button', {
-    name: 'Reuse Raw LOSAT filename for #1 to #2'
+    name: 'Reuse name of the Raw LOSAT TSV for #1 to #2'
   }).click();
   await openRawFilename(dormantRawResult);
   await expect(dormantRawResult.getByRole('textbox', {
@@ -1492,7 +1492,7 @@ test('Automatic Linear renders every record from one GenBank source and survives
   // The source is read once when chosen: that read writes its copy, and the page then drops its bytes.
   expect(await page.evaluate(() => window.__GBDRAW_SOURCE_READS__)).toBe(1);
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).press('Enter');
-  await expect(page.getByLabel('Arrange linear records in rows')).toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).toBeChecked();
   expect(await page.evaluate(() => window.__GBDRAW_APP__.linearRecordRows.map(({ row }) => row)))
     .toEqual([1, 1]);
   await page.getByRole('button', { name: 'Set no comparison' }).click();
@@ -1671,14 +1671,14 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
   ))).toEqual([3, 3, 3, 3]);
 
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).press('Enter');
-  await page.getByLabel('Arrange linear records in rows').check();
-  await page.getByLabel('Linear record row for sequence 1').fill('1');
-  await page.getByLabel('Linear record row for sequence 2').fill('1');
-  await page.getByLabel('Linear record row for sequence 3').fill('2');
-  await page.getByLabel('Linear record row for sequence 4').fill('2');
+  await page.getByLabel('Arrange in rows').check();
+  await page.getByLabel(/^Linear record row for #1 /).fill('1');
+  await page.getByLabel(/^Linear record row for #2 /).fill('1');
+  await page.getByLabel(/^Linear record row for #3 /).fill('2');
+  await page.getByLabel(/^Linear record row for #4 /).fill('2');
   await page.getByRole('button', { name: 'Set no comparison' }).click();
   const rowControls = page.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   });
   await expect.poll(() => rowControls.evaluateAll((elements) => (
     elements.map((element) => element.value)
@@ -1764,7 +1764,7 @@ test('Automatic Linear per-record rows survive fresh Load with contiguous biolog
     exact: true
   }).press('Enter');
   const restoredRows = restoredPage.getByRole('spinbutton', {
-    name: /^Linear record row for sequence \d+$/
+    name: /^Linear record row for #\d+ /
   });
   await expect.poll(() => restoredRows.evaluateAll((elements) => (
     elements.map((element) => element.value)
@@ -2013,7 +2013,7 @@ test('Sparse upload and mixed selected renders keep snapshots and raw cache iden
   )).toHaveCount(1);
   await expect(uploadPair).toContainText('mixed-a-to-b.tsv');
   await expect(losatRawUnplaced.getByRole('textbox', {
-    name: 'Raw LOSAT filename for unplaced comparison selected-losat-b-c'
+    name: 'Retained Raw LOSAT filename for unplaced comparison selected-losat-b-c'
   })).toHaveValue('selected-b-to-c.tsv');
 
   await page.evaluate((uid) => window.__GBDRAW_APP__.setLinearRecordRow(uid, 2), uidC);
@@ -2909,7 +2909,7 @@ const openRegionAnnotationId = async (page) => {
     app.addCoordinateAnnotation(app.addAnnotationSet('review'));
   });
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  return page.getByLabel('Annotation id', { exact: true });
+  return page.getByLabel('Name (annotation id)', { exact: true });
 };
 /** Tab out of the field; its value in the first frame after it lost focus. */
 const tabAndReadFirstFrame = async (locator) => {
@@ -2996,7 +2996,7 @@ test('A field that stores each keystroke keeps a refused text through a render o
       [content], `typed-row-${index + 1}.gbk`, { type: 'text/plain', lastModified: index + 1 })));
     app.setLinearRecordLayoutEnabled(true);
   }, [makeComparisonGenbank('TypedRowA', 'atg'), makeComparisonGenbank('TypedRowB', 'gct')]);
-  const row = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const row = page.getByLabel(/^Linear record row for #2 /);
   await (await reveal(row)).scrollIntoViewIfNeeded();
   await expect(row).toHaveValue('2');
   const stored = () => page.evaluate(() => {
@@ -3699,7 +3699,7 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await expect(sources.nth(0).locator('[data-linear-record-card]')).toHaveCount(2);
   await expect(sources.nth(1).locator('[data-linear-record-card]')).toHaveCount(3);
   await expect(sources.nth(0).locator('[data-linear-source-records]')).not.toHaveAttribute('open', '');
-  await expect(page.getByLabel('Arrange linear records in rows')).toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Move File 1 up' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 down' })).toBeDisabled();
 
@@ -3855,7 +3855,7 @@ test('@comparison-contract File source order moves multi-record blocks through p
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 up' })).toBeDisabled();
   await page.evaluate(() => window.__GBDRAW_APP__.setLinearRecordLayoutEnabled(false));
-  await expect(page.getByLabel('Arrange linear records in rows')).not.toBeChecked();
+  await expect(page.getByLabel('Arrange in rows')).not.toBeChecked();
   await expect(page.locator('[data-linear-source-move-blocked]')).toContainText('does not give each File its own consecutive rows');
   await expect(page.getByRole('button', { name: 'Move File 1 down' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Move File 2 up' })).toBeDisabled();
@@ -4234,7 +4234,7 @@ test('@comparison-contract OIC-015: multi-record Adjacent searches all six pairs
   await uploadCompleteRecordSources(page);
   await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonLosatMode('blastn'));
   await page.getByRole('button', { name: 'Advanced comparison and layout', exact: true }).click();
-  const controls = page.getByRole('spinbutton', { name: /^Linear record row for sequence \d+$/ });
+  const controls = page.getByRole('spinbutton', { name: /^Linear record row for #\d+ / });
   await expect(controls).toHaveCount(5);
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Choose GenBank / DDBJ File' })).toHaveCount(2);
@@ -4834,8 +4834,8 @@ test('File-level default organism and subtitle apply across records and allow pe
 
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
 
-  const defInput = page.getByLabel('Default definition for file 1');
-  const subInput = page.getByLabel('Default subtitle for file 1');
+  const defInput = page.getByLabel('Organism / strain for file 1');
+  const subInput = page.getByLabel('Subtitle / title for file 1');
   await expect(defInput).toBeVisible();
   await expect(subInput).toBeVisible();
 
@@ -4869,7 +4869,7 @@ test('File-level default organism and subtitle apply across records and allow pe
   });
 
   const record1Card = page.locator('[data-linear-record-card]').first();
-  const record1DefInput = page.getByLabel('Definition for sequence 1');
+  const record1DefInput = page.getByLabel('Organism / strain for sequence 1');
   await expect(record1DefInput).toHaveAttribute('placeholder', '<i>Escherichia coli</i> O157:H7');
   await expect(record1Card.getByText('Using file default').first()).toBeVisible();
 
@@ -4950,10 +4950,10 @@ FEATURES             Location/Qualifiers
     effective: '<i>Escherichia coli</i> O157:H7 str. Sakai'
   });
 
-  await expect(page.getByLabel('Default definition for file 1')).toHaveValue('');
-  await expect(page.getByLabel('Default subtitle for file 1')).toHaveValue('');
+  await expect(page.getByLabel('Organism / strain for file 1')).toHaveValue('');
+  await expect(page.getByLabel('Subtitle / title for file 1')).toHaveValue('');
   await expect(page.getByText('Using file default')).toHaveCount(0);
   // A blank record Definition previews what Generate draws: the inferred value.
-  await expect(page.getByLabel('Definition for sequence 1'))
+  await expect(page.getByLabel('Organism / strain for sequence 1'))
     .toHaveAttribute('placeholder', '<i>Escherichia coli</i> O157:H7 str. Sakai');
 });

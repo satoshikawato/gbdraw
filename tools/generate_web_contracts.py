@@ -128,6 +128,8 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     ("TYPE_COLOR_VALUE", "gbdraw.features.colors", "TYPE_COLOR_VALUE"),
     # The color such a rule draws a type in when the palette has neither the type nor a `default`.
     ("FALLBACK_TYPE_COLOR", "gbdraw.features.colors", "FALLBACK_TYPE_COLOR"),
+    # The separators of a list typed as one text (ring names, the Label filtering Blacklist).
+    ("TYPED_LIST_SEPARATORS", "gbdraw.core.typed_list", "TYPED_LIST_SEPARATORS"),
     ("CLI_RECORD_KEY_PREFIX", "gbdraw.api.record_planning", "CLI_RECORD_KEY_PREFIX"),
     ("EXPANDED_RECORD_KEY_SEPARATOR", "gbdraw.api.requests", "EXPANDED_RECORD_KEY_SEPARATOR"),
     ("CONFIG_UNSET_NUMBER_SPELLINGS", "gbdraw.core.numeric", "UNSET_NUMBER_SPELLINGS"),
@@ -201,6 +203,9 @@ _CONSTANTS: tuple[tuple[str, str, str], ...] = (
     # The words a GC content or GC skew baseline takes besides a number, and the baseline when none is set.
     ("SERIES_BASELINE_WORDS", "gbdraw.config.models.objects", "SERIES_BASELINE_WORDS"),
     ("DEFAULT_SERIES_BASELINE", "gbdraw.config.models.objects", "DEFAULT_SERIES_BASELINE"),
+    # The mark after a reversed record's or window's name: Find in other files writes it after a window's span, as
+    # `gbdraw locate`, the one-circle record band and a Linear window list do.
+    ("REVERSE_MARK", "gbdraw.layout.record_units", "REVERSE_MARK"),
 )
 # (Web name, Python module, function): values a Python function derives from
 # its owner, written in this order after the constants.
@@ -259,7 +264,9 @@ _PATTERNS: tuple[tuple[str, str, str], ...] = (
     # The row of a Record Order token, as the renderer reads it (OV-3313).
     ("RECORD_ROW_PATTERN", "gbdraw.layout.record_placement", "RECORD_ROW_PATTERN"),
     # A space as Python's `str.strip` removes one: the Web's one Python strip (OV-3473, OV-3760).
-    ("PYTHON_SPACE_PATTERN", "gbdraw.layout.record_placement", "PYTHON_SPACE_PATTERN"),
+    ("PYTHON_SPACE_PATTERN", "gbdraw.core.typed_list", "PYTHON_SPACE_PATTERN"),
+    # A character taken from a typed-list item's ends: Python's spaces and U+FEFF (OV-2792).
+    ("TYPED_LIST_TRIMMED_PATTERN", "gbdraw.core.typed_list", "TYPED_LIST_TRIMMED_PATTERN"),
     # A character XML 1.0 forbids, drawn and measured as a space (OV-4561).
     ("XML_FORBIDDEN_CHARACTER_PATTERN", "gbdraw.core.text", "XML_FORBIDDEN_CHARACTER_PATTERN"),
     # The italic markup subset of a Legend caption or a region label, read after the rule above (OV-2760, OV-4561).
@@ -281,7 +288,9 @@ def _scalar(value: object) -> str:
         raise TypeError(f"Unsupported Web contract value: {value!r}")
     if isinstance(value, int):
         return str(value)
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    # A line break is written as its escape: a JavaScript string literal holds none.
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n")
+    return "'" + escaped + "'"
 
 
 def _frozen(value: object, indent: str = "") -> str:

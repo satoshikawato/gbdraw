@@ -29,7 +29,7 @@ const setup = async (page, mode = 'circular') => {
   // asks (OV-4245), as does each edit below that leaves the unseen rule unseen.
   if (mode === 'circular') await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
   await adding;
-  await reveal(page.getByLabel('Color rule 1 pattern', { exact: true }));
+  await reveal(page.getByLabel('Regular expression of color rule 1', { exact: true }));
 };
 const snapshot = page => page.evaluate(async () => {
   const xml = content => {
@@ -49,7 +49,7 @@ const draft = page => page.evaluate(() => {
   return row ? { text: a.specificRulePattern(row), draft: a.specificRulePatternDraft(row) } : null;
 });
 const reject = async (page, text = '[') => {
-  const field = page.getByLabel('Color rule 1 pattern', { exact: true });
+  const field = page.getByLabel('Regular expression of color rule 1', { exact: true });
   await reveal(field); await field.fill(text); await field.press('Tab');
   await expect.poll(async () => (await draft(page))?.draft?.error?.code).toBe('REGEX_SYNTAX');
   return field;
@@ -271,7 +271,7 @@ test('real History, failed Session rollback, fresh Save/Load, Export and Generat
     });
   });
   await load(page, fixture('circular'));
-  await expect(page.getByLabel('Color rule 1 pattern', { exact: true })).toHaveValue('[PRIVATE_DRAFT_SENTINEL');
+  await expect(page.getByLabel('Regular expression of color rule 1', { exact: true })).toHaveValue('[PRIVATE_DRAFT_SENTINEL');
   expect(await snapshot(page)).toEqual(stable);
   const exportDownload = page.waitForEvent('download');
   await page.evaluate(() => window.__GBDRAW_APP__.downloadSVG());
@@ -365,7 +365,7 @@ for (const boundary of ['drawer', 'mode cycle', 'remove', 'reorder', 'Session', 
         answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway')
       ]);
     }
-    if (boundary === 'new keystroke') await page.getByLabel('Color rule 1 pattern', { exact: true }).fill('[new');
+    if (boundary === 'new keystroke') await page.getByLabel('Regular expression of color rule 1', { exact: true }).fill('[new');
     if (boundary === 'Worker cancellation') await page.evaluate(async () => { const { cancelDiagramGeneration } = await import('/gbdraw/web/js/services/diagram-generation.js'); cancelDiagramGeneration(); await window.__pendingPattern; });
     const current = await snapshot(page);
     if (boundary === 'mode cycle') writeFileSync(test.info().outputPath('mode-boundary.json'), JSON.stringify({ before, current }));
@@ -445,7 +445,7 @@ test('a color rule needs a qualifier: Add is disabled with the reason, a cleared
 
   const form = page.locator('[data-specific-rule-add]');
   const qualifier = form.getByLabel('Qualifier name', { exact: true });
-  const pattern = form.getByLabel('New color rule pattern', { exact: true });
+  const pattern = form.getByLabel('Regular expression of the new color rule', { exact: true });
   const add = form.getByRole('button', { name: 'Add color rule', exact: true });
   const hint = form.locator('[data-specific-rule-qualifier-hint]');
   await pattern.fill('dehydrogenase');

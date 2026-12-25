@@ -239,9 +239,19 @@ const isRecordDisplayDraft = (value, scoped) => {
 };
 
 /**
+ * The record a draft names, as Load and Save tell drafts apart: its row key (`recordDisplayKey`) and its record ID. A
+ * draft written on a row has the one ID of its row; a draft a request projects for a record selected by ID holds '#1'
+ * until its source's rows bind it (`bindRecordDisplayDrafts`, OV-278), so the ID tells the records of one file apart
+ * (OV-4394).
+ * @param {RecordDisplayDraftIdentity & { recordId?: unknown }} draft a draft `isRecordDisplayDraft` accepts
+ * @param {string} [scope] a Session 41-44 draft's mode
+ */
+const recordDisplayDraftIdentity = (draft, scope = '') => JSON.stringify([scope, recordDisplayKey(draft), draft.recordId]);
+
+/**
  * The record display drafts Load reads, row by row (OV-639, OV-611; E-OD04): a
- * row that is no draft, or that repeats an earlier row's record, is dropped;
- * a value that is no list is read as none.
+ * row that is no draft, or that repeats an earlier row's record
+ * (`recordDisplayDraftIdentity`), is dropped; a value that is no list is read as none.
  * @param {unknown} drafts
  * @param {{ scoped?: boolean }} [options]
  * @returns {FieldReading<RecordDisplayDraft[]>}
@@ -252,7 +262,7 @@ export const readRecordDisplayDrafts = (drafts, { scoped = false } = {}) => {
   const identities = new Set();
   const kept = /** @type {RecordDisplayDraft[]} */ (drafts.filter((draft) => {
     if (!isRecordDisplayDraft(draft, scoped)) return false;
-    const key = JSON.stringify([scoped ? draft.scope : '', draft.sourceUid, draft.selector]);
+    const key = recordDisplayDraftIdentity(draft, scoped ? draft.scope : '');
     if (identities.has(key)) return false;
     identities.add(key);
     return true;

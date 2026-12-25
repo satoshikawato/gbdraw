@@ -127,9 +127,10 @@ def draw_linear_series(
     row: ScalarRow | None = None,
 ) -> Group:
     """Draw ``plot`` into ``group``: the band background, the series path (and its part below the baseline), the
-    band border, and the axis."""
+    band border, and the axis. A series that draws nothing (``NumericSeriesPlot.draws``) adds nothing."""
 
-    if plot.samples is None:
+    # ``draws`` implies samples; the second test only narrows the type.
+    if not plot.draws or plot.samples is None:
         return group
     desc = linear_series_path_desc(plot.samples, frame, record_transform, row)
     if not desc:

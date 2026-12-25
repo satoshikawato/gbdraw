@@ -67,8 +67,8 @@ const setInput = async (page, label, value) => {
   await input.dispatchEvent('change');
 };
 
-const setThreshold = (page, value) => setInput(page, 'Linear comparison minimum identity', value);
-const setScaleMinimum = (page, value) => setInput(page, 'Linear comparison identity scale minimum', value);
+const setThreshold = (page, value) => setInput(page, 'Min identity (%) for Linear comparisons', value);
+const setScaleMinimum = (page, value) => setInput(page, 'Identity scale min (%) for Linear comparisons', value);
 
 // Each channel of a #rrggbb colour. Both sides truncate (OV-2393), but the live recolour reads the
 // factor Python writes with six significant digits, so a channel whose value Python computes as a
@@ -80,7 +80,7 @@ test('a fixed identity scale keeps match colours and Legend labels when the thre
   await openLinearComparison(page);
 
   // Without a minimum there is no scale, so the maximum waits for one.
-  const maximum = page.getByLabel('Linear comparison identity scale maximum', { exact: true });
+  const maximum = page.getByLabel('Identity scale max (%) for Linear comparisons', { exact: true });
   await expect(maximum).toBeDisabled();
   await setScaleMinimum(page, 30);
   await expect(maximum).toBeEnabled();
@@ -174,10 +174,10 @@ test('a fixed identity scale keeps Circular ring colours and Legend labels, with
     await window.Vue.nextTick();
   }, RING_BLAST);
   await settle(page);
-  const maximum = page.getByLabel('Circular comparison identity scale maximum', { exact: true });
+  const maximum = page.getByLabel('Identity scale max (%) for Circular comparisons', { exact: true });
   await expect(maximum).toBeDisabled();
-  await setInput(page, 'Circular comparison identity scale minimum', 20);
-  await setInput(page, 'Circular comparison identity scale maximum', 90);
+  await setInput(page, 'Identity scale min (%) for Circular comparisons', 20);
+  await setInput(page, 'Identity scale max (%) for Circular comparisons', 90);
   expect(await page.evaluate(() => window.__GBDRAW_APP__.adv.identity_scale)).toEqual([20, 90]);
 
   const views = {};

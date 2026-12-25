@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionJsonBytes, sessionLoadEventOfBytes } from './helpers/session-documents.mjs';
@@ -28,7 +28,7 @@ globalThis.document = {
   body: { appendChild: () => {} },
   createElement: () => ({ addEventListener: () => {}, click: () => {}, remove: () => {}, parentNode: null })
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = class File extends Blob {
   constructor(parts, name, options = {}) {
     super(parts, options);
@@ -1278,4 +1278,58 @@ await test('every drawing of a Session 49 draws the CLI figure after a Web Load,
   const checksFile = path.join(directory, 'checks.json');
   await writeFile(checksFile, JSON.stringify(checks));
   assert.deepEqual(crossSurface('check', checksFile).filter(item => !item.equal), []);
+});
+
+// OV-4394, OV-4407: a CLI Session of one GenBank file of three records, whose records table reverses AAA and CCC and
+// starts BBB at 900, loads every record's draft (each names its record by ID on the File card) and Generate draws
+// them as the CLI did, on a Circular grid, one circle and batch. A Session with display starts on two records of one
+// file (BBB 500, CCC 900, as dev wrote it too) loads both, with no repair. A table that draws AAA twice (two ranges)
+// beside CCC reversed saves each record as the record it was read as; Load keeps CCC reversed (D-123; one circle
+// stops at Save, OV-4301).
+await test('a CLI Session with reversed records and display starts of one file loads every record\'s draft', async () => {
+  const directory = await makeTempDir('gbdraw-cli-record-drafts-');
+  const record = (id) => [
+    `LOCUS       ${id}                    3000 bp    DNA     circular UNK 01-JAN-1980`,
+    'DEFINITION  fixture.', `ACCESSION   ${id}`, `VERSION     ${id}.1`, 'FEATURES             Location/Qualifiers',
+    `     source          1..3000`, 'ORIGIN',
+    ...Array.from({ length: 50 }, (_, line) => `${String(line * 60 + 1).padStart(10)} ${'atgcatgcat '.repeat(6).trim()}`),
+    '//', ''
+  ].join('\n');
+  const gbk = path.join(directory, 'contigs.gb');
+  await writeFile(gbk, ['AAA', 'BBB', 'CCC'].map(record).join(''));
+  const table = async (name, rows) => {
+    const file = path.join(directory, name);
+    await writeFile(file, ['gbk\trecord_id\treverse_complement\tdisplay_start\tregion',
+      ...rows.map(([id, reverse, start, region = '']) => `${gbk}\t${id}\t${reverse}\t${start}\t${region}`)].join('\n') + '\n');
+    return file;
+  };
+  const reversedTable = await table('reversed.tsv', [['AAA.1', 1, ''], ['BBB.1', 0, 900], ['CCC.1', 1, '']]);
+  const startsTable = await table('starts.tsv', [['AAA.1', 0, ''], ['BBB.1', 0, 500], ['CCC.1', 0, 900]]);
+  const twiceTable = await table('twice.tsv', [['AAA.1', 0, '', '1-1000'], ['AAA.1', 0, '', '1500-2500'], ['CCC.1', 1, '']]);
+  const cases = [
+    ['grid', reversedTable, ['--multi_record_canvas'], [[true, null], [false, 900], [true, null]]],
+    ['one circle', reversedTable, ['--one_circle'], [[true, null], [false, 900], [true, null]]],
+    ['batch', reversedTable, [], [[true, null], [false, 900], [true, null]]],
+    ['grid with two starts', startsTable, ['--multi_record_canvas'], [[false, null], [false, 500], [false, 900]]],
+    ['grid with a record drawn twice', twiceTable, ['--multi_record_canvas'], [[false, null], [false, null], [true, null]]],
+    ['batch with a record drawn twice', twiceTable, [], [[false, null], [false, null], [true, null]]]
+  ];
+  for (const [label, tablePath, layout, expected] of cases) {
+    const output = path.join(directory, label.replaceAll(' ', '-'));
+    execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--records_table', tablePath, ...layout, '-o', output,
+      '-f', 'svg', '--session_output', `${output}.gbdraw`], {
+      cwd: directory, env: { ...process.env, PYTHONPATH: root }, stdio: 'pipe', timeout: 1_800_000
+    });
+    const repairs = [];
+    const result = await load(await sessionJsonBytes(await readFile(`${output}.gbdraw`)), {
+      confirmLoadRepairs: async ({ items }) => { repairs.push(...items); return true; }
+    });
+    assert.equal(result.status, 'ok', `${label}: ${result.error?.stack}`);
+    assert.deepEqual(repairs, [], `${label}: Load keeps every draft, with no repair`);
+    const drawing = state.activeDrawing();
+    const filesData = await serializeActiveRenderFiles(state, drawing);
+    const { renderRequest } = buildCanonicalRenderRequest({ state, drawing, filesData });
+    assert.deepEqual(renderRequest.records.map((entry) => [entry.presentation.reverseComplement, entry.display.startCoordinate]),
+      expected, `${label}: Generate draws each record as the CLI did`);
+  }
 });

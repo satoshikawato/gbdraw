@@ -8,7 +8,7 @@ import { webcrypto } from 'node:crypto';
 import { File } from 'node:buffer';
 import { gzipSync } from 'node:zlib';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { bindingDrawings, boundState } from './helpers/input-files.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -24,7 +24,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();

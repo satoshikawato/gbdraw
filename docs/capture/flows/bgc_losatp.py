@@ -157,7 +157,7 @@ def _set_bgc_inputs(page: Page) -> None:
         )
         record_options.click()
         definition_input = page.get_by_label(
-            f"Definition for sequence {index}",
+            f"Organism / strain for sequence {index}",
             exact=True,
         )
         definition_input.fill(definition)
@@ -251,7 +251,7 @@ def _set_gallery_quality_presentation(
 
     title_and_labels = page.get_by_label("Titles and Record Labels", exact=True)
     toggle_disclosure(title_and_labels)
-    page.get_by_role("textbox", name="Plot Title", exact=True).fill(title)
+    page.get_by_role("textbox", name="Plot Title text", exact=True).fill(title)
     page.get_by_label("Plot Title Position", exact=True).select_option("bottom")
 
     if match_gallery_definitions:
@@ -273,7 +273,7 @@ def _set_gallery_quality_presentation(
             ).click()
             if color is not None:
                 fill_input = page.get_by_label(
-                    f"{label} definition line fill value", exact=True
+                    f"Color value of the {label} definition line", exact=True
                 )
                 fill_input.fill(color)
                 expect(fill_input).to_have_value(color)
@@ -336,16 +336,16 @@ def _configure_losatp(
         "Linear comparison maximum e-value", exact=True
     ).fill("0.01")
     settings.get_by_label(
-        "Linear comparison minimum identity", exact=True
+        "Min identity (%) for Linear comparisons", exact=True
     ).fill("30")
     settings.get_by_label(
-        "Linear comparison minimum alignment length", exact=True
+        "Min length for Linear comparisons", exact=True
     ).fill("0")
 
     if mode == "collinear":
         settings.get_by_label("Collinear max unit gap", exact=True).fill("1")
         settings.get_by_label(
-            "Collinear minimum block genes", exact=True
+            "Collinear min block genes", exact=True
         ).fill("2")
         settings.get_by_label("Collinear color mode", exact=True).select_option(
             "orientation_identity"

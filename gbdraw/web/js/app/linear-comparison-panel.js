@@ -12,7 +12,8 @@ import { bindDrawingCanonicalComparisons } from '../services/drawing/inputs.js';
 import {
   adjacentRowPairs,
   buildLinearComparisonTimeline,
-  linearComparisonEdgeKey
+  linearComparisonEdgeKey,
+  linearRecordNumber
 } from '../services/linear-comparisons.js';
 import { linearRecordPositionTokens } from '../services/linear-record-layout.js';
 import { linearRecordNames } from '../services/linear-sources.js';
@@ -373,16 +374,6 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
     linearWindowPairsByCardEdge(cacheInfoRows(), catalogUnitPlaces(state.featureCatalog.value))
   ));
   /**
-   * A side of a window pair as its row names it after `#`: the card's number, and the window's when the card draws
-   * several ("1 window 2").
-   * @param {number} cardIndex The card's place among all cards, OFF cards counted (a pair's `queryCard` or
-   *   `subjectCard`), as its badge shows it less one.
-   * @param {number | null} window
-   */
-  const linearWindowPairSide = (cardIndex, window) => (
-    window === null ? String(cardIndex + 1) : t('{n} window {window}', { n: cardIndex + 1, window })
-  );
-  /**
    * The number after `#` of a record a warning of the shown Result names by its request index (Python's): in Linear,
    * as a pair row names its card ("2", "2 window 1"), read through the units of the Result's catalog (OV-4225,
    * OV-4172), or null when the catalog does not name the unit or its card is gone: the warning then names the record
@@ -395,10 +386,10 @@ export const createLinearLayoutReaders = ({ state, shownDrawingOfMode, losatCach
     const drawing = shownDrawingOfMode('linear');
     if (drawing === null) return null;
     const side = catalogUnitSides(state.featureCatalog.value, drawing.linearSeqs)(unit);
-    return side === null ? null : linearWindowPairSide(side.card, side.window);
+    return side === null ? null : linearRecordNumber(side.card, side.window);
   };
   return {
     shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
-    linearWindowPairSide, resultRecordNumber
+    resultRecordNumber
   };
 };

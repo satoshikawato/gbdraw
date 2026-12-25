@@ -1184,6 +1184,9 @@ export const legendColorCopies = (overrides, removedRows) => {
 export const savedRuleRowRekeys = (context) => {
   const saved = [...context.rules || []];
   const read = savedSpecificRules(saved);
+  // A reading that changes no caption keys every row as saved, so it reads no row of Python's (each Result's SVG is
+  // parsed on read); nor does one whose rules key no row.
+  if (read.every((rule, index) => rule === saved[index])) return new Map();
   const fills = ruleFillsOf(context);
   /** @type {[SpecificColorRule, SpecificColorRule][]} */
   const pairs = saved.flatMap((rule, index) => {
@@ -1191,8 +1194,17 @@ export const savedRuleRowRekeys = (context) => {
     const readRows = typedRowFills(read[index], fills);
     return typedRowFills(rule, fills).map(({ row }, at) => /** @type {[SpecificColorRule, SpecificColorRule]} */ ([row, readRows[at].row]));
   });
+  if (keyedPairs(pairs).length === 0) return new Map();
   return changedRowKeys(pairs, ruleLegendCaptions({ ...context, rules: saved }), ruleLegendCaptions({ ...context, rules: read }));
 };
+
+// The pairs whose rows have a key before and after the change: those whose rule has a caption on both sides.
+/**
+ * @template {readonly [Partial<SpecificColorRule>, Partial<SpecificColorRule>]} P
+ * @param {readonly P[]} pairs
+ * @returns {P[]}
+ */
+const keyedPairs = (pairs) => pairs.filter(([before, after]) => normalizeText(before.cap) && normalizeText(after.cap));
 
 // Old key to new key of each pair of one rule before and after a change whose key differs.
 /**
@@ -1204,8 +1216,7 @@ export const savedRuleRowRekeys = (context) => {
 const changedRowKeys = (pairs, keyBefore, keyAfter) => {
   /** @type {Map<PythonLegendKey, PythonLegendKey>} */
   const rekeyed = new Map();
-  for (const [before, after] of pairs) {
-    if (!normalizeText(before.cap) || !normalizeText(after.cap)) continue;
+  for (const [before, after] of keyedPairs(pairs)) {
     const from = keyBefore(before);
     const to = keyAfter(after);
     if (from !== to) rekeyed.set(from, to);

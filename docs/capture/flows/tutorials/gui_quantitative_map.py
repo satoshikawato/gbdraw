@@ -117,7 +117,9 @@ def _configure_slots(page: Page) -> tuple[dict[str, Any], ...]:
     ticks = page.get_by_role(
         "group", name="Circular track slot ticks", exact=True
     )
-    ticks.locator("select").last.select_option("label_out_tick_in")
+    ticks.get_by_role(
+        "radio", name="Labels outside / ticks inside", exact=True
+    ).check()
 
     features = page.get_by_role(
         "group", name="Circular track slot features", exact=True

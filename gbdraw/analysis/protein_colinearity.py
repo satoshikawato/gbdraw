@@ -164,7 +164,9 @@ _BTOP_COLUMN = LOSAT_OUTFMT_EXTRA_COLUMNS["6 std btop"][0]
 # An HSP's place in LOSAT output order within its protein pair (from 1), numbered by the reader of a table that holds
 # alignments: the order of a kept pair's HSPs and the HSP an alignment error names.
 HSP_ORDINAL_COLUMN = "hsp_ordinal"
-PROTEIN_BLASTP_MODES = ("none", "pairwise", "orthogroup", "collinear")
+# The modes of a protein result, which a request stores and a derived entry carries; "none" runs no search.
+PROTEIN_RESULT_MODES = ("pairwise", "orthogroup", "collinear")
+PROTEIN_BLASTP_MODES = ("none", *PROTEIN_RESULT_MODES)
 ProteinBlastpMode = Literal["none", "pairwise", "orthogroup", "collinear"]
 ORTHOGROUP_INFERENCE_VERSION = "anchor_core_v1"
 ORTHOGROUP_MEMBERSHIP_MODES = (ORTHOGROUP_INFERENCE_VERSION,)
@@ -7847,6 +7849,7 @@ __all__ = [
     "ORTHOGROUP_INFERENCE_VERSION",
     "ORTHOGROUP_MEMBERSHIP_MODES",
     "PROTEIN_BLASTP_MODES",
+    "PROTEIN_RESULT_MODES",
     "OrthogroupEdgeSelectionResult",
     "OrthogroupMember",
     "OrthogroupMemberConfidence",

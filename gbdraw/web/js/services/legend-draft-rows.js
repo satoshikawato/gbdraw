@@ -7,7 +7,7 @@
 // `objects.legends.hidden_rows`, `objects.legends.row_order`, and `canvas.padding` (gbdraw/config/models/objects.py
 // and canvas.py read them; issue #1427, PD-OI-114 scenario revision 2).
 import {
-  getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows
+  getVisibleFeatureLegendGroup, pythonLegendKey, pythonLegendRows, pythonOrderedLegendRows, resultLegendRows, resultSvgRoot
 } from './legend-svg.js';
 import { resultLegendRowContexts, resultsRuleRowKeys, writtenLegendCaption } from './specific-color-rules.js';
 import { legendEntryKey } from './drawing/paint.js';
@@ -199,17 +199,14 @@ export const LEGEND_EDIT_CONFIG_PATHS = Object.freeze(/** @type {const} */ ({
  * @typedef {{ keys: readonly PythonLegendKey[], rows: ReadonlyMap<PythonLegendKey, PythonLegendRow> }} ResultPythonRows
  */
 
+
 /**
- * @param {string} content
- * @param {typeof DOMParser} parser
+ * @param {SVGSVGElement | null} svg
  * @returns {ResultPythonRows}
  */
-const pythonRowsOfText = (content, parser) => {
-  const root = new parser().parseFromString(content, 'image/svg+xml').documentElement;
-  // An `image/svg+xml` document's root element is the Result's `<svg>`.
-  const svg = root.localName === 'svg' ? /** @type {SVGSVGElement} */ (/** @type {Element} */ (root)) : null;
-  return { keys: (resultLegendRows(svg) ?? []).filter((row) => !row.editor).map((row) => row.key), rows: pythonLegendRows(svg) };
-};
+const pythonRowsOfSvg = (svg) => ({
+  keys: (resultLegendRows(svg) ?? []).filter((row) => !row.editor).map((row) => row.key), rows: pythonLegendRows(svg)
+});
 
 // The rows of the Results the last call read, by their text: a Result is parsed again only when its text changed
 // (a six-Result batch of 2.7 MB took about 60 ms to parse in Chromium).
@@ -227,7 +224,7 @@ const resultPythonRows = (results, parser = globalThis.DOMParser) => {
   const read = new Map();
   const rows = results.map(({ content }) => {
     if (typeof content !== 'string') return { keys: [], rows: new Map() };
-    const known = read.get(content) ?? rowsByResultText.get(content) ?? pythonRowsOfText(content, parser);
+    const known = read.get(content) ?? rowsByResultText.get(content) ?? pythonRowsOfSvg(resultSvgRoot(content, parser));
     read.set(content, known);
     return known;
   });
@@ -243,6 +240,81 @@ const resultPythonRows = (results, parser = globalThis.DOMParser) => {
  * @returns {ReadonlyMap<PythonLegendKey, PythonLegendRow>[]}
  */
 export const pythonRowsOfResults = (results, parser) => resultPythonRows(results, parser).map(({ rows }) => rows);
+
+/**
+ * Python's rows of one Result, read from its SVG when a reader first reads them (`ResultSvgReader.rowsOf`).
+ * @implements {ReadonlyMap<PythonLegendKey, PythonLegendRow>}
+ */
+class PythonRowsOnRead {
+  /** @type {() => ReadonlyMap<PythonLegendKey, PythonLegendRow>} */
+  #read;
+  /** @type {ReadonlyMap<PythonLegendKey, PythonLegendRow> | null} */
+  #rows = null;
+
+  /** @param {() => ReadonlyMap<PythonLegendKey, PythonLegendRow>} read */
+  constructor(read) {
+    this.#read = read;
+  }
+
+  /** @returns {ReadonlyMap<PythonLegendKey, PythonLegendRow>} */
+  get #held() {
+    this.#rows ??= this.#read();
+    return this.#rows;
+  }
+
+  get size() { return this.#held.size; }
+
+  /** @param {PythonLegendKey} key */
+  get(key) { return this.#held.get(key); }
+
+  /** @param {PythonLegendKey} key */
+  has(key) { return this.#held.has(key); }
+
+  keys() { return this.#held.keys(); }
+
+  values() { return this.#held.values(); }
+
+  entries() { return this.#held.entries(); }
+
+  [Symbol.iterator]() { return this.#held[Symbol.iterator](); }
+
+  /**
+   * @param {(value: PythonLegendRow, key: PythonLegendKey, map: ReadonlyMap<PythonLegendKey, PythonLegendRow>) => void} callback
+   * @param {unknown} [thisArg]
+   */
+  forEach(callback, thisArg) { this.#held.forEach(callback, thisArg); }
+}
+
+/**
+ * One Load's reader of its Results' SVG texts. Each text is parsed once, when a reader of that Load first needs it,
+ * and every reader shares the parse: the request's Legend edits read the shown Result (`svgOf`), and the rule rows
+ * read Python's rows of each Result (`rowsOf`), which a Load whose rules key no row never parses.
+ * @typedef {{
+ *   svgOf: (content: string) => SVGSVGElement | null,
+ *   rowsOf: (results: readonly { content?: unknown }[]) => ReadonlyMap<PythonLegendKey, PythonLegendRow>[]
+ * }} ResultSvgReader
+ */
+
+/**
+ * @param {typeof DOMParser} [parser]
+ * @returns {ResultSvgReader}
+ */
+export const resultSvgReader = (parser = globalThis.DOMParser) => {
+  /** @type {Map<string, SVGSVGElement | null>} */
+  const parsed = new Map();
+  /** @param {string} content */
+  const svgOf = (content) => {
+    if (!parsed.has(content)) parsed.set(content, resultSvgRoot(content, parser));
+    return /** @type {SVGSVGElement | null} */ (parsed.get(content));
+  };
+  /** @param {string} content */
+  const rowsOfText = (content) => pythonRowsOfSvg(svgOf(content)).rows;
+  return {
+    svgOf,
+    rowsOf: (results) => results.map(({ content }) => (typeof content === 'string'
+      ? new PythonRowsOnRead(() => rowsOfText(content)) : new Map()))
+  };
+};
 
 /**
  * `keys` with each key of `placed` that it lacks (and `skip` does not hold) right after the key `placed` lists before

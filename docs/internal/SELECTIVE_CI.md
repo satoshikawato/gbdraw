@@ -286,11 +286,13 @@ plane, shared test code, or an unknown path, keeps the complete tier.
 The fail-closed rules stay:
 
 - Without successful direct-parent evidence (missing, failed, cancelled, or
-  unfinished), `Tests` runs the complete dev tier with basis
-  `INHERITED_EVIDENCE_UNAVAILABLE` instead of failing its plan. `Gallery
-  publication` fails the plan of a push that changes only documentation and
-  policy documentation, and runs its complete profile for every other light
-  push, including identical trees and leaf-test changes.
+  unfinished), each workflow runs its complete profile with basis
+  `INHERITED_EVIDENCE_UNAVAILABLE` instead of failing its plan: `Tests` runs
+  the complete dev tier, and `Gallery publication` runs `browser` and
+  `performance`. This holds for every light push, including identical trees,
+  leaf-test changes, and pushes that change only documentation and policy
+  documentation. The run leaves its own exact-SHA aggregate, so the next push
+  can inherit from it.
 - The planner proves an identical tree by comparing the two tree object IDs.
   An empty diff without that proof, a malformed diff, and a missing Git object
   select the complete tier.

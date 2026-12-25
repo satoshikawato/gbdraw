@@ -95,13 +95,13 @@ test('the request leaves are read from the override, else from a CLI request\'s 
 
 test('the size line names the requested unit first, else px then mm', () => {
   assert.deepEqual(shownFigureSize({ widthPx: 1400, heightPx: 1450, requested: { width: null, height: null } }),
-    { first: '1400 × 1450 px', second: '370.4 × 383.6 mm' });
+    { first: '1,400 × 1,450 px', second: '370.4 × 383.6 mm' });
   assert.deepEqual(shownFigureSize({ widthPx: 180 * 96 / 25.4, heightPx: 541.2, requested: { width: '180mm', height: null } }),
     { first: '180 × 143.2 mm', second: '680 × 541 px' });
   assert.deepEqual(shownFigureSize({ widthPx: 720, heightPx: 480, requested: { width: null, height: '5in' } }),
     { first: '7.5 × 5 in', second: '720 × 480 px' });
   assert.deepEqual(shownFigureSize({ widthPx: 1000, heightPx: 500, requested: { width: '1000px', height: null } }),
-    { first: '1000 × 500 px', second: '264.6 × 132.3 mm' });
+    { first: '1,000 × 500 px', second: '264.6 × 132.3 mm' });
 });
 
 test('the root size is read in px: a root in a requested unit reads its px viewBox (OV-2511)', () => {
@@ -114,7 +114,7 @@ test('the root size is read in px: a root in a requested unit reads its px viewB
   assert.equal(getSvgDimensions(null), null);
 });
 
-test('the field writes each side, keeps its unit as view state, and shows a value from elsewhere in its unit', () => {
+test('the field writes each side, keeps its unit as view state, and shows a value from elsewhere in its unit', async () => {
   const drawing = { id: 'circular', mode: 'circular', form: createDefaultForm() };
   const store = withDrawings(drawing);
   const watchers = [];
@@ -159,6 +159,18 @@ test('the field writes each side, keeps its unit as view state, and shows a valu
   // A move is never fitted: the sentence names it.
   shown = { ...shown, larger: { sides: [{ side: 'height', length: '120 mm' }], causes: ['moved-items'] } };
   assert.equal(field.figureSizeLarger.value, 'Larger than the requested 120 mm height after moves of the Legend, title, or scale, which the fit does not include.');
+  // The sentence that names the moves is one key, so a translation writes the moves in the case it needs.
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  try {
+    await setUiLocale('ru', async () => ({ default: {
+      'Larger than the requested {size} after moves of the Legend, title, or scale, which the fit does not include.': 'Больше запрошенной {size} после перемещения легенды, заголовка или шкалы, которые подгонка не учитывает.',
+      '{length} height': 'высоты {length}'
+    } }));
+    shown = { ...shown };
+    assert.equal(field.figureSizeLarger.value, 'Больше запрошенной высоты 120 mm после перемещения легенды, заголовка или шкалы, которые подгонка не учитывает.');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });
 
 // Review finding 1: the unit selects belong to the one field every drawing shares. A value that arrives from outside

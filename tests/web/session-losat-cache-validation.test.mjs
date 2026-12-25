@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CANONICAL_REQUEST_SCHEMA } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { sessionLoadEvent, sessionFileOf, sessionLoadEventOfBytes, readSavedSession } from './helpers/session-documents.mjs';
@@ -21,7 +21,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = {};
-installFakeSvgDom();
+installSvgDom();
 let restoredPrimaryReads = 0;
 let restoredPrimaryArrayBufferReads = 0;
 const restoredReadsByName = new Map();
@@ -1889,7 +1889,7 @@ for (const unsupportedVersion of [34, 35, 36, 37, 38]) {
     // OV-1253: the refusal names the version and the versions this gbdraw reads.
     assert.deepEqual(result.error.context, {
       field: 'schema', reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: unsupportedVersion,
-      readSessionVersions: '27–33, 39–42, 44, and 46–51'
+      readSessionVersions: ['27–33', '39–42', '44', '46–51']
     });
     assert.match(result.error.summary, new RegExp(`Unsupported session version: ${unsupportedVersion}\\.`));
     assert.deepEqual(state.errorLog.value, result.error);

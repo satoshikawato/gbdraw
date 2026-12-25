@@ -117,7 +117,10 @@ def circular_series_ink(plot: NumericSeriesPlot, place: CircularTrackPlace) -> t
     """What ``draw_circular_series`` paints with the same arguments: the area between the baseline and the line,
     with half its stroke (a ``line`` series of either kind: the line and half its stroke, no baseline); a deviation
     area also its baseline (with a stroke); a band series its frame when it shows and its axis, the labels measured
-    in the figure's font as they are written."""
+    in the figure's font as they are written. A deviation series that draws nothing (``NumericSeriesPlot.draws``:
+    its windows all lie on its baseline) inks its baseline without width: the ring's place, which the layout reads
+    (the tick labels next to it keep their margin from it, and the definition-line notice), while
+    ``draw_circular_series`` paints nothing there, so the other rings stay where they are."""
 
     if plot.samples is None:
         return ()
@@ -251,9 +254,11 @@ def draw_circular_series(
 ) -> Group:
     """Draw ``plot`` into ``group``: the band background, the series path (and its part below the baseline), the
     band border, and the axis, which a record of a shared circle draws once or each record draws (the axis's
-    rule)."""
+    rule). A series that draws nothing (``NumericSeriesPlot.draws``) adds nothing: a flat deviation series without a
+    stroke that shows would add only a fill of no height, which rasterizes as a faint ring."""
 
-    if plot.samples is None:
+    # ``draws`` implies samples; the second test only narrows the type.
+    if not plot.draws or plot.samples is None:
         return group
     desc = circular_series_path_desc(plot.samples, place)
     if not desc:

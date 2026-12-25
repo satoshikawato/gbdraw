@@ -710,7 +710,7 @@ journey('J6', 'Comparisons', 20, async ({ page, steps, dir }) => {
     const target = Math.ceil(median) > identities[0] ? Math.ceil(median) : Math.floor(identities[0]) + 1;
     const current = Number(await page.evaluate(() => window.__GBDRAW_APP__.adv.identity));
     const shownBefore = await semanticSnapshot(page);
-    const input = await reveal(page.getByLabel('Linear comparison minimum identity', { exact: true }));
+    const input = await reveal(page.getByLabel('Min identity (%) for Linear comparisons', { exact: true }));
     await expect(input, 'the Minimum identity control is reachable').toBeVisible();
     await input.fill(String(target));
     await input.press('Tab');

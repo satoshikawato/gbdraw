@@ -6,7 +6,9 @@
  */
 import { createAnnotationSet, createDefaultAnnotationStyle, normalizeAnnotationSets } from '../../services/annotation-state.js';
 import { validateAnnotationCoordinates } from './validation.js';
-import { t } from '../../utils/i18n.js';
+import { CANONICAL_REQUEST_DESCRIPTION } from '../../contracts/request-shape.generated.js';
+import { ANNOTATION_MARKS } from '../../services/track-slot-display.js';
+import { itemListText, t } from '../../utils/i18n.js';
 import {
   annotationRecordSelectorValue,
   coordinateTarget,
@@ -17,6 +19,7 @@ import { renderErrorText } from '../../utils/error-normalization.js';
 import { pythonTableLines, stripTableCell } from '../../utils/python-spaces.js';
 import { msg } from '../../utils/i18n.js';
 /** @import { ErrorTextPart } from '../../utils/error-normalization.js' */
+/** @import { LiteralShape, ObjectShape } from '../../utils/contract-shape.js' */
 
 /**
  * An annotation TSV that the import refuses: a table this codec refuses, or a read that the diagnostic model refuses
@@ -51,15 +54,26 @@ const COLUMNS = [
   'stroke_dasharray', 'line_cap', 'fill', 'fill_opacity', 'hatch_angle', 'hatch_spacing', 'hatch_color',
   'hatch_width', 'hatch_cross', 'label_color', 'label_font_size', 'label_orientation', 'label_position', 'label_offset'
 ];
+/**
+ * The values of a literal field of the generated request description (Python's Literal).
+ * @param {string} type @param {string} field
+ * @returns {readonly string[]}
+ */
+const requestLiteral = (type, field) => /** @type {readonly string[]} */ (
+  (/** @type {LiteralShape} */ ((/** @type {ObjectShape} */ (CANONICAL_REQUEST_DESCRIPTION.types[type])).fields[field])).values);
+/**
+ * The columns whose value is one of a Python Literal: the request's own values, never a copy.
+ * @type {Readonly<Record<string, readonly string[]>>}
+ */
 const ENUM_COLUMNS = {
-  mark: ['line', 'bracket', 'band', 'highlight'],
-  coordinate_space: ['source', 'local'],
-  out_of_bounds: ['clip', 'skip', 'error'],
-  envelope: ['outer_bounds', 'segments'],
-  circular_path: ['shortest', 'forward', 'reverse'],
-  line_cap: ['none', 'tick', 'arrow'],
-  label_orientation: ['auto', 'horizontal', 'tangent', 'radial', 'arc'],
-  label_position: ['center', 'start', 'end']
+  mark: ANNOTATION_MARKS,
+  coordinate_space: requestLiteral('CanonicalCoordinateSpan', 'coordinateSpace'),
+  out_of_bounds: requestLiteral('CanonicalCoordinateSpan', 'outOfBounds'),
+  envelope: requestLiteral('CanonicalFeatureSpan', 'envelope'),
+  circular_path: requestLiteral('CanonicalFeatureSpan', 'circularPath'),
+  line_cap: requestLiteral('CanonicalRegionAnnotationStyle', 'lineCap'),
+  label_orientation: requestLiteral('CanonicalRegionAnnotationStyle', 'labelOrientation'),
+  label_position: requestLiteral('CanonicalRegionAnnotationStyle', 'labelPosition')
 };
 const SVG_COLOR_NAMES = new Set(`
   aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue
@@ -101,13 +115,13 @@ const validateStyle = (row, rowNumber) => {
 };
 /** @param {string} line */
 const splitTsv = (line) => line.split('\t').map(stripTableCell);
-/** @param {unknown} value @param {boolean} [fallback] */
+/** @param {string | undefined} value A cell of the table. @param {boolean} [fallback] */
 const boolValue = (value, fallback = false) => {
   if (value == null || value === '') return fallback;
-  const text = String(value).toLowerCase();
+  const text = value.toLowerCase();
   if (['true', '1', 'yes', 'on'].includes(text)) return true;
   if (['false', '0', 'no', 'off'].includes(text)) return false;
-  throw new AnnotationTableRefusal([{ text: msg('Invalid boolean value: {value}'), params: { value: String(value) } }]);
+  throw new AnnotationTableRefusal([{ text: msg('Invalid boolean value: {value}'), params: { value } }]);
 };
 /** @param {AnnotationTableRow} row */
 const styleFromRow = (row) => {
@@ -166,7 +180,7 @@ export const parseAnnotationTableWithNotice = (text) => {
     for (const [column, choices] of Object.entries(ENUM_COLUMNS)) {
       if (!row[column]) continue;
       row[column] = row[column].toLowerCase();
-      if (!choices.includes(row[column])) throw cellRefusal(rowNumber, column, { text: msg('expected {choices}.'), params: { choices: choices.join(', ') } });
+      if (!choices.includes(row[column])) throw cellRefusal(rowNumber, column, { text: msg('expected {choices}.'), params: { choices: { items: choices } } });
     }
     validateStyle(row, rowNumber);
     if (row.hatch_cross) boolValue(row.hatch_cross);
@@ -212,7 +226,7 @@ export const parseAnnotationTableWithNotice = (text) => {
   });
   return {
     sets: normalizeAnnotationSets(Array.from(sets.values())),
-    notice: unknown.length ? () => t('Ignored annotation table columns: {columns}. These columns are not saved in Sessions or TSV re-export.', { columns: unknown.join(', ') }) : null
+    notice: unknown.length ? () => t('Ignored annotation table columns: {columns}. These columns are not saved in Sessions or TSV re-export.', { columns: itemListText(unknown) }) : null
   };
 };
 

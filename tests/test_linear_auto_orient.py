@@ -260,6 +260,28 @@ def test_the_plan_request_of_in_memory_records_carries_the_reversal() -> None:
     assert record_is_reverse_complemented(planned.record)
 
 
+def test_auto_orient_logs_the_records_it_turns_once(caplog: pytest.LogCaptureFixture) -> None:
+    # OV-4409: two records turned give one "Reverse complemented 2 record(s)." line, not one line per record.
+    query, subject, second = (SeqIO.read(path, "genbank") for path in (_QUERY, _SUBJECT, _SUBJECT))
+    second.id = "S2"
+    request = LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(record)) for record in (query, subject, second)),
+        options=LinearDiagramOptions(
+            auto_orient=True,
+            linear_comparisons=(
+                LinearComparison(0, 1, _rows((1, 600, 6000, 5401, 600))),
+                LinearComparison(1, 2, _rows((1, 600, 1, 600, 600))),
+            ),
+        ),
+    )
+    with caplog.at_level(logging.INFO, logger="gbdraw"):
+        plan = plan_linear_request(request)
+    assert [record_is_reverse_complemented(record) for record in plan.records] == [False, True, True]
+    assert [line for line in caplog.messages if line.startswith("Reverse complemented")] == [
+        "Reverse complemented 2 record(s)."
+    ]
+
+
 @pytest.mark.linear
 def test_auto_orient_reads_a_comparisons_table_on_a_multi_record_row(tmp_path: Path) -> None:
     # Row 1: MjeNMV; row 2: the reversed MelaMJNV and PeseMJNV, which has no hits.

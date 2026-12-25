@@ -6,7 +6,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LOSAT_WASM_BUILD } from '../../gbdraw/web/js/services/losat-build.generated.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
@@ -39,7 +39,7 @@ URL.createObjectURL = (blob) => {
   return 'blob:audit-download';
 };
 URL.revokeObjectURL = () => {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.alert = () => {};
 globalThis.confirm = () => true;
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -4850,4 +4850,24 @@ test(SHOWN_RESULTS_CHECK, async () => {
   ]);
   assert.equal(check.status, 0, check.output);
   assert.match(check.output, /^# pass 1$/m, check.output);
+});
+
+// The first-use runtime preparation shows the Worker's whole line of a step, so a translation writes the sentence
+// (no fragment inserted into another sentence); English keeps "…: step 2 of 5, loading the package installer...".
+test('a runtime preparation step shows as one sentence of the UI language, with its step and total', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const worker = await readFile(new URL('../../gbdraw/web/js/workers/diagram-generation-worker.js', import.meta.url), 'utf8');
+  const steps = [...worker.matchAll(/msg\('(Preparing diagram runtime \(first use\): step \{step\} of \{total\}, [^']+\.\.\.)'\)/g)].map((match) => match[1]);
+  assert.equal(steps.length, 5);
+  const overlay = { processingStatus: { value: '' }, labelCapacityNotices: { value: [] } };
+  showDiagramProgress({ requestId: 1, stage: 'preparing-runtime', step: 2, total: 5, label: steps[1] }, overlay);
+  assert.equal(overlay.processingStatus.value, 'Preparing diagram runtime (first use): step 2 of 5, loading the package installer...');
+  try {
+    await setUiLocale('de', async () => ({ default: { [steps[1]]: 'Diagrammlaufzeit wird vorbereitet (erste Nutzung): Schritt {step} von {total}, Paketinstallation wird geladen …' } }));
+    showDiagramProgress({ requestId: 1, stage: 'preparing-runtime', step: 2, total: 5, label: steps[1] }, overlay);
+    assert.equal(overlay.processingStatus.value, 'Diagrammlaufzeit wird vorbereitet (erste Nutzung): Schritt 2 von 5, Paketinstallation wird geladen …');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

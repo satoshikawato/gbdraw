@@ -141,7 +141,9 @@ def _configure_slots(page: Page) -> tuple[dict[str, Any], ...]:
     ticks = page.get_by_role(
         "group", name="Circular track slot ticks", exact=True
     )
-    ticks.locator("select").last.select_option("label_out_tick_in")
+    ticks.get_by_role(
+        "radio", name="Labels outside / ticks inside", exact=True
+    ).check()
 
     features = page.get_by_role(
         "group", name="Circular track slot features", exact=True
@@ -456,7 +458,7 @@ def capture_gui_feature_highlight(
 
         title = page.get_by_label("Titles and Record Labels", exact=True)
         toggle_disclosure(title)
-        page.get_by_role("textbox", name="Plot Title", exact=True).fill(TITLE)
+        page.get_by_role("textbox", name="Plot Title text", exact=True).fill(TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("top")
         toggle_disclosure(title)
         legend = page.get_by_label("Legend settings", exact=True)
@@ -472,10 +474,10 @@ def capture_gui_feature_highlight(
               const children = Array.from(panel.children);
               for (const child of children.slice(0, 3)) child.style.display = 'none';
               panel.parentElement?.scrollIntoView({ block: 'start' });
-              // Rows put their buttons on a second line; start at the ticks
-              // row so the whole annotation row stays in view.
-              panel.querySelector("[data-capture='circular-track-slot-ticks']")
-                ?.scrollIntoView({ block: 'start' });
+              // Rows put their buttons on a second line; end the view at the
+              // annotation row so the whole row stays in view.
+              panel.querySelector("[data-capture='circular-track-slot-mitochondrial_regions']")
+                ?.scrollIntoView({ block: 'end' });
             }"""
         )
         screenshot_bytes[SCREENSHOT_NAMES[0]] = capture_screenshot(

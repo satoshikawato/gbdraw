@@ -452,16 +452,21 @@ def test_a_linear_depth_slot_of_a_track_no_drawn_record_has_rows_of_draws_nothin
 @pytest.mark.linear
 @pytest.mark.parametrize(
     ("spec", "annotation_drawn"),
-    [("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True), ("anchor_slot=depth_1,layer=foreground,z=1", False)],
-    ids=["to_slot", "anchor_slot"],
+    [
+        ("anchor_slot=features,to_slot=depth_1,layer=underlay,z=-1", True),
+        # The order of a span's two ends does not matter (OV-4328).
+        ("anchor_slot=depth_1,to_slot=features,layer=underlay,z=-1", True),
+        ("anchor_slot=depth_1,layer=foreground,z=1", False),
+    ],
+    ids=["to_slot", "to_slot-swapped", "anchor_slot"],
 )
 def test_a_linear_annotation_naming_a_depth_slot_without_drawn_rows(
     inputs: Path, spec: str, annotation_drawn: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A Linear figure of rec2, whose Depth file holds rows of rec1 only, with an annotation slot that names the Depth
-    slot: drawn, not refused. A span to that slot (``to_slot``) covers its anchor alone: its highlight spans the
-    features slot's band, from top to bottom, and no more; an annotation drawn on it (``anchor_slot``) has nothing to
-    draw on and is not drawn."""
+    slot: drawn, not refused. A span with one end on that slot covers its other end alone, whichever end is its anchor:
+    its highlight spans the features slot's band, from top to bottom, and no more; an annotation drawn on it
+    (``anchor_slot`` alone) has nothing to draw on and is not drawn."""
 
     _linear_depth_inputs(inputs)
     geometries: list[Mapping[str, object]] = []
@@ -713,10 +718,22 @@ def test_a_depth_file_without_rows_is_not_refused_as_a_reference_mismatch(inputs
 
 
 @pytest.mark.parametrize(("mode", "extra"), [("circular", ()), ("linear", ("--gc",))])
-def test_a_record_shorter_than_the_gc_window_draws_its_gc_content(tmp_path: Path, mode: str, extra: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("gc_mode", ["deviation", "percent"])
+def test_a_record_shorter_than_the_gc_window_keeps_its_gc_content_track(
+    tmp_path: Path, mode: str, extra: tuple[str, ...], gc_mode: str
+) -> None:
+    """A record shorter than the GC window has one window, and its GC content track keeps its place. As a percent
+    band the track draws that window's value; about the record's own mean (the default) the one window holds the
+    mean, so the track draws nothing and the INFO line says so."""
+
     write_genbank(tmp_path / "short.gb", [record(1, length=300)])
-    args = ("--gbk", "short.gb", *extra, "-w", "1000", "-s", "100", "-o", "fig", "-f", "svg")
+    args = ("--gbk", "short.gb", *extra, "--gc_content_mode", gc_mode, "-w", "1000", "-s", "100", "-o", "fig", "-f", "svg")
     result = run_cli(tmp_path, mode, *args)
     assert result.returncode == 0, result.stderr
     tracks = _tracks(tmp_path / "fig.svg", "gc_content")
-    assert len(tracks) == 1 and tracks[0].paints
+    assert len(tracks) == 1
+    if gc_mode == "percent":
+        assert _filled_height(tracks[0]) > 0
+    else:
+        assert tracks[0].paints == ()
+        assert "GC content track is left out of the Legend" in result.stderr

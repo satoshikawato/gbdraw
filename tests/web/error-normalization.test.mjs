@@ -41,11 +41,15 @@ const versionRefusal = (context) => normalizeUserFacingError({ code: 'INPUT_INVA
   context: { field: 'schema', ...context } }, { operation: 'session-load' }).summary;
 assert.match(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 49, latestSessionVersion: 48 }),
   /Session version 49 is newer than this gbdraw supports \(48\)\./);
-assert.match(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: '27–33, 39–42, 44, and 46–48' }),
+assert.match(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44', '46–48'] }),
   /Unsupported session version: 34\. This gbdraw reads Session versions 27–33, 39–42, 44, and 46–48\./);
+// The Diagnostics detail lists the versions as the English summary does, with its "and".
+assert.match(normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema',
+  reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44'] } },
+{ operation: 'session-load' }).details[0].text, /\nreadSessionVersions: 27–33, 39–42, and 44$/);
 assert.doesNotMatch(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 99, latestSessionVersion: 48 }), /Check the required fields/);
 // A context word list that is not a version list is dropped, not shown.
-assert.doesNotMatch(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: '<b>27</b>' }), /<b>/);
+assert.doesNotMatch(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['<b>27</b>'] }), /<b>/);
 // Receipt session.file-container: the settings and results over the browser's cap,
 // on Save and on Load, and browser storage too short for the inputs, on Load and on
 // Save with and without an estimate: the receipt's texts, exactly, and no Retry (it
@@ -61,13 +65,22 @@ assert.equal(sessionLimit({ sessionBytes: 600 * 1024 * 1024, sessionByteLimit: 5
   'The Session was not loaded: its settings and results are 600.0 MB, and the browser loads at most 512 MB. '
   + 'The gbdraw command line can draw this Session.');
 assert.equal(sessionLimit({ storageNeedBytes: 3 * 1024 * 1024 * 1024, storageFreeBytes: 1536 * 1024 * 1024 }, 'session-load').summary,
-  'The Session was not loaded: its inputs need 3072.0 MB of browser storage and 1536.0 MB is free. '
+  'The Session was not loaded: its inputs need 3,072.0 MB of browser storage and 1,536.0 MB is free. '
   + 'Free up disk space, then load it again. The gbdraw command line can draw this Session.');
 const saveStorage = sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, storageFreeBytes: 100 * 1024 * 1024,
-  largestInputs: 'depth-a.tsv, depth\u0007b.tsv, ' + 'x'.repeat(400) }, 'session-save');
-assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{1,200}\. Free up disk space, or close private windows, then save again\.$/);
+  largestInputs: ['depth-a.tsv', 'depth\u0007b.tsv', 'x'.repeat(400), 'fourth.tsv'] }, 'session-save');
+// Each name is cut at the bound Python's Generate refusal uses (INPUT_NAME_CHARACTERS, 200).
+assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\. Free up disk space, or close private windows, then save again\.$/);
+assert.match(sessionLimit({ storageNeedBytes: 1, largestInputs: [`${'n'.repeat(116)}.tsv`] }, 'session-save').summary,
+  new RegExp(`Largest inputs: ${'n'.repeat(116)}\\.tsv\\.`), 'a 120-character name shows in full');
 assert.deepEqual(saveStorage.actions, ['select-input']);
-assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: 'genome.gbk' }, 'session-save').summary,
+// Round 3 (review A, L1): every context list reads in the Diagnostics as the summary writes it, "and" or none, and one
+// place decides which (`contextList`), not a key test in the detail.
+assert.match(saveStorage.summary, /Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\./);
+assert.match(saveStorage.details[0].text, new RegExp(`\nlargestInputs: depth-a\\.tsv, depth b\\.tsv, x{200}(\n|$)`));
+assert.doesNotMatch(readFileSync(new URL('../../gbdraw/web/js/utils/error-normalization.js', import.meta.url), 'utf8'),
+  /key === 'readSessionVersions'/, 'the detail decides a list\'s "and" where the summary does');
+assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: ['genome.gbk'] }, 'session-save').summary,
   'The Session was not saved: the browser has no room for it (up to 700.0 MB). Largest inputs: genome.gbk. '
   + 'Free up disk space, or close private windows, then save again.');
 // What is free is dropped without what is needed.
@@ -685,7 +698,7 @@ test('a Circular placement names the room the GC rows keep inside it and their r
   // OV-2314: a row whose own (typed) width is wider than the band is the failed row, with its width
   // (tests/test_circular_radial_layout.py, HmmtDNA with a GC content row of w=8).
   const wide = layout({ reason: 'CANNOT_FIT', slotIndex: 2, slotWidthPx: 3120, innerPx: 0, outerPx: 386, slotTrack: 'gc_content' });
-  assert.match(wide.summary, /^A circular track does not fit\. Track row 3\. Track width: 3120 px\. Move the track.* Available band: 0–386 px\. To make room, do one of the following\. Select Hide GC Content, or reduce GC Content Width \(with Custom Track Slots on, the row width\)\.$/);
+  assert.match(wide.summary, /^A circular track does not fit\. Track row 3\. Track width: 3,120 px\. Move the track.* Available band: 0–386 px\. To make room, do one of the following\. Select Hide GC Content, or reduce GC Content Width \(with Custom Track Slots on, the row width\)\.$/);
   // Unknown or repeated names are dropped; nothing is left of a list without a known name.
   assert.equal(layout({ reason: 'CANNOT_FIT', keptInsideTracks: 'gc_skew,PRIVATE,gc_skew' }).context.keptInsideTracks, 'gc_skew');
   for (const keptInsideTracks of ['PRIVATE', '', ['gc_content'], 7]) {
@@ -1047,6 +1060,10 @@ test('a Depth series without a file says to attach a TSV or remove the series (T
     assert.deepEqual([model.code, model.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }]);
     assert.equal(model.summary, expected);
   }
+  // Generate writes the ordinal as data ("#1000", run-analysis.js), and the summary groups it as every shown number.
+  const thousandth = roundtrip(new Error('Depth series #1000 (logical track index 999) has no TSV source in any record. Add a TSV or remove the series.'));
+  assert.deepEqual([thousandth.code, thousandth.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 999 }]);
+  assert.match(thousandth.summary, / Depth series 1,000\. /);
 });
 
 test('a drawing with every record OFF names the fix (record selection)', () => {
