@@ -37,6 +37,8 @@ import { withDrawings, withModeDrawings } from './helpers/drawing-state.mjs';
 import { FEATURE_EDITS_SLICE } from '../../gbdraw/web/js/services/drawing/feature-edits.js';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 import { legendEntryKey, setLegendColor } from '../../gbdraw/web/js/services/drawing/paint.js';
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => displayedLegendRowColors(ports.state, drawing, []), ...ports });
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
 // A feature-edits slice over a draft map, so a writer writes the map.
@@ -1379,8 +1381,8 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     const defaults = [];
     const legend = createLegendManager({ state: withDrawings(state), commitLegendRowRules: () => assert.fail('no Legend editor commit'),
       readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
-    const popup = createFeatureColorActions({
-      state: withDrawings(state), readDrawnTracks: () => [], getFeatureElements: () => [], getFeatureFillElements: () => [],
+    const popup = colorActionsOn({
+      state: withDrawings(state), getFeatureElements: () => [], getFeatureFillElements: () => [],
       readUserDefaultColor: () => null, setDefaultColor: (_drawing, type, color) => { defaults.push([type, color]); },
       writeLegendRowColor: legend.writeLegendRowColor, findLegendRowNamed: legend.findLegendRowNamed,
       commitSpecificRules: async (build, label, options = {}) => {
@@ -2735,9 +2737,8 @@ const rowDrawerState = async ({ rows, listed, features, rules = [], palette, key
   s.state.legendEntries.value = listed.map(([caption, originalCaption]) => ({ caption, originalCaption }));
   Object.assign(s.state, { biologicalFeatures: { value: features }, clickedFeature: { value: null }, featureStyleScopeDialog: {},
     resetColorDialog: {}, legendRenameDialog: {}, featureStrokeOverrides: {} });
-  const popup = createFeatureColorActions({ state: s.view, ...colorRulePorts(s.actions), otherLegendRowType: s.actions.otherLegendRowType,
+  const popup = colorActionsOn({ state: s.view, ...colorRulePorts(s.actions), otherLegendRowType: s.actions.otherLegendRowType,
     getFeatureElements: () => [], getFeatureFillElements: () => [], readUserDefaultColor: (_drawing, type) => userDefaults[type] ?? null,
-    readDrawnTracks: () => [],
     setDefaultColor: (_drawing, type, value) => { s.state.appliedPaletteColors.value = { ...s.state.appliedPaletteColors.value, [type]: value }; },
     writeLegendRowColor: legend.writeLegendRowColor, findLegendRowNamed: legend.findLegendRowNamed });
   const wrappers = createFeatureEditHistory({

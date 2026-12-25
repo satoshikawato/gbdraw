@@ -42,7 +42,7 @@ test('the template scanner reads a custom directive value unless it is a top-lev
 
 test('the app template reads no preview zoom, pan, panning flag, or Reset layout availability (OV-912, OV-2723)', () => {
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
-  const surface = html.slice(html.lastIndexOf('<div', html.indexOf('ref="svgContainer"')), html.indexOf('>', html.indexOf('ref="svgContainer"')) + 1);
+  const surface = html.slice(html.lastIndexOf('<div', html.indexOf('ref="bindPreviewSurface"')), html.indexOf('>', html.indexOf('ref="bindPreviewSurface"')) + 1);
   assert.match(surface, /\sv-preview-transform[\s>]/);
   assert.doesNotMatch(surface, /:style=/);
   // Outside event handlers, no binding reads them.

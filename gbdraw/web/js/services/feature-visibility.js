@@ -907,26 +907,40 @@ export const ruleWriteDrawsFeature = ({ now, next, rule }, features) => {
   return false;
 };
 
-// The features the displayed Result draws, as its Legend rows are read
-// (`LegendRowContext.features`, N-06): those Python drew in it at its last
-// render (the rendered IDs of its committed metadata; every read feature for a
-// Result without them) that are still drawn (`resolveFeatureDrawn`; an unknown
-// answer keeps a feature). Read when iterated.
+// The features a Result draws, as its Legend rows are read
+// (`LegendRowContext.features`, N-06): of the read features, those Python drew
+// in it at its last render (its rendered IDs; every read feature for a Result
+// without them) that are still drawn (`resolveFeatureDrawn`; an unknown answer
+// keeps a feature). The one pass for the displayed Result
+// (`displayedDrawnFeatures`) and for the Legend panel's cached reader
+// (app/candidate-render.js `createShownLegendRowColors`).
+/**
+ * @param {readonly ExtractedFeature[]} features The read features (`extractedFeatures`).
+ * @param {ReadonlySet<unknown> | undefined} renderedIds The rendered IDs of the Result's committed metadata.
+ * @param {Parameters<typeof featureDrawnContext>[0]} drawing
+ * @returns {Generator<ExtractedFeature, void, undefined>}
+ */
+export function* drawnFeaturesOf(features, renderedIds, drawing) {
+  const context = featureDrawnContext(drawing);
+  for (const feature of features) {
+    if (renderedIds instanceof Set && !renderedIds.has(feature?.svg_id)) continue;
+    if (resolveFeatureDrawn(feature, context) !== false) yield feature;
+  }
+}
+/**
+ * The rendered IDs of the displayed Result's committed metadata (`drawnFeaturesOf`).
+ * @param {Pick<WebState, 'displayedResultMetadata'>} state
+ * @returns {ReadonlySet<unknown> | undefined}
+ */
+export const displayedRenderedIds = (state) => state.displayedResultMetadata()?.renderedFeatureIdentities.renderedIds;
+// The features the displayed Result draws (`drawnFeaturesOf`). Read when iterated.
 /**
  * @param {Pick<WebState, 'extractedFeatures' | 'displayedResultMetadata'>} state
  * @param {Parameters<typeof featureDrawnContext>[0]} drawing
  * @returns {Iterable<{ svg_id?: unknown, type?: unknown, fill_color?: unknown }>}
  */
 export const displayedDrawnFeatures = (state, drawing) => ({
-  * [Symbol.iterator]() {
-    /** @type {ReadonlySet<unknown> | undefined} */
-    const renderedIds = state.displayedResultMetadata()?.renderedFeatureIdentities.renderedIds;
-    const context = featureDrawnContext(drawing);
-    for (const feature of state.extractedFeatures.value) {
-      if (renderedIds instanceof Set && !renderedIds.has(feature?.svg_id)) continue;
-      if (resolveFeatureDrawn(feature, context) !== false) yield feature;
-    }
-  }
+  [Symbol.iterator]: () => drawnFeaturesOf(state.extractedFeatures.value, displayedRenderedIds(state), drawing)
 });
 
 // What the shown drawing holds of its Results, in which its rule rows are
@@ -991,12 +1005,21 @@ const NO_LEGEND_KEYS = new Set();
  */
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
-  pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
+  pythonRows: displayedPythonLegendRows(state),
   ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
-  sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
-    ?? NO_LEGEND_KEYS
+  sharedLegendKeys: displayedSharedLegendKeys(state)
 });
+// Python's rows of the displayed Result's Legend, read from its mounted surface (none without one), and
+// Python's keys of it that no row draws (`DisplayedLegendRowContext`): the one read of each for
+// `displayedLegendRowContext` and the Legend panel's cached reader (app/candidate-render.js
+// `createShownLegendRowColors`).
+/** @param {Pick<WebState, 'svgContainer'>} state @returns {ReadonlyMap<PythonLegendKey, PythonLegendRow>} */
+export const displayedPythonLegendRows = (state) => pythonLegendRows(state.svgContainer.value?.querySelector('svg'));
+/** @param {Pick<WebState, 'displayedResultMetadata'>} state @returns {ReadonlySet<PythonLegendKey>} */
+export const displayedSharedLegendKeys = (state) => (
+  /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed) ?? NO_LEGEND_KEYS
+);
 
 /**
  * What `displayedDrawnState` reads of the app state.
