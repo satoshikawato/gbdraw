@@ -510,13 +510,18 @@ export const setsFeatureStroke = (override) => {
 // the old one is dropped. Returns new collections: none is written in place
 // (History and the artifact slot hold them). A Session 46-50's rule rows move
 // at Load by `legendEditsByRuleRowId` (session-drawings-upgrade.js).
+// The copy form (`copy`) keeps each record under its old key too and copies
+// only the keyed records (a Legend color, a stroke) to a new key that has none;
+// the lists (the rows, the inventory, the captions) stay as they are: a row a
+// pick joins takes the joined row's Legend-only records (D-105).
 /**
  * @template {LegendKeyedRecords} Records
  * @param {Records} records
  * @param {ReadonlyMap<PythonLegendKey, PythonLegendKey>} rekeyed
+ * @param {{ copy?: boolean }} [options]
  * @returns {Records}
  */
-export const rekeyLegendRecords = (records, rekeyed) => {
+export const rekeyLegendRecords = (records, rekeyed, { copy = false } = {}) => {
   if (rekeyed.size === 0) return records;
   const lookup = /** @type {ReadonlyMap<string, string>} */ (rekeyed);
   /** @param {unknown} key */
@@ -526,6 +531,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
    * @param {readonly Entry[]} list @returns {Entry[]}
    */
   const entries = (list) => {
+    if (copy) return [...list];
     /** @type {Set<string>} */
     const held = new Set(list.map((entry) => legendEntryKey(entry)).filter((key) => !lookup.has(key)));
     return list.flatMap((entry) => {
@@ -541,7 +547,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
    * @returns {Record<string, unknown>}
    */
   const keyed = (record) => {
-    const kept = Object.entries(record).filter(([key]) => !lookup.has(key));
+    const kept = Object.entries(record).filter(([key]) => copy || !lookup.has(key));
     const result = Object.fromEntries(kept);
     Object.entries(record).forEach(([key, value]) => {
       const to = lookup.get(key);
@@ -551,7 +557,7 @@ export const rekeyLegendRecords = (records, rekeyed) => {
     return result;
   };
   /** @param {readonly string[]} list @returns {string[]} */
-  const keys = (list) => [...new Set(list.map((key) => lookup.get(key) ?? key))];
+  const keys = (list) => (copy ? [...list] : [...new Set(list.map((key) => lookup.get(key) ?? key))]);
   /** @type {LegendKeyedRecords} */
   const next = { ...records };
   if (records.entries) next.entries = entries(records.entries);

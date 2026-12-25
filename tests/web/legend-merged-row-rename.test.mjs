@@ -98,7 +98,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   const legendRenameDialog = {};
   const featureStyleScopeDialog = {};
   const errorLog = ref(null);
-  const legendStrokeOverrides = {};
+  const legendStrokeOverrides = { ...fixture.strokes };
   const dormantLegendEntries = ref(fixture.dormant ?? []);
   const legendEntries = ref(entries.map((entry) => ({ featureIds: [], ...entry })));
   const state = Object.assign(withDrawings({
@@ -141,11 +141,12 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
     getFeatureElements: () => [], getFeatureFillElements: () => []
   });
   return { actions, state, steps, committed, committedRules, commitOptions, legendRenameDialog, featureStyleScopeDialog, legendStrokeOverrides, featureList, errorLog,
-    legendEntries, dormantLegendEntries };
+    legendEntries, dormantLegendEntries, realOwner };
 };
 
 // The rule owner over the editor's own state, with a real preparation, the Legend owner's preparation of the rows a
-// commit draws, the Legend owner's row names, and a History that records each step it takes (`steps`: its label, and whether it changed the rules).
+// commit draws, the Legend owner's row names, and a History that records each step it takes (`steps`: its label, and
+// whether it changed the rules and the Legend strokes).
 const realRuleOwner = (state, svg, steps) => {
   Object.assign(state, { svgResultIdentity: ref(null), mode: ref('circular'), labelReflowProcessing: ref(false), newSpecRule: {},
     specificRulePresets: [], selectedSpecificPreset: ref(''), specificRulePresetLoading: ref(false), editableLabels: ref([]) });
@@ -155,9 +156,11 @@ const realRuleOwner = (state, svg, steps) => {
   const legend = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) });
   legend.readLegendRowNames();
   const transact = async (label, commit) => {
-    const before = JSON.stringify(state.activeDrawing().manualSpecificRules);
+    const read = () => [state.activeDrawing().manualSpecificRules, state.activeDrawing().legendStrokeOverrides].map((value) => JSON.stringify(value));
+    const [rules, strokes] = read();
     const outcome = await commit();
-    steps.push({ label, outcome: outcome !== false, rulesChanged: before !== JSON.stringify(state.activeDrawing().manualSpecificRules) });
+    const [rulesAfter, strokesAfter] = read();
+    steps.push({ label, outcome: outcome !== false, rulesChanged: rules !== rulesAfter, strokesChanged: strokes !== strokesAfter });
     return outcome;
   };
   const owner = createFeatureRuleActions({ state, ref, computed: (get) => ({ get value() { return get(); } }), watch: () => () => {},
@@ -521,4 +524,50 @@ test('OV-4650: a Legend-tab rename of a type row a Reset fill rule draws in name
   assert.deepEqual(editor.state.activeDrawing().manualSpecificRules, [SMALL, RESET], 'no rule is written or retired');
   assert.equal(namesOf(editor).get('rRNA'), 'Ribosomal RNA', 'the type row takes the name');
   assert.deepEqual(editor.legendEntries.value.map((entry) => entry.originalCaption), ['rRNA'], 'the row stays listed in its place');
+});
+
+// OV-4763 (D-105, PD-OI-061 revision 4: a pick from the list puts the features into that item): a group row "X" (rules
+// ^A$ and ^B$ in red, B's row merged into A's) with a Legend stroke, stored on each key the row stands for (D-35). A pick
+// of "X" from the popup of the CDS feature C, drawn in the CDS row with D, for C only, writes C's rule into the group, and its row
+// takes the row's stroke in the same History step (Undo takes both back), so Generate draws one stroked row "X", not
+// "X (1)" stroked and "X (2)" in gray. Control: the same rule added in the Color rules table is a new row the user did
+// not ask to join (the receipt: a Legend edit belongs to its row), so it takes no stroke and Generate numbers the rows.
+const RULE_A = { feat: 'CDS', qual: 'product', val: '^A$', color: RED, cap: 'X' };
+const RULE_B = { ...RULE_A, val: '^B$' };
+const RULE_C = { ...RULE_A, val: '^C$' };
+const [A_ROW, B_ROW, C_ROW] = [RULE_A, RULE_B, RULE_C].map((rule) => ruleRowId(rule));
+const LINE = { strokeColor: '#0000ff', strokeWidth: 3 };
+const STROKED_X = {
+  rules: [RULE_A, RULE_B],
+  rows: [row(A_ROW, RED, 0, { 'data-legend-name': 'X' }), row(B_ROW, RED, 20, { 'data-legend-name': 'X', display: 'none', 'data-legend-merged': A_ROW }),
+    row('CDS', BLUE, 40)],
+  entries: [{ caption: 'X', originalCaption: A_ROW, color: RED }, { caption: 'CDS', originalCaption: 'CDS', color: BLUE }],
+  features: () => [cds('a1', 'A', A_ROW), cds('b1', 'B', B_ROW), cds('c1', 'C', 'CDS'), cds('d1', 'D', 'CDS')],
+  order: [A_ROW, B_ROW, 'CDS'],
+  colors: [[A_ROW, RED], [B_ROW, RED], ['CDS', BLUE]],
+  strokes: { [A_ROW]: LINE, [B_ROW]: LINE }
+};
+
+test('OV-4763: a pick of a stroked group from the popup\'s list gives the joined feature\'s row the group row\'s stroke', async () => {
+  const editor = editorOf({ fixture: STROKED_X, realCommit: true, clicked: { svg_id: 'c1', legendName: 'CDS', appliedLegendName: 'CDS' } });
+  await editor.actions.joinLegendGroup({ name: 'X', color: RED });
+  assert.equal(editor.legendRenameDialog.mode, 'scope', 'the pick asks for which features of the CDS row');
+  await editor.actions.handleLegendRenameChoice('single');
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules, [RULE_C, RULE_A, RULE_B], 'C joins the group before its first rule');
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, { [A_ROW]: LINE, [B_ROW]: LINE, [C_ROW]: LINE },
+    'the row C\'s rule draws takes the group row\'s stroke');
+  assert.deepEqual(editor.steps.map(({ outcome, rulesChanged, strokesChanged }) => [outcome, rulesChanged, strokesChanged]), [[true, true, true]],
+    'the rule and the stroke are one History step');
+});
+
+test('OV-4763 control: the same rule added in the Color rules table takes no stroke', async () => {
+  const editor = editorOf({ fixture: STROKED_X, realCommit: true });
+  Object.assign(editor.state.newSpecRule, RULE_C);
+  const { document } = globalThis;
+  globalThis.document = { querySelector: () => null };
+  await editor.realOwner.addSpecificRule().finally(() => { globalThis.document = document; });
+  assert.equal(editor.errorLog.value, null);
+  assert.deepEqual(editor.state.activeDrawing().manualSpecificRules, [RULE_A, RULE_B, RULE_C], 'the rule is added');
+  assert.deepEqual(editor.state.activeDrawing().legendStrokeOverrides, { [A_ROW]: LINE, [B_ROW]: LINE }, 'no stroke is copied');
 });

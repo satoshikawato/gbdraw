@@ -45,14 +45,15 @@ import {
   displayedDrawnFeatures, displayedLegendRowContext, displayedRuleFills, featureDrawnContext, legendRowsShowable, legendRuleOrder,
   resultLegendRowKeys, ruleWriteDrawsFeature
 } from '../../services/feature-visibility.js';
-import { legendRowTakesPlace, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
+import { legendRowTakesPlace, rekeyLegendRecords, shownLegendKeys, shownPythonLegendRow } from '../../services/legend-svg.js';
 import {
   legendEntryKey,
   replaceAddedLegendCaptions,
   replaceFeatureFills,
   retireRuleRowRecords,
   setFeatureFill,
-  setLegendColor
+  setLegendColor,
+  setLegendStroke
 } from '../../services/drawing/paint.js';
 /** @import { PatternDraft } from './pattern-drafts.js' */
 /** @import { SpecificRulePreset } from '../../state.js' */
@@ -434,6 +435,42 @@ const nextRuleTableRows = (next) => {
   };
 };
 
+// The rows of the rules a write writes (a new or a revised rule: `rules[index]` is not its `sourceRows[index]`) that
+// the candidate table draws (`intents`): each row's id (`ruleRowId`) and the caption its rule is written with, in
+// table order.
+/**
+ * @param {readonly Partial<SpecificColorRule>[]} candidateRules The rules as the preparation wrote them.
+ * @param {readonly Partial<SpecificColorRule>[]} rules The rules the write gave, index for index.
+ * @param {readonly (Readonly<SpecificColorRule> | null)[]} sourceRows
+ * @param {Parameters<typeof ruleRowFills>[1]} fills
+ * @param {readonly RuleLegendIntent[]} intents
+ * @returns {{ key: PythonLegendKey, cap: string | undefined }[]}
+ */
+const writtenRuleRows = (candidateRules, rules, sourceRows, fills, intents) => {
+  const drawnKeys = new Set(intents.map((intent) => intent.caption));
+  return candidateRules.flatMap((rule, index) => (sourceRows[index] !== rules[index]
+    ? ruleRowFills(rule, fills).map((row) => ({ key: ruleRowId(row), cap: rules[index].cap })) : []))
+    .filter((row) => drawnKeys.has(row.key));
+};
+
+// D-105 (PD-OI-061 revision 4, a pick from the list puts the features into that item): the rows a pick writes take
+// the Legend-only records of the row it joins, its Legend color and its stroke, each kept per key (D-35), copied from
+// the row's key by the one record mover (`rekeyLegendRecords`, copy form), so one name in one swatch draws one row.
+// A row with a record of its own keeps it, as a move keeps it. A rule added in the Color rules table copies nothing.
+/**
+ * @param {DrawingState} drawing
+ * @param {PythonLegendKey} joined
+ * @param {readonly PythonLegendKey[]} written
+ */
+const copyJoinedRowRecords = (drawing, joined, written) => {
+  const copied = written.reduce((records, key) => rekeyLegendRecords(records, new Map([[joined, key]]), { copy: true }),
+    { colorOverrides: { ...drawing.legendColorOverrides }, strokeOverrides: { ...drawing.legendStrokeOverrides } });
+  written.forEach((key) => {
+    setLegendColor(drawing.slices.paint, key, copied.colorOverrides[key] ?? null);
+    setLegendStroke(drawing.slices.paint, key, copied.strokeOverrides[key] ?? null);
+  });
+};
+
 // The places a rule commit gives the rows it adds (OV-2194, OV-2247, OV-2248,
 // Owner 2026-10-29): Python's answer when there is one (`legendOrder`, its rule
 // rows by rule index and drawn type), each keyed by its rule's row id
@@ -742,7 +779,9 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * `drawing` is the drawing of the action (default: the shown mode's at the
    * call); `isCurrent` is read from the write's turn on. `joinsOpenStep`: the
    * write is part of its caller's open History step and keeps that step's name.
-   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean }} CommitSpecificRulesOptions
+   * `joinedRow`: the key of the Legend row a pick from the feature popup's list joins (D-105); each row the write
+   * writes takes that row's Legend-only records (`copyJoinedRowRecords`).
+   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean, joinedRow?: PythonLegendKey }} CommitSpecificRulesOptions
    */
   /**
    * The write port of the rule table (R13): other owners pass how the next
@@ -860,7 +899,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {import('../../services/specific-color-rules.js').AnsweredRuleTable['legend']} [legendOrder] Python's
    *   Legend order of `rules` on the displayed Result.
    */
-  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false } = {}, legendOrder = null) => {
+  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false, joinedRow } = {}, legendOrder = null) => {
     const candidate = await prepareRules(rules);
     if (!candidate) return false;
     const current = () => !state.sessionOperationAvailability() && isCurrent()
@@ -872,14 +911,10 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     // their rule's selector (`ruleRowId`), each for the type Python names (a
     // rule for every type of the type color value draws a row per type). A row
     // Keep both places stays where it goes (D-29).
-    // The placed row is the row of the first rule this write writes (a new or a
-    // revised row, `sourceRows`) under the placement's name that the candidate
-    // draws: its id (`ruleRowId`), never a row found by the name or color it shows.
-    const drawnKeys = new Set(intents.map((intent) => intent.caption));
-    const placedKey = legendPlacement ? candidate.rules.flatMap((rule, index) => (
-      sourceRows[index] !== rules[index] && rules[index].cap === legendPlacement.name
-        ? ruleRowFills(rule, fills).map((row) => ruleRowId(row)) : []
-    )).find((key) => drawnKeys.has(key)) : undefined;
+    // The placed row is the row of the first rule this write writes (`writtenRuleRows`) under the placement's name:
+    // its id (`ruleRowId`), never a row found by the name or color it shows.
+    const written = writtenRuleRows(candidate.rules, rules, sourceRows, fills, intents);
+    const placedKey = legendPlacement ? written.find((row) => row.cap === legendPlacement.name)?.key : undefined;
     // The rows the Legend owner keeps in their place under a new key (OV-645,
     // OV-1235), and the row a rename replaces whole.
     /** @type {Map<PythonLegendKey, PythonLegendKey>} */
@@ -932,6 +967,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
       refreshFeatureOverrides(drawing, extractedFeatures.value);
       supersededLegendColors(drawing, intents, movedRuleRows).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
       retireRuleRowRecords(drawing.slices.paint, retired);
+      if (joinedRow) copyJoinedRowRecords(drawing, joinedRow, written.map((row) => row.key));
       afterCommit(intents);
       applied = true;
       const legendRows = legend.apply();

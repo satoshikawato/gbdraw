@@ -72,6 +72,8 @@ import { normalizeCaughtError, retryCanSucceed } from '../../utils/error-normali
  * @property {LegendPlacement | null} [legendPlacement]
  * @property {(intents: RuleLegendIntent[]) => void} [afterCommit]
  * @property {boolean} [joinsOpenStep]
+ * @property {PythonLegendKey} [joinedRow] The key of the Legend row a pick from the popup's list joins (D-105): the
+ *   rows the write writes take its Legend-only records.
  */
 /**
  * The rule owner's one write of the rule table: how the next table follows from the table at the write's turn.
@@ -1163,6 +1165,9 @@ export const createFeatureColorActions = ({
         // OV-2247, OV-2248, Owner 2026-10-29).
         legendPlacement: retireOld && oldEntry ? { name: caption, at: request.sourceKey, replaces: true }
           : request.keepBothAfter ? { name: caption, at: request.keepBothAfter } : null,
+        // D-105: a pick from the popup's list (`joinGroup`) puts the features into the row it joins (PD-OI-061
+        // revision 4), so their rows take that row's Legend color and stroke; a typed name or a table add does not.
+        joinedRow: request.joinGroup ? request.joins : undefined,
         afterCommit: () => {
           const { listed, dormant } = legendRowNaming(drawing, keepsColor ? members : [], caption, otherLegendRowType);
           if (dormant) replaceDormantLegendRows(drawing.slices.paint, dormant);
