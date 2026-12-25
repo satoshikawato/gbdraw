@@ -740,6 +740,23 @@ test('every automatic-value field in the page takes its hint\'s width', async ()
   assert.deepEqual(fixed, []);
 });
 
+// A hint's hidden copy takes its field's classes, and a field's classes may run a transition (`.form-input` is
+// `transition-all`). The copy's own rule in the served stylesheet turns it off, with a class and an attribute, so it
+// outranks any one class: else a copy whose classes are written after the page's style was read (a flush reads every
+// field before it writes a copy) grows from a bare span's size (16 px text, no padding) to the field's over the
+// transition, and its field with it (OV-4204: after Circular, Linear, Circular the track slot gaps were 20-34 % wider
+// at rest).
+test("a field's hidden copy takes its classes without their transition", async () => {
+  const { readFileSync } = await import('node:fs');
+  const stylesheet = readFileSync(new URL('../../gbdraw/web/css/tailwind.css', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const copyRules = [...stylesheet.matchAll(/([^{}]*\[data-hint-width\][^{}]*)\{([^}]*)\}/g)]
+    .filter(([, selector]) => !selector.includes('::'));
+  assert.deepEqual(copyRules.map(([, selector]) => selector.trim()), ['.hint-width-field > [data-hint-width]']);
+  assert.match(copyRules[0][2], /(?:^|;)\s*transition:\s*none\s*(?:;|$)/);
+  assert.match(stylesheet, /\.form-input\s*\{[^}]*transition-property:\s*all/);
+});
+
 // A record name (`<record-name>` in index.html) is user content that may end with an ellipsis: it shows whole on the
 // keyboard focus of its row, from the focusable summary that holds it or from the row's control that names its
 // `cut-id` in aria-describedby (the comparison pair's radios, the alignment inspector's focusable line, the missing
