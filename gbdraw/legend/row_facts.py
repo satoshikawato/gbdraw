@@ -7,8 +7,12 @@ hiding every feature of the row, recaptioning them with a color rule, or giving 
 track the name and swatch of another row leaves Python with nothing to draw under
 that key. So does a record selection that draws a record OFF: its rows wait for
 it. The Web admits such a Generate only when Python reports the key as
-*suppressed*; a key that is neither drawn nor suppressed is stale. Python owns the
-answer because it owns the row derivation (``prepare_legend_table``).
+*suppressed*, or, for a GC content or Depth track, as one of its *other form*: such
+a track draws one row, or a ``(+)`` and a ``(-)`` row when it draws below its
+baseline in a negative colour, so the next Generate may draw the form this one did
+not. A key that is neither drawn nor reported is stale. Python owns the answer
+because it owns the row derivation (``prepare_legend_table``) and the track names
+(``LegendSources.series_names``).
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from gbdraw.legend.table import (
     _key_of_name,
     _other_feature_legend_key,
     prepare_legend_table,
+    series_row_names,
 )
 from gbdraw.render_stages import render_stage
 
@@ -53,9 +58,10 @@ class LeftOutRecord(NamedTuple):
 
 
 class LegendRowFacts:
-    """The Legend rows one drawing drew, and the feature rows its draft removed.
+    """The Legend rows one drawing drew, the feature rows its draft removed, and the keys of the other form of
+    its GC content and Depth tracks.
 
-    ``suppressed`` is derived on first read, so a render that never asks pays nothing.
+    ``suppressed`` and ``other_form`` are derived on first read, so a render that never asks pays nothing.
     """
 
     def __init__(
@@ -92,6 +98,16 @@ class LegendRowFacts:
         rows = dict.fromkeys([*producible, *self._shared])
         drawn = set(self.drawn)
         return tuple(row for row in rows if row not in drawn)
+
+    @cached_property
+    def other_form(self) -> tuple[LegendRowKey, ...]:
+        """The keys a GC content series or Depth track of the drawing can take (its one row, its ``(+)`` and its
+        ``(-)`` row, ``series_row_names``) that it neither drew nor reports as suppressed, whatever the Legend
+        position: with none, every one. GC skew's rows follow its two colours, so it has no other form."""
+
+        reported = {*self.drawn, *self.suppressed}
+        keys = (_key_of_name(row) for name in self._sources.series_names for row in series_row_names(name))
+        return tuple(key for key in dict.fromkeys(keys) if key not in reported)
 
 
 def producible_drawing_rows(
@@ -169,6 +185,7 @@ def cover_records_left_out(canvas: _Canvas, records: Sequence[LeftOutRecord]) ->
     if isinstance(facts, LegendRowFacts) and records:
         covered = copy.copy(facts)
         covered.__dict__.pop("suppressed", None)
+        covered.__dict__.pop("other_form", None)
         covered._left_out = tuple(records)
         attach_legend_row_facts(canvas, covered)
     return canvas
@@ -176,12 +193,15 @@ def cover_records_left_out(canvas: _Canvas, records: Sequence[LeftOutRecord]) ->
 
 class LegendRowFactsPayload(TypedDict):
     """One Result's Legend row facts in a Web render's run metadata (``metadata.legendRows``); not saved in a
-    Session."""
+    Session. ``drawn``: the rows the Legend drew; ``suppressed``: the rows the draft removed; ``otherForm``: the keys
+    of the form a GC content or Depth track did not draw this time (one row, or ``(+)`` and ``(-)``). No key is in
+    two of them."""
 
     resultIndex: int
     resultName: str
     drawn: list[LegendRowKey]
     suppressed: list[LegendRowKey]
+    otherForm: list[LegendRowKey]
 
 
 def collect_legend_row_facts(
@@ -198,6 +218,7 @@ def collect_legend_row_facts(
         "resultName": str(result_name),
         "drawn": list(facts.drawn) if isinstance(facts, LegendRowFacts) else [],
         "suppressed": list(facts.suppressed) if isinstance(facts, LegendRowFacts) else [],
+        "otherForm": list(facts.other_form) if isinstance(facts, LegendRowFacts) else [],
     }
 
 

@@ -20,7 +20,15 @@ from gbdraw.comparisons.identity_scale import IdentityColorDomain
 from gbdraw.core.sequence import check_feature_presence
 from gbdraw.features.colors import TypeRuleUse, precompute_used_color_rules
 from gbdraw.layout.series_style import SeriesPaint
-from gbdraw.tracks.parsing import SlotView, slot_dinucleotide, slot_skew_fill_colors, slots_draw_features
+from gbdraw.tracks.parsing import (
+    SlotView,
+    SlotWithParams,
+    depth_slot_track_index,
+    slot_dinucleotide,
+    slot_legend_label,
+    slot_skew_fill_colors,
+    slots_draw_features,
+)
 
 if TYPE_CHECKING:
     from gbdraw.annotations.models import AnnotationTrackParams
@@ -113,6 +121,12 @@ class DinucleotideLegendSource:
         """The name of the track's rows for a slot of ``dinucleotide``, before its ``legend_label``."""
 
         return f"{dinucleotide} {self.kind}"
+
+    def slot_row_name(self, slot: SlotWithParams, default_dinucleotide: str) -> str:
+        """The name of a slot's rows: its ``legend_label``, else the name of its dinucleotide's rows (the slot's
+        ``nt``, else ``default_dinucleotide``)."""
+
+        return slot_legend_label(slot, self.row_name(slot_dinucleotide(slot.params, default_dinucleotide)))
 
     @property
     def name(self) -> str:
@@ -220,8 +234,8 @@ class DepthLegendSource:
     """The rows of a depth track, in its colour as an area (its configurator's ``legend_paint``, whatever its
     style): one row, or, for a track that paints a part below its baseline in its negative colour on some record the
     figure draws (``draws_below``, ``depth_tracks_drawing_below``), a ``(+)`` row in its colour and a ``(-)`` row in
-    the negative colour (OV-4541). ``label`` and ``track_index`` name one of several logical tracks
-    (``depth_track_legend_name``); a lone track's row is ``Depth`` (``lone``)."""
+    the negative colour (OV-4541). ``label`` and ``track_index`` name one of several logical tracks (``row_name``);
+    a lone track's row is ``Depth`` (``lone``)."""
 
     label: str
     track_index: int
@@ -238,6 +252,17 @@ class DepthLegendSource:
         track indices that draw below their baseline (``LegendSources.depth_below``)."""
 
         return cls.of(config, "", 0, draws_below=0 in below)
+
+    def row_name(self, track_count: int) -> str:
+        """The name of the track's rows without a slot ``legend_label``, of ``track_count`` logical tracks: its
+        label, else ``Depth`` (one track) or ``Depth N``."""
+
+        return str(self.label or ("Depth" if track_count == 1 else f"Depth {int(self.track_index) + 1}"))
+
+    def slot_row_name(self, slot: SlotWithParams, track_count: int) -> str:
+        """The name of a slot's rows: its ``legend_label``, else ``row_name``."""
+
+        return slot_legend_label(slot, self.row_name(track_count))
 
 
 def depth_legend_sources(
@@ -269,12 +294,50 @@ class FeatureDensityLegendSource:
     stroke_width: float
 
 
+def legend_depth_track_count(tracks: Iterable[DepthLegendSource]) -> int:
+    """The number of logical Depth tracks whose rows the Legend names among ``tracks`` (``DepthLegendSource.row_name``):
+    the highest track index plus one."""
+
+    return max((track.track_index for track in tracks), default=-1) + 1
+
+
+def series_track_names(
+    slots: Sequence[LegendSlotSource] | None,
+    gc_config: GcContentConfigurator,
+    depth: Iterable[DepthTrackData] | None,
+    *,
+    show_gc: bool,
+) -> tuple[str, ...]:
+    """The names of the rows of the GC content series and Depth tracks a figure draws (``slots`` in the Legend's
+    order, ``depth`` its Depth tracks), as its Legend names them, with or without a Legend: each content and Depth
+    slot's (``slot_row_name``; a Depth slot of a track with no data has no rows), else the GC content track's when
+    it is switched on and each Depth track's. No series is read: a name does not depend on the part below."""
+
+    gc = GcContentLegendSource.of(gc_config, below=())
+    depth_tracks = depth_legend_sources(depth, below=frozenset())
+    track_count = legend_depth_track_count(depth_tracks)
+    if slots is None:
+        return (*((gc.name,) if show_gc else ()), *(track.row_name(track_count) for track in depth_tracks))
+    by_index = {track.track_index: track for track in depth_tracks}
+    names: list[str] = []
+    for slot in slots:
+        if slot.renderer == "dinucleotide_content":
+            names.append(gc.slot_row_name(slot, gc.dinucleotide.upper()))
+        elif slot.renderer == "depth" and (
+            track := by_index.get(depth_slot_track_index(slot.id, slot.params))
+        ) is not None:
+            names.append(track.slot_row_name(slot, track_count))
+    return tuple(dict.fromkeys(names))
+
+
 @dataclass(frozen=True)
 class LegendSources:
     """The feature, GC content, GC skew and feature density sources of one drawing's legend, the GC content and GC
     skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out, and the depth
     tracks (by track index) that draw below their baseline in their negative colour (``depth_below``), whose rows
     are ``(+)`` and ``(-)``; the GC content series that do are in ``gc`` (``GcContentLegendSource.below``).
+    ``series_names`` names the rows of the figure's GC content series and Depth tracks (``series_track_names``),
+    whatever the Legend position: the Legend row facts name each one's keys of every form.
 
     ``regions_left_out`` are the annotation slots (by slot id) and the records (by index) where the slot draws none
     of its regions, for it has nothing to draw on there: the legend lists a region only where some slot draws it."""
@@ -286,6 +349,7 @@ class LegendSources:
     left_out: frozenset[DinucleotideSeries] = frozenset()
     regions_left_out: frozenset[tuple[str, int]] = frozenset()
     depth_below: frozenset[int] = frozenset()
+    series_names: tuple[str, ...] = ()
 
     @classmethod
     def of(
@@ -297,6 +361,7 @@ class LegendSources:
         *,
         series: DinucleotideSeriesSides,
         depth_below: frozenset[int],
+        series_names: tuple[str, ...],
         regions_left_out: Iterable[tuple[str, int]] = (),
     ) -> LegendSources:
         return cls(
@@ -307,6 +372,7 @@ class LegendSources:
             series.left_out,
             frozenset(regions_left_out),
             depth_below,
+            series_names,
         )
 
     def series_shown(self, *, show_gc: bool, show_skew: bool) -> tuple[bool, bool]:
@@ -410,7 +476,9 @@ __all__ = [
     "LegendSources",
     "SidedSlotView",
     "depth_legend_sources",
+    "legend_depth_track_count",
     "drawn_dinucleotide_series",
     "feature_legend_presence",
     "legend_slot_sources",
+    "series_track_names",
 ]

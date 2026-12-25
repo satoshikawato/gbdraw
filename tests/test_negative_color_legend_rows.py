@@ -24,10 +24,13 @@ from gbdraw.api import (
     CircularDiagramRequest,
     CircularMultiRecordOptions,
     CircularOutputOptions,
+    CircularRequestTrackOptions,
+    DepthTrackInput,
     InMemoryRecordSource,
     LinearDiagramOptions,
     LinearDiagramRequest,
     LinearOutputOptions,
+    LinearRequestTrackOptions,
     RecordInput,
     RenderOutputRequest,
 )
@@ -84,18 +87,27 @@ def _render(
     *,
     layout: str | None = None,
     legend: str = "right",
+    depth_tracks: tuple[DepthTrackInput, ...] = (),
+    slots: tuple[str, ...] | None = None,
     **overrides: object,
 ):
-    """The Legend rows of the SVG and the row facts of the Result, through the typed API (Legend at ``legend``)."""
+    """The Legend rows of the SVG and the row facts of the Result, through the typed API (Legend at ``legend``;
+    ``depth_tracks`` read in windows of 100 bp; ``slots``: the track slots)."""
 
     output = RenderOutputRequest(output_prefix="rows", formats=("svg",), output_directory=tmp_path, overwrite=True)
     inputs = tuple(RecordInput(source=InMemoryRecordSource(record), record_key=record.id) for record in records)
+    depth_options: dict[str, object] = (
+        {"depth_tracks": depth_tracks, "depth_window": 100, "depth_step": 100} if depth_tracks else {}
+    )
     if mode == "linear":
         # Linear draws no GC track by default.
         overrides = {"canvas.show_gc": True, "canvas.show_skew": True, **overrides}
         request: CircularDiagramRequest | LinearDiagramRequest = LinearDiagramRequest(
             records=inputs,
-            options=LinearDiagramOptions(config_overrides=overrides, output=LinearOutputOptions(legend=legend)),
+            options=LinearDiagramOptions(
+                config_overrides=overrides, output=LinearOutputOptions(legend=legend), **depth_options,
+                **({"tracks": LinearRequestTrackOptions(linear_track_slots=slots)} if slots else {}),  # type: ignore[arg-type]
+            ),
             output=output,
         )
     else:
@@ -104,7 +116,10 @@ def _render(
             extra = {"layout": CircularMultiRecordOptions(record_layout=layout), "grouping": "grid"}  # type: ignore[arg-type]
         request = CircularDiagramRequest(
             records=inputs,
-            options=CircularDiagramOptions(config_overrides=overrides, output=CircularOutputOptions(legend=legend)),
+            options=CircularDiagramOptions(
+                config_overrides=overrides, output=CircularOutputOptions(legend=legend), **depth_options,
+                **({"tracks": CircularRequestTrackOptions(circular_track_slots=slots)} if slots else {}),  # type: ignore[arg-type]
+            ),
             output=output,
             **extra,
         )
@@ -375,3 +390,147 @@ def test_a_figure_without_a_legend_draws_no_row(mode: str, tmp_path: Path) -> No
     )
 
     assert rows == {} and list(facts["drawn"]) == []
+
+
+# The row facts name every form of a GC content or Depth track (OV-4805, OV-4544, OV-4815): the rows it drew, the
+# rows it suppressed, and the other form's keys (``other_form``), whatever the Legend position.
+
+
+def _forms(name: str) -> set[str]:
+    return {name, f"{name} (+)", f"{name} (-)"}
+
+
+def _assert_forms(facts: dict, name: str, drawn: set[str]) -> None:
+    """``name``'s keys drawn are ``drawn``; every other one is reported as of the other form or suppressed, and no
+    key is in two of the three sets."""
+
+    sets = [set(facts["drawn"]), set(facts["suppressed"]), set(facts["otherForm"])]
+    assert len(facts["drawn"]) + len(facts["suppressed"]) + len(facts["otherForm"]) == len(set.union(*sets))
+    assert sets[0] & _forms(name) == drawn
+    assert _forms(name) <= set.union(*sets)
+    assert sets[1] & _forms(name) <= {name}, "a form of the track is not suppressed"
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_facts_name_gc_contents_one_row_as_its_other_form_when_it_draws_below(mode: str, tmp_path: Path) -> None:
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, **{"objects.gc_content.negative_color": NEGATIVE})
+
+    assert "GC content" in facts["otherForm"]
+    _assert_forms(facts, "GC content", {"GC content (+)", "GC content (-)"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", [None, GC_COLOUR], ids=["no-negative", "equal-negative"])
+def test_the_facts_name_gc_contents_plus_and_minus_rows_as_its_other_form_when_it_draws_one_row(
+    mode: str, negative: str | None, tmp_path: Path
+) -> None:
+    overrides = {} if negative is None else {"objects.gc_content.negative_color": negative}
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, **overrides)
+
+    assert {"GC content (+)", "GC content (-)"} <= set(facts["otherForm"])
+    _assert_forms(facts, "GC content", {"GC content"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("label", [True, False], ids=["labelled", "lone"])
+@pytest.mark.parametrize("values", [SIGNED, POSITIVE], ids=["below", "never-below"])
+def test_the_facts_name_a_depth_tracks_other_form(mode: str, label: bool, values: list[float], tmp_path: Path) -> None:
+    track = _depth_track(tmp_path, values, label=label)
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, depth_tracks=(track,))
+
+    name = "Signal" if label else "Depth"
+    _assert_forms(facts, name, {f"{name} (+)", f"{name} (-)"} if values is SIGNED else {name})
+
+
+_CONTENT_SLOT = {
+    "circular": "gc_content:dinucleotide_content@side=inside,nt=GC,legend_label=GC content (%)",
+    "linear": "gc_content:dinucleotide_content@nt=GC,legend_label=GC content (%)",
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", [NEGATIVE, None], ids=["negative", "no-negative"])
+def test_the_facts_name_a_content_slots_other_form_by_its_legend_label(
+    mode: str, negative: str | None, tmp_path: Path
+) -> None:
+    overrides = {} if negative is None else {"objects.gc_content.negative_color": negative}
+    slots = ("features:features", _CONTENT_SLOT[mode])
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, slots=slots, **overrides)
+
+    name = "GC content (%)"
+    _assert_forms(facts, name, {f"{name} (+)", f"{name} (-)"} if negative else {name})
+
+
+def _depth_track(tmp_path: Path, values: list[float], *, label: bool) -> DepthTrackInput:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    return DepthTrackInput(
+        source=str(_bedgraph(tmp_path / "signal.bedgraph", {"rec": values})),
+        label="Signal" if label else None,
+        color=DEPTH_COLOUR,
+        negative_color=DEPTH_NEGATIVE,
+        baseline=0,
+        format="bedgraph",
+    )
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize(
+    "case",
+    ["gc-below", "gc-never-below", "gc-plain", "depth-labelled", "depth-lone", "depth-never-below"],
+)
+def test_without_a_legend_the_facts_name_every_key_a_drawn_legend_draws(mode: str, case: str, tmp_path: Path) -> None:
+    """Legend position none draws no row; each key a visible Legend draws for the same request is named suppressed
+    or of the other form, for GC content and Depth, whatever the part below."""
+
+    kwargs: dict[str, object] = {
+        "gc-below": {"objects.gc_content.negative_color": NEGATIVE},
+        "gc-never-below": {"objects.gc_content.negative_color": NEGATIVE, **PERCENT_50, "objects.gc_content.baseline": 0},
+        "gc-plain": {},
+    }.get(case, {})
+    if case.startswith("depth"):
+        values = POSITIVE if case == "depth-never-below" else SIGNED
+        kwargs = {"depth_tracks": (_depth_track(tmp_path, values, label=case != "depth-lone"),)}
+    _, shown = _render(mode, [_record("rec")], tmp_path / "right", legend="right", **kwargs)  # type: ignore[arg-type]
+    _, hidden = _render(mode, [_record("rec")], tmp_path / "none", legend="none", **kwargs)  # type: ignore[arg-type]
+
+    assert list(hidden["drawn"]) == []
+    reported = set(hidden["suppressed"]) | set(hidden["otherForm"])
+    assert set(shown["drawn"]) <= reported
+    assert not set(hidden["suppressed"]) & set(hidden["otherForm"])
+    name = "GC content" if case.startswith("gc") else ("Depth" if case == "depth-lone" else "Signal")
+    assert _forms(name) <= reported
+
+
+def test_a_visible_legends_suppressed_keys_are_unchanged(tmp_path: Path) -> None:
+    """``suppressed`` under a visible Legend is what it was before ``otherForm`` (pinned by value)."""
+
+    _rows, facts = _render("circular", [_record("rec")], tmp_path, **{"objects.gc_content.negative_color": NEGATIVE})
+
+    assert list(facts["suppressed"]) == SUPPRESSED_PIN
+    assert list(facts)[:4] == ["resultIndex", "resultName", "drawn", "suppressed"] and "otherForm" in facts
+
+
+SUPPRESSED_PIN: list[str] = []
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_without_a_legend_a_series_without_a_negative_colour_is_not_read_for_the_legend(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Legend position none reads no record's series for the Legend, with or without a negative colour: the row
+    facts name both forms of a GC content track without asking its part below."""
+
+    import gbdraw.render.numeric_series as numeric_series
+
+    read: list[object] = []
+    frame_sides = numeric_series._frame_sides
+
+    def counted(*args: object, **kwargs: object) -> tuple[bool, bool]:
+        read.append(args[0])
+        return frame_sides(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(numeric_series, "_frame_sides", counted)
+    _render(mode, [_record("rec")], tmp_path / "plain", legend="none")
+    assert read == []
+    _render(mode, [_record("rec")], tmp_path / "negative", legend="none", **{"objects.gc_content.negative_color": NEGATIVE})
+    assert read == []

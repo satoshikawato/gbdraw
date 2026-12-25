@@ -372,7 +372,7 @@ def test_a_track_stack_without_a_features_slot_draws_no_feature_row(tmp_path, re
 
 def test_a_drawing_without_facts_reports_empty_lists():
     assert collect_legend_row_facts(object(), result_index=3, result_name="x.svg") == {
-        "resultIndex": 3, "resultName": "x.svg", "drawn": [], "suppressed": [],
+        "resultIndex": 3, "resultName": "x.svg", "drawn": [], "suppressed": [], "otherForm": [],
     }
 
 

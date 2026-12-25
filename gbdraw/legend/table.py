@@ -719,15 +719,23 @@ def _solid_legend_entry(fill: object, stroke: object, width: object) -> dict[str
     return {"type": "solid", "fill": fill, "stroke": stroke, "width": width}
 
 
+def series_row_names(name: str) -> tuple[str, str, str]:
+    """The names the rows of a numeric series track named ``name`` take: its one row, its ``(+)`` and its ``(-)``
+    row (``series_legend_rows``)."""
+
+    return name, f"{name} (+)", f"{name} (-)"
+
+
 def series_legend_rows(name: str, paint: SeriesPaint) -> tuple[tuple[str, dict[str, object]], ...]:
     """The rows of a numeric series track named ``name``: one when its fill is the same below its baseline,
     else ``(+)`` and ``(-)``."""
 
+    one, plus, minus = series_row_names(name)
     if paint.fill == paint.low_fill:
-        return ((name, _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),)
+        return ((one, _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),)
     return (
-        (f"{name} (+)", _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),
-        (f"{name} (-)", _solid_legend_entry(paint.low_fill, paint.stroke, paint.stroke_width)),
+        (plus, _solid_legend_entry(paint.fill, paint.stroke, paint.stroke_width)),
+        (minus, _solid_legend_entry(paint.low_fill, paint.stroke, paint.stroke_width)),
     )
 
 
@@ -1057,6 +1065,7 @@ __all__ = [
     "prepare_legend_table",
     "rule_legend_keys",
     "series_legend_rows",
+    "series_row_names",
     "write_legend_row_names",
 ]
 
