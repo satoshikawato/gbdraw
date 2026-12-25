@@ -10561,15 +10561,16 @@
                 </div>
             </template>
         </choice-dialog>
-        <choice-dialog v-if="choicePrompt.show" labelledby="choice-prompt-title" describedby="choice-prompt-description"
+        <choice-dialog v-if="choicePrompt.show" :key="choicePrompt.id" labelledby="choice-prompt-title" describedby="choice-prompt-description"
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
-            <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
-                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them,
-                 also text in a layer of its own, such as the turned caret of an open Details (z-10, OV-4643).
-                 data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
-            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800 long-word-wrap">{{ choicePrompt.title }}</h2>
+            <!-- While a long question scrolls the dialog, its answer row stays in view (OV-4500): it sticks to the panel's
+                 bottom edge, over its padding (-bottom-6), and covers the text scrolling under it. The title scrolls with the
+                 text. data-dialog-sticky marks the row (the row of buttons, or the Cancel under a list of described answers):
+                 while it covers at most half of the panel, it sticks and the panel's bottom scroll padding is its height; a
+                 taller row scrolls with the text, so every line can be shown (OV-4504; ChoiceDialog) -->
+            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800 long-word-wrap">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600 long-word-wrap">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -10593,18 +10594,24 @@
                        @keydown.enter="submitChoicePromptField"
                        class="form-input mt-1 w-full text-sm" autocomplete="off" spellcheck="false">
             </div>
-            <!-- Options that say what they do: a list above Cancel, as the scope dialogs show theirs -->
-            <div v-if="choicePrompt.actions.some((action) => action.detail)" class="mt-4 flex flex-col gap-2" data-choice-prompt-options>
-                <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
-                        :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
-                        :class="['choice-option', { 'is-primary': action.tone === 'primary' }]">
-                    <i v-if="action.icon" class="ph" :class="action.icon" aria-hidden="true"></i>
-                    <span class="min-w-0"><span class="block">{{ action.label }}</span><span v-if="action.detail" class="block text-xs font-normal opacity-80">{{ action.detail }}</span></span>
-                </button>
+            <!-- Options that say what they do: a list above Cancel, as the scope dialogs show theirs. Cancel is the answer row
+                 of this form: while the row sticks, a tall question opens at its top with its title and the focused Cancel in
+                 view (OV-4698) -->
+            <template v-if="choicePrompt.actions.some((action) => action.detail)">
+                <div class="mt-4 flex flex-col gap-2" data-choice-prompt-options>
+                    <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
+                            :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
+                            :class="['choice-option', { 'is-primary': action.tone === 'primary' }]">
+                        <i v-if="action.icon" class="ph" :class="action.icon" aria-hidden="true"></i>
+                        <span class="min-w-0"><span class="block">{{ action.label }}</span><span v-if="action.detail" class="block text-xs font-normal opacity-80">{{ action.detail }}</span></span>
+                    </button>
+                </div>
                 <!-- Focus starts on Cancel, so that Enter never adds what the options describe -->
-                <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
-            </div>
-            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 z-10 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
+                <div data-dialog-sticky class="sticky -bottom-6 -mb-6 flex flex-col bg-white pb-6 pt-2">
+                    <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
+                </div>
+            </template>
+            <div v-else data-dialog-sticky class="sticky -bottom-6 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"

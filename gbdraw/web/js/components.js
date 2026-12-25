@@ -30,6 +30,7 @@ import { isInputFileRef } from './services/history-files.js';
 import { showChosenFileRefusal } from './services/file-content-cache.js';
 import { projectPreviewSurface } from './app/ui.js';
 import { settleCommittedField } from './app/committed-value.js';
+import { focusInDialog } from './app/dialog-focus-trap.js';
 import { sessionFilesOfKind } from './services/drawing/inputs.js';
 /** @import { UserFacingError } from './utils/error-normalization.js' */
 /** @import { TranslationParams } from './utils/i18n.js' */
@@ -46,56 +47,50 @@ const { h, ref, reactive, computed, inject, nextTick, watch, useId, onMounted, o
 /** @type {FocusScope[]} */
 const focusScopes = [];
 
-// A dialog taller than the window scrolls inside it (OV-4500). Focus a control
-// of the dialog `root` without moving the page, then scroll the dialog's own
-// scrolling boxes, inside their scroll padding (which keeps clear of the rows
-// that stick to their edges), until the control is in view, so Enter never acts
-// on a control the user cannot see.
-/** @param {HTMLElement} root @param {HTMLElement} target */
-const focusInDialog = (root, target) => {
-  target.focus({ preventScroll: true });
-  for (let box = target.parentElement; box && root.contains(box); box = box.parentElement) {
-    const style = getComputedStyle(box);
-    if (box.scrollHeight <= box.clientHeight || !/auto|scroll/.test(style.overflowY)) continue;
-    const view = box.getBoundingClientRect();
-    const shown = target.getBoundingClientRect();
-    const below = shown.bottom - (view.bottom - (parseFloat(style.scrollPaddingBottom) || 0));
-    const above = (view.top + (parseFloat(style.scrollPaddingTop) || 0)) - shown.top;
-    if (below > 0) box.scrollTop += below;
-    else if (above > 0) box.scrollTop -= above;
-  }
-};
-
-// A choice dialog's use marks the rows that stick to the panel's edges over its
-// padding, `data-dialog-sticky="top"` (its title) and `="bottom"` (its answer
-// row); they cover the text scrolling under them (OV-4500). The panel's scroll
-// padding on that side is the row's height, so a control that takes focus
-// (focusInDialog, Tab) and the lines Page Down brings in stop clear of it; a
-// side without a marked row keeps the panel's class value. A row's height
-// changes when its text wraps (the window's width, the UI language), and a
-// later question in the same dialog can swap its rows, so the panel is
-// measured again on both. Vue runs the panel's `mounted` before the one of
-// v-dialog-focus on its overlay, so the first focus sees the measured padding.
+// A choice dialog's use marks its answer row `data-dialog-sticky`. While the
+// row covers at most half of the panel's height, it sticks to the panel's
+// bottom edge over its padding and covers the text scrolling under it
+// (OV-4500), and the panel's bottom scroll padding is the row's height, so the
+// lines Page Down brings in and a control that takes focus (focusInDialog: the
+// first focus and Tab) stop clear of it; a control taller than the space shows
+// its start (OV-4698). A taller row (buttons that wrap
+// to many lines in a narrow, short window) would leave the text too little of
+// the panel, or none (OV-4504): it scrolls with the text, as the title does,
+// and the panel keeps its class value of the padding, as at its top. Sticking
+// or not moves no box (the row's negative bottom margin and its padding hold
+// its place both ways), so the choice cannot undo itself. The row's height
+// changes when its buttons wrap (the window's width, the UI language) and the
+// panel's when the window's height changes, so the one observer measures again
+// when either changes. On each measure the focused control is scrolled back
+// into view (OV-4696: the panel's height alone can move it out of view), also
+// after the user scrolled away from it, so Enter never acts on a control the
+// user cannot see. A dialog's row stays for its life: a later question mounts a
+// new dialog (`id` of createChoicePrompt). Vue runs the panel's `mounted`
+// before the one of v-dialog-focus on its overlay, so the first focus sees the
+// measured padding.
 /** @type {WeakMap<HTMLElement, ResizeObserver>} */
 const stickyRowObservers = new WeakMap();
 /** @param {HTMLElement} panel */
-const fitScrollPaddingToStickyRows = (panel) => {
-  for (const side of ['top', 'bottom']) {
-    const row = panel.querySelector(`[data-dialog-sticky="${side}"]`);
-    panel.style.setProperty(`scroll-padding-${side}`, row ? `${row.getBoundingClientRect().height}px` : '');
-  }
-};
-/** @param {HTMLElement} panel */
-const observeStickyRows = (panel) => {
-  const observer = stickyRowObservers.get(panel) || new ResizeObserver(() => fitScrollPaddingToStickyRows(panel));
+const observeStickyRow = (panel) => {
+  const row = panel.querySelector('[data-dialog-sticky]');
+  if (!(row instanceof HTMLElement)) return;
+  const fit = () => {
+    const height = row.getBoundingClientRect().height;
+    const sticks = height <= panel.clientHeight / 2;
+    row.style.position = sticks ? '' : 'static';
+    if (sticks) panel.style.setProperty('scroll-padding-bottom', `${height}px`);
+    else panel.style.removeProperty('scroll-padding-bottom');
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && panel.contains(focused)) focusInDialog(panel, focused);
+  };
+  const observer = new ResizeObserver(fit);
   stickyRowObservers.set(panel, observer);
-  observer.disconnect();
-  panel.querySelectorAll('[data-dialog-sticky]').forEach((row) => observer.observe(row));
-  fitScrollPaddingToStickyRows(panel);
+  observer.observe(row);
+  observer.observe(panel);
+  fit();
 };
 const stickyScrollPadding = {
-  mounted: observeStickyRows,
-  updated: observeStickyRows,
+  mounted: observeStickyRow,
   /** @param {HTMLElement} panel */
   unmounted: (panel) => stickyRowObservers.get(panel)?.disconnect()
 };
