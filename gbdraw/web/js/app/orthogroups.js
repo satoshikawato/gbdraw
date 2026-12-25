@@ -19,7 +19,7 @@ import { featureSequenceReads, unreadSequence } from '../services/catalog-sequen
 import { memberFastaFeature } from '../services/feature-sequence-fasta.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
-import { HIGHLIGHT_ATTRIBUTES, HIGHLIGHT_RECORD_SELECTOR, highlightRecordAttribute } from '../services/result-paint-bases.js';
+import { HIGHLIGHT_ATTRIBUTES, HIGHLIGHT_RECORD_SELECTOR, HIGHLIGHT_VALUES, highlightRecordAttribute } from '../services/result-paint-bases.js';
 import { clearDormantGroupNames, clearGroupRename, setGroupDescription, setGroupName } from '../services/drawing/group-names.js';
 import {
   ORTHOGROUP_ID_KEYS,
@@ -913,8 +913,7 @@ export const createOrthogroupEditor = ({ state, getCommittedRequest = () => null
     featureIds.forEach((featureId) => {
       getFeatureElements(svg, featureId).forEach((el) => {
         setOriginalStroke(el);
-        el.setAttribute('stroke', '#2563eb');
-        el.setAttribute('stroke-width', '2.4');
+        HIGHLIGHT_VALUES.forEach((value, attribute) => el.setAttribute(attribute, value));
       });
     });
   };

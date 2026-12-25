@@ -114,9 +114,10 @@ test('a new Result renames the rows it changes once its Legend is read', () => {
   assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
 });
 
-// The mounted root's rows change in place (no new root): the rules follow the
-// commit of the edit (`resultEditRevision`, which Python's rows of the root
-// follow), and the names its Legend is read again for (`readLegendRowNames`).
+// The mounted root's rows change in place (no new root): Python's rows of the
+// root, and so the rules of each row, are read again when the edit is
+// committed (`resultEditRevision`); the names the Result shows are read again
+// by `readLegendRowNames`.
 test('rows changed in place on the same root rename the rows they change once its Legend is read', () => {
   const svg = svgOf([row('CDS', '#84b9ec', 0)]);
   const owner = legendOwner({ rules: [typedRule()], svg, order: ['CDS'] });
@@ -167,11 +168,9 @@ test('the rule matches recorded while the preparation runs name the rows once it
   assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
 });
 
-// OV-3738 review 2 N1: the similarity-group highlight strokes the mounted feature paths blue until it is cleared
-// (app/orthogroups.js). It is no value of the drawing: a rule row's line is compared with the block stroke Python
-// drew, read through the highlight, so its rules stay those before the highlight while it is on, after an edit
-// committed during it, and after it is cleared.
-test('a similarity-group highlight changes neither the rows read from the Result nor their rules', async () => {
+// The Result of the highlight case: two drawn blocks (the first one's feature is the rule's), the Legend rows of
+// CDS and the rule "Mine", the Legend owner, and the similarity-group editor whose group holds the first block.
+const highlightCase = async () => {
   const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
   const block = (id, stable, fill) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-record-index="0"`
     + ` data-gbdraw-stable-feature-id="${stable}" fill="${fill}" stroke="#000000" stroke-width="0.5" d="M0 0h1"/>`;
@@ -197,6 +196,15 @@ test('a similarity-group highlight changes neither the rows read from the Result
     ruleLine: Object.fromEntries([...owner.state.displayedPythonLegendRows.value].map(([key, row]) => [key, row.ruleLine])),
     rules: ['CDS', 'Mine'].map((key) => legendRowRules(key, displayedLegendRowContext(owner.state, owner.drawing)).length)
   });
+  return { svg, owner, editor, read };
+};
+
+// OV-3738 review 2 N1: the similarity-group highlight strokes the mounted feature paths blue until it is cleared
+// (app/orthogroups.js). It is no value of the drawing: a rule row's line is compared with the block stroke Python
+// drew, read through the highlight, so its rules stay those before the highlight while it is on, after an edit
+// committed during it, and after it is cleared.
+test('a similarity-group highlight changes neither the rows read from the Result nor their rules', async () => {
+  const { svg, owner, editor, read } = await highlightCase();
   const before = read();
   assert.deepEqual(before, { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] });
   const firstBlock = svg.getElementById('f1');
@@ -211,4 +219,27 @@ test('a similarity-group highlight changes neither the rows read from the Result
   assert.deepEqual(read(), before, 'highlight cleared');
   owner.state.resultEditRevision.value += 1;
   assert.deepEqual(read(), before, 'the next edit committed');
+});
+
+// OV-3738 review 3 P1: the highlight keeps the stroke a path showed before it, which is the user's stroke edit when the
+// feature was edited. An edit withdrawn while the group is highlighted returns the path to Python's stroke, so that
+// record is no longer Python's: Python's stroke is read from the path, and the rows keep their rules.
+test('a stroke edit withdrawn while its feature is highlighted is not read as Python\'s stroke', async () => {
+  const { svg, owner, editor, read } = await highlightCase();
+  const { createEmptySvgMutationPlan, reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { pythonDrawnAttribute } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+  const firstBlock = svg.getElementById('f1');
+  const edit = (featureStrokes) => {
+    reconcileMountedResult(svg, { ...createEmptySvgMutationPlan(1).operationsByResult[0], featureStrokes });
+    // The executor's commit of an edit of the mounted root (`commitActiveResultEdit`).
+    owner.state.resultEditRevision.value += 1;
+  };
+  edit([{ renderedId: 'f1', strokeColor: '#ff0000', strokeWidth: 3 }]);
+  assert.equal(firstBlock.getAttribute('stroke'), '#ff0000', 'the stroke edit is drawn');
+  editor.highlightOrthogroupById('og_1');
+  assert.equal(firstBlock.getAttribute('stroke'), '#2563eb', 'the first drawn block is highlighted');
+  edit([]);
+  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the withdrawn edit returns the path to Python\'s stroke');
+  assert.equal(pythonDrawnAttribute(firstBlock, 'stroke'), '#000000');
+  assert.deepEqual(read(), { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] }, 'the edit withdrawn while highlighted');
 });
