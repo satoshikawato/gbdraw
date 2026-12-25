@@ -955,6 +955,32 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   expect(cut).toEqual([]);
 });
 
+// The same rule (`cutTexts`) with a Circular pairwise comparison ring row shown, in every UI language: Run LOSAT with
+// TLOSATX and one comparison sequence file, so the ring row shows its Comparison gencode caption and field in the
+// narrow ring column at a 1280 px window (OV-4724: the caption was cut to "Comparison g...").
+test('no shown catalog text is cut, in every language, with a Circular TLOSATX comparison ring row shown', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openApp(page);
+  const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
+  expect(tags).toHaveLength(17);
+  const section = page.locator('[data-setting="pairwise-comparisons"]');
+  await section.locator(':scope > details').evaluate((details) => { details.open = true; });
+  await section.getByRole('radio', { name: 'Run LOSAT', exact: true }).check();
+  await section.locator('input[type="radio"][value="tblastx"]').check();
+  await section.locator('input[data-history-managed][type="file"]').setInputFiles({
+    name: 'comparison.fasta', mimeType: 'text/plain', buffer: Buffer.from('>comparison\nACGTACGTACGTACGTACGT\n')
+  });
+  const caption = section.locator('[data-ring-row-files]').locator('..').getByText('Comparison gencode', { exact: true });
+  await expect(caption).toHaveCount(1);
+  const cut = [];
+  for (const tag of tags) {
+    await menu(page).selectOption(tag);
+    await expect.poll(() => pageLanguage(page)).toBe(tag);
+    cut.push(...(await cutTexts(page)).map((miss) => `${tag} Circular ring row ${miss}`));
+  }
+  expect(cut).toEqual([]);
+});
+
 // The same rule (`cutTexts`) with a Depth series shown, in every UI language: a GenBank record and a signed bedGraph in
 // a Circular drawing, then in a Linear one, whose sequence card shows its record selector, its definition line's
 // visibility selects, the series' title and its Negative color (OV-4284).

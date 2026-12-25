@@ -4779,8 +4779,9 @@
                                                    @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
                                             <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
                                         </div>
-                                        <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="grid grid-cols-[minmax(0,1fr)_4.8rem] gap-1 items-center">
-                                            <label :for="`circular-comparison-gencode-${encodeURIComponent(row.key)}`" class="text-[9px] text-slate-500 truncate">{{ t('Comparison gencode') }}</label>
+                                        <!-- The caption sits above its field, as Reference gencode's does, and wraps between words: beside the field the narrow ring column cut it (OV-4724). -->
+                                        <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="space-y-0.5">
+                                            <label :for="`circular-comparison-gencode-${encodeURIComponent(row.key)}`" class="block text-[9px] text-slate-500">{{ t('Comparison gencode') }}</label>
                                             <input :id="`circular-comparison-gencode-${encodeURIComponent(row.key)}`" type="number" min="1" step="1" v-model.number="circularConservation.series[row.index].losat_gencode" v-blank-null :aria-label="t('Comparison gencode {n}', { n: row.index + 1 })" placeholder="1" class="form-input px-1 py-0.5 text-[10px] h-6" :disabled="!semanticMutationAvailable">
                                         </div>
                                     </div>
