@@ -4138,8 +4138,12 @@ def legend_rule_row_rekeys(
     Up to Session 50 the row of a caption and fill took the caption as its key;
     a caption written with several fills, or naming a renderer row of another
     fill, took ``caption [fill]`` (``(2)``, ``(3)`` against every caption and
-    original color), as the release ``v0.14.5`` allocated them over the whole
-    table (``rule_legend_keys`` there). Here ``legend`` is a slice's Legend with
+    renderer row), as the release ``v0.14.5`` allocated them over the whole
+    table (``rule_legend_keys`` there). ``originalColors`` lists those
+    renderer rows and, when the rules were drawn at the drawing's first
+    Generate, the rules' own rows too: a key listed there in the rule's own
+    fill is that rule's row, one listed in another fill is a row the
+    allocation stepped over. Here ``legend`` is a slice's Legend with
     its set's ``originalOrder`` and ``originalColors``: a row of that name is
     its stored record's fill, else its original color; a ``caption [fill]`` key
     it stores is also that row's (a renderer row of the same fill drawn with
@@ -4157,16 +4161,18 @@ def legend_rule_row_rekeys(
     groups = _rule_row_groups(rules, functools.cache(type_colors))
     original = legend.get("originalColors")
     original_colors = original if isinstance(original, Mapping) else {}
-    reserved = {*groups, *(str(key) for key in original_colors)}
+    original_fills = {str(key): color_identity(color) for key, color in original_colors.items()}
+    allocated: set[str] = set()
     rekeys: list[LegendRuleRowRekey] = []
     for caption in sorted(groups):
         fills = groups[caption]
         for fill in sorted(fills):
-            bracket = unique_legend_key(reserved, f"{caption} [{fill}]")
+            stepped_over = (key for key, listed in original_fills.items() if listed != fill)
+            bracket = unique_legend_key({*groups, *allocated, *stepped_over}, f"{caption} [{fill}]")
             key = caption
             if len(fills) > 1 or row_fills.get(caption, fill) != fill or bracket in stored:
                 key = bracket
-                reserved.add(key)
+                allocated.add(key)
             members = fills[fill]
             kept = key == caption and caption in original_colors and color_identity(original_colors[caption]) == fill
             # A row only Reset fill rules drew is its type's row now, named as that row (no rename, D-71); where its

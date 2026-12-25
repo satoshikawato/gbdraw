@@ -1678,6 +1678,429 @@
           "CDS": "#54bcf8"
         }
       }
+    },
+    {
+      "name": "OV-4751: a rule row drawn at the drawing's first Generate is listed in originalColors under its own caption [fill] key (a rule named like the GC content row in its fill, drawn with another stroke): that key is the rule's row, not a collision, so its rename moves to the rule's id and GC content keeps its own key",
+      "legend": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Respiratory chain I",
+            "originalCaption": "GC content [#a1a1a1]",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "GC content [#a1a1a1]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "GC content [#a1a1a1]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#a1a1a1",
+          "cap": "GC content"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "GC content [#a1a1a1]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "GC content",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          },
+          {
+            "caption": "Respiratory chain I",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#a1a1a1"
+          },
+          {
+            "caption": "GC content",
+            "originalCaption": "GC content",
+            "color": "#a1a1a1"
+          }
+        ],
+        "originalOrder": [
+          "CDS",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+          "GC content"
+        ],
+        "originalColors": {
+          "CDS": "#54bcf8",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#a1a1a1",
+          "GC content": "#a1a1a1"
+        }
+      }
+    },
+    {
+      "name": "OV-4751: two rules sharing a caption in two fills, both rows listed in originalColors under their own caption [fill] keys: each key is its own rule's row, so each edit moves to its own rule's id",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Cytochrome c oxidase I",
+            "originalCaption": "Complex IV [#ffe700]",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "Complex IV [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "colorOverrides": {
+          "Complex IV [#1f77b4]": "#000080"
+        },
+        "originalOrder": [
+          "Complex IV [#ffe700]",
+          "Complex IV [#1f77b4]",
+          "CDS"
+        ],
+        "originalColors": {
+          "Complex IV [#ffe700]": "#ffe700",
+          "Complex IV [#1f77b4]": "#1f77b4",
+          "CDS": "#54bcf8"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX1$",
+          "color": "#ffe700",
+          "cap": "Complex IV"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX2$",
+          "color": "#1f77b4",
+          "cap": "Complex IV"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Complex IV [#1f77b4]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        },
+        {
+          "fromKey": "Complex IV [#ffe700]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Cytochrome c oxidase I",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX2$\"]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "CDS",
+            "originalCaption": "CDS",
+            "color": "#54bcf8"
+          }
+        ],
+        "colorOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": "#000080"
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]",
+          "CDS"
+        ],
+        "originalColors": {
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": "#ffe700",
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": "#1f77b4",
+          "CDS": "#54bcf8"
+        }
+      }
+    },
+    {
+      "name": "OV-4751: a caption [fill] key v0.14.5 bumped to (2) because another rule's caption is that key, every row listed in originalColors: the bumped key is still read as bumped, and the other rule keeps its caption (in originalColors with its fill, so kept, D-53)",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Complex IV",
+            "originalCaption": "Complex IV [#1f77b4]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "Complex IV [#ffe700] (2)",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex I",
+            "originalCaption": "Complex IV [#ffe700]",
+            "color": "#2ca02c"
+          }
+        ],
+        "strokeOverrides": {
+          "Complex IV [#ffe700] (2)": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "Complex IV [#1f77b4]",
+          "Complex IV [#ffe700] (2)",
+          "Complex IV [#ffe700]"
+        ],
+        "originalColors": {
+          "Complex IV [#1f77b4]": "#1f77b4",
+          "Complex IV [#ffe700] (2)": "#ffe700",
+          "Complex IV [#ffe700]": "#2ca02c"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX1$",
+          "color": "#ffe700",
+          "cap": "Complex IV"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^COX2$",
+          "color": "#1f77b4",
+          "cap": "Complex IV"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND1$",
+          "color": "#2ca02c",
+          "cap": "Complex IV [#ffe700]"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Complex IV [#1f77b4]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX2$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        },
+        {
+          "fromKey": "Complex IV [#ffe700] (2)",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^COX1$\"]"
+          ],
+          "name": "Complex IV",
+          "kept": false
+        },
+        {
+          "fromKey": "Complex IV [#ffe700]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+          ],
+          "name": "Complex IV [#ffe700]",
+          "kept": true
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Complex IV",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX2$\"]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Complex IV",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+            "color": "#ffe700"
+          },
+          {
+            "caption": "Complex I",
+            "originalCaption": "Complex IV [#ffe700]",
+            "color": "#2ca02c"
+          },
+          {
+            "caption": "Complex I",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND1$\"]",
+            "color": "#2ca02c"
+          }
+        ],
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": {
+            "strokeColor": "#8b0000",
+            "strokeWidth": 3
+          }
+        },
+        "originalOrder": [
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]",
+          "Complex IV [#ffe700]",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]"
+        ],
+        "originalColors": {
+          "rule:[\"CDS\",\"gene\",\"^COX2$\"]": "#1f77b4",
+          "rule:[\"CDS\",\"gene\",\"^COX1$\"]": "#ffe700",
+          "Complex IV [#ffe700]": "#2ca02c",
+          "rule:[\"CDS\",\"gene\",\"^ND1$\"]": "#2ca02c"
+        }
+      }
+    },
+    {
+      "name": "OV-4751: a caption [fill] key v0.14.5 bumped to (2) because a renderer row of another fill has that name, every row listed in originalColors: the renderer row keeps its key and edit, and the rule's bumped key is still read as bumped",
+      "legend": {
+        "entries": [
+          {
+            "caption": "Coverage [#1f77b4]",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#808080"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "Coverage [#1f77b4] (2)",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "Coverage [#ffe700]",
+            "color": "#ffe700"
+          }
+        ],
+        "colorOverrides": {
+          "Coverage [#1f77b4]": "#404040"
+        },
+        "strokeOverrides": {
+          "Coverage [#1f77b4] (2)": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "Coverage [#1f77b4] (2)",
+          "Coverage [#ffe700]"
+        ],
+        "originalColors": {
+          "Coverage [#1f77b4]": "#808080",
+          "Coverage [#1f77b4] (2)": "#1f77b4",
+          "Coverage [#ffe700]": "#ffe700"
+        }
+      },
+      "rules": [
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND4$",
+          "color": "#ffe700",
+          "cap": "Coverage"
+        },
+        {
+          "feat": "CDS",
+          "qual": "gene",
+          "val": "^ND5$",
+          "color": "#1f77b4",
+          "cap": "Coverage"
+        }
+      ],
+      "rekeys": [
+        {
+          "fromKey": "Coverage [#1f77b4] (2)",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND5$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        },
+        {
+          "fromKey": "Coverage [#ffe700]",
+          "toKeys": [
+            "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+          ],
+          "name": "Coverage",
+          "kept": false
+        }
+      ],
+      "expected": {
+        "entries": [
+          {
+            "caption": "Coverage [#1f77b4]",
+            "originalCaption": "Coverage [#1f77b4]",
+            "color": "#808080"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+            "color": "#1f77b4"
+          },
+          {
+            "caption": "Coverage",
+            "originalCaption": "rule:[\"CDS\",\"gene\",\"^ND4$\"]",
+            "color": "#ffe700"
+          }
+        ],
+        "colorOverrides": {
+          "Coverage [#1f77b4]": "#404040"
+        },
+        "strokeOverrides": {
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]": {
+            "strokeColor": "#000000",
+            "strokeWidth": 2
+          }
+        },
+        "originalOrder": [
+          "Coverage [#1f77b4]",
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]",
+          "rule:[\"CDS\",\"gene\",\"^ND4$\"]"
+        ],
+        "originalColors": {
+          "Coverage [#1f77b4]": "#808080",
+          "rule:[\"CDS\",\"gene\",\"^ND5$\"]": "#1f77b4",
+          "rule:[\"CDS\",\"gene\",\"^ND4$\"]": "#ffe700"
+        }
+      }
     }
   ],
   "sessionCases": [

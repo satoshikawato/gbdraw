@@ -748,6 +748,33 @@ def test_session_50_legend_edits_of_rule_rows_move_to_the_rule_row_ids() -> None
     assert legend["addedCaptions"] == [nd1, cox3, cox1, "tRNA", nd2, nd3, nd4, nd5]
 
 
+def test_session_50_rule_rows_listed_in_original_colors_move_their_edits_to_the_rule_row_ids() -> None:
+    """OV-4751: when the rules exist at the drawing's first Generate, the v0.14.x Web lists every drawn row in
+    ``originalColors``, the rule rows under their own keys (``Hits [#e63946]``). Such a key is its rule's row, not a
+    collision, so the Load still moves the row's edits to the rule's ids (the shape of the shared vectors' OV-4751
+    cases; the Web twin is tests/web/legend-rule-row-id-vectors.test.mjs)."""
+
+    from gbdraw.session_io import drawings_document_of_mode_scoped
+
+    source = load_session(LEGEND_RULE_ROWS_V50)
+    source["editorState"]["legend"]["originalColors"].update({
+        "Hits [#e63946]": "#e63946", "Hits [#2a9d8f]": "#2a9d8f", "fake rRNA": "#123456",
+        "Marker": "#f4a261", "Dark": "#ff00ff",
+    })
+    moved, _facts, _rekeys = drawings_document_of_mode_scoped(source)
+    (drawing,) = moved["drawings"]
+    legend = drawing["editorState"]["legend"]
+    nd1, cox1, cox3 = map(_rule_id, ("ND1", "COX1", "COX3"))
+    hits_1 = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#8b0000", "strokeWidth": 3}
+    hits_2 = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#000000", "strokeWidth": 2}
+    rrna = {"originalStrokeColor": "gray", "originalStrokeWidth": 2, "strokeColor": "#006400", "strokeWidth": 1.5}
+    assert legend["strokeOverrides"] == {nd1: hits_1, cox3: hits_1, cox1: hits_2, "rRNA": rrna}
+    assert {key: legend["originalColors"][key] for key in (nd1, cox3, cox1)} == {
+        nd1: "#e63946", cox3: "#e63946", cox1: "#2a9d8f"
+    }
+    assert not {"Hits [#e63946]", "Hits [#2a9d8f]"} & set(legend["originalColors"])
+
+
 def test_session_50_upgrade_and_cli_resave_read_a_reset_fill_rule_in_the_applied_palette(tmp_path: Path) -> None:
     """D-55 on the CLI: a set with a request and no Results reads a v0.14.x Reset fill rule in the type colors of
     its applied palette (``ui.applied*``), not its slice's queued palette. The rule here has the applied CDS color

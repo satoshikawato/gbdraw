@@ -109,3 +109,22 @@ test('the v0.14.5 rule rows Session reads its Legend edits under the rule ids', 
   const order = /** @type {Fields} */ (/** @type {Fields} */ (session.editorState).legend).originalOrder;
   assert.deepEqual(/** @type {string[]} */ (order).slice(0, 9), ['tRNA', id('ND2'), 'rRNA', id('ND1'), id('COX3'), id('COX1'), id('ND3'), id('ND4'), id('ND5')]);
 });
+
+// OV-4751: when the rules exist at the drawing's first Generate, the v0.14.x Web lists every drawn row in
+// `originalColors`, the rule rows under their own keys. Such a key is its rule's row, not a collision, so the
+// row's edits still move to the rule's ids. Python's reading: tests/test_session_io.py::
+// test_session_50_rule_rows_listed_in_original_colors_move_their_edits_to_the_rule_row_ids.
+test('the v0.14.5 rule rows Session with its rule rows in originalColors reads their edits under the rule ids', () => {
+  const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/HmmtDNA-legend-rule-rows.v50-web0145.gbdraw-session.json.gz', import.meta.url))).toString('utf8'));
+  Object.assign(fixture.editorState.legend.originalColors, {
+    'Hits [#e63946]': '#e63946', 'Hits [#2a9d8f]': '#2a9d8f', 'fake rRNA': '#123456', Marker: '#f4a261', Dark: '#ff00ff'
+  });
+  const { session } = sessionLegendEditsByRuleRowId(fixture, fixture.version, NO_SAVED_TYPE_COLORS);
+  /** @param {string} gene */
+  const id = (gene) => `rule:["CDS","gene","^${gene}$"]`;
+  const legend = /** @type {Fields} */ (/** @type {Fields} */ (/** @type {Fields} */ (/** @type {Fields} */ (session.modes).circular).editorState).legend);
+  assert.deepEqual(Object.keys(/** @type {Fields} */ (legend.strokeOverrides)), [id('ND1'), id('COX3'), id('COX1'), 'rRNA']);
+  const colors = /** @type {Record<string, string>} */ (/** @type {Fields} */ (/** @type {Fields} */ (session.editorState).legend).originalColors);
+  assert.deepEqual([colors[id('ND1')], colors[id('COX3')], colors[id('COX1')]], ['#e63946', '#e63946', '#2a9d8f']);
+  assert.equal(Object.hasOwn(colors, 'Hits [#e63946]') || Object.hasOwn(colors, 'Hits [#2a9d8f]'), false);
+});

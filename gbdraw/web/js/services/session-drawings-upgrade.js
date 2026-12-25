@@ -361,17 +361,24 @@ export const legendRuleRowRekeys = (legend, rules, typeColors) => {
   const rowFills = legendRowFills(legend);
   const groups = ruleRowGroups(rules, colorsOnce);
   const originalColors = mapping(legend.originalColors);
-  const reserved = new Set([...groups.keys(), ...Object.keys(originalColors)]);
+  // v0.14.5 stepped over the renderer rows of its draw, which `originalColors` lists; when the rules were drawn at
+  // the drawing's first Generate it lists their own rows too: a key listed there in the rule's own fill is that
+  // rule's row, one listed in another fill is a row the allocation stepped over (OV-4751).
+  /** @type {[string, string][]} */
+  const originalFills = Object.entries(originalColors).map(([key, color]) => [key, legendColorIdentity(color)]);
+  /** @type {Set<string>} */
+  const allocated = new Set();
   /** @type {LegendRuleRowRekey[]} */
   const rekeys = [];
   for (const caption of [...groups.keys()].sort(byCodePoint)) {
     const fills = /** @type {Map<string, string[]>} */ (groups.get(caption));
     for (const fill of [...fills.keys()].sort(byCodePoint)) {
-      const bracket = uniqueLegendKey(reserved, `${caption} [${fill}]`);
+      const steppedOver = originalFills.filter(([, listed]) => listed !== fill).map(([key]) => key);
+      const bracket = uniqueLegendKey(new Set([...groups.keys(), ...allocated, ...steppedOver]), `${caption} [${fill}]`);
       let key = caption;
       if (fills.size > 1 || (rowFills.get(caption) ?? fill) !== fill || stored.has(bracket)) {
         key = bracket;
-        reserved.add(key);
+        allocated.add(key);
       }
       const members = /** @type {string[]} */ (fills.get(fill));
       const kept = key === caption && Object.hasOwn(originalColors, caption) && legendColorIdentity(originalColors[caption]) === fill;
