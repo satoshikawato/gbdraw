@@ -33,6 +33,7 @@ from typing import IO, TYPE_CHECKING, Literal, NamedTuple, TextIO, TypeVar
 
 from Bio.SeqFeature import SeqFeature
 
+from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.exceptions import CopiedInputError, InputFileError
 
 if TYPE_CHECKING:
@@ -383,10 +384,20 @@ def flat_file_format(first_line: str) -> FlatFileFormat:
     return "embl" if first_line.startswith(_EMBL_RECORD_START) else "genbank"
 
 
-def canonical_feature_type(feature_type: str) -> str:
-    """The INSDC spelling of a feature key written in another case; any other type as written."""
+def feature_type_text(feature_type: str) -> str:
+    """A feature type as gbdraw reads it: trimmed of ``JS_WHITESPACE``, as the Web's ``normalizeText`` trims it, so
+    every key built from the type (its Legend row, its "other" row, a rule row's ``@<type>``) is one key on both
+    surfaces (OV-4833). The readers' types (``canonical_feature_type``) and the CLI's ``-k`` items read it."""
 
-    return _CANONICAL_FEATURE_TYPES.get(feature_type.lower(), feature_type)
+    return feature_type.strip(JS_WHITESPACE)
+
+
+def canonical_feature_type(feature_type: str) -> str:
+    """The INSDC spelling of a feature key written in another case; any other type as written; both trimmed
+    (``feature_type_text``)."""
+
+    text = feature_type_text(feature_type)
+    return _CANONICAL_FEATURE_TYPES.get(text.lower(), text)
 
 
 def canonicalize_feature_types(features: list[SeqFeature]) -> None:
@@ -577,6 +588,7 @@ __all__ = [
     "MAX_EXPANDED_INPUT_BYTES",
     "canonical_feature_type",
     "canonicalize_feature_types",
+    "feature_type_text",
     "flat_file_format",
     "flat_file_stream",
     "gff3_stream",

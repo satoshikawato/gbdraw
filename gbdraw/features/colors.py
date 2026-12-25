@@ -9,6 +9,7 @@ from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
 
 from gbdraw.core.color import normalize_hex_color
+from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json, xml_safe_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
@@ -105,23 +106,15 @@ def is_type_color_value(color: object) -> bool:
     return isinstance(color, str) and color.strip().lower() == TYPE_COLOR_VALUE
 
 
-# THE characters a color rule's selector field is trimmed of in its Legend row id: those of JavaScript's
-# String.prototype.trim (white space, line terminators and U+FEFF; not U+001C..U+001F or U+0085, which str.strip
-# also takes). The Web writes every rule it sends to Python trimmed so (normalizeTsvCell) and matches it so; its twin,
-# normalizeText in gbdraw/web/js/services/specific-color-rules.js, trims the selector of ``ruleRowId`` (OV-3813).
-SELECTOR_TRIM = (
-    "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
-    "\u2028\u2029\u202f\u205f\u3000\ufeff"
-)
-
-
 def rule_selector_id(feature_type: object, qualifier: object, pattern: object) -> str:
     """The id of a color rule's selector: ``rule:`` and the JSON of its feature type, qualifier and pattern, each
-    trimmed of ``SELECTOR_TRIM``; never its caption or color. Each character XML forbids is written as its JSON escape
-    (``xml_safe_json``), so the Result writes the id as it is (``data-legend-key``) and the Web's ``JSON.stringify``
-    twin writes the same id (OV-4752)."""
+    trimmed of ``JS_WHITESPACE`` (JavaScript's String.prototype.trim: white space, line terminators and U+FEFF; not
+    U+001C..U+001F or U+0085, which str.strip also takes), as the Web trims every rule it sends (normalizeTsvCell) and
+    the selector of ``ruleRowId`` (normalizeText, OV-3813); never its caption or color. Each character XML forbids
+    is written as its JSON escape (``xml_safe_json``), so the Result writes the id as it is (``data-legend-key``) and
+    the Web's ``JSON.stringify`` twin writes the same id (OV-4752)."""
 
-    fields = [str(field).strip(SELECTOR_TRIM) for field in (feature_type, qualifier, pattern)]
+    fields = [str(field).strip(JS_WHITESPACE) for field in (feature_type, qualifier, pattern)]
     return "rule:" + xml_safe_json(json.dumps(fields, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -400,7 +393,6 @@ def precompute_used_color_rules(
 __all__ = [
     "DrawnRule",
     "RuleUse",
-    "SELECTOR_TRIM",
     "SpecificColorRules",
     "TYPE_COLOR_VALUE",
     "TypeRuleUse",

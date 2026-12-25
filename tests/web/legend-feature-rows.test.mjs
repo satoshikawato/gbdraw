@@ -12,7 +12,8 @@ import { admitCurrentGeneratedResults, createEmptySvgMutationPlan } from '../../
 import { legendRowIdentity, legendSwatch, sameLegendLine } from '../../gbdraw/web/js/services/legend-row-names.js';
 import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import {
-  colorRuleLegendGroups, featureLegendRows, isTrackLegendKey, legendRowType, ruleCommitLegendRows, ruleRowId
+  colorRuleLegendGroups, featureLegendRows, isTrackLegendKey, legendRowType, otherFeatureRowKey, ruleCommitLegendRows,
+  ruleFillsOf, ruleRowId
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { recordColorMatches, requestWithoutResources } from './helpers/rule-matches.mjs';
 
@@ -165,10 +166,14 @@ test('rows of one name and one swatch are one row, as Python joins them', () => 
 
 // A color rule's row id (`ruleRowId`) is Python's (gbdraw/legend/table.py::rule_row_id,
 // tests/test_legend_row_facts.py): its trimmed selector as JSON, and the drawn type for a rule
-// for every type in the type color value; never its caption or color.
+// for every type in the type color value; never its caption or color. The type is the feature
+// type as a file writes it, read as the Web reads a drawn feature's type (`ruleFillsOf`), and,
+// where the case gives it, the type's "other" row is keyed as Python keys it (OV-4833).
 test('a color rule\'s Legend row id is the id Python gives it', () => {
   assert.ok(fixture.rule_row_ids.length > 0);
-  for (const { name, rule: [feat, cap, color, qual, val], type, id } of fixture.rule_row_ids) {
-    assert.equal(ruleRowId({ feat, cap, color, qual, val }, type), id, name);
+  for (const { name, rule: [feat, cap, color, qual, val], type, id, other } of fixture.rule_row_ids) {
+    const [read] = ruleFillsOf({ features: [{ type }], palette: {} }).types;
+    assert.equal(ruleRowId({ feat, cap, color, qual, val }, read), id, name);
+    if (other !== undefined) assert.equal(otherFeatureRowKey(read), other, `${name}: its "other" row`);
   }
 });

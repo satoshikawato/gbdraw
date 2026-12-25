@@ -16,8 +16,9 @@ import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
  */
 
 // THE trim of a rule's fields, its selector's in `ruleRowId` too: String.prototype.trim, the trim of every rule the
-// Web sends to Python (normalizeTsvCell). Its twin is SELECTOR_TRIM in gbdraw/features/colors.py, which
-// `rule_row_id` trims the selector of (OV-3813).
+// Web sends to Python (normalizeTsvCell), and of a drawn feature's type. Its twin is JS_WHITESPACE in
+// gbdraw/core/numeric.py, which `rule_row_id` trims the selector of (OV-3813) and gbdraw's readers trim a feature
+// type of (`feature_type_text`, OV-4833).
 /** @param {unknown} value */
 const normalizeText = (value) => String(value ?? '').trim();
 /** @param {unknown} value */

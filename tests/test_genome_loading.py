@@ -113,3 +113,49 @@ def test_load_gbks_names_a_file_without_a_record_among_several(tmp_path: Path) -
 
     assert caught.value.diagnostic == {"code": "NO_RECORDS", "reason": "NOT_GENBANK"}
     assert "notes.txt is not a GenBank, DDBJ or EMBL flat file" in str(caught.value)
+
+
+# A feature type is trimmed once, where gbdraw reads it, of the white space JavaScript's String.prototype.trim takes
+# (U+FEFF too, not U+001F), as the Web's normalizeText trims it: the Legend keys built from the type (the type's row,
+# its "other" row, a rule row's `@<type>`) are then one key on both surfaces (OV-4833, D-108).
+_EDGE_SPACED_TYPES = [(" x ", "x"), ("CDS\u00a0", "CDS"), ("\ufeffrrna\u3000", "rRNA"), ("\u001fx", "\u001fx")]
+
+
+def test_load_gff_fasta_reads_a_feature_type_trimmed_as_the_web_trims_it(tmp_path: Path) -> None:
+    fasta = tmp_path / "edge.fasta"
+    fasta.write_text(">edge\n" + "ACGT" * 100 + "\n", encoding="utf-8")
+    gff = tmp_path / "edge.gff3"
+    gff.write_text("##gff-version 3\n" + "".join(
+        f"edge\tprobe\t{written}\t{1 + 50 * index}\t{30 + 50 * index}\t.\t+\t0\tID=f{index}\n"
+        for index, (written, _) in enumerate(_EDGE_SPACED_TYPES)), encoding="utf-8")
+
+    (record,) = load_gff_fasta([str(gff)], [str(fasta)], keep_all_features=True)
+
+    assert [feature.type for feature in record.features] == [read for _, read in _EDGE_SPACED_TYPES]
+
+
+def test_load_gbks_reads_a_feature_key_with_a_byte_order_mark_trimmed(tmp_path: Path) -> None:
+    path = _flat_file(tmp_path / "bom.gb", locus="BOMKEY", feature_lines="     CDS\ufeff            1..30\n")
+
+    assert [feature.type for feature in load_gbks([str(path)])[0].features] == ["CDS"]
+
+
+def test_cli_feature_types_are_trimmed_as_a_read_feature_type_is() -> None:
+    from gbdraw import circular
+    from gbdraw.api.options import CircularDiagramOptions
+    from gbdraw.cli_utils.diagram_run import mode_option_fields
+
+    args = circular._get_args(["--gbk", "a.gb", "-k", "CDS, tRNA, x ,\ufeffrRNA"])
+    selected = mode_option_fields(args, feature_shapes={}, depth_tracks=None)["selected_features_set"]
+
+    assert CircularDiagramOptions(selected_features_set=selected).selected_features_set == ("CDS", "tRNA", "x", "rRNA")
+
+
+def test_a_python_or_session_feature_type_selection_is_trimmed_as_a_read_feature_type_is() -> None:
+    from gbdraw.api.options import LinearDiagramOptions
+
+    kept = ["CDS", "tRNA"]
+    assert LinearDiagramOptions(selected_features_set=kept).selected_features_set is kept
+    assert LinearDiagramOptions(selected_features_set=[" x ", "CDS\u00a0"]).selected_features_set == ["x", "CDS"]
+    with pytest.raises(ValidationError, match="non-empty strings"):
+        LinearDiagramOptions(selected_features_set=["CDS", "\ufeff"])

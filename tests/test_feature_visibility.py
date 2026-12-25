@@ -600,6 +600,20 @@ def test_resolve_candidate_feature_types_uses_concrete_table_types() -> None:
     assert candidate_types == {"CDS", "misc_feature", "repeat_region"}
 
 
+def test_resolve_candidate_feature_types_trims_a_type_as_a_read_feature_type_is() -> None:
+    """A GFF3 candidate type is trimmed as the readers trim a feature type (``feature_type_text``: U+FEFF, not U+001F),
+    so the candidates name the types the features are read with (OV-4833)."""
+    color_table_df = pd.DataFrame(
+        [["\ufeffmisc_feature ", "note", "transposase", "#ff00aa", "Insertion"]],
+        columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+    )
+
+    candidate_types, keep_all = resolve_candidate_feature_types(["\u001fx", "CDS"], color_table=color_table_df)
+
+    assert keep_all is False
+    assert candidate_types == {"\u001fx", "CDS", "misc_feature"}
+
+
 def test_resolve_candidate_feature_types_wildcard_requests_all_features() -> None:
     color_table_df = pd.DataFrame(
         [["*", "note", "transposase", "#ff00aa", "Insertion"]],

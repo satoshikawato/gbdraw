@@ -34,6 +34,7 @@ from gbdraw.api import (
     RenderOutputRequest,
 )
 from gbdraw.api.request_render import render_request
+from gbdraw.io.input_text import canonical_feature_type
 from gbdraw.legend.row_facts import collect_legend_row_facts
 from gbdraw.layout.series_style import SeriesPaint
 from gbdraw.legend.sources import (
@@ -51,6 +52,7 @@ from gbdraw.legend.table import (
     LegendRowEdits,
     LegendTable,
     _generated_legend_rows,
+    _other_feature_legend_key,
     _solid_legend_entry,
     apply_legend_row_edits,
     legend_swatch,
@@ -617,8 +619,13 @@ RULE_ROW_IDS = json.loads(
 )
 def test_a_color_rules_legend_row_id_is_the_id_the_web_gives_it(case):
     """The one owner of a color rule's row id (``rule_row_id``) answers the vector the Web's twin answers
-    (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color."""
-    assert rule_row_id(tuple(case["rule"]), case["type"]) == case["id"]
+    (``ruleRowId``, tests/web/legend-feature-rows.test.mjs): its trimmed selector, never its caption or color. The
+    type is the feature type as a file writes it, read as gbdraw's readers read it (``canonical_feature_type``), and,
+    where the case gives it, the type's "other" row is keyed as the Web keys it (OV-4833)."""
+    drawn_type = canonical_feature_type(case["type"])
+    assert rule_row_id(tuple(case["rule"]), drawn_type) == case["id"]
+    if "other" in case:
+        assert _other_feature_legend_key(drawn_type) == case["other"]
 
 
 # No feature drawn: the rows of the tracks alone.

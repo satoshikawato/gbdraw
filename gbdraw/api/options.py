@@ -65,6 +65,7 @@ from gbdraw.config.modify import checked_config_overrides
 from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.colors import current_palette_name
 from gbdraw.io.filenames import given_file_name, source_path_key
+from gbdraw.io.input_text import feature_type_text
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
 )
@@ -539,6 +540,21 @@ def validate_feature_type_names(value: object, *, field_name: str) -> None:
         raise ValidationError(f"{field_name} must be a sequence of feature names or None.")
     if not all(isinstance(feature_name, str) and feature_name.strip() for feature_name in value):
         raise ValidationError(f"{field_name} must contain non-empty strings.")
+
+
+def read_feature_type_names(value: Sequence[str] | None, *, field_name: str) -> Sequence[str] | None:
+    """A feature type selection (``validate_feature_type_names``) as gbdraw reads a feature type: each name trimmed
+    (``feature_type_text``), so ``-k "CDS, tRNA"``, the Python API and a Session select the types the readers give a
+    file's types written with spaces at their edges (OV-4833); the selection itself when no name changes."""
+
+    validate_feature_type_names(value, field_name=field_name)
+    if value is None:
+        return None
+    names = [feature_type_text(name) for name in value]
+    if names == list(value):
+        return value
+    validate_feature_type_names(names, field_name=field_name)
+    return tuple(names) if isinstance(value, tuple) else names
 
 
 def _validate_center_reserved_radius(value: object, *, field_name: str) -> float | None:
@@ -1391,7 +1407,8 @@ class _ModeDiagramOptions:
             except ValueError as exc:
                 raise ValidationError(str(exc)) from exc
             object.__setattr__(self, "feature_shapes", normalized_shapes)
-        validate_feature_type_names(self.selected_features_set, field_name="selected_features_set")
+        object.__setattr__(self, "selected_features_set", read_feature_type_names(
+            self.selected_features_set, field_name="selected_features_set"))
         if self.feature_density_tracks is not None:
             if isinstance(self.feature_density_tracks, (str, bytes)) or not all(
                 isinstance(track, FeatureDensityTrack) for track in self.feature_density_tracks

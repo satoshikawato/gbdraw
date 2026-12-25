@@ -13,6 +13,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..exceptions import InputFileError, ParseError, ValidationError
+from ..io.input_text import feature_type_text
 from ..io.table_text import read_literal_table, read_table_lines, refuse_missing_values, table_text_stream
 from .query import FeatureQuery
 from .selector_values import (
@@ -220,16 +221,16 @@ def resolve_candidate_feature_types(
     """Return GFF3 candidate feature types and whether all types are required."""
 
     candidate_types = {
-        str(feature_type).strip()
+        feature_type_text(str(feature_type))
         for feature_type in (selected_features_set or [])
-        if str(feature_type).strip()
+        if feature_type_text(str(feature_type))
     }
 
     for table in (color_table, feature_visibility_table):
         if table is None or table.empty or "feature_type" not in table.columns:
             continue
         for raw_feature_type in table["feature_type"]:
-            feature_type = str(raw_feature_type or "").strip()
+            feature_type = feature_type_text(str(raw_feature_type or ""))
             if not feature_type or feature_type.lower() == "feature_type":
                 continue
             if feature_type == "*":
