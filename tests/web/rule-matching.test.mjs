@@ -16,7 +16,8 @@ const setup = (evaluate = evaluatePythonRules) => {
     type: 'CDS', svg_id: `f${i}`, record_key: 'r', biological_feature_id: `b${i}`, qualifiers: { product: [product] }
   }));
   const state = { extractedFeatures: { value: features }, files: { t_color: null }, circularSources: [], manualSpecificRules: [], svgResultIdentity: { value: 'one' },
-    biologicalFeatures: { value: [] }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 } };
+    biologicalFeatures: { value: [] }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}, featureOverrides: {} };
   rows = () => [...state.extractedFeatures.value, ...state.biologicalFeatures.value];
   const committed = { request: ownCommittedRequest()() };
   return { state, features, committed, preparation: createRulePreparation({ committedRequest: () => committed.request, state: withDrawings(state), evaluate }) };
@@ -325,7 +326,8 @@ test('a group color edit sends the synthesis its rows by identity and no qualifi
     qualifiers: { locus_tag: [`L${i}`], ...qualifiers, translation: [`MK${'V'.repeat(30)}${i}`] } });
   const features = [cds(0, { product: ['kinase'], note: ['first'] }), cds(1, { product: ['kinase'], note: ['second'] }),
     cds(2, { product: ['ligase'], note: ['first'] })];
-  const state = { extractedFeatures: { value: features }, biologicalFeatures: { value: [] }, files: { t_color: null }, circularSources: [], manualSpecificRules: [], svgResultIdentity: { value: 'one' } };
+  const state = { extractedFeatures: { value: features }, biologicalFeatures: { value: [] }, files: { t_color: null }, circularSources: [], manualSpecificRules: [], svgResultIdentity: { value: 'one' },
+    legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}, featureOverrides: {} };
   const sent = [];
   const synthesize = synthesisOver(() => features);
   const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(state), evaluate: evaluatePythonRules,

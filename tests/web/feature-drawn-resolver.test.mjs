@@ -51,7 +51,7 @@ test('resolveFeatureDrawn answers every shared case as should_render_feature doe
   const state = {
     extractedFeatures: { value: features },
     biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
-    featureOverrides: {},
+    featureOverrides: {}, legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {},
     featureVisibilityManualRules: DRAWN.cases.flatMap((vector) => vector.visibilityRules || []),
     manualSpecificRules: DRAWN.cases.flatMap((vector) => vector.colorRules || [])
   };
@@ -76,7 +76,7 @@ test('resolveFeatureDrawn is unknown until Python has matched the rule it reache
   const state = {
     extractedFeatures: { value: [feature] },
     biologicalFeatures: { value: [] }, svgResultIdentity: { value: null }, mode: { value: 'circular' }, results: { value: [] }, selectedResultIndex: { value: 0 },
-    featureOverrides: {},
+    featureOverrides: {}, legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {},
     featureVisibilityManualRules: [offRule('locus_tag', '^fl1$')],
     manualSpecificRules: []
   };

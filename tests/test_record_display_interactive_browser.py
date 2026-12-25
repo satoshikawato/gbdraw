@@ -96,6 +96,7 @@ MOUNT_PREVIEW_SCRIPT = """async ({source, catalog, mode}) => {
     clickedFeature: ref(null), clickedFeaturePos: {}, clickedPairwiseMatch: ref(null), clickedPairwiseMatchPos: {},
     selectedAnnotation: ref(null), featurePopupSize: {}, featureSelectionDrag: {active: false},
     skipCaptureBaseConfig: ref(false), richFeaturePopup: ref(true),
+    errorLog: ref(null), sessionOperationAvailability: () => null,
   };
   // The fixture is its own drawing (state.js: `state.drawings`, `state.activeDrawing()`).
   Object.defineProperties(state, {drawings: {value: {circular: state, linear: state}}, activeDrawing: {value: () => state}});

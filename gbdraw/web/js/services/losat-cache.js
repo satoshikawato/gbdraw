@@ -386,7 +386,7 @@ export const classifyRawLosatCacheEntry = (entry) => {
 
 /**
  * @param {unknown} entry
- * @returns {boolean}
+ * @returns {entry is RawLosatCacheEntry}
  */
 export const isCurrentRawLosatCacheEntry = (entry) => {
   const classification = classifyRawLosatCacheEntry(entry);
