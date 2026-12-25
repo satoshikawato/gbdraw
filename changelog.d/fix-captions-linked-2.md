@@ -3,5 +3,5 @@
   Canvas fields (Record Size Mode, Min Radius Ratio, Column Gap Ratio, Row Gap Ratio, and each Record Order row's
   record name for its row), Default font size, the Accession and Length / Coordinates visibility of Linear record
   labels, and the Color value of each Linear record label line.
-- Fixed: In the Web app's One circle layout, clicking the help tip beside Record band opens the tip and no longer
-  turns the record band on or off.
+- Fixed: In the Web app's One circle layout, the Record band checkbox is named Record band; its help tip's name
+  ("Help: Record band") is no longer read as part of the checkbox's name.

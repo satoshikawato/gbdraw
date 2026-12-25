@@ -1380,7 +1380,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Default font size']",
+          "selector": "#title-default-font-size",
           "value": 16
         },
         {

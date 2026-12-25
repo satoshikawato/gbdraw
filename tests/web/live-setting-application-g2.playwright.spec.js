@@ -126,14 +126,14 @@ const run = (name, file, body, timeout = 600_000) => test(name, async ({ browser
 
 // Titles definition rows: Default font size in each mode.
 run('definition-text circular: a Default font size change is live and equals a Generate', TOBACCO, async (page) => {
-  const input = page.locator('input[aria-label="Default font size"]');
+  const input = page.locator('#title-default-font-size');
   await reveal(input);
   const size = numberAfter(await input.inputValue(), 20, 4);
   await expectLiveUnit(page, 'Circular definition font size', () => commitValue(input, size),
     (request) => request.diagramOptions.configOverrides?.['objects.definition.circular.font_size'] === size);
 });
 run('definition-text linear: a Default font size change is live and equals a Generate', LAMBDA, async (page) => {
-  const input = page.locator('input[aria-label="Default font size"]');
+  const input = page.locator('#title-default-font-size');
   await reveal(input);
   const size = numberAfter(await input.inputValue(), 20, 4);
   await expectLiveUnit(page, 'Linear definition font size', () => commitValue(input, size),
@@ -212,7 +212,7 @@ run('comparison-height linear: a Match height change is live and equals a Genera
 // committed row that is neither features nor Depth.
 run('track-geometry circular: a Center Reserved Radius change is live and equals a Generate', TOBACCO, async (page) => {
   if (await enableCustomStack(page, 'circular')) await generateNow(page);
-  const input = page.locator('input[aria-label="Center Reserved Radius"]');
+  const input = page.locator('#circular-center-reserved-radius');
   const current = parseFloat(await input.inputValue());
   const radius = Number.isFinite(current) && current > 0 ? Math.round(current * 2) : 60;
   await expectLiveUnit(page, 'Circular center reserved radius', () => commitValue(input, radius),

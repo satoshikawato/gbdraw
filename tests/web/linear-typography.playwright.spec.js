@@ -69,6 +69,10 @@ test('Titles, Record Labels, and Legend expose one responsive control hierarchy'
   await expect(page.getByRole('heading', { name: 'Plot Title', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Record Labels', exact: true })).toBeVisible();
   await expect(page.getByLabel('Default font size', { exact: true })).toHaveCount(1);
+  // Each caption that names a control with `for` names one the card shows: a row with no visibility select (Name /
+  // Species, Subtitle, the Replicon checkbox with its own Show caption) writes no `for`.
+  expect(await titles.locator('..').evaluate((card) => [...card.querySelectorAll('label[for]')]
+    .filter((label) => !document.getElementById(label.htmlFor)).map((label) => label.textContent.trim()))).toEqual([]);
 
   const rows = ['Name / Species', 'Subtitle', 'Replicon', 'Accession', 'Length / Coordinates'];
   for (const row of rows) {
