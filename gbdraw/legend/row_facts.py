@@ -7,10 +7,10 @@ hiding every feature of the row, recaptioning them with a color rule, or giving 
 track the name and swatch of another row leaves Python with nothing to draw under
 that key. So does a record selection that draws a record OFF: its rows wait for
 it. The Web admits such a Generate only when Python reports the key as
-*suppressed*, or, for a GC content or Depth track, as one of its *other form*: such
-a track draws one row, or a ``(+)`` and a ``(-)`` row when it draws below its
-baseline in a negative colour, so the next Generate may draw the form this one did
-not. A key that is neither drawn nor reported is stale. Python owns the answer
+*suppressed*, or, for a GC content, GC skew or Depth track, as one of its *other
+form*: such a track draws one row, or a ``(+)`` and a ``(-)`` row when it draws
+below its baseline in another colour, so the next Generate may draw the form this
+one did not. A key that is neither drawn nor reported is stale. Python owns the answer
 because it owns the row derivation (``prepare_legend_table``) and the track names
 (``LegendSources.series_names``).
 """
@@ -18,7 +18,6 @@ because it owns the row derivation (``prepare_legend_table``) and the track name
 from __future__ import annotations
 
 import copy
-from collections import Counter
 from collections.abc import Sequence
 from functools import cached_property
 from typing import NamedTuple, TypedDict, TypeVar
@@ -61,7 +60,7 @@ class LeftOutRecord(NamedTuple):
 
 class LegendRowFacts:
     """The Legend rows one drawing drew, the feature rows its draft removed, and the keys of the other form of
-    its GC content and Depth tracks.
+    its GC content, GC skew and Depth tracks.
 
     ``suppressed`` and ``other_form`` are derived on first read, so a render that never asks pays nothing.
     """
@@ -80,6 +79,7 @@ class LegendRowFacts:
         # A row a Legend row edit hides is drawn too: the Result holds it, hidden.
         self.drawn: tuple[LegendRowKey, ...] = legend_table.drawn_keys()
         self._shared = legend_table.shared_keys
+        self._numeric = frozenset(legend_table.numeric_keys)
 
     @cached_property
     def suppressed(self) -> tuple[LegendRowKey, ...]:
@@ -103,31 +103,22 @@ class LegendRowFacts:
 
     @cached_property
     def other_form(self) -> tuple[LegendRowKey, ...]:
-        """The keys a GC content series or Depth track of the drawing, or the default GC content row, can take that
-        it neither drew nor reports as suppressed, whatever the Legend position: each form (its one row, its ``(+)``
-        and its ``(-)`` row, ``series_row_names``) under every key the tracks that share its name take
-        (``_source_row_keys``), as one track's form change moves the keys of the others. GC skew's rows follow its two
-        colours, so it has no other form."""
+        """The keys a GC content, GC skew or Depth track of the drawing, or the default GC content or GC skew row,
+        can take in any form that it neither drew nor reports as suppressed, whatever the Legend position.
+
+        Each track, in the Legend's order, takes a key for each of its forms (its one row, its ``(+)`` and its ``(-)``
+        row, ``series_row_names``), numbered as ``LegendTable.add_source`` numbers past the keys the table's other
+        rows hold and past the keys the tracks before it take. So every key a track can take, whichever forms the
+        tracks draw, is among them: a form change of one track moves the keys of the tracks after it."""
 
         reported = {*self.drawn, *self.suppressed}
-        names = Counter(self._sources.series_names) | Counter({self._sources.gc.name: 1})
-        keys = (
-            key
-            for name, count in names.items()
-            for row in series_row_names(name)
-            for key in _source_row_keys(row, count)
-        )
+        names = list(self._sources.series_names)
+        names += [name for name in (self._sources.gc.name, self._sources.skew.name) if name not in names]
+        keys = [key for key in (*self.drawn, *self._shared) if key not in self._numeric]
+        for name in names:
+            for row in series_row_names(name):
+                keys.append(_unique_legend_key(keys, row))
         return tuple(key for key in dict.fromkeys(keys) if key not in reported)
-
-
-def _source_row_keys(name: str, count: int) -> tuple[LegendRowKey, ...]:
-    """The keys ``count`` track sources of one row name take, by the rule of ``LegendTable.add_source``: ``name``,
-    ``name (2)``, ..."""
-
-    keys: list[LegendRowKey] = []
-    for _ in range(count):
-        keys.append(_unique_legend_key(keys, name))
-    return tuple(keys)
 
 
 def producible_drawing_rows(

@@ -317,26 +317,31 @@ def legend_depth_track_count(tracks: Iterable[DepthLegendSource]) -> int:
 def series_track_names(
     slots: Sequence[LegendSlotSource] | None,
     gc_config: GcContentConfigurator,
+    skew_config: GcSkewConfigurator,
     depth: Iterable[DepthTrackData] | None,
     *,
     show_gc: bool,
+    show_skew: bool,
 ) -> tuple[str, ...]:
-    """The names of the rows of the GC content series and Depth tracks a figure draws (``slots`` in the Legend's
-    order, ``depth`` its Depth tracks), as its Legend names them, with or without a Legend: each content and Depth
-    slot's (``slot_row_name``; a Depth slot of a track with no data has no rows), else the GC content track's when
-    it is switched on and each Depth track's, once per slot or track (tracks that share a name take numbered keys). No
-    series is read: a name does not depend on the part below."""
+    """The names of the rows of the GC content and GC skew series and Depth tracks a figure draws (``slots`` in the
+    Legend's order, ``depth`` its Depth tracks), as its Legend names them, with or without a Legend: each content,
+    skew and Depth slot's (``slot_row_name``; a Depth slot of a track with no data has no rows), else the GC content
+    and the GC skew track's when switched on and each Depth track's, once per slot or track (tracks that share a name
+    take numbered keys). No series is read: a name does not depend on the part below."""
 
     gc = GcContentLegendSource.of(gc_config, below=())
+    skew = GcSkewLegendSource.of(skew_config)
     depth_tracks = depth_legend_sources(depth, below=frozenset())
     track_count = legend_depth_track_count(depth_tracks)
     if slots is None:
-        return (*((gc.name,) if show_gc else ()), *(track.row_name(track_count) for track in depth_tracks))
+        switched = ((show_gc, gc.name), (show_skew, skew.name))
+        return (*(name for shown, name in switched if shown), *(track.row_name(track_count) for track in depth_tracks))
     by_index = {track.track_index: track for track in depth_tracks}
     names: list[str] = []
     for slot in slots:
-        if slot.renderer == "dinucleotide_content":
-            names.append(gc.slot_row_name(slot, gc.dinucleotide.upper()))
+        if slot.renderer in ("dinucleotide_content", "dinucleotide_skew"):
+            source = gc if slot.renderer == "dinucleotide_content" else skew
+            names.append(source.slot_row_name(slot, gc.dinucleotide.upper()))
         elif slot.renderer == "depth" and (
             track := by_index.get(depth_slot_track_index(slot.id, slot.params))
         ) is not None:
@@ -350,7 +355,7 @@ class LegendSources:
     skew series that draw nothing in the figure (``left_out``), whose rows the legend leaves out, and the depth
     tracks (by track index) that draw below their baseline in their negative colour (``depth_below``), whose rows
     are ``(+)`` and ``(-)``; the GC content series that do are in ``gc`` (``GcContentLegendSource.below``).
-    ``series_names`` names the rows of the figure's GC content series and Depth tracks (``series_track_names``),
+    ``series_names`` names the rows of the figure's GC content and GC skew series and Depth tracks (``series_track_names``),
     whatever the Legend position: the Legend row facts name each one's keys of every form.
 
     ``regions_left_out`` are the annotation slots (by slot id) and the records (by index) where the slot draws none

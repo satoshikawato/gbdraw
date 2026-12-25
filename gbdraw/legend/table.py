@@ -177,6 +177,7 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         self._sources: dict[LegendRowKey, int] = {}
         self._shared_keys: list[LegendRowKey] = []
         self._default_tracks: dict[LegendRowKey, LegendRowKey] = {}
+        self._numeric_keys: list[LegendRowKey] = []
         # The request's Legend row edits (``apply_legend_row_edits``): the rows drawn hidden, each with the key of
         # the row it merges into (None: a hidden row), the names the edits give, the text each row had before the
         # edits, and Python's order of the feature rows when the edits reorder them.
@@ -192,22 +193,24 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
 
         self._add(name, entry, _key_of_name(name) if key is None else key)
 
-    def add_source(self, name: str, entry: LegendEntry) -> None:
-        """Add the row of a track or annotation source, which has no key of its own.
+    def add_source(self, name: str, entry: LegendEntry) -> LegendRowKey:
+        """Add the row of a track or annotation source, which has no key of its own, and return its key.
 
         Its key is its name, numbered ``(2)``, ``(3)``, ... after the keys taken
         before it. A source that shares a row still takes its key, so the keys
         of the other sources do not depend on which rows are shared.
         """
 
-        self._add(name, entry, _unique_legend_key([*self._rows, *self._shared_keys], name))
+        key = _unique_legend_key([*self._rows, *self._shared_keys], name)
+        self._add(name, entry, key)
+        return key
 
     def add_numeric_source(self, name: str, paint: SeriesPaint) -> None:
         """Add the rows of a numeric series slot (GC content, GC skew, depth) named ``name``
         (``series_legend_rows``)."""
 
         for row_name, entry in series_legend_rows(name, paint):
-            self.add_source(row_name, entry)
+            self._numeric_keys.append(self.add_source(row_name, entry))
 
     def add_default_track(self, name: str, entry: LegendEntry) -> None:
         """Add the renderer's own row of a numeric track, which explicit slots replace (``discard_default_track``)."""
@@ -242,6 +245,12 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         self._rows[key] = _LegendRow(LegendRowName(name), swatch, entry)
         self._sources[key] = 1
         return key
+
+    @property
+    def numeric_keys(self) -> tuple[LegendRowKey, ...]:
+        """The keys of the numeric series rows (GC content, GC skew, depth): the default tracks' and each slot's."""
+
+        return (*self._default_tracks, *self._numeric_keys)
 
     @property
     def shared_keys(self) -> tuple[LegendRowKey, ...]:
@@ -460,6 +469,7 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     edited._sources = dict(legend_table._sources)
     edited._shared_keys = list(legend_table._shared_keys)
     edited._default_tracks = dict(legend_table._default_tracks)
+    edited._numeric_keys = list(legend_table._numeric_keys)
     # The executor ranks a row by its key among the listed keys, trimmed; an unlisted row comes after the listed
     # ones, in its place.
     rank: dict[str, int] = {}

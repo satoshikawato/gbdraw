@@ -2,3 +2,8 @@
   rows, `<name> (+)` and `<name> (-)`, when it draws below its baseline, so the
   negative colour is named like GC skew's. A track that stays above its baseline
   keeps one row.
+- Fixed: in the web app, a Legend edit of a GC skew, GC content or Depth row
+  no longer makes Generate refuse the figure when the track changes between
+  one row and its `(+)` and `(-)` rows (for instance a GC skew track whose two
+  colours become equal), also when the track shares its name with another row
+  (OV-4817).

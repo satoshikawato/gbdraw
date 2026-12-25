@@ -17,6 +17,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from Bio import SeqIO
 from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api import (
@@ -677,3 +678,84 @@ def test_without_a_legend_a_series_without_a_negative_colour_is_not_read_for_the
     depth = (_depth_track(tmp_path / "depth", SIGNED, label=True),)
     _render(mode, records, tmp_path / "depth", layout=layout, legend="none", depth_tracks=depth)
     assert read == []
+
+
+# The other form (``other_form``) of every GC content, Depth and GC skew track: each key it can take in a form it
+# does not have now, numbered past the keys the table's other rows hold (``LegendTable.add_source``).
+
+
+def _assert_reported(facts: dict, keys: set[str]) -> None:
+    """Every key of ``keys`` is drawn, suppressed or of the other form, and no key is in two of the three sets."""
+
+    sets = [set(facts["drawn"]), set(facts["suppressed"]), set(facts["otherForm"])]
+    assert len(facts["drawn"]) + len(facts["suppressed"]) + len(facts["otherForm"]) == len(set.union(*sets))
+    assert keys <= set.union(*sets), keys - set.union(*sets)
+
+
+def _skew_slot(mode: str, negative: str, label: str | None = None) -> str:
+    side = "side=inside," if mode == "circular" else ""
+    named = f",legend_label={label}" if label else ""
+    return f"gc_skew:dinucleotide_skew@{side}nt=GC,positive_color=#FF0000,negative_color={negative}{named}"
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", ["#ff0000", "#0000ff"], ids=["equal", "different"])
+def test_the_facts_name_a_gc_skew_slots_other_form(mode: str, negative: str, tmp_path: Path) -> None:
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, slots=("features:features", _skew_slot(mode, negative)))
+
+    _assert_reported(facts, _forms("GC skew"))
+    if negative == "#0000ff":
+        assert "GC skew" in facts["otherForm"]
+
+
+def _record_with_cds(record_id: str) -> SeqRecord:
+    record = _record(record_id)
+    record.features.append(SeqFeature(FeatureLocation(100, 400, strand=1), type="CDS", qualifiers={"product": ["x"]}))
+    return record
+
+
+def _signal(tmp_path: Path, name: str, label: str, values: list[float]) -> DepthTrackInput:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    return DepthTrackInput(
+        source=str(_bedgraph(tmp_path / f"{name}.bedgraph", {"rec": values})), label=label, color=DEPTH_COLOUR,
+        negative_color=DEPTH_NEGATIVE, baseline=0, format="bedgraph",
+    )
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("values", [SIGNED, POSITIVE], ids=["below", "never-below"])
+def test_the_facts_number_a_depth_tracks_other_form_past_a_feature_row_of_its_name(
+    mode: str, values: list[float], tmp_path: Path
+) -> None:
+    track = _signal(tmp_path, "cds", "CDS", values)
+    _rows, facts = _render(mode, [_record_with_cds("rec")], tmp_path, depth_tracks=(track,))
+
+    assert "CDS" in facts["drawn"]
+    _assert_reported(facts, {"CDS (2)", "CDS (+)", "CDS (-)"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_facts_number_the_other_form_of_a_track_named_as_a_numbered_key(mode: str, tmp_path: Path) -> None:
+    """Labels ``Signal``, ``Signal``, ``Signal (2)``, all drawn below: in one row each they take ``Signal``,
+    ``Signal (2)`` and ``Signal (2) (2)``."""
+
+    tracks = tuple(_signal(tmp_path, f"s{index}", label, SIGNED) for index, label in enumerate(["Signal", "Signal", "Signal (2)"]))
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, depth_tracks=tracks)
+
+    assert {"Signal (2) (+)", "Signal (2) (-)"} <= set(facts["drawn"])
+    _assert_reported(facts, {"Signal", "Signal (2)", "Signal (2) (2)"})
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_facts_name_the_keys_a_skew_slot_takes_when_a_content_slot_of_its_label_changes_form(
+    mode: str, tmp_path: Path
+) -> None:
+    """A content slot and a skew slot labelled ``X``: the content slot's (+) and (-) rows move the skew slot's to
+    ``X (+) (2)`` and ``X (-) (2)``; a skew slot of one row beside the content slot's one row takes ``X (2)``."""
+
+    content = f"gc_content:dinucleotide_content@{'side=inside,' if mode == 'circular' else ''}nt=GC,legend_label=X"
+    slots = ("features:features", content, _skew_slot(mode, "#0000ff", "X"))
+    _rows, facts = _render(mode, [_record("rec")], tmp_path, slots=slots)
+
+    assert {"X", "X (+)", "X (-)"} <= set(facts["drawn"])
+    _assert_reported(facts, {"X (2)", "X (+) (2)", "X (-) (2)"})
