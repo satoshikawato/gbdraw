@@ -8328,8 +8328,8 @@ def _linear_uploaded_table_edges(
         return []
     file_by_edge = {binding["id"]: binding["file"] for binding in file_bindings}
     edge_by_pair: dict[tuple[str, str], _MigratedComparisonEdge] = {}
-    for edge in plan["edges"]:
-        edge_by_pair.setdefault((edge["queryUid"], edge["subjectUid"]), edge)
+    for plan_edge in plan["edges"]:
+        edge_by_pair.setdefault((plan_edge["queryUid"], plan_edge["subjectUid"]), plan_edge)
     card_tables = [
         (f"files.linearSeqs[{index}].blast", seq.get("blast"))
         for index, seq in enumerate(linear_seqs if isinstance(linear_seqs, list) else [])

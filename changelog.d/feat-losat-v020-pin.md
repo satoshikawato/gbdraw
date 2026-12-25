@@ -13,9 +13,9 @@
   chosen, side by side in its row and compares each with the next row, as the Web app does; before, it dropped the
   file's other records and their comparisons without a warning. As in the Web app, the sequence's crop and windows
   apply to its first record and its reverse complement to every record, and its uploaded comparison table compares its
-  first record with the first record of the next sequence. It leaves out an added sequence that holds no file, as the
-  Web app does, and refuses a GFF3 sequence that holds only its GFF3 file or only its FASTA file, naming the sequence,
-  as the Web app's Generate does.
+  first record with the first record of the next sequence. It leaves out an added sequence that holds no file, and
+  refuses a GFF3 sequence that holds only its GFF3 file or only its FASTA file, naming the sequence, as the Web app's
+  Generate does.
 - Fixed: in the replay of such a Linear Session, a comparison table uploaded on any sequence compares that sequence
   with the next one, as in the Web app. Before, a table on a sequence that followed one without a table compared the
   wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
