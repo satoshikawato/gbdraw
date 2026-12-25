@@ -339,10 +339,14 @@ class ResolvedRecordProvenance:
 
     @property
     def record_identity_key(self) -> str:
-        """The caller's key of this unit: per-record edits, colours, evidence, placements, annotation targets and
-        region lookup bind to it. A window planned here carries its record's key; a unit given back under a key of
-        its own keeps that key even while it is still a window of another record (``translation_key`` names that
-        record)."""
+        """The caller's key of this unit: per-record edits, placements, region drawing and locate, the identity
+        tables and the Web's record keys bind to it. A window planned here carries its record's key; a unit given
+        back under a key of its own keeps that key even while it is still a window of another record
+        (``translation_key`` names that record).
+
+        Readers of a drawn record read the other key: ``gbdraw.core.record_metadata.record_identity_key``, despite its
+        name, gives the source record's key while the unit is still a window of it (``translation_key``), and colour
+        rows by feature instance, feature IDs and annotations that name a record by key bind by that."""
         return self.window.record_key if self.window is not None else self.record_key
 
     @property

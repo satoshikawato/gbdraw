@@ -214,7 +214,6 @@ from .options import (
     ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
-    LinearRecordTranslation,
     LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LosatSearchOptions,
@@ -282,9 +281,11 @@ from .requests import (
     RecordInputSource,
     RecordPresentation,
     RenderOutputRequest,
+    default_record_translations,
     drawn_record_identity,
     drawn_record_keys_held,
     hold_planned_record_keys,
+    with_record_copies,
 )
 
 if TYPE_CHECKING:
@@ -2945,24 +2946,24 @@ def _reference_record_inputs(
     request: LinearDiagramRequest,
     plan: LinearRequestPlan,
     reference: SimilarityAlignmentReference,
-) -> tuple[RecordInput, ...]:
-    """Key each input by its one displayed record, as the plan names them."""
+) -> tuple[tuple[RecordInput, ...], tuple[str, ...]]:
+    """Key each input by its one displayed record, as the plan names them, with the key the plan draws that record
+    under (``ResolvedRecordProvenance.translation_key``)."""
 
-    keys_by_input: dict[int, list[str]] = {}
+    items_by_input: dict[int, list[ResolvedRecordProvenance]] = {}
     for item in plan.provenance:
-        keys_by_input.setdefault(item.input_index, []).append(item.record_key)
+        items_by_input.setdefault(item.input_index, []).append(item)
     records: list[RecordInput] = []
     for index, record in enumerate(request.records):
-        keys = keys_by_input.get(index, [])
-        if len(keys) != 1:
+        items = items_by_input.get(index, [])
+        if len(items) != 1:
             raise SimilarityAlignmentReferenceError(
                 reference,
                 "requires every RecordInput to resolve to exactly one displayed record.",
             )
-        records.append(
-            record if record.record_key == keys[0] else replace(record, record_key=keys[0])
-        )
-    return tuple(records)
+        key = items[0].record_key
+        records.append(record if record.record_key == key else replace(record, record_key=key))
+    return tuple(records), tuple(items_by_input[index][0].translation_key for index in range(len(records)))
 
 
 def _resolved_losat_search(
@@ -3122,36 +3123,34 @@ def _resolve_similarity_alignment_reference(
     )
     assert drawn is not None  # a missing result has no orthogroups
     metadata = _search_frame_metadata(drawn)
-    records = _reference_record_inputs(request, analysis_plan, reference)
+    records, drawn_keys = _reference_record_inputs(request, analysis_plan, reference)
     layout = request.layout or LinearMultiRecordOptions()
     # The build drew the comparisons; the request keeps the planned ones as
     # given and stores the analysis rows and typed results, all in the
     # search frame (OV-399, OV-1145).
     planned = analysis_plan.request.options
-    resolved = replace(
-        request,
-        records=records,
-        options=replace(
-            request.options,
-            losat_search=_resolved_losat_search(request.options.losat_search),
-            protein_comparisons=(
-                planned.protein_comparisons
-                if planned.protein_comparisons is not None or metadata.protein_comparisons is None
-                else tuple(metadata.protein_comparisons)
+    with drawn_record_keys_held(request):
+        # Each input draws under the key the analysis plan gave it, read by the default translations and the
+        # resolved request's coverage check alike.
+        hold_planned_record_keys(records, drawn_keys)
+        resolved = replace(
+            request,
+            records=records,
+            options=replace(
+                request.options,
+                losat_search=_resolved_losat_search(request.options.losat_search),
+                protein_comparisons=(
+                    planned.protein_comparisons
+                    if planned.protein_comparisons is not None or metadata.protein_comparisons is None
+                    else tuple(metadata.protein_comparisons)
+                ),
+                linear_comparisons=_stored_linear_comparisons(planned, metadata),
+                orthogroups=metadata.orthogroups,
+                collinearity_blocks=metadata.collinearity_result,
             ),
-            linear_comparisons=_stored_linear_comparisons(planned, metadata),
-            orthogroups=metadata.orthogroups,
-            collinearity_blocks=metadata.collinearity_result,
-        ),
-        layout=replace(
-            layout,
-            record_translations=layout.record_translations or tuple(
-                LinearRecordTranslation(record_key=str(record.record_key))
-                for record in records
-            ),
-        ),
-        similarity_alignment=alignment,
-    )
+            layout=replace(layout, record_translations=layout.record_translations or default_record_translations(records)),
+            similarity_alignment=alignment,
+        )
     return resolved, CurrentRequestArtifacts(
         losat_cache_entries=analysis.losat_cache_entries,
         losat_derived_cache_entries=analysis.losat_derived_cache_entries,
@@ -3183,11 +3182,14 @@ def resolve_request(request: DiagramRequest) -> DiagramRequest:
     resolved = resolved_plan_request(plan_request(request))
     planned = [item.source.record for item in resolved.records if isinstance(item.source, InMemoryRecordSource)]
     held = iter(records_holding_their_sequences(planned))
-    return replace(resolved, records=tuple(
+    records = tuple(
         replace(item, source=replace(item.source, record=next(held)))
         if isinstance(item.source, InMemoryRecordSource) else item
         for item in resolved.records
-    ))
+    )
+    if isinstance(resolved, LinearDiagramRequest):
+        return with_record_copies(resolved, records)
+    return replace(resolved, records=records)
 
 
 def resolved_plan_request(plan: DiagramRequestPlan) -> DiagramRequest:

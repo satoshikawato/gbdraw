@@ -34,6 +34,7 @@ from .options import (
     CircularMultiRecordOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
+    LinearRecordTranslation,
     checked_file_names,
     resolve_circular_diagram_options,
     resolve_linear_diagram_options,
@@ -623,8 +624,11 @@ _HELD_DRAWN_RECORD_KEYS: ContextVar[dict[int, tuple[RecordInput, str | None]] | 
 def drawn_record_identity(record_input: RecordInput) -> str | None:
     """The key of the record ``record_input`` draws: its own key, or, for an in-memory record that is still one of
     several windows of a record, that record's key, as its held origin says (``held_window_of``, D-01). A planned
-    unit (a projected request) and a unit given again unchanged read the same answer; an edited unit is a record of
-    its own. Inside one planning, the answer that planning holds for the input (:func:`drawn_record_keys_held`).
+    unit (a projected request) and a unit given again unchanged read the same answer; an edited unit, and a unit
+    given with windows of its own, are records of their own, as the planner draws them
+    (``ResolvedRecordProvenance.translation_key``). Inside one planning, the answer that planning holds for the input
+    (:func:`drawn_record_keys_held`). A collection region is resolved only with the records it selects: the
+    request leaves the coverage of a unit it may select to its plan (``LinearDiagramRequest``).
 
     Record translations and a Similarity alignment plan are keyed by it: the windows of a record move as one (D-50).
     """
@@ -632,6 +636,8 @@ def drawn_record_identity(record_input: RecordInput) -> str | None:
     held = (_HELD_DRAWN_RECORD_KEYS.get() or {}).get(id(record_input))
     if held is not None and held[0] is record_input:
         return held[1]
+    if record_input.windows:
+        return record_input.record_key
     source = record_input.source
     window_of = held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
     return drawn_identity_of(record_input, window_of)
@@ -645,15 +651,16 @@ def drawn_identity_of(record_input: RecordInput, window_of: str | None) -> str |
 
 
 @contextmanager
-def drawn_record_keys_held(request: LinearDiagramRequest) -> Iterator[None]:
-    """The block is one planning of ``request``. A request built in it from ``request``'s record inputs reads the
-    keys ``request`` read when it was built, and one built from the inputs the planner projected reads the planner's
-    keys (:func:`hold_planned_record_keys`), so neither reads a record's content again. The planner reads each
-    record's held origin itself, so a record edited after ``request`` was built is planned as edited, and the
-    projected request is checked against the planner's keys."""
+def drawn_record_keys_held(request: LinearDiagramRequest | None = None) -> Iterator[None]:
+    """The block is one planning of ``request``, or, without one, the building of a request. A request built in it
+    from ``request``'s record inputs reads the keys ``request`` read when it was built, and one built from the inputs
+    the planner projected reads the planner's keys (:func:`hold_planned_record_keys`), or the keys its default
+    translations read (:func:`default_record_translations`), so none reads a record's content again. The planner
+    reads each record's held origin itself, so a record edited after ``request`` was built is planned as edited, and
+    the projected request is checked against the planner's keys."""
 
     held = dict(_HELD_DRAWN_RECORD_KEYS.get() or {})
-    if request._drawn_record_keys:  # read only for a request with record translations or a plan
+    if request is not None and request._drawn_record_keys:  # read only for a request with record translations or a plan
         held.update(
             (id(record_input), (record_input, key))
             for record_input, key in zip(request.records, request._drawn_record_keys, strict=True)
@@ -665,13 +672,37 @@ def drawn_record_keys_held(request: LinearDiagramRequest) -> Iterator[None]:
         _HELD_DRAWN_RECORD_KEYS.reset(token)
 
 
-def hold_planned_record_keys(records: Sequence[RecordInput], keys: Sequence[str]) -> None:
+def hold_planned_record_keys(records: Sequence[RecordInput], keys: Sequence[str | None]) -> None:
     """Hold, for the rest of the planning in progress (:func:`drawn_record_keys_held`), the key the planner gives each
-    record input it projected (``ResolvedRecordProvenance.translation_key``); nothing outside a planning."""
+    record input it projected (``ResolvedRecordProvenance.translation_key``), or the key read for it; nothing outside
+    a planning."""
 
     held = _HELD_DRAWN_RECORD_KEYS.get()
     if held is not None:
         held.update((id(record_input), (record_input, key)) for record_input, key in zip(records, keys, strict=True))
+
+
+def default_record_translations(records: Sequence[RecordInput]) -> tuple[LinearRecordTranslation, ...]:
+    """The record translations of ``records`` drawn where they are: one at the base position per record they draw,
+    in drawing order, keyed by its drawn key (:func:`drawn_record_identity`; the windows of a record move as one,
+    D-50). The one owner of the translations a request that gives none is drawn and stored with; records without a
+    stable key take none (a request with translations refuses them). Inside :func:`drawn_record_keys_held`, the
+    request built of ``records`` reads the keys read here."""
+
+    keys = [drawn_record_identity(record_input) for record_input in records]
+    hold_planned_record_keys(records, keys)
+    return tuple(LinearRecordTranslation(record_key=key) for key in dict.fromkeys(keys) if key is not None)
+
+
+def with_record_copies(request: LinearDiagramRequest, records: Sequence[RecordInput]) -> LinearDiagramRequest:
+    """``request`` with its record inputs replaced one for one by ``records``, inputs that draw what they replace
+    (copies of their records that hold their sequences): the copy reads the keys ``request`` read when it was built
+    (:func:`drawn_record_keys_held`), not each record's content again."""
+
+    with drawn_record_keys_held(request):
+        if request._drawn_record_keys:
+            hold_planned_record_keys(records, request._drawn_record_keys)
+        return replace(request, records=tuple(records))
 
 
 _OUTPUT_PREFIX_MAX_BYTES = 200
@@ -1194,9 +1225,15 @@ class LinearDiagramRequest:
                 raise ValidationError(
                     "Similarity alignment and record translations require stable record keys."
                 )
+            # A collection region makes each record it selects a record of its own, and which it selects is known
+            # once the records are read: a unit still a window of another record draws under the key its plan gives
+            # it, and the plan's projected request, which has no collection regions, checks the coverage.
+            planned_coverage = bool(self.record_options.regions) and any(
+                key != record.record_key for key, record in zip(drawn_keys, records, strict=True)
+            )
             expected = set(record_keys)
             actual = {translation.record_key for translation in translations}
-            if translations and actual != expected:
+            if translations and actual != expected and not planned_coverage:
                 missing = sorted(expected - actual)
                 unknown = sorted(actual - expected)
                 if any(
@@ -1223,7 +1260,8 @@ class LinearDiagramRequest:
                     raise ValidationError(
                         "A similarity alignment plan requires one base translation per record."
                     )
-                plan.validate_record_coverage(record_keys)
+                if not planned_coverage:
+                    plan.validate_record_coverage(record_keys)
 
 
 DiagramRequest: TypeAlias = (

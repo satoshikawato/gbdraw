@@ -59,7 +59,6 @@ from .options import (
     LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LinearMultiRecordOptions,
-    LinearRecordTranslation,
     losatp_analysis_mode,
     stored_protein_result_mode,
 )
@@ -98,6 +97,7 @@ from .requests import (
     LinearDiagramRequest,
     _LegacySimilarityAlignment,
     _with_legacy_similarity_alignment,
+    default_record_translations,
 )
 from ..linear_comparison import (
     LinearComparison,
@@ -1040,11 +1040,7 @@ def promote_legacy_session_similarity_alignment_request(
         request,
         layout=replace(
             layout,
-            record_translations=tuple(
-                LinearRecordTranslation(record_key=record.record_key)
-                for record in request.records
-                if record.record_key is not None
-            ),
+            record_translations=default_record_translations(request.records),
         ),
         similarity_alignment=alignment,
     )

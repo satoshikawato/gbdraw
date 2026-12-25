@@ -49,7 +49,6 @@ from gbdraw.api.options import (
     validate_feature_type_names,
     LinearDiagramOptions as _LinearDiagramOptions,
     LinearMultiRecordOptions as _LinearLayout,
-    LinearRecordTranslation as _LinearRecordTranslation,
     LinearOutputOptions as _LinearOutputOptions,
     LinearRequestTrackOptions as _LinearRequestTrackOptions,
     LosatProgram,
@@ -80,6 +79,8 @@ from gbdraw.api.requests import (
     LinearDiagramRequest as _LinearDiagramRequest,
     RecordDisplayOptions,
     RecordInput as _RecordInput,
+    default_record_translations as _default_record_translations,
+    drawn_record_keys_held as _drawn_record_keys_held,
     require_records as _require_records,
 )
 from gbdraw.api.render import render_to_bytes
@@ -1384,23 +1385,18 @@ def draw_linear(
     record_inputs = _record_inputs(normalized, record_displays)
     similarity_alignment = options.comparisons.similarity_alignment
     resolved_layout = layout._legacy() if layout is not None else None
-    if similarity_alignment is not None:
-        resolved_layout = replace(
-            resolved_layout or _LinearLayout(),
-            record_translations=tuple(
-                _LinearRecordTranslation(record_key=record.record_key)
-                for record in record_inputs
-                if record.record_key is not None
-            ),
-        )
-    prepared = _build_request_diagram(
-        _LinearDiagramRequest(
+    with _drawn_record_keys_held():  # the request reads the keys its default translations read
+        if similarity_alignment is not None:
+            resolved_layout = replace(
+                resolved_layout or _LinearLayout(), record_translations=_default_record_translations(record_inputs)
+            )
+        request = _LinearDiagramRequest(
             records=record_inputs,
             options=compiled,
             layout=resolved_layout,
             similarity_alignment=similarity_alignment,
         )
-    )
+    prepared = _build_request_diagram(request)
     # A CircularDiagramRequest plans a single diagram, never a batch.
     assert isinstance(prepared, _PreparedDiagramRequest)
     _log_input_warnings(prepared.input_summary)

@@ -44,7 +44,6 @@ from gbdraw.api.options import (
     DepthTrackInput,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
-    LinearRecordTranslation,
     LosatSearchOptions,
     _ModeDiagramOptions,
     config_override_mode,
@@ -66,6 +65,7 @@ from gbdraw.api.requests import (
     RecordInput,
     RecordPresentation,
     RenderOutputRequest,
+    default_record_translations,
 )
 from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
 from gbdraw.auto_sizes import (
@@ -1318,7 +1318,7 @@ def paste_region_request(
         records, placed = _placed(target, added, kept, target_records=target_collection.records)
         assert isinstance(placed, LinearMultiRecordOptions) or placed is None
         assert isinstance(pasted_options, LinearDiagramOptions)
-        layout, alignment = _unmoved(placed, target.similarity_alignment, keys)
+        layout, alignment = _unmoved(placed, target.similarity_alignment, added)
         request = replace(
             target, records=records, layout=layout, options=pasted_options, similarity_alignment=alignment
         )
@@ -1579,15 +1579,16 @@ def _pasted_colors(
 def _unmoved(
     layout: LinearMultiRecordOptions | None,
     plan: SimilarityAlignmentPlan | SimilarityAlignmentReference | None,
-    keys: Sequence[str],
+    added: Sequence[RecordInput],
 ) -> tuple[LinearMultiRecordOptions | None, SimilarityAlignmentPlan | SimilarityAlignmentReference | None]:
     """An aligned drawing's translations and Similarity alignment plan, which name every record it draws, naming
-    the pasted records ``keys`` too as records drawn where they are: no translation of their own, and the plan's
-    decision for a record with no candidate (``resolve_similarity_alignment``)."""
+    the records ``added`` pasted too as records drawn where they are: the default translation of each record they
+    draw (``default_record_translations``), and the plan's decision for a record with no candidate
+    (``resolve_similarity_alignment``)."""
+    unmoved = default_record_translations(added)
+    keys = [translation.record_key for translation in unmoved]
     if layout is not None and layout.record_translations:
-        layout = replace(layout, record_translations=(
-            *layout.record_translations, *(LinearRecordTranslation(key) for key in keys)
-        ))
+        layout = replace(layout, record_translations=(*layout.record_translations, *unmoved))
     if not isinstance(plan, SimilarityAlignmentPlan):
         return layout, plan
     skipped = tuple(
