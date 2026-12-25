@@ -795,6 +795,17 @@ export const legendOfFoldedRuleRows = (legend, { keys, rekeys }) => {
 export const inventoryOfFoldedRuleRows = (inventory, { rekeys }) => [...new Set(inventory
   .flatMap((key) => /** @type {readonly K[]} */ (rekeys.hidden.get(key) ?? [key])))];
 
+// An editor state whose Legend inventory is read through the fold (`inventoryOfFoldedRuleRows`): what a Load installs
+// for a saved Result set, the slot's and the shown set's alike.
+/**
+ * @template {{ legend: { originalOrder: string[] } }} S
+ * @param {S} editorState @param {FoldedRuleRowNames} folded
+ * @returns {S}
+ */
+export const editorStateOfFoldedInventory = (editorState, folded) => ({
+  ...editorState, legend: { ...editorState.legend, originalOrder: inventoryOfFoldedRuleRows(editorState.legend.originalOrder, folded) }
+});
+
 // The leaf keys of a Legend edit read by Python's landing (`landedLegendRowKeys`, D-76, D-77), each with the rows it
 // lands on and the first of them the shown Result draws; a key that lands on no drawn row is dropped, as Python
 // ignores it.

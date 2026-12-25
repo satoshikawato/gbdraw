@@ -227,7 +227,7 @@ import {
 } from './specific-color-rules.js';
 import { isLegendOrderEdited } from './legend-svg.js';
 import {
-  editorStateOfLegendEditLeaves, inventoryOfFoldedRuleRows, legendOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded
+  editorStateOfFoldedInventory, editorStateOfLegendEditLeaves, inventoryOfFoldedRuleRows, legendOfFoldedRuleRows, readLegendEditLeaves, resultSvgReader, ruleRowNamesFolded
 } from './legend-draft-rows.js';
 /** @import { FoldedRuleRowNames, ResultSvgReader, SavedDrawnResults } from './legend-draft-rows.js' */
 import { readStoredLegendRows, readStoredLegendTexts } from './stored-legend-rows.js';
@@ -3517,7 +3517,7 @@ const buildLoadedArtifactSlot = (set, {
       // The set's own manifest, adopted once it validates (D-197).
       proteinIdentityManifest: loadedProteinIdentityManifest(set.proteinIdentityManifest, { adoptCurrent: true })
     },
-    legend: { ...editorState.legend, originalOrder: inventoryOfFoldedRuleRows(editorState.legend.originalOrder, foldedRuleRowNames) },
+    legend: editorStateOfFoldedInventory(editorState, foldedRuleRowNames).legend,
     // The artifact's committed request, as `canonicalRenderArtifactOwner` restores it.
     runtimeState: { canonical: /** @satisfies {CanonicalArtifactState} */ ({
       committedCanonicalSession: adoptRuntimeCanonicalSession({
@@ -9203,11 +9203,9 @@ const importSessionDocument = async (e, options = {}) => {
       : null;
     // The saved Result's editor edits: a Session 39 or older is read here,
     // so what its reading loses is listed. Its inventory is re-keyed by the fold of its rule row names, as the slot's is.
-    const readArtifactEditorState = currentSchemaSession ? restoredEditorState : normalizeEditorStateData(restoredEditorState, {
+    const artifactEditorState = editorStateOfFoldedInventory(currentSchemaSession ? restoredEditorState : normalizeEditorStateData(restoredEditorState, {
       repairs, path: 'editorState', sessionVersion: sourceSessionVersion
-    });
-    const artifactEditorState = { ...readArtifactEditorState, legend: { ...readArtifactEditorState.legend,
-      originalOrder: inventoryOfFoldedRuleRows(readArtifactEditorState.legend.originalOrder, committedSavedEdits.foldedRuleRowNames) } };
+    }), committedSavedEdits.foldedRuleRowNames);
     recordSessionLifecycleEvent('session-candidate-prepared');
     // BA-D25: what the candidate could not restore is listed before anything
     // changes; Cancel leaves the settings, Results, inputs, History and screen
