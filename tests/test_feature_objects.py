@@ -22,7 +22,9 @@ move to the table. This guard finds, outside that module and ``gbdraw/web/``:
 - reads of ``.features`` on a record: a parameter annotated with
   ``SeqRecord``, or a name ``rec``, ``crop``, ``recut`` or ``source``, or one
   that ends in ``record`` or ``records`` (an attribute, an item of it or a
-  call's result) unless it is a parameter annotated with another type.
+  call's result) unless it is a parameter annotated with another type; and
+  ``getattr(<such a record>, "features", ...)``, whatever a parameter of that
+  name is annotated with (the spelling is used where the type does not say).
 
 It compares them with ``SITES``. A new site fails: read the feature from the
 table instead. A site that is gone fails too, until its entry is lowered or
@@ -52,12 +54,18 @@ SITES: dict[str, int] = {
     # dev sites at the PR's base; G2e/G2f remove them as their readers move to the table.
     "gbdraw/analysis/protein_colinearity.py::_source_read_parts::SeqFeature()": 1,
     "gbdraw/analysis/windows.py::keep_window_source::record.features": 1,
+    "gbdraw/annotations/resolve.py::_feature_segments::record.features": 1,
     "gbdraw/api/input_summary.py::_record_feature_tallies::record.features": 1,
+    "gbdraw/api/prepared.py::_feature_bytes::record.features": 1,
+    "gbdraw/api/prepared.py::_owner_mismatch::record.features": 1,
+    "gbdraw/api/prepared.py::_record_head::record.features": 1,
+    "gbdraw/api/prepared.py::_record_stamp::record.features": 1,
     "gbdraw/api/record_planning.py::_detached_record::record.features": 1,
     "gbdraw/api/record_planning.py::comparison_record_binding::record.features": 2,
     "gbdraw/api/record_planning.py::resolve_record_inputs::record.features": 2,
     "gbdraw/comparisons/locate.py::locate_target::record.features": 1,
     "gbdraw/core/record_metadata.py::RecordContent.__init__::record.features": 1,
+    "gbdraw/core/record_metadata.py::infer_record_source_metadata::record.features": 1,
     "gbdraw/core/sequence.py::check_feature_presence::record.features": 1,
     "gbdraw/crop_genbank.py::crop_and_shift_features::.sub_features": 1,
     "gbdraw/crop_genbank.py::crop_and_shift_features::SeqFeature()": 1,
@@ -68,6 +76,7 @@ SITES: dict[str, int] = {
     "gbdraw/features/ids.py::biological_feature_ids::record.features": 1,
     "gbdraw/features/ids.py::hash_source_features::record.features": 2,
     "gbdraw/features/ids.py::shared_source_feature_hashes::record.features": 1,
+    "gbdraw/features/overrides.py::feature_override_lookup::record.features": 1,
     "gbdraw/features/placement.py::resolve_record_feature_inputs::record.features": 1,
     "gbdraw/features/source.py::drawn_source_features::record.features": 2,
     "gbdraw/features/source.py::capture_source_features::record.features": 1,
@@ -99,6 +108,7 @@ SITES: dict[str, int] = {
     "gbdraw/session_request_codec.py::_with_crop_edits::SeqFeature()": 1,
     "gbdraw/session_request_codec.py::_with_crop_edits::record.features": 4,
     "gbdraw/web_support/catalog_sequences.py::_rule_rows::record.features": 1,
+    "gbdraw/web_support/feature_metadata.py::_get_record_organism::record.features": 1,
     "gbdraw/web_support/feature_metadata.py::extract_features_from_records_payload::record.features": 2,
 }
 
@@ -112,11 +122,16 @@ def _terminal(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
+def _named_record(node: ast.AST) -> bool:
+    name = _terminal(node)
+    return name in RECORD_NAMES or name.endswith(("record", "records"))
+
+
 def _is_record(node: ast.AST, annotated: dict[str, bool]) -> bool:
     name = _terminal(node)
     if isinstance(node, ast.Name) and name in annotated:
         return annotated[name]
-    return name in RECORD_NAMES or name.endswith(("record", "records"))
+    return _named_record(node)
 
 
 def _is_scanner_class(node: ast.AST, classes: set[str]) -> bool:
@@ -203,6 +218,10 @@ class _Finder(ast.NodeVisitor):
                 self._add(f"feature.{func.attr}()")
         if _terminal(func) == "SeqFeature":
             self._add("SeqFeature()")
+        if (isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) > 1
+                and isinstance(node.args[1], ast.Constant) and node.args[1].value == "features"
+                and (_named_record(node.args[0]) or _is_record(node.args[0], self.annotated[-1]))):
+            self._add("record.features")
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
@@ -253,14 +272,19 @@ def test_the_detector_finds_each_kind_of_site() -> None:
         "    m = list(SeqIO.parse(handle, 'genbank')) + list(SeqIO.parse(handle, 'fasta'))\n"
         "    n = SeqIO.read(handle, file_format)\n"
         "    o = list(GFF.parse(handle))\n"
+        "    p = getattr(record, 'features', ()), getattr(kept, 'features', None), getattr(cfg, 'features')\n"
+        "    q = getattr(summary, 'features', ()), getattr(record, 'seq', None), getattr(record, name, ())\n"
         "\n"
         "def g(summary):\n"
         "    return summary.features, [record.features for record in summary.records]\n"
+        "\n"
+        "def h(record: Any, summary: Any):\n"
+        "    return getattr(record, 'features', []), record.features, getattr(summary, 'features', [])\n"
     ))
     assert finder.sites == Counter({
-        "example.py::f::record.features": 6, "example.py::f::.sub_features": 1, "example.py::f::SeqFeature()": 2,
+        "example.py::f::record.features": 8, "example.py::f::.sub_features": 1, "example.py::f::SeqFeature()": 2,
         "example.py::f::SeqIO.parse": 1, "example.py::f::SeqIO.read": 1, "example.py::f::GFF.parse": 1,
-        "example.py::g::record.features": 1,
+        "example.py::g::record.features": 1, "example.py::h::record.features": 1,
     })
 
 
