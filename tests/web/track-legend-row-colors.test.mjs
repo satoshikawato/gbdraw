@@ -96,13 +96,17 @@ test('the tracks of the HmmtDNA_ATskew Gallery Session name the slot and the own
 // Web app reads the whole table of the Result: each key's palette key, slot
 // and fill, and no track for a row whose palette key the vector leaves null.
 // A Depth row (`depth`) names its series' slot; its series fills it (OV-1198).
+// The (-) row of a GC content track (`negative_color`) names its track and
+// takes no palette color, so it keeps the negative color Python drew (OV-4541).
 const readRows = (tracks, expected, palette, shared = []) => {
   const rows = trackLegendRows(tracks, drawnRows(expected.map(([key]) => key)), new Set(shared));
   assert.equal(rows.size, expected.filter(([, paletteKey]) => paletteKey).length, 'no key beside the rows of the Result');
   return expected.map(([key, , , fill]) => {
     const row = rows.get(key);
     if (!row) return [key, null, null, fill];
-    return row.kind === 'depth' ? [key, 'depth', row.slotId, fill] : [key, row.paletteKey, row.slotId, trackRowColor(row, palette)];
+    if (row.kind === 'depth') return [key, 'depth', row.slotId, fill];
+    return row.paletteKey ? [key, row.paletteKey, row.slotId, trackRowColor(row, palette)]
+      : [key, 'negative_color', row.slotId, trackRowColor(row, palette) || fill];
   });
 };
 
@@ -114,7 +118,7 @@ for (const { name, palette, rows: expected, shared, ...request } of readJson('..
 
 // The rows of a request without explicit slots (Python's `_generated_legend_rows`).
 test('the track rows of a request without slots are Python\'s default rows', () => {
-  const trackKeys = ['gc_content', 'skew_high', 'skew_low'];
+  const trackKeys = ['gc_content', 'skew_high', 'skew_low', 'negative_color'];
   for (const { name, dinucleotide, rows } of readJson('../fixtures/legend_generated_rows.json').cases) {
     const expected = rows.map(([key, paletteKey]) => [key, trackKeys.includes(paletteKey) ? paletteKey : null, null, '']);
     for (const mode of ['circular', 'linear']) {

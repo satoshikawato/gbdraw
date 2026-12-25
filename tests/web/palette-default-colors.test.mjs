@@ -382,7 +382,8 @@ test('the Deleted items list shows the palette color of a deleted palette row', 
 // OV-309: the default track rows take the palette color Python draws them
 // in, under the request's dinucleotide and as one row or two
 // (`_generated_legend_rows`); Depth and a row of another dinucleotide, which
-// the request draws no track for, take no palette color (OV-484).
+// the request draws no track for, take no palette color (OV-484), nor does the
+// (-) row of a content track, in its negative color (OV-4541).
 test('the compile gives every track row Python draws its palette color', async () => {
   const { draftLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
   const { drawnTracks } = await import('../../gbdraw/web/js/services/track-legend-rows.js');
@@ -391,7 +392,7 @@ test('the compile gives every track row Python draws its palette color', async (
   // The rows of one Result: Python draws a track's row once, or as (+) and (-).
   for (const [keys, colors] of [
     [['AT content', 'AT skew (+)', 'AT skew (-)', 'GC skew (+)', 'Depth'], ['#a1a1a1', '#b2b2b2', '#c3c3c3', null, null]],
-    [['AT content (+)', 'AT content (-)', 'AT skew'], ['#a1a1a1', '#a1a1a1', '#b2b2b2']]
+    [['AT content (+)', 'AT content (-)', 'AT skew'], ['#a1a1a1', null, '#b2b2b2']]
   ]) {
     const pythonRows = new Map(keys.map((key) => [key, { key, color: null }]));
     const { colorOf } = draftLegendRowColors({ rules: [], pythonRows, originalLegendOrder: keys, paletteColors, drawnTracks: tracks });

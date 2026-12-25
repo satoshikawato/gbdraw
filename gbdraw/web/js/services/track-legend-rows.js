@@ -52,7 +52,8 @@ import { samePaint } from '../utils/color-utils.js';
  * @typedef {object} DrawnTrack
  * @property {string | null} slotId The track slot that draws it; null: a default track, which no explicit slot
  *   draws (Python tags its group with a preset slot id of its own), or a Depth series without Depth slots.
- * @property {'content' | 'skew' | 'depth'} kind A Depth track has one row, in its series' own fill.
+ * @property {'content' | 'skew' | 'depth'} kind A content or Depth track has one row, or "(+)" and "(-)" rows
+ *   where Python drew it below its baseline in its negative color; a Depth row is in its series' own fills.
  * @property {string | null} nt The dinucleotide a content or skew track draws (its slot's own, else the
  *   request's); null for a Depth track.
  * @property {string} label The label of its Legend rows.
@@ -91,7 +92,8 @@ import { samePaint } from '../utils/color-utils.js';
  * @property {DrawnTrack['kind']} kind
  * @property {DrawnTrack['nt']} nt
  * @property {TrackPaletteKey | null} paletteKey The palette key that fills the row unless the slot has its own
- *   color; null: a Depth row, filled by its series.
+ *   color; null: a Depth row, filled by its series, or the "(-)" row of a content track, in its negative color
+ *   (OV-4541); both keep the color Python drew.
  * @property {string | null} ownColor The slot's own color, which wins over the palette; null: the palette's.
  */
 
@@ -236,14 +238,15 @@ export const loadedTracks = (settings) => (
 );
 
 /**
- * The palette key and the own color of one side of a track.
+ * The palette key and the own color of one side of a track. The negative side of a content track is in its
+ * negative color, which no palette key holds: its row keeps the color Python drew (OV-4541).
  * @param {DrawnTrack} track
  * @param {'positive' | 'negative'} side
  * @returns {Pick<TrackLegendRow, 'paletteKey' | 'ownColor'>}
  */
 const trackSideFill = (track, side) => {
   if (track.kind === 'depth') return { paletteKey: null, ownColor: null };
-  if (track.kind === 'content') return { paletteKey: 'gc_content', ownColor: null };
+  if (track.kind === 'content') return { paletteKey: side === 'positive' ? 'gc_content' : null, ownColor: null };
   return side === 'positive'
     ? { paletteKey: 'skew_high', ownColor: track.positiveColor }
     : { paletteKey: 'skew_low', ownColor: track.negativeColor };
@@ -253,7 +256,8 @@ const trackSideFill = (track, side) => {
  * The Legend rows Python drew for the tracks in a Result, by Python's key.
  *
  * Python gives a track one key under its label when its two fills were equal
- * at the Generate, else "<label> (+)" and "<label> (-)", and numbers a key
+ * at the Generate (a content or Depth track: when it drew no part below its
+ * baseline in a negative color), else "<label> (+)" and "<label> (-)", and numbers a key
  * taken before it ("<key> (2)"), a feature row's included. A track whose row
  * has the name and the swatch of an earlier row draws no row and still takes
  * its key (Python's shared keys), so the tracks of a key take the numbered keys
@@ -303,9 +307,10 @@ export const trackLegendRows = (tracks, pythonRows, sharedLegendKeys = new Set()
     // One key more than the tracks could take tells a row of another source.
     const oneRowKeys = knownAmong(label, group.length + 1);
     const twoRowKeys = Math.max(knownAmong(`${label} (+)`, group.length + 1), knownAmong(`${label} (-)`, group.length + 1));
-    // A Depth track and a skew slot with both colors of its own say their form.
-    const stated = group.map((track) => (track.kind === 'depth' ? true
-      : track.positiveColor && track.negativeColor ? track.positiveColor === track.negativeColor : null));
+    // A skew slot with both colors of its own says its form; a content or Depth track draws "(+)" and "(-)"
+    // rows only where Python drew it below its baseline, so the Result's keys tell its form (OV-4541).
+    const stated = group.map((track) => (track.positiveColor && track.negativeColor
+      ? track.positiveColor === track.negativeColor : null));
     const leftOver = (/** @type {number} */ keyCount, /** @type {boolean} */ oneRow) => keyCount - stated.filter((form) => form === oneRow).length;
     const open = leftOver(oneRowKeys, true) <= 0 ? false
       : leftOver(twoRowKeys, false) <= 0 ? true : null;
