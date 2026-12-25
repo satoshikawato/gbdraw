@@ -59,6 +59,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import partial
+from itertools import chain
 from typing import NamedTuple, TypeAlias
 
 from gbdraw.annotations import ResolvedAnnotationTrack, annotation_track_params_from_mapping
@@ -558,16 +559,21 @@ def _past_region_labels(
     may_back: bool,
     record_index: int,
     own_x: float,
+    backings: bool = False,
 ) -> LinearAnnotationLabel | None:
     """``label`` moved on away from its mark (up when its track's labels stand ``above`` their marks) past the
     region labels that what it covers in the next assembly (``_next_footprint``) meets, its letters ``gap`` past
     them and, in a track that may back it, its backing clear of their letters, so the next assembly accepts it there backed
     or not, and placed again along its span (``_place_along_span``), while it meets one it has not passed; ``None``
-    where it meets none. It is measured from where the next assembly places it: along its span from its own x
-    (``own_x``), not at the x this figure gave it. Each move passes every label it met, and a label passed is not
+    where it meets none. With ``backings``, it also passes the region labels whose backing what it covers meets,
+    and its backing ends clear of theirs (``_past_way``). It is measured from where the next assembly places it:
+    along its span from its own x (``own_x``), not at the x this figure gave it. Each move passes every label it met, and a label passed is not
     met again, so the moves end whatever the gap."""
 
-    regions = [obstacle for obstacle in obstacles if obstacle.owner[1] == "region"]
+    # With ``backings``, all a region label covers counts as its letters.
+    regions = [
+        obstacle._replace(letters=None) if backings else obstacle for obstacle in obstacles if obstacle.owner[1] == "region"
+    ]
     start = label.moved_to(own_x)
     start = start.moved_to(_place_along_span(start, origin_y, obstacles, gap))
     moved = start
@@ -1011,19 +1017,51 @@ def _past_way(
     too. Where they cannot clear it, or where it would rest on leader lines whose backing test fails there, the
     request moves the label only, as before they were measured: the next assembly places it again, and the request
     is kept or left out as any other (a refused figure in which the label is still in conflict leaves it out). With a
-    label spacing below the backing's pad that move still clears more region labels than leaving the label in place."""
+    label spacing below the backing's pad that move still clears more region labels than leaving the label in place.
+    The move has two stops, the nearer first: past the region labels' letters, and past all they cover, their
+    backings too (``backings``). The request is the way at the nearest stop where its feature labels make way for it
+    in the rows the next assembly draws (no new row, ``_adds_row``), else the one at the nearest stop: a figure one
+    row taller is no better than one whose labels read as clear without that row."""
 
-    past = _past_region_labels(
-        label, origin_y, obstacles, gap, above=above, may_back=may_back, record_index=record.record_index, own_x=own_x
-    )
-    if past is None:
+    def way_past(backings: bool) -> tuple[LinearAnnotationLabel, _Way | None] | None:
+        past = _past_region_labels(
+            label, origin_y, obstacles, gap, above=above, may_back=may_back, record_index=record.record_index,
+            own_x=own_x, backings=backings,
+        )
+        # A request draws no backing: the next assembly places the label again, and may back it there.
+        return None if past is None else (past, _request_way(
+            replace(past, backed=may_back), origin_y=origin_y, obstacles=obstacles, hard=(), record=record, gap=gap,
+            may_back=may_back, own_x=own_x,
+        ))
+
+    stops = (way_past(backings) for backings in (False, True))
+    nearest = next(stops)
+    if nearest is None:
         return None
-    # A request draws no backing: the next assembly places the label again, and may back it there.
-    way = _request_way(
-        replace(past, backed=may_back), origin_y=origin_y, obstacles=obstacles, hard=(), record=record, gap=gap,
-        may_back=may_back, own_x=own_x,
+    past, way = next(
+        (
+            stop
+            for stop in chain((nearest,), stops)
+            if stop is not None and stop[1] is not None and not _adds_row(record, stop[1].labels)
+        ),
+        nearest,
     )
     return way if way is not None else _Way(past, record.proposed(), list(obstacles), ())
+
+
+def _adds_row(record: _Record, labels: Sequence[LinearLabel]) -> bool:
+    """Whether the record's feature labels ``labels`` stand, on a side, in a row beyond those the next assembly
+    draws without them (``_Record.proposed``)."""
+
+    def tops(items: Sequence[LinearLabel]) -> dict[tuple[float, float], int]:
+        top: dict[tuple[float, float], int] = {}
+        for item in items:
+            if (side := linear_label_side(item)) is not None:
+                top[side] = max(top.get(side, 0), linear_label_row(item))
+        return top
+
+    before = tops(record.proposed())
+    return any(row > before.get(side, 0) for side, row in tops(labels).items())
 
 
 def _request(

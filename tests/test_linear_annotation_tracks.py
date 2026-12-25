@@ -2454,6 +2454,20 @@ _REGION_CASES = {
     # One short region label over the tRNA-Leu leader, placed inside its wide highlight instead.
     "inside_at_negative_spacing": (((1000, 1015, "tRNA-Leu", 1), (3000, 3300, "photosystem II protein D1", 1)),
                                    ((925, 1075, "Rx"),), 10.0),
+    # Five region labels around 1700-2120 over ten feature labels on both strands; the last one moves past the
+    # others, where the place past their letters needs a new row and the place past their backings does not.
+    "past_backings_no_new_row": (((500, 515, "tRNA-Leu with a long product name 0", 1),
+                                  (850, 865, "NADH dehydrogenase subunit 4L 1", 1),
+                                  (1250, 1265, "tRNA-Leu with a long product name 2", 1),
+                                  (1350, 1365, "NADH dehydrogenase subunit 4L 3", -1),
+                                  (1575, 1590, "NADH dehydrogenase subunit 4L 4", 1),
+                                  (1700, 1715, "NADH dehydrogenase subunit 4L 5", -1), (1925, 1940, "tRNA-Ser long name 6", 1),
+                                  (2000, 2015, "cytochrome b 7", -1), (2225, 2240, "cytochrome b 8", -1),
+                                  (2275, 2290, "cytochrome b 9", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                                 ((1700, 1720, "Ra label0", {"label_offset": 6}), (2100, 2120, "Ra label1", {"label_offset": 60}),
+                                  (2100, 2120, "A long region label here2", {"label_offset": 24}),
+                                  (2030, 2050, "Ra label3", {"label_offset": 45}),
+                                  (1830, 1850, "A long region label here4", {"label_offset": 12})), 10.0),
 }
 
 
@@ -3255,6 +3269,31 @@ def test_a_request_with_a_new_row_is_measured_with_the_backing_the_next_figure_d
     assert [text.text for _target, _rect, text in _front_labels(svg)] == ["Region B with a very long label0"]
     view_box = re.search(r'viewBox="([^"]+)"', svg)
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(346.3435, abs=0.01)
+    assert messages == [] and label_fit_report(drawing) is None
+
+
+def test_a_move_past_region_labels_goes_past_their_backings_where_that_spares_a_new_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """"A long region label here2" moves past the region labels before it. Just past their letters, its backing
+    overlapping theirs, it meets "cytochrome b 9", which only a new row clears; past their backings it meets no
+    feature label. The request takes that farther place and asks no row for "cytochrome b 9": every region label
+    reads clear in a figure with one new row only (379.18, the row "cytochrome b 8" needs), not two (412.0165)."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    proposals = _proposed_rows(monkeypatch)
+    drawing, messages = _region_case(
+        "past_backings_no_new_row",
+        {"labels.linear.line": "none", "labels.linear.protection": "halo"},
+        style=RegionAnnotationStyle(),
+    )
+
+    svg = drawing.tostring()
+    assert proposals and all((0, 9) not in proposal for proposal in proposals)
+    view_box = re.search(r'viewBox="([^"]+)"', svg)
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(379.18, abs=0.01)
+    assert _region_label_crossings(svg) == []
     assert messages == [] and label_fit_report(drawing) is None
 
 
