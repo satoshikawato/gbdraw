@@ -373,6 +373,47 @@ test('a Session 30 whose Circular axis index lies outside its stack installs the
   assert.equal(circular.adv.circular_track_slots_axis_index, 4, JSON.stringify(listed));
 });
 
+test('a Session 51 drawing beside a shown drawing whose request cannot be read installs and lists its axis index by its own request (OV-4854)', async () => {
+  // The other direction: the shown Linear drawing loads settings only. The Circular drawing's stored axis index lies outside its stack.
+  const document = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  document.ui.activeDrawingId = document.drawings.find(({ mode }) => mode === 'linear').id;
+  document.drawings.find(({ mode }) => mode === 'circular').config.adv.circular_track_slots_axis_index = 99;
+  const circularOf = async (copy) => {
+    const loaded = await load(copy);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    return { axis: state.drawingList().find(({ mode }) => mode === 'circular').adv.circular_track_slots_axis_index,
+      listed: loaded.repairs.filter(({ path }) => path.endsWith('circular_track_slots_axis_index')).map(({ stored, used }) => [stored, used]) };
+  };
+  const read = await circularOf(structuredClone(document));
+  assert.deepEqual(read, { axis: 0, listed: [['99', '0']] });
+  const unreadable = structuredClone(document);
+  unreadable.drawings.find(({ mode }) => mode === 'linear').renderRequest = { schema: 'x' };
+  assert.deepEqual(await circularOf(unreadable), read);
+});
+
+test('a Session 44 that holds a request resolves its other drawing too, as 0.14.5 did: the file is not settings only', async () => {
+  const session = fixture('selected-feature-annotations.v44');
+  const other = session.renderRequest.mode === 'linear' ? 'circular' : 'linear';
+  const field = `${other}_track_slots_axis_index`;
+  const adv = { ...session.config.adv, [field]: 99 };
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const drawing = state.drawingList().find(({ mode }) => mode === other);
+  assert.equal(drawing.adv[field], adv[`${other}_track_slots`].length);
+  assert.deepEqual(loaded.repairs.filter(({ path }) => path.endsWith(field)).map(({ stored, used }) => [stored, used]), [['99', String(drawing.adv[field])]]);
+});
+
+test('a Session 44 lists the replaced axis index of its drawn mode once (OV-4851)', async () => {
+  // Load's pre-read of the file lists it; the read of Python's document must not list it a second time.
+  const session = fixture('selected-feature-annotations.v44');
+  const field = `${session.renderRequest.mode}_track_slots_axis_index`;
+  const adv = { ...session.config.adv, [field]: 99 };
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const listed = loaded.repairs.filter(({ path }) => path.endsWith(field));
+  assert.equal(listed.length, 1, JSON.stringify(listed));
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).

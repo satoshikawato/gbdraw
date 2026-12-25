@@ -3214,8 +3214,10 @@ const readCommittedRequestProjection = (read, sessionData, repairs) => {
   // A drawing without a request projects as a settings-only Session does: a
   // Session 51 drawing, or one of Python's Session 51 of a Session 27-30.
   const requestLess = requestRead.settingsOnly || projectsWithoutRequest(data, sourceSessionVersion);
-  // Whether Load restores settings only (no record inputs, track stacks or
-  // Depth fit) is the file's: its source facts name its version (OV-4775).
+  // Whether the opened drawing loads settings only (no record inputs, track
+  // stacks or Depth fit) is asked with the file's version, which its source
+  // facts name (OV-4775); another Session 51 drawing's answer is its own
+  // (`storedDrawingInputsOf`).
   const settingsOnly = requestRead.settingsOnly
     || projectsWithoutRequest(data, upgrade ? upgrade.sourceFacts.version : sourceSessionVersion);
   // Kept for the Load stage that projects a Session 39's draft again (OV-1181).
@@ -9166,7 +9168,7 @@ const importSessionDocument = async (e, options = {}) => {
         id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id),
         listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
-        resolveTrackPlacements: !isStoredSlice(id),
+        resolveTrackPlacements: legacyRead === null && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
         sourceSessionVersion, sliceVersion: storedDocument.version, converted: legacyRead !== null
       }, repairs);
