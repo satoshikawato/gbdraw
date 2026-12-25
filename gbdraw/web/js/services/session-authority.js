@@ -18,7 +18,7 @@ import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './lin
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, drawingRenamed, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
+import { SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
 import { distinctDrawingNames } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
@@ -1422,17 +1422,36 @@ export const drawingSetIndex = (at) => {
   return matched ? Number(matched[1]) : null;
 };
 /**
- * The `inputsLeftOut` of a Load row for the set at `at` that Load keeps or
- * leaves out without its request (`request-dropped`,
- * `other-result-set-dropped`): a Session 51 drawing that saves no input files
- * of its own (no `webFiles.bindings`, as the CLI and the Python API write it)
- * had them named by its request alone. Every producer of the two rows asks here.
- * @param {ResultSetPath} at @param {unknown} set
- * @returns {Pick<LoadRepair, 'inputsLeftOut'>}
+ * The name a Load row of a Session 51 drawing quotes: its name as loaded,
+ * which `withDistinctDrawingNames` made a name of its own (OV-4758). Display
+ * text only: a drawing is found by its ID or its place in `drawings`. Every
+ * row that names a drawing takes the name here.
+ * @param {unknown} drawing The drawing as loaded.
+ * @returns {string}
  */
-export const drawingInputsRow = (at, set) => (drawingSetIndex(at) !== null
-  && !isPlainObject(/** @type {UnvalidatedFields<'bindings'>} */ (/** @type {UnvalidatedFields<'webFiles'>} */ (set)?.webFiles)?.bindings)
-  ? { inputsLeftOut: true } : {});
+export const loadedDrawingName = (drawing) => /** @type {Session51['drawings'][number]} */ (drawing).name;
+/**
+ * The Load row of the set at `at` whose request Load cannot read, kept
+ * (`request-dropped`) or left out (`other-result-set-dropped`): a Session 51
+ * drawing's names the drawing (`drawingRequestDropped`, OV-4772) and says
+ * whether its input files go with the request (a drawing that saves none of
+ * its own, no `webFiles.bindings`, as the CLI and the Python API write it, had
+ * them named by its request alone); a Session 46-50 stored set's names its
+ * request's mode. Every producer of the two rows asks here.
+ * @param {'request-dropped' | 'other-result-set-dropped'} code
+ * @param {string} path Where in the request.
+ * @param {ResultSetPath} at @param {unknown} set
+ * @returns {LoadRepair}
+ */
+export const requestDroppedRow = (code, path, at, set) => {
+  if (drawingSetIndex(at) !== null) {
+    const { webFiles } = /** @type {NonNullable<UnvalidatedFields<'webFiles', UnvalidatedFields<'bindings'>>>} */ (set);
+    return drawingRequestDropped(code, path, loadedDrawingName(set), !isPlainObject(webFiles?.bindings));
+  }
+  const mode = code === 'other-result-set-dropped'
+    ? /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode : undefined;
+  return loadRepair({ code, path, effect: 'dropped', ...(mode === 'circular' || mode === 'linear' ? { mode } : {}) });
+};
 /**
  * The drawing shapes of the admission description, one per mode (a Session
  * 51's `drawings`; the reader picks a drawing's by its `mode`).
@@ -1510,7 +1529,7 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
   const drawingIndex = drawingSetIndex(at);
   repairs.push(drawingIndex === null
     ? loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' })
-    : drawingResultsDropped(drawingIndex, /** @type {Session51['drawings'][number]} */ (/** @type {unknown} */ (set)).name));
+    : drawingResultsDropped(drawingIndex, loadedDrawingName(set)));
   return /** @type {SessionInput} */ (withoutResultSetMembers({ ...set, results: [], editorState }));
 };
 
@@ -1692,11 +1711,7 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
     const { at, set } = stored;
     const faults = [...storedSetFaults(stored, data, version, storedSchemas), ...uncomposed(at)];
     if (faults.some(({ kind }) => kind === 'request')) {
-      const mode = /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode;
-      repairs.push(loadRepair({
-        code: 'other-result-set-dropped', path: `${at}renderRequest`, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {}), ...drawingInputsRow(at, set)
-      }));
+      repairs.push(requestDroppedRow('other-result-set-dropped', `${at}renderRequest`, at, set));
       data = withStoredResultSet(data, at, null);
     } else if (faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
       repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));

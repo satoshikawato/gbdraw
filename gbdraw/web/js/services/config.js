@@ -287,7 +287,7 @@ import {
   readSessionInput,
   assertSessionFileVersion,
   restoresNothing,
-  drawingInputsRow,
+  requestDroppedRow,
   settingsOnlySessionCandidate,
   storedRequestSchemas,
   storedResultSets,
@@ -2667,11 +2667,8 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     if (requestLess.length > 0) {
       let data = rawData;
       for (const { entry, index } of requestLess) {
-        repairs.push(loadRepair({
-          code: entry.id === openedId ? 'request-dropped' : 'other-result-set-dropped',
-          path: `${drawingSetPath(index)}renderRequest`, effect: 'dropped',
-          ...(entry.id === openedId ? { drawingStays: true } : { mode: entry.mode }), ...drawingInputsRow(drawingSetPath(index), entry)
-        }));
+        repairs.push(requestDroppedRow(entry.id === openedId ? 'request-dropped' : 'other-result-set-dropped',
+          `${drawingSetPath(index)}renderRequest`, drawingSetPath(index), entry));
         data = withStoredResultSet(data, drawingSetPath(index), null);
       }
       return readSessionRequests(data, version, repairs, readings);
@@ -2703,10 +2700,7 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   if ('kind' in projectedRead) {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
     // A Session 51 drawing (`at`, its place in the drawings) stays without its request (OV-3472).
-    repairs.push(loadRepair({
-      code: 'request-dropped', path: projectedRead.path, effect: 'dropped', ...(projected.at === '' ? {} : { drawingStays: true }),
-      ...drawingInputsRow(projected.at, projected.set)
-    }));
+    repairs.push(requestDroppedRow('request-dropped', projectedRead.path, projected.at, projected.set));
     // A Session 51 drawing whose request cannot be read stays, without its
     // set, as a stored drawing's does (`readStoredSetRequests`).
     if (projected.at !== '') {
@@ -2752,12 +2746,7 @@ const readStoredSetRequests = (rawData, stored, project, repairs, version) => {
     if (!Object.hasOwn(entry.set, 'renderRequest')) continue;
     const { read } = readResultSetRequest(entry, project, version);
     if ('kind' in read) {
-      // A drawing's row names the drawing's mode, a Session 46-50 set's its request's.
-      const mode = /** @type {UnvalidatedFields<'mode'>} */ (drawingSetIndex(entry.at) === null ? entry.set.renderRequest : entry.set)?.mode;
-      repairs.push(loadRepair({
-        code: 'other-result-set-dropped', path: read.path, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {}), ...drawingInputsRow(entry.at, entry.set)
-      }));
+      repairs.push(requestDroppedRow('other-result-set-dropped', read.path, entry.at, entry.set));
       data = withStoredResultSet(data, entry.at, null);
     } else {
       repairs.push(...read.repairs);

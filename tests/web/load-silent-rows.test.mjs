@@ -1180,6 +1180,63 @@ test('OV-4564: each drawing whose saved Results Load leaves out has a row of its
   });
 });
 
+// OV-4772 (review r2 M-A, L-A): the rows of a Session 51 drawing whose saved request Load cannot read name the
+// drawing by its name as loaded, one row per drawing, also for two drawings of one mode. Three Linear drawings, the
+// first opened.
+test('OV-4772: each drawing whose saved request Load cannot read has a row of its own that names it', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/BGC0000708-BGC0000709-copy-crop.v51-web.gbdraw', import.meta.url))]));
+  /** @param {(session: typeof base) => void} edit @param {string[]} [names] */
+  const three = (edit, names) => {
+    const session = structuredClone(base);
+    session.drawings.push({ ...structuredClone(session.drawings[1]), id: 'linear-3', name: 'Linear 3' });
+    session.ui.activeDrawingId = session.drawings[0].id;
+    names?.forEach((name, index) => { session.drawings[index].name = name; });
+    edit(session);
+    return session;
+  };
+  /** @param {Record<string, unknown>} session */
+  const dialogOf = async (session) => {
+    /** @type {{ items: string[], details: string[] } | null} */
+    let shown = null;
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async ({ items, details }) => { shown = { items, details }; return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    assert.ok(shown, 'the Load dialog is shown');
+    return { items: [...shown.items], details: [...shown.details] };
+  };
+  /** @param {typeof base} session @param {number[]} places */
+  const circularRequests = (session, places, inputs = true) => places.forEach((index) => {
+    session.drawings[index].renderRequest.mode = 'circular';
+    if (!inputs) delete session.drawings[index].webFiles;
+  });
+  assert.deepEqual(base.drawings.map(({ name, mode }) => [name, mode]), [['Linear', 'linear'], ['Linear copy', 'linear']]);
+  /** @param {string} name */
+  const other = (name) => `Saved diagram of the drawing "${name}": its settings could not be read; that diagram and its Results are left out.`;
+  /** @param {string} name */
+  const otherUnbound = (name) => `Saved diagram of the drawing "${name}": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.`;
+  // (i) Two drawings of one mode: two rows, each naming its drawing; without input files of their own too.
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1, 2])))).items,
+    [other('Linear copy'), other('Linear 3')]);
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1, 2], false)))).items,
+    [otherUnbound('Linear copy'), otherUnbound('Linear 3')]);
+  // Two names that differ past the bound read as one sentence, and still give a row each: a row is told apart by
+  // the drawing's place, never by its name.
+  const long = 'L'.repeat(70);
+  const equal = await dialogOf(three((session) => circularRequests(session, [1, 2]), ['Linear', `${long}a`, `${long}b`]));
+  assert.equal(equal.items.length, 2);
+  assert.equal(equal.items[0], equal.items[1]);
+  assert.deepEqual(equal.details.map((line) => line.split(' ')[0]), ['drawings[1].renderRequest.mode', 'drawings[2].renderRequest.mode']);
+  // (ii) The opened drawing's row names it.
+  const opened = 'Saved diagram of the drawing "Linear": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [0])))).items, [opened]);
+  // (iv) A rename and a request row: the request row quotes the loaded name.
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1]), ['Plot', 'Plot', 'Other']))).items, [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    other('Plot copy')
+  ]);
+});
+
 // OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved
 // Results (feature-recovery-failed). That admission runs the display's checks too, so a Result with malformed
 // composition metadata drops its set with a row instead of failing the Load.

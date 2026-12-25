@@ -50,20 +50,25 @@ test('a repair without a name is one whole sentence that names no place in the f
   ]);
 });
 
-test('a drawing left without its request says whether its input files go with it', () => {
+test('a drawing left without its request is named, and the row says whether its input files go with it', () => {
   const drawing = 'drawings[1].renderRequest';
   assert.deepEqual([{}, { inputsLeftOut: true }].map((inputs) => items([
-    { code: 'request-dropped', path: drawing, effect: 'dropped', drawingStays: true, ...inputs }
+    { code: 'request-dropped', path: drawing, effect: 'dropped', label: 'Plot', ...inputs }
   ])), [
-    ['Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
-    ['Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.']
+    ['Saved diagram of the drawing "Plot": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
+    ['Saved diagram of the drawing "Plot": the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.']
   ]);
-  assert.deepEqual(['circular', 'linear', undefined].map((mode) => items([
-    { code: 'other-result-set-dropped', path: drawing, effect: 'dropped', inputsLeftOut: true, ...(mode ? { mode } : {}) }
+  assert.deepEqual([{}, { inputsLeftOut: true }].map((inputs) => items([
+    { code: 'other-result-set-dropped', path: drawing, effect: 'dropped', label: 'Plot', ...inputs }
   ])), [
-    ['Saved Circular diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.'],
-    ['Saved Linear diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.'],
-    ['Saved other diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+    ['Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.'],
+    ['Saved diagram of the drawing "Plot": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+  ]);
+  // Two drawings give two rows, also when their sentences are equal (OV-4772).
+  assert.deepEqual(items(['drawings[1].renderRequest', 'drawings[2].renderRequest.mode'].map((path) => (
+    { code: 'other-result-set-dropped', path, effect: 'dropped', label: 'Plot' }))), [
+    'Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.',
+    'Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.'
   ]);
 });
 
@@ -159,9 +164,9 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
 
 // Every code, with a place of its own: no list line shows it (OV-4501, design A).
 const EVERY_CODE = /** @type {LoadRepair[]} */ ([
-  ['request-dropped', {}], ['request-dropped', { drawingStays: true }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
+  ['request-dropped', {}], ['request-dropped', { label: 'P' }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
   ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['drawing-name-replaced', { label: 'P', used: 'P copy' }],
-  ['drawing-name-replaced', { used: 'Linear 2' }], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
+  ['drawing-name-replaced', { used: 'Linear 2' }], ['other-result-set-dropped', { mode: 'circular' }], ['other-result-set-dropped', { label: 'P' }], ['request-part-dropped', {}],
   ['request-reference-dropped', {}], ['circular-linear-comparisons-dropped', {}], ['setting-replaced', { stored: 'x' }],
   ['setting-replaced', {}], ['setting-entries-dropped', {}], ['file-entry-dropped', {}], ['comparison-series-dropped', {}],
   ['comparison-series-dropped', { label: 'L' }], ['depth-row-disabled', { label: 'D' }],

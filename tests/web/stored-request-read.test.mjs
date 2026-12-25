@@ -86,11 +86,14 @@ const readRequest = (session, change = () => {}) => {
   return readStoredRenderRequest(request, contextOf(session));
 };
 const rows = (result) => result.repairs.map(({ code, path, used }) => ({ code, path, ...(used === undefined ? {} : { used }) }));
-// The dialog line of a Session 51 drawing whose request Load cannot read: the drawing stays without it (OV-3472).
-const DRAWING_REQUEST_DROPPED = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+// The dialog line of a Session 51 drawing whose request Load cannot read: the drawing stays without it (OV-3472), named
+// by its name (OV-4772).
+/** @param {string} name */
+const DRAWING_REQUEST_DROPPED = (name) => `Saved diagram of the drawing "${name}": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.`;
 // The same row for a drawing that saves no input files of its own (a Gallery publication, the CLI's): only its request
 // named them, so they are left out with it (OV-4617).
-const DRAWING_REQUEST_DROPPED_UNBOUND = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.';
+/** @param {string} name */
+const DRAWING_REQUEST_DROPPED_UNBOUND = (name) => `Saved diagram of the drawing "${name}": the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.`;
 
 const input = (session) => sessionLoadEvent(asSaved(session));
 /** Load with [Load] answered; the dialog lines, their Details lines (one array per dialog) and the result. */
@@ -280,8 +283,8 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]),
     [['request-dropped', 'drawings[0].renderRequest.layout.multiRecordPositions[1]']]);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
-  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout.multiRecordPositions[1]']);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND('Linear')]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout.multiRecordPositions[1] ("Linear")']);
   assert.deepEqual(state.activeDrawing().linearSeqs.filter((card) => card.gb || card.gff || card.fasta), []);
   // A drawing that holds its input bindings (a Web or CLI Save) keeps its files and its Web settings; only the
   // request and what it drew (Results, feature list, run metadata) are left out (`withStoredResultSet`), as the dialog
@@ -294,8 +297,8 @@ test('a Record Order token whose row the renderer refuses leaves no request to d
     transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { keptDialogs.push(dialog.items); keptDetails.push(dialog.details); return true; }
   });
   assert.equal(kept.status, 'ok', JSON.stringify(kept.error));
-  assert.deepEqual(keptDialogs, [[DRAWING_REQUEST_DROPPED]]);
-  assert.deepEqual(keptDetails, [['drawings[0].renderRequest.layout.multiRecordPositions[0]']]);
+  assert.deepEqual(keptDialogs, [[DRAWING_REQUEST_DROPPED('Circular')]]);
+  assert.deepEqual(keptDetails, [['drawings[0].renderRequest.layout.multiRecordPositions[0] ("Circular")']]);
   assert.deepEqual(kept.repairs.map(({ code, path }) => [code, path]),
     [['request-dropped', 'drawings[0].renderRequest.layout.multiRecordPositions[0]']]);
   assert.equal(state.results.value.length, 0);
@@ -670,8 +673,10 @@ test('a request that cannot be read at its root loads the Session as settings on
     assert.equal(result.status, 'ok', `${name}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0, name);
     assert.equal(dialogs.length, 1, name);
-    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND], name);
-    assert.match(details[0][0], /^drawings\[0\]\.renderRequest(\.mode)?$/, name);
+    // The Session's one drawing is named after its mode.
+    const drawing = name.endsWith('_circular') ? 'Circular' : 'Linear';
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND(drawing)], name);
+    assert.deepEqual(details[0][0].replace(/^drawings\[0\]\.renderRequest(\.mode)? /, ''), `("${drawing}")`, name);
     assert.equal(details[0].length, 1, name);
     assert.ok(result.repairs.some((repair) => repair.code === 'request-dropped'), name);
   }
@@ -685,8 +690,8 @@ test('a Session 42 to 47 with no stored request loads as settings only, listed; 
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
-  assert.deepEqual(details[0], ['drawings[0].renderRequest']);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND('Circular')]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest ("Circular")']);
 });
 
 test('a Linear layout whose record translations do not cover the drawn records drops the request at its root (vector 027, C-OD20)', async () => {
@@ -699,8 +704,8 @@ test('a Linear layout whose record translations do not cover the drawn records d
   assert.equal(state.results.value.length, 0);
   assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.layout']]);
   assert.equal(dialogs.length, 1);
-  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
-  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout']);
+  assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND('Linear')]);
+  assert.deepEqual(details[0], ['drawings[0].renderRequest.layout ("Linear")']);
 });
 
 test('the other diagram\'s request is read at Load: its repairs are listed, and an unreadable one leaves only that set out (OV-670)', async () => {
@@ -1075,8 +1080,8 @@ test('a request whose schema is no integer is unreadable (K22): settings only wi
     assert.equal(result.status, 'ok', `${JSON.stringify(request)}: ${JSON.stringify(result.error)}`);
     assert.equal(state.results.value.length, 0);
     assert.deepEqual(result.repairs.map(({ code, path }) => [code, path]), [['request-dropped', 'drawings[0].renderRequest.schema']]);
-    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND]);
-    assert.deepEqual(details[0], ['drawings[0].renderRequest.schema']);
+    assert.deepEqual(dialogs[0], [DRAWING_REQUEST_DROPPED_UNBOUND('Linear')]);
+    assert.deepEqual(details[0], ['drawings[0].renderRequest.schema ("Linear")']);
     for (const name of ['se08-main-linear-cli.v42.gbdraw-session.json.gz', 'scale-interval-zero-circular-cli.v44.gbdraw-session.json.gz']) {
       const cli = fixture(name);
       cli.renderRequest = clone(request);

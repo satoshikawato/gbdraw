@@ -505,10 +505,10 @@ test('a drawing whose saved request is of the other mode loads with its draft an
     assert.deepEqual(kept.config, before.config, `${label}: its draft settings`);
     assert.deepEqual(ids(kept.webFiles.bindings), ids(before.webFiles.bindings), `${label}: its input files`);
   };
-  const OPENED = 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+  const OPENED = 'Saved diagram of the drawing "Linear": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
   for (const [faultyId, items] of [
     ['linear', [OPENED]],
-    ['circular', ['Saved Circular diagram: its settings could not be read; that diagram and its Results are left out.']]
+    ['circular', ['Saved diagram of the drawing "Circular": its settings could not be read; that diagram and its Results are left out.']]
   ]) {
     const loaded = await saveOf(flipped(structuredClone(file), faultyId));
     assert.deepEqual(loaded.items, items, faultyId);
@@ -530,8 +530,8 @@ test('a drawing whose saved request is of the other mode loads with its draft an
   // Python API write it) had them named by its request alone: its row, opened
   // or not, says that they are left out too and how to draw it again.
   for (const [faultyId, item] of [
-    ['linear', 'Saved diagram: the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.'],
-    ['circular', 'Saved Circular diagram: its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+    ['linear', 'Saved diagram of the drawing "Linear": the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.'],
+    ['circular', 'Saved diagram of the drawing "Circular": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
   ]) {
     const unbound = flipped(structuredClone(file), faultyId);
     delete drawingOf(unbound, faultyId).webFiles;
