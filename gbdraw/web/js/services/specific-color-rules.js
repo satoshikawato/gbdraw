@@ -1004,6 +1004,16 @@ export const inRuleGroup = (group, rule) => (
  * commit reads from the group of this identity in its own context (D-99).
  * @typedef {Pick<ColorRuleLegendGroup, 'name' | 'color'>} ColorRuleGroupIdentity
  */
+/**
+ * The group of `identity` among `groups` (one name and one fill, `legendGroupKey`), else null: a group gone since
+ * the pick (D-99).
+ * @param {readonly ColorRuleLegendGroup[]} groups
+ * @param {ColorRuleGroupIdentity} identity
+ * @returns {ColorRuleLegendGroup | null}
+ */
+export const legendGroupOf = (groups, identity) => groups.find((group) => (
+  legendGroupKey({ cap: group.name, color: group.color }) === legendGroupKey({ cap: identity.name, color: identity.color })
+)) ?? null;
 
 // A group takes a feature of a type one of its rules is for; a rule for every
 // type (`*`) is for each type. The popup lists the groups that take the clicked
