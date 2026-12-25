@@ -289,15 +289,17 @@ test('settings-only Load replaces existing work, and canceled or refused candida
   // the same Session.
   // A Session 49 Load names a drawing's value by its place in `drawings`.
   const at = id => full.document.drawings.findIndex(drawing => drawing.id === id);
+  // A drawing's Load rows name it by its name (OV-4772).
+  const drawingName = id => full.document.drawings[at(id)].name;
   expect(full.document.drawings.map(drawing => drawing.id)).toEqual(['circular']);
   expect(savedDrawing(full.document, 'circular').webFiles.bindings.d_color).toBeNull();
   // Each expected row is `{ items, details }`: the list names no place; Details names it (OV-4501).
   const unbound =(slot, id = 'circular') => ({ items: ['Input files: 1 saved entry could not be read and was dropped.'],
     details: [`drawings[${at(id)}].webFiles.bindings.${slot}`] });
   // The drawing stays without its saved diagram, with its settings and the input files they name (OV-3472).
-  const requestDropped = { items: ['Saved diagram: the settings of the saved diagram could not be read.'
+  const requestDropped = { items: [`Saved diagram of the drawing "${drawingName('circular')}": the settings of the saved diagram could not be read.`
     + ' The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
-    details: [`drawings[${at('circular')}].renderRequest`] };
+    details: [`drawings[${at('circular')}].renderRequest ("${drawingName('circular')}")`] };
   const cases = [
     ['config', d => { savedDrawing(d, 'circular').config.form = []; }, { items: ['Settings: the saved value "[]" cannot be used; the default is used instead.'], details: [`drawings[${at('circular')}].config.form = "[]"`] }],
     ['binding', d => { savedDrawing(d, 'circular').webFiles.bindings.circularSources[0].gb.resourceId = 'absent'; }, unbound('circularSources[0].gb')],

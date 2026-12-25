@@ -29,7 +29,7 @@
 import { createRulePreparation } from './rule-matching.js';
 import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
-import { createMountedLegendBinding, createMountedResultReadiness } from './mounted-result-binder.js';
+import { createMountedLegendBinding, createMountedResultReadiness, mountBindsComposition } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
 import {
   displayedLegendRowContext, requestFeatureVisibilityRules
@@ -226,6 +226,8 @@ import {
   layoutChangesOf,
   normalizeLegacyComposition,
   normalizeStoredLegendSide,
+  readComposition,
+  readCanvasFit,
   requestedCanvasOf,
   storedLegendSideIsOfMode
 } from './legend-layout/composition-actions.js';
@@ -448,8 +450,15 @@ const COMPOSITION_ROOT_ATTRIBUTE = new RegExp(`\\s(?:${COMPOSITION_SCHEMA_ATTRIB
 // The transform services/config.js applies to each loaded Result of a Session
 // before it commits (R13 port): a Result without composition metadata gets the
 // legacy composition when its set has one, and a Result with metadata a legend
-// side of its mode (OV-672). The saved bytes carry the saved edits. A Session
-// 40+ Result takes it only when `appliesToContent` (OV-273).
+// side of its mode (OV-672). The saved bytes carry the saved edits. From a
+// Result's text, `appliesToContent` picks whether a Session 40+ Result takes
+// it and so the kind of its admission plan (OV-273); Load parses every saved
+// Result for the display's checks either way. `bindsComposition` is the
+// display's read of a Result's composition where its mount reads it
+// (`mountBindsComposition`, then `readComposition`: the binding and each
+// target's leading translate) and its canvas fit with the drawing's padding
+// (`readCanvasFit`, which the mount's `applyCanvasToSvg` runs), which Load runs
+// on each saved Result it admits (OV-4564).
 /** @type {LegacyResultSvgTransform} */
 export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement} */ svg, /** @type {LegacyResultSvgData} */ { composition, mode, repairs, path }) => {
   if (
@@ -466,6 +475,10 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
   appliesToContent: (content, mode, composes) => {
     const rootTag = /<svg\b[^>]*>/i.exec(String(content ?? ''))?.[0] || '';
     return COMPOSITION_ROOT_ATTRIBUTE.test(rootTag) ? !storedLegendSideIsOfMode(rootTag, mode) : composes;
+  },
+  /** @param {SVGSVGElement} svg @param {string} sourceClass @param {Record<'top' | 'right' | 'bottom' | 'left', number>} canvasPadding */
+  bindsComposition: (svg, sourceClass, canvasPadding) => {
+    if (mountBindsComposition(svg, sourceClass, false)) readCanvasFit(svg, canvasPadding, readComposition(svg).binding);
   }
 });
 

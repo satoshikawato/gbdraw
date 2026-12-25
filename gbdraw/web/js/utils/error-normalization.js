@@ -391,6 +391,10 @@ const OPERATION_DEFINITIONS = Object.freeze({
     CLEANUP_FAILED: ['Temporary resource cleanup failed, so the Session was not saved. Retry; if it fails again, reload the page.', ['retry', 'reload']],
     UNKNOWN: ['The Session was not saved, and the failure gave no recognized diagnostic information. Retry; if it fails again, reload the page.', ['retry', 'reload']]
   })),
+  // A Load that refuses a saved Result: Retry reads the same file and fails the same way (OV-4755).
+  'session-load': Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
+    RESULT_INVALID: ['The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.', ['select-input']]
+  })),
   readFeatureSequences: Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
     FEATURE_IDENTITY: ['The request of the shown Result does not draw this feature, so its sequence cannot be read. Generate again; if it continues, save a Session for investigation.', ['retry', 'save-session']]
   }))
@@ -615,6 +619,15 @@ const fieldName = (field) => {
  */
 export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
+// The codes of a `CompositionMetadataError`, which app/legend-layout/composition-actions.js throws: each says that a
+// Result's diagram composition cannot be read, so the Result is one that cannot be admitted, never a Session file that
+// is not JSON (OV-4755, OV-4756). The code decides, not the message.
+export const COMPOSITION_FAILURE_CODE = Object.freeze({
+  invalidMetadata: 'INVALID_COMPOSITION_METADATA', missingMetadata: 'MISSING_COMPOSITION_METADATA', invalidSvg: 'INVALID_SVG'
+});
+const COMPOSITION_FAILURE_CODES = new Set(Object.values(COMPOSITION_FAILURE_CODE));
+/** @type {{ code: string, stage: string }} */
+const COMPOSITION_FAILURE = Object.freeze({ code: 'RESULT_INVALID', stage: 'result-admission' });
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
 FloatingPointError OverflowError ArithmeticError AssertionError AttributeError IndexError KeyError LookupError
@@ -1081,7 +1094,6 @@ const nativeValidation = (message) => {
   ])) if (template.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason } };
   if (/^Invalid managed flag for (?:circular|linear)\.[a-z_]+\.$/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'FIELDS' } };
   if (/^Missing canonical resource:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'FIELDS' } };
-  if (/^The SVG composition metadata is not valid JSON:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'JSON_FORMAT' } };
   // has() holds here, and every stored entry is a NativeValidation.
   if (NATIVE_VALIDATIONS.has(message)) return /** @type {NativeValidation} */ (NATIVE_VALIDATIONS.get(message));
   if (/^Invalid region (?:spec|coordinates) for LOSAT FASTA extraction: [\s\S]*$/.test(message)) {
@@ -1516,7 +1528,7 @@ export const normalizeUserFacingError = (value, {
 } = {}) => {
   if (!value) return null;
   const object = value && typeof value === 'object' ? value : {};
-  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
+  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : COMPOSITION_FAILURE_CODES.has(object.code) ? COMPOSITION_FAILURE : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
   // `summary`, `details`, and `actions` are assigned below, before the model is returned.
   const result = /** @type {UserFacingError} */ ({
     code: identifier(source.code, CODES, identifier(code, CODES, 'UNKNOWN')),

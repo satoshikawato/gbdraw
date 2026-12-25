@@ -710,6 +710,8 @@ under "Cited ids without a record".
   - `tests/web/load-repair-dialog.test.mjs`
 
 - [PD-OI-099](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-099-confirm-what-load-cannot-restore-before-it-loads): Confirm what Load cannot restore before it loads. ACCEPTED, concern `web.session.load-repair-confirmation`, scenario revision 1.
+  - `tests/fixtures/session_admission_vectors.json`
+  - `tests/web/session-drawing-names.test.mjs`
 
 - [PD-OI-100](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-100-rich-feature-popup-outside-undo): Rich Feature Popup outside Undo. ACCEPTED, concern `web.history.rich-feature-popup`, scenario revision 1.
   - `tests/web/helpers/drawing-state.mjs`
