@@ -25,7 +25,7 @@
 /**
  * The BCP 47 tag of a UI locale: `en`, or the name of a catalog module. It is
  * also the page's `lang`.
- * @typedef {'en' | 'id' | 'de' | 'es' | 'fr' | 'it' | 'pl' | 'pt' | 'vi' | 'tr' | 'ru' | 'uk' | 'th' | 'ja' | 'zh-Hans' | 'zh-Hant' | 'ko'} UiLocale
+ * @typedef {'en' | 'id' | 'de' | 'es' | 'fr' | 'it' | 'pl' | 'pt' | 'vi' | 'tr' | 'ru' | 'uk' | 'hi' | 'bn' | 'th' | 'ja' | 'zh-Hans' | 'zh-Hant' | 'ko'} UiLocale
  */
 /**
  * A language the Web UI can be shown in (PD-OI-106).
@@ -92,8 +92,8 @@
 export const SOURCE_LOCALE = 'en';
 /**
  * The languages of the header Language menu, in its order: English, the
- * Latin-script languages by name, the Cyrillic ones by name, Thai, then East
- * Asian (PD-OI-106). Japanese and Chinese put no space between sentences.
+ * Latin-script languages by name, the Cyrillic ones by name, Hindi, Bengali,
+ * Thai, then East Asian (PD-OI-106). Japanese and Chinese put no space between sentences.
  * @type {readonly Readonly<UiLocaleOption>[]}
  */
 export const UI_LOCALES = Object.freeze([
@@ -109,6 +109,8 @@ export const UI_LOCALES = Object.freeze([
   Object.freeze({ tag: /** @type {UiLocale} */ ('tr'), name: 'Türkçe', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
   Object.freeze({ tag: /** @type {UiLocale} */ ('ru'), name: 'Русский', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
   Object.freeze({ tag: /** @type {UiLocale} */ ('uk'), name: 'Українська', sentenceSeparator: ' ', textStyle: 'cased', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('hi'), name: 'हिन्दी', sentenceSeparator: ' ', textStyle: 'tall-marks', dir: 'ltr' }),
+  Object.freeze({ tag: /** @type {UiLocale} */ ('bn'), name: 'বাংলা', sentenceSeparator: ' ', textStyle: 'tall-marks', dir: 'ltr' }),
   Object.freeze({ tag: /** @type {UiLocale} */ ('th'), name: 'ไทย', sentenceSeparator: ' ', textStyle: 'tall-marks', dir: 'ltr' }),
   Object.freeze({ tag: /** @type {UiLocale} */ ('ja'), name: '日本語', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr' }),
   Object.freeze({ tag: /** @type {UiLocale} */ ('zh-Hans'), name: '简体中文', sentenceSeparator: '', textStyle: 'no-caps', dir: 'ltr' }),
@@ -359,14 +361,15 @@ export const tmx = (context, text, params) => substitute(lookup(context + CONTEX
  */
 export const sentenceSeparator = () => shownLocale().sentenceSeparator;
 
-// The full stops of the UI languages' scripts: . (Latin, Cyrillic, Korean)
-// and 。 (Japanese, Chinese). Thai ends a sentence with none.
-const FULL_STOP_END = /[.。]$/u;
+// The full stops of the UI languages' scripts: . (Latin, Cyrillic, Korean,
+// Hindi), 。 (Japanese, Chinese) and the dari । (Bengali). Thai ends a sentence
+// with none.
+const FULL_STOP_END = /[.。।]$/u;
 
 /**
  * A shown sentence without its final full stop, for a template that ends the
  * sentence with its own mark (`t('{pair}: {text}.', { text: sentenceBody(x) })`):
- * the locale's mark then shows once, never 。。. Only a full stop goes;
+ * the locale's mark then shows once, never 。。 or ।।. Only a full stop goes;
  * ?, ! and … keep their meaning and stay.
  * @param {string} text a shown text
  * @returns {string}
