@@ -42,7 +42,7 @@ from gbdraw.layout.series_style import (
     SeriesBound,
     SeriesStyle,
 )
-from gbdraw.legend.sources import DepthLegendSource, LegendSlotSource
+from gbdraw.legend.sources import DepthLegendSource, LegendSlotSource, legend_depth_track_count
 from gbdraw.render_stages import render_stage
 from gbdraw.tracks.parsing import depth_slot_track_index
 
@@ -924,8 +924,8 @@ def sync_depth_track_legend_entries(
 
     if not depth_tracks:
         return out
-    out.discard_default_track("Depth")
-    track_count = _logical_depth_track_count([depth_tracks])
+    out.discard_default_track(DepthLegendSource.lone_row_name())
+    track_count = legend_depth_track_count(depth_tracks)
     tracks_by_index = index_depth_track_row(depth_tracks)
     for slot in slots:
         if slot.renderer != "depth":

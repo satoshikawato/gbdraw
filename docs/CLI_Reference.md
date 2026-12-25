@@ -421,9 +421,11 @@ options:
                         --depth_track.
   --depth_track_negative_color COLOR [COLOR ...]
                         Color of each depth track below its baseline. Default:
-                        the track color. A track that draws below its baseline
-                        gets two Legend rows, <name> (+) and <name> (-).
-                        Provide one value or one per --depth_track.
+                        the track color. When the negative color differs from
+                        the track color and the track draws below its
+                        baseline, the Legend shows two rows, <name> (+) and
+                        <name> (-). Provide one value or one per
+                        --depth_track.
   --depth_track_baseline VALUE [VALUE ...]
                         The value each depth track is drawn from: auto (0, or
                         the bottom of the range when the range lies wholly
@@ -817,7 +819,8 @@ options:
                         line. Default: area.
   --gc_content_negative_color COLOR
                         Color of the GC content track below its baseline.
-                        Default: the track color. When the track draws below
+                        Default: the track color. When the negative color
+                        differs from the track color and the track draws below
                         its baseline, the Legend shows two rows, <name> (+)
                         and <name> (-).
   --gc_content_baseline VALUE
@@ -1815,7 +1818,8 @@ options:
                         line. Default: area.
   --gc_content_negative_color COLOR
                         Color of the GC content track below its baseline.
-                        Default: the track color. When the track draws below
+                        Default: the track color. When the negative color
+                        differs from the track color and the track draws below
                         its baseline, the Legend shows two rows, <name> (+)
                         and <name> (-).
   --gc_content_baseline VALUE
@@ -1863,9 +1867,11 @@ options:
                         --depth_track.
   --depth_track_negative_color COLOR [COLOR ...]
                         Color of each depth track below its baseline. Default:
-                        the track color. A track that draws below its baseline
-                        gets two Legend rows, <name> (+) and <name> (-).
-                        Provide one value or one per --depth_track.
+                        the track color. When the negative color differs from
+                        the track color and the track draws below its
+                        baseline, the Legend shows two rows, <name> (+) and
+                        <name> (-). Provide one value or one per
+                        --depth_track.
   --depth_track_baseline VALUE [VALUE ...]
                         The value each depth track is drawn from: auto (0, or
                         the bottom of the range when the range lies wholly

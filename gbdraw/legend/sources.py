@@ -247,22 +247,35 @@ class DepthLegendSource:
         return cls(label, track_index, paint if draws_below else replace(paint, below_fill=None))
 
     @classmethod
-    def lone(cls, config: DepthConfigurator, *, below: frozenset[int]) -> DepthLegendSource:
-        """The source of a record's only depth track (track 0), which has no label of its own; ``below``: the
-        track indices that draw below their baseline (``LegendSources.depth_below``)."""
+    def lone(cls, config: DepthConfigurator) -> DepthLegendSource:
+        """The source of a record's only depth track (track 0), which has no label of its own. Its configurator is
+        the global one, which has no negative colour (each track's own source carries its part below), so its row is
+        one (``lone_row_name``)."""
 
-        return cls.of(config, "", 0, draws_below=0 in below)
+        return cls("", 0, config.legend_paint)
+
+    @staticmethod
+    def lone_row_name() -> str:
+        """The name of the lone track's row (``lone``): ``row_name`` of the only track, without a label."""
+
+        return _depth_row_name("", 0, 1)
 
     def row_name(self, track_count: int) -> str:
         """The name of the track's rows without a slot ``legend_label``, of ``track_count`` logical tracks: its
         label, else ``Depth`` (one track) or ``Depth N``."""
 
-        return str(self.label or ("Depth" if track_count == 1 else f"Depth {int(self.track_index) + 1}"))
+        return _depth_row_name(self.label, self.track_index, track_count)
 
     def slot_row_name(self, slot: SlotWithParams, track_count: int) -> str:
         """The name of a slot's rows: its ``legend_label``, else ``row_name``."""
 
         return slot_legend_label(slot, self.row_name(track_count))
+
+
+def _depth_row_name(label: str, track_index: int, track_count: int) -> str:
+    """``DepthLegendSource.row_name``: ``label``, else ``Depth`` (one track) or ``Depth N``."""
+
+    return str(label or ("Depth" if track_count == 1 else f"Depth {int(track_index) + 1}"))
 
 
 def depth_legend_sources(
