@@ -3061,7 +3061,7 @@ const unseenAdd = (answers = [], { evaluate = evaluatePythonRules, rules = [OWN_
 };
 const OWN_COLOR_QUESTION = ['Color Rule Not Shown', 'The rule "Shared" colors no drawn feature:',
   ['1 feature has its own color, which wins over every color rule.'],
-  [['reset', 'Reset its own color (1)', 'This rule then colors it.', 'primary'], ['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]];
+  [['reset', 'Reset its own color (1)', 'It is then drawn as this rule draws it.', 'primary'], ['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]]];
 const OWN_ROWS = ['hash ^a@record-1$', 'hash a@record-1'];
 test('an Add over features with their own colors asks; Cancel writes nothing and keeps the form (OV-4245)', () => withDocument(async () => {
   const u = unseenAdd(['cancel']);
@@ -3101,17 +3101,24 @@ test('an Add shadowed by an earlier rule of the same qualifier asks without Rese
   assert.deepEqual(u.table(), ['gene ^b$']);
 }));
 // OV-4609: a rule colored first by a rule of the same name is told from it: both names give the values in which the
-// two rows differ (feature type, qualifier, pattern, color, in the rules table's order), also when they draw alike.
-test('an Add shadowed by a rule of its name names both by what differs (OV-4609)', () => withDocument(async () => {
+// two rows differ (feature type, qualifier, pattern, color, in the rules table's order). An earlier rule that draws the
+// features as the Add would, the same color and Legend name, shows the rule: nothing asks.
+test('an Add shadowed by a rule of its name names both by what differs; one shadowed by a rule that draws alike asks nothing (OV-4609)', () => withDocument(async () => {
   const anyway = [['anyway', 'Add the rule anyway', 'Nothing changes now.', undefined]];
   const u = unseenAdd(['cancel'], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#445566', cap: 'Shared' }] });
   assert.equal(await u.add('b'), false);
   assert.deepEqual(u.question(), ['Color Rule Not Shown', 'The rule "Shared" (b, #112233) colors no drawn feature:',
     ['1 feature is colored first by the rule "Shared" (^b$, #445566).'], anyway]);
-  const alike = unseenAdd(['cancel'], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#112233', cap: 'Shared' }] });
-  assert.equal(await alike.add('b'), false);
-  assert.deepEqual(alike.question(), ['Color Rule Not Shown', 'The rule "Shared" (b) colors no drawn feature:',
-    ['1 feature is colored first by the rule "Shared" (^b$).'], anyway]);
+  const alike = unseenAdd([], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#112233', cap: 'Shared' }] });
+  assert.equal(await alike.add('b'), true);
+  assert.deepEqual([alike.asked, alike.table()], [[], ['gene ^b$', 'gene b']]);
+  // b is drawn alike, but a's own color wins over the rule drawn alike behind it: the Add asks for a, and Reset makes
+  // it look as the rule draws it (D-491).
+  const behind = unseenAdd(['cancel'], { rules: [OWN_A, OWN_A_AGAIN,
+    { feat: 'CDS', qual: 'gene', val: '^[ab]$', color: '#112233', cap: 'Shared' }] });
+  assert.equal(await behind.add('.'), false);
+  assert.deepEqual(behind.question(), [OWN_COLOR_QUESTION[0], 'The rule "Shared" (.) colors no drawn feature:',
+    ...OWN_COLOR_QUESTION.slice(2)]);
   // A rule that matches nothing is told from a row of its name too.
   const none = unseenAdd(['cancel'], { rules: [{ feat: 'CDS', qual: 'gene', val: '^b$', color: '#112233', cap: 'Shared' }] });
   assert.equal(await none.add('^z$'), false);
@@ -3338,10 +3345,11 @@ test('the notice tells the rule of a line from every row of its name not on its 
   assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#111111\tT\nCDS\tgene\tb\t#222222\tT\nrRNA\tgene\t^b$\t#111111\tT\n', 3),
     unseenNotice(['The rule "T" (CDS, b, #222222): 1 feature is colored first by the rule "T" (CDS, ^b$, #111111).',
       'The rule "T" (rRNA, ^b$, #111111): No drawn feature matches it.']));
-  // A line's detail fits no listed row of another line: "(b)" alone would fit the /product row too.
-  assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#111111\tX\nCDS\tgene\tb\t#111111\tX\nCDS\tproduct\tb\t#111111\tX\n', 3),
-    unseenNotice(['The rule "X" (gene, b): 1 feature is colored first by the rule "X" (gene, ^b$).',
-      'The rule "X" (product, b): No drawn feature matches it.']));
+  // A line's detail fits no listed row of another line: "(b, #111111)" alone would fit the /product row too. (The
+  // first row's color differs, so the /gene b row it colors first does not draw alike and is listed.)
+  assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#222222\tX\nCDS\tgene\tb\t#111111\tX\nCDS\tproduct\tb\t#111111\tX\n', 3),
+    unseenNotice(['The rule "X" (gene, b, #111111): 1 feature is colored first by the rule "X" (gene, ^b$, #222222).',
+      'The rule "X" (product, b, #111111): No drawn feature matches it.']));
   // Two listed rows of one name, whose only other row is not of the name: each line still names its row.
   assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#333333\tY\nCDS\tgene\t^z$\t#111111\tX\nCDS\tgene\tb\t#222222\tX\n', 3),
     unseenNotice(['The rule "X" (^z$, #111111): No drawn feature matches it.',
@@ -3360,6 +3368,8 @@ test('the notice tells the rule of a line from every row of its name not on its 
 test('the notice shows a Palette color rule in its type color and compares it as a swatch (OV-4609)', () => withDocument(async () => {
   assert.deepEqual(await noticeOf('CDS\tgene\t^b$\tpalette\tX\nCDS\tgene\tb\t#0a0b0c\tX\n', 2),
     unseenNotice([`The rule "X" (b, #0a0b0c): 1 feature is colored first by the rule "X" (^b$, ${CDS_TYPE_COLOR}).`]));
+  // The swatches are alike, but the figure draws the Palette color rule in the applied palette's red: the rows do not
+  // draw alike, so the line stays.
   assert.deepEqual(await noticeOf(`CDS\tgene\t^b$\tpalette\tX\nCDS\tgene\tb\t${CDS_TYPE_COLOR.toUpperCase()}\tX\n`, 2),
     unseenNotice(['The rule "X" (b): 1 feature is colored first by the rule "X" (^b$).']));
   // A palette chosen without its instant preview: the swatches show it, the Result keeps the applied one. Both rows'
@@ -3368,6 +3378,26 @@ test('the notice shows a Palette color rule in its type color and compares it as
     { swatches: { CDS: '#ff0000' }, applied: { CDS: CDS_TYPE_COLOR } }), unseenNotice([
     `The rule "X" (row ${OWN_ROWS.length + 2}): 1 feature is colored first by the rule "X" (row ${OWN_ROWS.length + 1}).`
   ]));
+}));
+// OV-4609: the plastid preset writes a gene row and a product row of one name and color ("transfer RNAs"); the
+// product row's features, which the gene row colors first, are drawn as the product row would draw them (the same
+// fill, as the Legend compares swatches, and the same Legend name as the Result writes it), so the notice leaves the
+// product row out. A rule of the Palette color draws a feature in its type's color in the applied palette, which the
+// figure is drawn in, whatever the swatches show.
+test('the notice leaves out a rule another rule colors first and draws alike (OV-4609)', () => withDocument(async () => {
+  assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#123456\tSame\nCDS\tgene\tb\t#123456\tSame\n', 2), []);
+  assert.deepEqual(await noticeOf('CDS\tgene\t^b$\tred\tSame\u0001name\nCDS\tgene\tb\t#FF0000\tSame\u0002name\n', 2), []);
+  assert.deepEqual(await noticeOf(`CDS\tgene\t^b$\tpalette\tX\nCDS\tgene\tb\t${CDS_TYPE_COLOR.toUpperCase()}\tX\n`, 2,
+    { swatches: { CDS: '#ff0000' }, applied: { CDS: CDS_TYPE_COLOR } }), []);
+  // A row left out as drawn alike is still a row of its name: a listed row of that name is told from it too. The
+  // third row differs from the first only in color, from the left-out second in pattern and color.
+  assert.deepEqual(await noticeOf('CDS\tgene\t^b$\t#123456\tSame\nCDS\tgene\tb\t#123456\tSame\nCDS\tgene\t^b$\t#654321\tSame\n', 3),
+    unseenNotice(['The rule "Same" (^b$, #654321): 1 feature is colored first by the rule "Same" (^b$, #123456).']));
+  // The plastid preset over a record whose one tRNA has its own color (D-491): the rule is left out only when every
+  // feature it matches is drawn alike; a is not (its own color wins over the rule drawn alike behind it), so the rule
+  // is listed for a alone, with its own color as the reason.
+  assert.deepEqual(await noticeOf('CDS\tgene\t^[ab]$\t#123456\tSame\nCDS\tgene\t.\t#123456\tSame\n', 2),
+    unseenNotice(['The rule "Same" (.): 1 feature has its own color, which wins over every color rule.']));
 }));
 // OV-4609: two rows alike in feature type, qualifier, pattern and color, one named by its pattern and one by a Legend
 // name equal to it, differ in no field the rules table shows: each is told from the other by its row number in the

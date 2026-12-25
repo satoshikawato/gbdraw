@@ -21,7 +21,7 @@ import { getFeatureColorRuleHash, unnamedFeatureCaption } from '../../services/f
 import {
   buildLegendIntents, createRuleLegendCaptions, drawnRuleMatches, legendColorCopies, legendRowRules, listedRuleRowRemoval,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleLegendCaptions, ruleRowColors,
-  rulesInFills, specificRuleHasQualifier, writtenLegendCaption
+  rulesDrawAlike, rulesInFills, specificRuleHasQualifier, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -287,7 +287,7 @@ const unseenRuleQuestion = (found, write) => {
     actions: [
       ...(ownColored ? [{ id: 'reset', tone: /** @type {const} */ ('primary'),
         label: tn(ownColored, 'Reset its own color ({count})', 'Reset their own colors ({count})'),
-        detail: tn(ownColored, 'This rule then colors it.', 'This rule then colors them.') }] : []),
+        detail: tn(ownColored, 'It is then drawn as this rule draws it.', 'They are then drawn as this rule draws them.') }] : []),
       { id: 'anyway', label: tm(UNSEEN_RULE_ANYWAY[write]), detail: t('Nothing changes now.') }
     ]
   };
@@ -343,9 +343,10 @@ const unseenRulesNotice = (found) => {
  * @property {() => number} shownResults How many Results the drawing shows.
  * @property {() => Iterable<import('../../services/feature-visibility.js').VisibilityFeature>} catalogFeatures
  *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
- * @property {(drawing: DrawingState, rules: readonly Partial<SpecificColorRule>[]) => FeatureDrawnContext} drawnContext
+ * @property {(drawing: DrawingState, rules: readonly Partial<SpecificColorRule>[]) => FeatureDrawnContext & { palette: FeatureTypeColors }} drawnContext
  *   What decides whether the drawing's features are drawn under `rules`: its edits, and the feature types of the
- *   committed request, which the shown Result and its rerender are drawn with (`legendSourceContext`).
+ *   committed request, which the shown Result and its rerender are drawn with (`legendSourceContext`); and the applied
+ *   type colors they are drawn in, in which two rules draw a feature alike or not.
  */
 // The drawn features, or null while the rule matches of the table they depend on are not prepared (a Session just
 // loaded, a row the write replaces that Python never accepted): reading them would prepare the table the write replaces, a second
@@ -384,7 +385,10 @@ const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnCon
   const contexts = { now: drawnContext(drawing, current), next: drawnContext(drawing, rules) };
   return (at, before) => {
     const rule = rules[at];
-    const unseen = unseenRule({ rules, rule }, before ? { rules: current, rule: before } : null, drawn);
+    // Two palettes: whether another rule draws the features alike is read in the applied type colors, which the
+    // figure is drawn in (`contexts.next.palette`); a row's color in the question and the notice reads as its swatch in
+    // the rules table fills, in the drawing's colors (`drawing.currentColors`).
+    const unseen = unseenRule({ rules, rule }, before ? { rules: current, rule: before } : null, drawn, rulesDrawAlike(contexts.next.palette));
     return unseen && ruleWriteDrawsFeature({ ...contexts, rule }, catalogFeatures()) === false ? { unseen, rule, rules, palette: drawing.currentColors.value } : null;
   };
 };

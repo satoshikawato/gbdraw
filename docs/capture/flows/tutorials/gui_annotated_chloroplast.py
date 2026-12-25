@@ -439,12 +439,12 @@ def _configure_region_tint_slot(page: Page) -> tuple[dict[str, Any], ...]:
 
 
 # The rows of the plastid preset that color no feature of this record, each told from the preset's other row of its
-# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; the
-# transfer RNAs /gene row colors the tRNAs first, before the /product row; and the rRNA features carry no /gene, so the
-# ribosomal RNAs /gene row matches none.
+# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; and
+# the rRNA features carry no /gene, so the ribosomal RNAs /gene row matches none. The transfer RNAs /gene row colors the
+# tRNAs first, before the /product row, in its color and Legend name, so they look as the /product row draws them and
+# the notice leaves that row out.
 UNSEEN_PRESET_RULES = (
     'The rule "ORFs" (gene, ^orf[0-9]+): No drawn feature matches it.',
-    'The rule "transfer RNAs" (product): 37 features are colored first by the rule "transfer RNAs" (gene).',
     'The rule "ribosomal RNAs" (gene): No drawn feature matches it.',
 )
 
