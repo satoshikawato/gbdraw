@@ -1276,19 +1276,70 @@ def _between(units: list[SeqRecord]) -> list[SeqRecord]:
     return [*units, _record("other", "linear", seed=9)]
 
 
-def _with_comparison(units: list[SeqRecord], tmp_path: Path) -> LinearDiagramRequest:
+def _comparison(query: int, subject: int, ids: tuple[str, str], starts: tuple[int, int]):
+    """A comparison of drawn records ``query`` and ``subject`` (record ``ids``) with one match of 900 bases."""
+
     import pandas as pd
 
     from gbdraw.linear_comparison import LinearComparison
 
     table = pd.DataFrame(
-        [["src", "src", 95.0, 900, 0, 0, 1001, 1900, 2001, 2900, 1e-50, 900.0]],
+        [[*ids, 95.0, 900, 0, 0, starts[0], starts[0] + 899, starts[1], starts[1] + 899, 1e-50, 900.0]],
         columns=["query", "subject", "identity", "alignment_length", "mismatches", "gap_opens", "qstart", "qend",
                  "sstart", "send", "evalue", "bitscore"],
     )
+    return LinearComparison(query, subject, table)
+
+
+def _with_comparison(units: list[SeqRecord], tmp_path: Path) -> LinearDiagramRequest:
     return _units_request(units, tmp_path, (1, None), (2, None), options=LinearDiagramOptions(
-        config_overrides=_TRACKS, linear_comparisons=(LinearComparison(0, 1, table),)
+        config_overrides=_TRACKS, linear_comparisons=(_comparison(0, 1, ("src", "src"), (1001, 2001)),)
     ))
+
+
+def _record_between(units: list[SeqRecord], tmp_path: Path, *rows: tuple[int, int | None],
+                    **fields: object) -> LinearDiagramRequest:
+    """Unit ``a``, a record ``r`` of its own, then the other ``units`` (``b``, ``c``; none when one is given), each
+    at its (grid row, column)."""
+
+    keys = "arbc"[: len(units) + 1]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key,
+                        presentation=RecordPresentation(grid_row=row[0], grid_column=row[1]) if rows else RecordPresentation())
+            for record, key, row in zip([units[0], _record("other", "linear", seed=9), *units[1:]], keys,
+                                        rows or [(None, None)] * len(keys), strict=True)
+        ),
+        output=_output(tmp_path),
+        **{"options": LinearDiagramOptions(config_overrides=_TRACKS), "layout": LinearMultiRecordOptions(), **fields},  # type: ignore[arg-type]
+    )
+
+
+def _depth_on_third(tmp_path: Path):
+    """A Depth track whose per-record sources give rows of ``src`` to the third drawn record only."""
+
+    from gbdraw.api.options import DepthTrackInput
+
+    path = tmp_path / "depth.tsv"
+    path.write_text("".join(f"src\t{base}\t{base % 97 + 1}\n" for base in range(1, 60_001, 50)))
+    return DepthTrackInput(source=[None, None, str(path)])
+
+
+def _three_units(tmp_path: Path, file: bool) -> list[SeqRecord]:
+    """The three planned windows of record ``w`` (the second reversed), from memory or from a file, copied."""
+
+    source: InMemoryRecordSource | GenBankInputSource = InMemoryRecordSource(_anchored_record())
+    if file:
+        path = tmp_path / "three.gb"
+        SeqIO.write([_anchored_record()], path, "genbank")
+        source = GenBankInputSource(str(path))
+    request = LinearDiagramRequest(
+        records=(RecordInput(source, windows=(
+            RecordWindow(5001, 15000, False), RecordWindow(20001, 30000, True), RecordWindow(40001, 52000, False),
+        ), record_key="w"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    return [copy.deepcopy(record.source.record) for record in resolve_request(request).records]  # type: ignore[union-attr]
 
 
 def _with_override_on_b(units: list[SeqRecord], tmp_path: Path, *rows: tuple[int, int | None]) -> LinearDiagramRequest:
@@ -1464,11 +1515,20 @@ _WRITTEN_UNITS = {
         options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
     ), "refuse"),
     "one-row-override": (lambda d: _with_override_on_b(_given_units(d), d), "refuse"),
-    "one-record-between": (lambda d: LinearDiagramRequest(
-        records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key)
-                      for unit, key in zip(_between(_given_units(d))[::2] + _given_units(d)[1:], "arb", strict=True)),
+    "one-row-subtitles": (lambda d: LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(subtitle=text))
+                      for unit, key, text in zip(_given_units(d), "ab", ("s1", "s2"), strict=True)),
         options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
-    ), "refuse"),
+    ), "replay"),
+    "file-rows-columns": (lambda d: _units_request(_file_units(d), d, (1, 1), (2, 1)), "replay"),
+    "file-lone-column-beside-record": (lambda d: _record_between([_file_units(d)[0]], d, (1, 1), (1, 2)), "replay"),
+    "one-between-one-row": (lambda d: _record_between(_given_units(d), d, (1, None), (1, None), (1, None)), "replay"),
+    "one-between-comparison": (lambda d: _record_between(_given_units(d), d, options=LinearDiagramOptions(
+        config_overrides=_TRACKS, linear_comparisons=(_comparison(0, 1, ("src", "other"), (6001, 1001)),),
+    )), "refuse"),
+    "one-between-depth-on-b": (lambda d: _record_between(_given_units(d), d, options=LinearDiagramOptions(
+        config_overrides=_TRACKS, depth_tracks=(_depth_on_third(d),),
+    )), "refuse"),
     "zoom": (lambda d: _zoom(d, rows=False), "refuse"),
     "zoom-rows": (lambda d: _zoom(d, rows=True), "replay"),
     "two-records-one-key": (lambda d: _units_request(_two_records_under_one_key(d), d), "refuse"),
@@ -1530,7 +1590,6 @@ def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refu
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
 
 
-
 @pytest.mark.parametrize("qualifier,keys", [(_OUTSIDE, ("w",)), (_INSIDE, ("w", "a"))])
 def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_that_hold_its_feature(
     qualifier: tuple[str, tuple[str, ...]], keys: tuple[str, ...], tmp_path: Path
@@ -1559,6 +1618,73 @@ def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_th
     assert written == "feature_type\tqualifier_key\tvalue\tcolor\tcaption\n" + "".join(
         f"CDS\thash\t{feature_instance(feature, key)}\t#ff00ff\tmine\n" for key in keys
     )
+
+
+def _band_on(selector: str) -> LinearDiagramOptions:
+    from gbdraw.annotations import AnnotationOptions, AnnotationSet, CoordinateSpan, RegionAnnotation
+    from gbdraw.io.record_select import parse_record_selector
+
+    return LinearDiagramOptions(config_overrides=_TRACKS, annotations=AnnotationOptions(sets=(AnnotationSet("s1", (
+        RegionAnnotation("a1", CoordinateSpan(parse_record_selector(selector), 6001, 8000), label="BAND", mark="band"),
+    )),)))
+
+
+def _between_three(tmp_path: Path, file: bool) -> LinearDiagramRequest:
+    """Windows 1 and 2 of ``w``, a record ``r``, then window 3 of ``w``, in one row by column."""
+
+    units = _three_units(tmp_path, file)
+    keys = ("a", "b", "r", "c")
+    records = [units[0], units[1], _record("other", "linear", seed=9), units[2]]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key, presentation=RecordPresentation(grid_row=1, grid_column=column))
+            for column, (record, key) in enumerate(zip(records, keys, strict=True), start=1)
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+
+
+# Each case: units of one planning of ``w`` with a record ``r`` given between them, and what its Session writes (by
+# record key, its number of windows). The Session writes them as ``w``, as before: ``r`` is drawn after the windows
+# of ``w`` in the figure's SVG, so the replay draws the live picture with its elements in another order.
+_WRITTEN_AROUND_A_RECORD = {
+    "no-rows": (lambda d: _record_between(_given_units(d), d), [("w", 2), ("r", 0)]),
+    "no-rows-file": (lambda d: _record_between(_file_units(d), d), [("w", 2), ("r", 0)]),
+    "rows-1-2-1": (lambda d: _record_between(_given_units(d), d, (1, None), (2, None), (1, None)), [("w", 2), ("r", 0)]),
+    "columns": (lambda d: _record_between(_given_units(d), d, (1, 1), (1, 3), (1, 2)), [("w", 2), ("r", 0)]),
+    "band-on-#2": (lambda d: _record_between(_given_units(d), d, options=_band_on("#2")), [("w", 2), ("r", 0)]),
+    "three-windows-one-row": (lambda d: _between_three(d, file=False), [("w", 3), ("r", 0)]),
+    "three-windows-one-row-file": (lambda d: _between_three(d, file=True), [("w", 3), ("r", 0)]),
+}
+
+
+def _png(svg: str) -> tuple[tuple[int, int], bytes]:
+    """The figure as gbdraw's PNG export rasterizes it: its size and its RGB pixels on white."""
+
+    import io
+
+    cairosvg = pytest.importorskip("cairosvg")
+    from PIL import Image
+
+    from gbdraw.render.export import prepare_svg_for_cairosvg
+
+    image = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=prepare_svg_for_cairosvg(svg.encode("utf-8")), background_color="white")))
+    return image.size, image.convert("RGB").tobytes()
+
+
+@pytest.mark.parametrize("case", sorted(_WRITTEN_AROUND_A_RECORD))
+def test_units_of_one_record_with_a_record_between_them_are_saved_as_that_record(case: str, tmp_path: Path) -> None:
+    """Units of one planning given with another record between them are written as their record with its windows,
+    as before; the record between keeps its record index (``#2``), and the replay draws the live picture."""
+
+    make, written = _WRITTEN_AROUND_A_RECORD[case]
+    live, replay = _replayed(make(tmp_path), tmp_path)
+    stored = read_session_container(tmp_path / "saved.gbdraw").document["drawings"][0]["renderRequest"]["records"]
+    assert [(record["recordKey"], len(record.get("windows", ()))) for record in stored] == written
+    if case == "band-on-#2":
+        assert "BAND" in live
+    assert _png(replay) == _png(live)
+
 
 def _selected(units: list[SeqRecord], tmp_path: Path, selector: str | None, span: tuple[int, int],
               table: bool = False) -> LinearDiagramRequest:

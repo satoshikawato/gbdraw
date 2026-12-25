@@ -2013,10 +2013,12 @@ def linear_record_rows(
     if request.layout is not None and request.layout.multi_record_positions:
         return None
     rows = drawn_unit_rows([record_input.presentation.grid_row for record_input in request.records], identities)
-    ordered = grid_placement_order(list(enumerate(record_input.presentation for record_input in request.records)))
-    return tuple(
-        tuple(index for index, _presentation in ordered if rows[index] == row) for row in range(max(rows, default=-1) + 1)
-    )
+    placed: list[list[int]] = [[] for _row in range(max(rows, default=-1) + 1)]
+    for index, _presentation in grid_placement_order(
+        list(enumerate(record_input.presentation for record_input in request.records))
+    ):
+        placed[rows[index]].append(index)
+    return tuple(tuple(row) for row in placed)
 
 
 def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOptions) -> LinearMultiRecordOptions:

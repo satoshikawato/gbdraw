@@ -896,6 +896,7 @@ def _encode_canonical_request(
         ),
         named=_unit_keyed_records(request.options),
     )
+    _refuse_moved_units(request, written)
     payload = {
         "schema": CANONICAL_REQUEST_SCHEMA,
         "mode": mode,
@@ -1778,10 +1779,11 @@ def _written_places(
 
 def _unit_fields(record: RecordInput) -> tuple[object, ...]:
     """What a unit of a record with windows keeps when it is written as one window of that record: all but its
-    key, its orientation and column, which its window holds (``_record_of_units``)."""
+    key, its orientation and column, which its window holds (``_record_of_units``), and its subtitle, which a row of
+    windows does not draw (``plan_row_windows`` shows the row's name and each window's label)."""
 
     return (
-        replace(record.presentation, reverse_complement=False, grid_column=None),
+        replace(record.presentation, reverse_complement=False, grid_column=None, subtitle=None),
         record.display, record.cardinality, record.selector,
     )
 
@@ -1798,17 +1800,22 @@ def _written_unit_groups(
 
     ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout places a
     record's units together). Units of one record (``identities``) in a row are written as that record when it keeps
-    all they draw: they stand at consecutive positions (record and unit indexes, comparisons and element IDs stay),
-    draw one source, differ only in orientation and column, and no edit is bound to their own keys (``named``). Two
-    copies of a source are one source only where the plan draws the units side by side, as one record; elsewhere
-    each is written apart, as their plannings wrote them. Units the plan draws side by side that cannot be written as
-    one record are refused: written apart, the replay would draw them as several records.
+    all they draw: they draw one source, differ only in what a row of windows does not draw apart (``_unit_fields``),
+    no edit is bound to their own keys (``named``), and the replay draws each row in the plan's order
+    (``_in_drawing_order``). Records are counted by their first unit, so a record given between units of one record
+    keeps its record index; the unit indexes that move are checked by ``_refuse_moved_units``. Two copies of a
+    source are one source only where the plan draws the units side by side, as one record; elsewhere each is written
+    apart, as their plannings wrote them. Units the plan draws side by side that cannot be written as one record are
+    refused: written apart, the replay would draw them as several records.
     """
 
-    contents: dict[int, RecordContent] = {}  # one read of each record cut from
+    contents: dict[int, RecordContent] = {}  # one content of each record cut from, built when first compared
 
     def content(source: SeqRecord) -> RecordContent:
-        return contents.setdefault(id(source), RecordContent(source))
+        found = contents.get(id(source))
+        if found is None:
+            found = contents[id(source)] = RecordContent(source)
+        return found
 
     def same_source(first: int, other: int, side_by_side: bool) -> bool:
         (kind, source), (other_kind, other_source) = sources[first], sources[other]
@@ -1818,7 +1825,8 @@ def _written_unit_groups(
             side_by_side and content(cast(SeqRecord, source)).same_as(content(cast(SeqRecord, other_source)))
         )
 
-    groups: list[tuple[int, ...]] = []
+    # Each group that can be written as one record, and whether the plan draws two of its units next to each other.
+    groups: dict[tuple[int, ...], bool] = {}
     for row in rows if rows is not None else (tuple(range(len(records))),):
         by_record: dict[str | None, list[tuple[int, int]]] = {}
         for order, position in enumerate(row):
@@ -1829,22 +1837,71 @@ def _written_unit_groups(
             orders = [order for order, _position in members]
             positions = sorted(position for _order, position in members)
             side_by_side = rows is None or orders[-1] - orders[0] == len(members) - 1
-            if (
-                all(position in sources for position in positions)
-                and positions[-1] - positions[0] == len(positions) - 1
-                and all(same_source(positions[0], position, side_by_side) for position in positions[1:])
-                and len({_unit_fields(records[position]) for position in positions}) == 1
-                and not named.intersection(
+            adjacent = rows is None or any(later - order == 1 for order, later in zip(orders, orders[1:]))
+            given = all(position in sources for position in positions)
+            faults = [fault for fault, holds in (
+                ("one of them is not a window cut from that record", given),
+                ("they draw different records",
+                 given and all(same_source(positions[0], position, side_by_side) for position in positions[1:])),
+                ("they differ in label, topology, start coordinate or record selection",
+                 len({_unit_fields(records[position]) for position in positions}) == 1),
+                ("edits name their own keys", not named.intersection(
                     records[position].record_key or cli_input_record_key(position) for position in positions
-                )
-            ):
-                groups.append(tuple(positions))
-            elif rows is None or any(later - order == 1 for order, later in zip(orders, orders[1:])):
+                )),
+            ) if not holds]
+            if not faults:
+                groups[tuple(positions)] = adjacent
+            elif adjacent:
                 _refuse_unwritable(
-                    f"Record {identity!r} is drawn in windows that cannot be written as that record: they draw "
-                    "different records, are given apart, differ in presentation, or edits name their own keys."
+                    f"Record {identity!r} is drawn in windows that cannot be written as that record: "
+                    + "; ".join(faults) + "."
                 )
-    return groups
+    if rows is None:  # the layout's row positions name records, and a record's units take its place in window order
+        return list(groups)
+    return _in_drawing_order(groups, rows, records, identities)
+
+
+def _in_drawing_order(
+    groups: Mapping[tuple[int, ...], bool],
+    rows: tuple[tuple[int, ...], ...],
+    records: Sequence[RecordInput],
+    identities: Sequence[str | None],
+) -> list[tuple[int, ...]]:
+    """The ``groups`` (positions, and whether the plan draws two of them next to each other) whose records the replay
+    draws in the plan's order of each of ``rows``; a group that would move a unit is written apart, or refused when
+    two of its units stand next to each other, as written apart the replay would draw them as several records.
+
+    The replay draws a row by column, a unit without a column by its unit index (``grid_placement_order``). A record
+    of units takes the place of its first unit, its windows in position order; a group at consecutive positions keeps
+    every unit index, so only the others are checked."""
+
+    kept = dict(groups)
+    while any(members[-1] - members[0] != len(members) - 1 for members in kept):
+        first_of = {member: members[0] for members in kept for member in members}
+        unit = {
+            position: index
+            for index, position in enumerate(
+                sorted(range(len(records)), key=lambda position: (first_of.get(position, position), position))
+            )
+        }
+
+        def place(position: int) -> tuple[int, int]:
+            column = records[position].presentation.grid_column
+            return (column if column is not None else unit[position], unit[position])
+
+        moved = {position for row in rows if list(row) != sorted(row, key=place) for position in row}
+        apart = [
+            members for members in kept if members[-1] - members[0] != len(members) - 1 and moved.intersection(members)
+        ]
+        if not apart:
+            break
+        for members in apart:
+            if kept.pop(members):
+                _refuse_unwritable(
+                    f"Record {identities[members[0]]!r} is drawn in windows that cannot be written as that record: "
+                    "a record given between them would be drawn in another place."
+                )
+    return list(kept)
 
 
 def _unit_keyed_records(options: CircularDiagramOptions | LinearDiagramOptions) -> frozenset[str]:
@@ -2042,6 +2099,69 @@ def _with_written_color_rows(
     return replace(options, colors=replace(colors, color_table=DataFrame(rows, columns=table.columns)))
 
 
+def _refuse_moved_units(request: DiagramRequest, written: Sequence[int]) -> None:
+    """Refuse a request whose options name drawn records by their place where the written records move them.
+
+    ``written`` is the place among the written records of each request record's record (``_encode_records``). A
+    record given between units of one record written as that record is drawn after its windows in the replay, so
+    the drawn records after its place move: a comparison, a pair of adjacent records (BLAST and protein tables, a
+    LOSAT search), a per-record Depth source or genetic code, and generated orthogroups or collinear blocks would
+    bind to other records."""
+
+    if all(earlier <= later for earlier, later in zip(written, written[1:])):
+        return  # every request record keeps its order, so every drawn record keeps its place
+    options = request.options
+    pairs: list[tuple[int, int]] = []
+    per_record: list[Sequence[object]] = []
+    named_all: list[str] = []
+    if isinstance(options, LinearDiagramOptions):
+        pairs += [(item.query_record_index, item.subject_record_index) for item in options.linear_comparisons or ()]
+        pairs += [(index, index + 1) for index in range(len(options.blast_files or ()))]
+        pairs += [(index, index + 1) for index in range(len(options.protein_comparisons or ()))]
+        search = options.losat_search
+        if search is not None:
+            if search.pairs is None:
+                named_all.append("its LOSAT search compares adjacent records")
+            pairs += [(int(query), int(subject)) for query, subject in search.pairs or ()]
+            if len(search.record_gencodes) > 1:
+                per_record.append(search.record_gencodes)
+        if options.orthogroups is not None or options.collinearity_blocks is not None:
+            named_all.append("its orthogroups or collinear blocks name records by their place")
+    for track in canonical_depth_tracks(options, record_count=len(request.records)) or ():
+        if isinstance(track.source, SequenceABC) and not isinstance(track.source, (str, bytes, bytearray)):
+            per_record.append(track.source)
+    if not (pairs or per_record or named_all):
+        return
+    from gbdraw.api.request_render import resolve_request_records
+
+    # By drawn place in the replay, the drawn record of the live figure it holds: a written record draws its units
+    # together, in their order.
+    inputs = [provenance.input_index for provenance in resolve_request_records(request).provenance]
+    order = sorted(range(len(inputs)), key=lambda unit: (written[inputs[unit]], unit))
+    moved = {place for place, unit in enumerate(order) if place != unit}
+    if not moved:
+        return
+
+    def entry(values: Sequence[object], place: int) -> object:
+        return values[place] if place < len(values) else None
+
+    def same(first: object, other: object) -> bool:
+        return first is other or (
+            not isinstance(first, DataFrame) and not isinstance(other, DataFrame) and first == other
+        )
+
+    reasons = list(named_all)
+    if any(place in moved for pair in pairs for place in pair):
+        reasons.append("its comparisons name records by their place")
+    if any(not same(entry(values, place), entry(values, order[place])) for values in per_record for place in moved):
+        reasons.append("its per-record Depth sources or genetic codes name records by their place")
+    if reasons:
+        _refuse_unwritable(
+            "A record given between windows of one record is drawn after them when they are written as that record, "
+            f"which moves drawn records {[place + 1 for place in sorted(moved)]}, and " + "; ".join(reasons) + "."
+        )
+
+
 def _with_written_record_selectors(
     request: DiagramRequest,
     written: Sequence[int],
@@ -2135,18 +2255,23 @@ def _record_of_units(
     *,
     record_key: str,
 ) -> RecordInput:
-    """The record whose drawn units are ``units`` (position, (source span, reversed)), with one window per unit."""
+    """The record whose drawn units are ``units`` (position, (source span, reversed)), with one window per unit.
+
+    Units of several windows are placed by their windows' columns, a record of one window by its presentation's
+    (D-08), so a lone unit keeps its column where it was given."""
     first = records[units[0][0]]
+    alone = len(units) == 1
     return replace(
         first,
         record_key=record_key,
         windows=tuple(
-            # A unit is placed by its window's column (D-08).
-            RecordWindow(span[0], span[1], reverse, records[position].presentation.grid_column)
+            RecordWindow(span[0], span[1], reverse, None if alone else records[position].presentation.grid_column)
             for position, (span, reverse) in units
             if span is not None
         ),
-        presentation=replace(first.presentation, reverse_complement=False, grid_column=None),
+        presentation=replace(
+            first.presentation, reverse_complement=False, grid_column=first.presentation.grid_column if alone else None
+        ),
     )
 
 
