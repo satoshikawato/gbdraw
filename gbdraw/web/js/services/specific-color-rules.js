@@ -1005,14 +1005,14 @@ export const inRuleGroup = (group, rule) => (
  * @typedef {Pick<ColorRuleLegendGroup, 'name' | 'color'>} ColorRuleGroupIdentity
  */
 /**
- * The group of `identity` among `groups` (one name and one fill, `legendGroupKey`), else null: a group gone since
- * the pick (D-99).
+ * The group of `identity` among `groups`, by the one group-membership rule (`inRuleGroup`: one caption and one fill,
+ * `legendGroupKey`), else null: a group gone since the pick (D-99).
  * @param {readonly ColorRuleLegendGroup[]} groups
  * @param {ColorRuleGroupIdentity} identity
  * @returns {ColorRuleLegendGroup | null}
  */
 export const legendGroupOf = (groups, identity) => groups.find((group) => (
-  legendGroupKey({ cap: group.name, color: group.color }) === legendGroupKey({ cap: identity.name, color: identity.color })
+  inRuleGroup({ cap: identity.name, color: identity.color }, { cap: group.name, color: group.color })
 )) ?? null;
 
 // A group takes a feature of a type one of its rules is for; a rule for every
