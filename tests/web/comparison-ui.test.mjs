@@ -72,6 +72,7 @@ const {
   resolveLinearComparisonPlan
 } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'linear-comparisons.js')));
 const { setUiLocale } = await import(pathToFileURL(join(tempRoot, 'js', 'utils', 'i18n.js')));
+const { PROTEIN_BLASTP_MATCH_EXTENTS } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'losat-normalization.js')));
 const { comparisonStateForMode } = await import(
   pathToFileURL(join(tempRoot, 'js', 'mode-profiles.js'))
 );
@@ -215,7 +216,7 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
       losatpKey: 'orthogroup',
       settings: ['losat-mode', 'blastn-task', 'result-filters', 'comparison-appearance', 'losat-runtime'],
       absent: [
-        'losatp-mode', 'record-genetic-codes', 'blastp-max-hits',
+        'losatp-mode', 'record-genetic-codes', 'blastp-max-hits', 'blastp-match-extent',
         'member-hits', 'collinear-primary'
       ]
     },
@@ -226,7 +227,7 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
       losatpKey: 'orthogroup',
       settings: ['losat-mode', 'record-genetic-codes', 'result-filters', 'comparison-appearance', 'losat-runtime'],
       absent: [
-        'losatp-mode', 'blastn-task', 'blastp-max-hits',
+        'losatp-mode', 'blastn-task', 'blastp-max-hits', 'blastp-match-extent',
         'member-hits', 'collinear-primary'
       ]
     },
@@ -236,7 +237,7 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
       losatKey: 'blastp',
       losatpKey: 'pairwise',
       settings: [
-        'losat-mode', 'losatp-mode', 'blastp-max-hits',
+        'losat-mode', 'losatp-mode', 'blastp-max-hits', 'blastp-match-extent',
         'result-filters', 'comparison-appearance', 'losatp-candidate', 'losat-runtime'
       ],
       absent: ['blastn-task', 'record-genetic-codes', 'member-hits', 'collinear-primary']
@@ -250,7 +251,7 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
         'losat-mode', 'losatp-mode',
         'result-filters', 'comparison-appearance', 'losatp-candidate', 'member-hits', 'losat-runtime'
       ],
-      absent: ['blastn-task', 'record-genetic-codes', 'blastp-max-hits', 'collinear-primary']
+      absent: ['blastn-task', 'record-genetic-codes', 'blastp-max-hits', 'blastp-match-extent', 'collinear-primary']
     },
     {
       program: 'blastp',
@@ -262,7 +263,7 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
         'result-filters', 'comparison-appearance', 'losatp-candidate', 'losat-runtime'
       ],
       absent: [
-        'blastn-task', 'record-genetic-codes', 'blastp-max-hits', 'member-hits', 'collinear-search-scope'
+        'blastn-task', 'record-genetic-codes', 'blastp-max-hits', 'blastp-match-extent', 'member-hits', 'collinear-search-scope'
       ],
       advanced: 'collinear-details'
     }
@@ -305,6 +306,15 @@ test('LOSAT and LOSATP modes project only their active Settings and Advanced con
       { key: 'pairwise', label: 'Pairwise matches' }
     ]
   );
+  // Issue #2166: Match extent offers the request description's extents, in its order, with their labels.
+  assert.deepEqual(
+    options.losatpMatchExtents.map(({ key, label }) => ({ key, label })),
+    [
+      { key: 'cds', label: 'Whole CDS' },
+      { key: 'hsp', label: 'Aligned regions (HSP)' }
+    ]
+  );
+  assert.deepEqual(options.losatpMatchExtents.map(({ key }) => key), PROTEIN_BLASTP_MATCH_EXTENTS);
 
   const similarityGroups = project(plan, {
     losatProgram: 'blastp',

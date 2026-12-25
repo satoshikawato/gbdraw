@@ -11,7 +11,7 @@ import {
   colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedFeatureColorEdits, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
-  resultLegendRowContexts, resultsRuleRowKeys
+  resultLegendRowContexts, resultsRuleRowKeys, buildLegendIntents
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
 import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -2242,6 +2242,39 @@ test('a palette rule for every type is keyed only for a type (OV-3803)', () => {
   const context = { rules: [everyPalette], pythonRows: new Map(), features: [{ type: 'rRNA' }, { type: 'CDS' }], palette: TYPE_COLORS, originalLegendOrder: [] };
   assert.deepEqual(captionedRuleRows(context), [{ key: 'rule:["*","product","x"]@rRNA', name: 'Ribosomal' }, { key: 'rule:["*","product","x"]@CDS', name: 'Ribosomal' }]);
   assert.deepEqual(captionedRuleRows({ ...context, features: [] }), [], 'a rule for every type draws no row while no type is drawn');
+});
+// OV-4561: a rule row's name goes into the live Result (`data-legend-name`) as the Result writes it, its caption
+// with each character XML forbids a space, so a saved Result parses; the row is keyed by its rule's id
+// (`ruleRowId`), as Generate writes it (gbdraw/legend/table.py `_row_attributes`).
+test('a rule row is named by its caption as the Result writes it (OV-4561)', () => {
+  const caption = 'Ribo\u000bsomal';
+  const split = { ...everyPalette, cap: caption };
+  const context = { rules: [split], pythonRows: new Map(), features: [{ type: 'rRNA' }, { type: 'CDS' }], palette: TYPE_COLORS, originalLegendOrder: [] };
+  assert.deepEqual(captionedRuleRows(context), [{ key: 'rule:["*","product","x"]@rRNA', name: 'Ribo somal' }, { key: 'rule:["*","product","x"]@CDS', name: 'Ribo somal' }]);
+  const feature = { type: 'CDS', svg_id: 'vt1', record_key: 'record-1', biological_feature_id: 'vt1', fill_color: '#ff0000', qualifiers: {} };
+  const live = { feat: 'CDS', qual: 'locus_tag', val: '^VT1$', color: '#ff0000', cap: caption };
+  recordColorMatches(ownCommittedRequest()(), [feature], [ruleKey(live)], () => ({ matched: [0], priorities: [0] }));
+  const one = { rules: [live], features: [feature], palette: {}, pythonRows: new Map(), originalLegendOrder: [] };
+  assert.deepEqual(captionedRuleRows(one), [{ key: ruleRowId(live), name: 'Ribo somal' }]);
+  assert.deepEqual(ruleCommitLegendRows(one, [], [live]).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
+  assert.deepEqual(buildLegendIntents([live], { palette: {}, types: [] }).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
+});
+// OV-4616: the editors read a caption as the Legend does (`writtenLegendCaption`): a color edit named only with a
+// character XML forbids (U+0001) or one that draws nothing (U+200B) names no row, as no caption, and a name with
+// U+000B inside is the row Generate keys with a space.
+test('an editor caption of only a character XML forbids or draws nothing is blank, as in the Legend (OV-4616)', () => {
+  const s = setup();
+  const feature = { type: 'CDS', svg_id: 'c', qualifiers: { gene: ['c'] } };
+  s.state.extractedFeatures.value = [feature];
+  s.state.originalLegendOrder = { value: ['CDS'] };
+  s.state.svgContainer = mounted([['CDS', '#54bcf8'], ['Ribo somal', '#445566']]);
+  const unnamed = s.actions.getEffectiveLegendCaption(feature);
+  for (const blank of ['\u0001', '\u200b', ' \u000b\u200b ']) {
+    s.state.featureColorOverrides.c = { color: '#445566', caption: blank };
+    assert.equal(s.actions.getEffectiveLegendCaption(feature), unnamed, `${JSON.stringify(blank)} names no row`);
+  }
+  s.state.featureColorOverrides.c = { color: '#445566', caption: 'Ribo\u000bsomal' };
+  assert.equal(s.actions.getEffectiveLegendCaption(feature), 'Ribo somal');
 });
 // Review finding 5: a revision keeps its rows whole only when no other rule
 // draws a row of a revised rule. Each rule draws its own row, keyed by its

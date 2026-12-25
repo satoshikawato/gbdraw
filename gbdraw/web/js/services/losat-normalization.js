@@ -42,6 +42,41 @@ export const readStoredCollinearityParams = (value) => (
   value === null ? UNSET_COLLINEARITY_PARAMS : /** @type {Exclude<T, null>} */ (value)
 );
 /**
+ * The value of setting `key` in a stored comparison's `settings`: the one they hold, else the description default of
+ * an optional setting, as Python's `stored_protein_setting` reads it (a request without the match extent draws whole
+ * CDSs); undefined for a required setting they do not hold.
+ * @param {Readonly<Record<string, unknown>>} settings
+ * @param {string} key
+ * @returns {unknown}
+ */
+export const storedComparisonSetting = (settings, key) => {
+  if (Object.hasOwn(settings, key)) return settings[key];
+  return COMPARISON_SETTINGS_SHAPE.optional.includes(key) ? COMPARISON_SETTINGS_SHAPE.defaults?.[key] : undefined;
+};
+/** @typedef {NonNullable<CanonicalProteinComparisonSettings['proteinBlastpMatchExtent']>} ProteinBlastpMatchExtent */
+/** The LOSATP Pairwise match extents, in the request description's order (issue #2166). */
+export const PROTEIN_BLASTP_MATCH_EXTENTS = /** @type {readonly ProteinBlastpMatchExtent[]} */ (
+  /** @type {LiteralShape} */ (COMPARISON_SETTINGS.proteinBlastpMatchExtent).values
+);
+/** The match extent of a comparison without the setting: whole CDSs. */
+export const DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT = /** @type {ProteinBlastpMatchExtent} */ (
+  storedComparisonSetting({}, 'proteinBlastpMatchExtent')
+);
+/**
+ * A LOSATP Pairwise match extent; an absent one (undefined) reads as whole CDSs, as a stored setting without it does,
+ * and any other value is refused as Python refuses `--losatp_match_extent`.
+ * @param {unknown} value
+ * @returns {ProteinBlastpMatchExtent}
+ */
+export const requireProteinBlastpMatchExtent = (value) => {
+  if (value === undefined) return DEFAULT_PROTEIN_BLASTP_MATCH_EXTENT;
+  const extent = PROTEIN_BLASTP_MATCH_EXTENTS.find((item) => item === value);
+  if (extent === undefined) {
+    throw diagnosticError('COMPARISON_INPUT', { field: 'losatp_match_extent', reason: 'CHOICE' });
+  }
+  return extent;
+};
+/**
  * Each of the five is a literal with spellings (tests/web/current-option-values.test.mjs).
  * @param {ComparisonSettingName} name
  */

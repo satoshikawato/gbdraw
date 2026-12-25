@@ -16,12 +16,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.api import LinearDiagramOptions
 from gbdraw.exceptions import ValidationError
 from gbdraw.web_support.catalog_sequences import (
     CatalogRuleMatches,
@@ -194,6 +196,55 @@ def test_label_reply_equals_the_reply_over_the_labelled_shown_rows(name: str, tm
     assert [({shown["winners"][at]} - {-1}) for at in range(len(rows))] == [
         winners.get(identity, set()) for identity, _payload in rows
     ]
+
+
+def test_a_label_rule_reads_the_label_as_generate_names_it(tmp_path: Path) -> None:
+    """OV-4561: a label whose qualifier value holds a character XML forbids shows it as a space, and the Web sends that
+    text. Generate renames the label by a Label TSV ``label`` row written as shown (``^foo bar$``) or with the
+    character (``^foo\\vbar$``); the read takes the label the request's qualifier priority names (here ``gene`` before
+    ``product``), also when two qualifier values show alike, and the text the Web sends when the label is renamed."""
+
+    record = SeqRecord(Seq("ATGAAATAAGGGATGCCCTAAGGGATGTTTTAA"), id="vt-record", features=[
+        _feature("CDS", 0, 9, product=["foo\x0bbar"]),
+        _feature("CDS", 12, 21, gene=["foo\x0bbaz"], product=["other"]),
+        _feature("CDS", 24, 33, product=["foo\x0bqux"], note=["foo\x0cqux"]),
+    ])
+    priority = pd.DataFrame({"feature_type": ["CDS"], "priorities": ["gene,product"]})
+    with _rendered(tmp_path, record, options=LinearDiagramOptions(qualifier_priority_table=priority)) as rendered:
+        request, paths, output, item = rendered
+        ids = [row["biologicalFeatureId"] for row in item["biologicalFeatures"]  # type: ignore[attr-defined]
+               if row["type"] == "CDS"]
+
+        def winners(value_regex: str, *texts: str) -> list[bool]:
+            rules = [{"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": value_regex}]
+            labels = [{"recordKey": "key-0", "biologicalFeatureId": feature_id, "text": text}
+                      for feature_id, text in zip(ids, texts, strict=True)]
+            reply = evaluate_catalog_rules(request, paths, output, rules, "label", labels)  # type: ignore[arg-type]
+            found = _by_identity(reply, "winners")
+            return [bool(found.get(("key-0", feature_id))) for feature_id in ids]
+
+        shown = ("foo bar", "foo baz", "foo qux")
+        cases = {
+            "^foo\\vbar$": winners("^foo\\vbar$", *shown),
+            "^foo\x0bbar$": winners("^foo\x0bbar$", *shown),
+            "^foo bar$": winners("^foo bar$", *shown),
+            "^foo\\vbaz$": winners("^foo\\vbaz$", *shown),
+            "^foo\\vqux$": winners("^foo\\vqux$", *shown),
+            "^foo\\fqux$": winners("^foo\\fqux$", *shown),
+            "renamed raw": winners("^foo\\vbar$", "renamed", *shown[1:]),
+            "renamed shown": winners("^renamed$", "renamed", *shown[1:]),
+        }
+
+    assert cases == {
+        "^foo\\vbar$": [True, False, False],
+        "^foo\x0bbar$": [True, False, False],
+        "^foo bar$": [True, False, False],
+        "^foo\\vbaz$": [False, True, False],
+        "^foo\\vqux$": [False, False, True],
+        "^foo\\fqux$": [False, False, False],
+        "renamed raw": [False, False, False],
+        "renamed shown": [True, False, False],
+    }
 
 
 def _feature(feature_type: str, start: int, end: int, **qualifiers: list[str]) -> SeqFeature:

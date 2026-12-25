@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, Mapping, NamedTuple, Sequence, cast
+from typing import TYPE_CHECKING, Any, Collection, Literal, Mapping, NamedTuple, Sequence, cast
 
 from Bio.SeqRecord import SeqRecord
 from pathlib import Path
@@ -40,6 +40,7 @@ from ...analysis.depth_tracks import (
     build_depth_track_dataframes,
     depth_track_count,
     depth_track_heights,
+    depth_track_indices,
     index_depth_track_row,
     representative_depth_tracks,
     sync_depth_track_legend_entries,
@@ -188,7 +189,11 @@ from ...tracks import (
     default_linear_track_slots,
     normalize_linear_track_slots_with_axis,
 )
+from ...tracks.linear import absent_linear_track_slot
 from ...tracks.parsing import (
+    annotation_ends_beside_absent_slots,
+    annotation_params_from_to_slot,
+    depth_slot_ids_without_rows,
     depth_slot_track_index,
     slot_dinucleotide,
     slot_legend_label,
@@ -290,6 +295,7 @@ from .track_slots import (
     LinearRecordVerticalPlan,
     LinearResolvedSlot,
     LinearSlotFootprint,
+    linear_overlay_y_offset,
     resolve_linear_record_vertical_plan,
     resolve_linear_track_layout,
     stack_linear_wrap_rows,
@@ -339,6 +345,7 @@ def _prepare_linear_annotation_tracks(
     *,
     profile: LinearRenderProfile,
     record_depth_tracks: list[list[DepthTrackSpec]] | None,
+    record_depth_rows: Sequence[Collection[int]],
     label_font_size: float,
     sequence_widths: Sequence[float],
     record_transforms: Sequence[RecordDisplayTransform] | None = None,
@@ -379,6 +386,7 @@ def _prepare_linear_annotation_tracks(
         label_sides=_linear_annotation_label_sides(normalize_linear_track_slots_with_axis(slots, axis_index)),
         sequence_widths=sequence_widths,
         record_transforms=record_transforms,
+        record_depth_rows=record_depth_rows,
     )
     return updated_slots, bundle, layouts, auto_slot_ids
 
@@ -406,6 +414,7 @@ def _layout_linear_annotation_tracks(
     label_sides: Mapping[str, LinearAnnotationLabelSide],
     sequence_widths: Sequence[float],
     record_transforms: Sequence[RecordDisplayTransform] | None,
+    record_depth_rows: Sequence[Collection[int]],
 ) -> tuple[list[LinearTrackSlot], dict[str, ResolvedAnnotationTrack]]:
     """Resolve annotation lanes for the records' drawn axis widths (their placements'
     ``sequence_width``).
@@ -413,7 +422,14 @@ def _layout_linear_annotation_tracks(
     ``label_font_size`` is the feature label font size of the diagram, the size of a region label whose style
     sets none; ``font_family`` measures the labels' letters. ``label_sides`` is where each drawn slot puts its
     labels (``linear_annotation_label_side``): the track keeps it (``ResolvedAnnotationTrack.labels_above``,
-    ``labels_beyond_slot``) for the slot's footprint, its drawer and its label placement."""
+    ``labels_beyond_slot``) for the slot's footprint, its drawer and its label placement.
+
+    ``record_depth_rows`` are the depth tracks each record has rows of (read from the depth inputs in
+    ``_linear_slot_plan``; none past the list). A slot packs the regions of every record, so its lanes, label room
+    and height are the same whichever records lack its anchor's rows; on a record where it has nothing to draw on
+    (``annotation_ends_beside_absent_slots``) it then places none of them, and on one where only its ``to_slot`` has
+    rows it is the span anchored there (``ResolvedAnnotationTrack.beside_absent_slots``). An automatic height of 0
+    (no region, no padding) leaves the slot out, absent for want of data, so it reserves nothing."""
 
     if len(sequence_widths) != len(records):
         raise ValueError("sequence_widths must contain one width for every record")
@@ -421,11 +437,16 @@ def _layout_linear_annotation_tracks(
     bp_per_px = {index: length / max(1.0, float(sequence_widths[index])) for index, length in record_lengths.items()}
     updated_slots: list[LinearTrackSlot] = []
     layouts: dict[str, ResolvedAnnotationTrack] = {}
+    absent_ids_by_record = [
+        depth_slot_ids_without_rows(slots, record_depth_rows[index] if index < len(record_depth_rows) else ())
+        for index in range(len(records))
+    ]
     for slot in slots:
         if str(slot.renderer).strip().lower() != "annotations":
             updated_slots.append(slot)
             continue
         params = annotation_track_params_from_mapping(slot.params)
+        ends = [annotation_ends_beside_absent_slots(params, absent_ids) for absent_ids in absent_ids_by_record]
         available = (
             None
             if slot.id in auto_slot_ids
@@ -449,12 +470,16 @@ def _layout_linear_annotation_tracks(
             ),
             join_origin=False,
         )
-        layouts[slot.id] = replace(layout, labels_beyond_slot=label_side.beyond_slot)
-        updated_slots.append(
-            replace(slot, height=ScalarSpec(layout.required_extent_px, "px"))
-            if slot.id in auto_slot_ids
-            else slot
+        layouts[slot.id] = replace(layout, labels_beyond_slot=label_side.beyond_slot).beside_absent_slots(
+            frozenset(index for index, end in enumerate(ends) if end == "nothing_to_draw_on"),
+            frozenset(index for index, end in enumerate(ends) if end == "to_slot_alone"),
         )
+        if slot.id not in auto_slot_ids:
+            updated_slots.append(slot)
+        elif layout.required_extent_px > 0.0:
+            updated_slots.append(replace(slot, height=ScalarSpec(layout.required_extent_px, "px")))
+        else:
+            updated_slots.append(absent_linear_track_slot(slot))
     return updated_slots, layouts
 
 
@@ -523,6 +548,8 @@ def _add_linear_feature_underlays(
         },
         sequence_widths=sequence_widths,
         record_transforms=record_transforms,
+        # Anchored on a features slot, which every record has: no record lacks its anchor.
+        record_depth_rows=(),
     )
     return (
         [*sized_underlay, *slots],
@@ -951,6 +978,13 @@ def _stroke_overhang(paint: SeriesPaint) -> float:
     return stroke_pad_px(paint.stroke, paint.stroke_width)
 
 
+class _LinearRecordDepth(NamedTuple):
+    """A record's depth tracks: their frames and the configuration each one's axis is drawn with, by track index."""
+
+    by_index: Mapping[int, DepthTrackData]
+    configs: Mapping[int, DepthConfigurator]
+
+
 def _linear_slot_footprints_for_record(
     *,
     record_index: int,
@@ -961,8 +995,7 @@ def _linear_slot_footprints_for_record(
     canvas_config: LinearCanvasConfigurator,
     gc_config_of: LinearGcConfigOf,
     skew_config: GcSkewConfigurator,
-    depth_config_by_index: dict[int, DepthConfigurator],
-    depth_by_index: Mapping[int, DepthTrackData],
+    depth: _LinearRecordDepth,
     annotation_track_layouts: dict[str, ResolvedAnnotationTrack],
     wrap_row: int | None = None,
 ) -> tuple[dict[str, LinearSlotFootprint], float]:
@@ -1005,7 +1038,7 @@ def _linear_slot_footprints_for_record(
 
         if slot.renderer == "depth":
             track_index = _depth_slot_track_index(slot)
-            axis_config = depth_config_by_index.get(track_index)
+            axis_config = depth.configs.get(track_index)
             overhang = (
                 0.0
                 if axis_config is None
@@ -1015,7 +1048,7 @@ def _linear_slot_footprints_for_record(
                 )
             )
             expanded = body_band.expand(overhang)
-            available = track_index in depth_by_index
+            available = track_index in depth.by_index
             footprints[slot.id] = LinearSlotFootprint(
                 paint_band=expanded if available else None,
                 reserve_band=expanded if available else VerticalBand(0.0, 0.0),
@@ -1024,7 +1057,7 @@ def _linear_slot_footprints_for_record(
             continue
 
         if slot.renderer == "dinucleotide_content":
-            slot_gc_config = gc_config_of(slot.params, depth_by_index)
+            slot_gc_config = gc_config_of(slot.params, depth.by_index)
             # The border keeps room only where it paints: in percent mode, the band frame (OV-3743).
             band_frame = gc_content_band_frame(slot_gc_config)
             overhang = max(
@@ -1099,6 +1132,8 @@ def _linear_annotation_slot_footprint(
     keeps for its drawer (``LinearSlotFootprint.label_beyond_band``).
     """
 
+    if annotation_layout is not None and record_index in annotation_layout.records_without_anchor:
+        return LinearSlotFootprint(paint_band=None, reserve_band=VerticalBand(0.0, 0.0), data_available=False)
     body_band = _slot_body_band(slot)
     params = annotation_track_params_from_mapping(slot.params)
     label_overhang = (
@@ -1326,6 +1361,34 @@ def _linear_record_vertical_offset(
     )
 
 
+def _linear_record_track_layout(
+    layout: LinearTrackLayout, annotation_track_layouts: Mapping[str, ResolvedAnnotationTrack], record_index: int
+) -> LinearTrackLayout:
+    """The track stack as one record draws it: an annotation slot whose anchor has no rows there but whose
+    ``to_slot`` has (``ResolvedAnnotationTrack.records_on_to_slot``) is the span anchored on that ``to_slot``
+    (``annotation_params_from_to_slot``), centred on it as the stack centres an overlay on its anchor."""
+
+    on_to_slot = {
+        slot_id for slot_id, track in annotation_track_layouts.items() if record_index in track.records_on_to_slot
+    }
+    if not on_to_slot:
+        return layout
+    tracks_by_id = {track.id: track for track in layout.slots}
+    slots: list[LinearResolvedTrack] = []
+    for track in layout.slots:
+        if track.id in on_to_slot:
+            params = annotation_params_from_to_slot(track.params, annotation_track_params_from_mapping(track.params))
+            track = replace(
+                track,
+                params=params,
+                y_offset=linear_overlay_y_offset(
+                    tracks_by_id.get(str(params["anchor_slot"])), track.top_extent, track.bottom_extent
+                ),
+            )
+        slots.append(track)
+    return replace(layout, slots=tuple(slots))
+
+
 def _build_linear_record_vertical_plans(
     *,
     records: list[SeqRecord],
@@ -1334,10 +1397,8 @@ def _build_linear_record_vertical_plans(
     feature_geometries: list[LinearFeatureLaneGeometry],
     labels_by_record: list[list[LinearLabel]],
     canvas_config: LinearCanvasConfigurator,
-    gc_config_of: LinearGcConfigOf,
     skew_config: GcSkewConfigurator,
-    record_depth_by_index: list[dict[int, DepthTrackData]],
-    representative_depth_configs: dict[int, DepthConfigurator],
+    depth: _LinearDepthData,
     annotation_track_layouts: dict[str, ResolvedAnnotationTrack],
     definitions: _LinearDefinitionMetrics,
     caption_floors: Sequence[float | None],
@@ -1360,31 +1421,32 @@ def _build_linear_record_vertical_plans(
         """The packed slots of a record, or of one row of a wrapped record, and its feature lanes' center."""
 
         depth_by_index = (
-            record_depth_by_index[record_index]
-            if record_index < len(record_depth_by_index)
+            depth.record_depth_by_index[record_index]
+            if record_index < len(depth.record_depth_by_index)
             else {}
         )
-        depth_configs = dict(representative_depth_configs)
+        depth_configs = dict(depth.representative_depth_configs)
         depth_configs.update(
             {index: track.config for index, track in depth_by_index.items()}
         )
+        record_depth = _LinearRecordDepth(depth_by_index, depth_configs)
+        record_layout = _linear_record_track_layout(layout, annotation_track_layouts, record_index)
         labels = labels_by_record[record_index]
         footprints, feature_center_y = _linear_slot_footprints_for_record(
             record_index=record_index,
-            layout=layout,
+            layout=record_layout,
             feature_dict=feature_dicts[record_index],
             feature_geometry=feature_geometries[record_index],
             labels=labels if wrap_row is None else [label for label in labels if label.get("wrap_row") == wrap_row],
             canvas_config=canvas_config,
-            gc_config_of=gc_config_of,
+            gc_config_of=depth.drawn_gc_config,
             skew_config=skew_config,
-            depth_config_by_index=depth_configs,
-            depth_by_index=depth_by_index,
+            depth=record_depth,
             annotation_track_layouts=annotation_track_layouts,
             wrap_row=wrap_row,
         )
         plan = resolve_linear_record_vertical_plan(
-            layout,
+            record_layout,
             axis_band=axis_band,
             footprints=footprints,
         )
@@ -1409,12 +1471,12 @@ def _build_linear_record_vertical_plans(
                         span_height=span_heights[slot.id],
                         wrap_row=wrap_row,
                     )
-                    for slot in layout.slots
+                    for slot in record_layout.slots
                     if slot.id in span_heights
                 },
             }
             plan = resolve_linear_record_vertical_plan(
-                layout,
+                record_layout,
                 axis_band=axis_band,
                 footprints=footprints,
             )
@@ -2224,7 +2286,9 @@ def build_linear_legend_table(
         depth_tracks=depth_tracks,
     )
     legend_table = sync_feature_density_legend_entries(legend_table, sources.feature_density, slots=slots)
-    return apply_legend_row_edits(sync_annotation_legend_entries(legend_table, annotations, slots), edits)
+    return apply_legend_row_edits(
+        sync_annotation_legend_entries(legend_table, annotations, slots, sources.regions_left_out), edits
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2393,6 +2457,7 @@ def _linear_slot_plan(
     profile = canvas_config.profile
     records = record_inputs.records
     record_depth_tracks = track_inputs.record_depth_tracks
+    record_depth_rows = tuple(frozenset(depth_track_indices([row])) for row in record_depth_tracks or ())
     linear_track_slots = track_inputs.linear_track_slots
     (
         linear_track_slots,
@@ -2405,6 +2470,7 @@ def _linear_slot_plan(
         linear_track_slots,
         profile=profile,
         record_depth_tracks=record_depth_tracks,
+        record_depth_rows=record_depth_rows,
         label_font_size=label_font_size,
         sequence_widths=frame.sequence_widths,
         record_transforms=record_inputs.record_transforms,
@@ -3175,10 +3241,8 @@ def _linear_vertical_plans(
         feature_geometries=tracks.record_feature_lane_geometries,
         labels_by_record=feature_labels,
         canvas_config=canvas_config,
-        gc_config_of=depth.drawn_gc_config,
         skew_config=configurators.skew,
-        record_depth_by_index=depth.record_depth_by_index,
-        representative_depth_configs=depth.representative_depth_configs,
+        depth=depth,
         annotation_track_layouts=tracks.annotation_track_layouts,
         definitions=definitions,
         caption_floors=_row_caption_floors(
@@ -3342,6 +3406,11 @@ def _linear_legend_table(
             )
             if canvas_config.legend_position != "none"
             else ()
+        ),
+        regions_left_out=(
+            (slot_id, record_index)
+            for slot_id, track in tracks.annotation_track_layouts.items()
+            for record_index in track.records_without_anchor
         ),
     )
     legend_table = LegendTable()

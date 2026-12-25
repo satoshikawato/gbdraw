@@ -6,10 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { ownCommittedRequest } from './helpers/python-evaluator.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { ruleRowId, movedRuleRows, retiredRuleRows } = await import('../../gbdraw/web/js/services/specific-color-rules.js');

@@ -66,7 +66,10 @@ from .analysis.collinearity import (
 from .analysis.protein_colinearity import (
     hydrate_protein_losat_tsv,
     is_protein_losat_cache_entry,
+    protein_losat_entry_outfmt,
 )
+from .analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS
+from .io.comparisons import losat_outfmt_columns
 from .config.modify import modify_config_dict
 from .config.models.objects import normalize_pairwise_match_style
 from .config.models.canvas import LINEAR_WRAP_LENGTH_PATH, linear_axis_ruler_applies
@@ -132,7 +135,7 @@ from .cli_utils.common import (
 from .cli_utils.diagram_run import (
     cli_output_formats,
     depth_overrides,
-    gc_content_overrides,
+    gc_series_overrides,
     label_filtering_override,
     label_style_overrides,
     legend_size_overrides,
@@ -210,6 +213,7 @@ _PROTEIN_SETTING_DESTS: dict[tuple[str, str | None], str | None] = {
     ("ncbiBlastpBin", None): "ncbi_blast_bin",
     ("losatpThreads", None): "losat_threads",
     ("proteinBlastpMaxHits", None): "losatp_max_hits",
+    ("proteinBlastpMatchExtent", None): "losatp_match_extent",
     ("proteinBlastpCandidateLimit", None): "losatp_max_target_seqs",
     ("orthogroupMembershipMode", None): None,
     ("orthogroupMemberMaxHits", None): "losatp_member_max_hits",
@@ -457,6 +461,16 @@ def _add_linear_losat_args(parser: argparse.ArgumentParser) -> None:
         type=_parse_positive_int,
         default=None,
         help='Maximum distinct subject proteins per query protein in --losatp_mode pairwise links (default: 5).',
+    )
+    parser.add_argument(
+        '--losatp_match_extent',
+        choices=LOSATP_MATCH_EXTENTS,
+        default=None,
+        help=(
+            'Match extent of --losatp_mode pairwise links: cds draws each link over both whole CDSs; hsp runs the '
+            'search for every HSP (local alignment) of a protein pair and draws each over the CDS bases of its '
+            'aligned residues (default: cds).'
+        ),
     )
     parser.add_argument(
         '--losatp_max_target_seqs',
@@ -1418,16 +1432,23 @@ def _losatp_raw_output_text(run_result: DiagramRunResult) -> str:
             "Protein-search output requested, but no raw protein evidence was produced."
         )
 
-    sections = [
-        "# gbdraw raw protein-search evidence",
-        "# Non-comment lines use the 12 BLAST outfmt 6 columns.",
+    # Each entry's text is the columns of its search's outfmt; the header names them once when every entry shares
+    # them, else each entry line does.
+    columns = [
+        f"the {len(losat_outfmt_columns(outfmt))} BLAST outfmt {outfmt} columns"
+        for outfmt in map(protein_losat_entry_outfmt, entries)
     ]
-    for index, entry in enumerate(entries, start=1):
+    shared = len(set(columns)) == 1
+    sections = ["# gbdraw raw protein-search evidence"]
+    if shared:
+        sections.append(f"# Non-comment lines use {columns[0]}.")
+    for index, (entry, entry_columns) in enumerate(zip(entries, columns), start=1):
         filename = losat_pair_filename(entry, index)
         if "\n" in filename or "\r" in filename:
             raise ValidationError("Protein-search evidence filename contains a newline.")
         hydrated = hydrate_protein_losat_tsv(entry, manifest).rstrip("\r\n")
-        sections.extend((f"# entry {index}: {filename}", hydrated))
+        note = "" if shared else f"; non-comment lines use {entry_columns}"
+        sections.extend((f"# entry {index}: {filename}{note}", hydrated))
     return "\n".join(sections) + "\n"
 
 
@@ -1538,6 +1559,7 @@ def _cli_losat_search(
             losatn_task=args.losatn_task,
             record_gencodes=tuple(args.losat_gencode or record_gencodes),
             losatp_max_hits=5 if args.losatp_max_hits is None else args.losatp_max_hits,
+            losatp_match_extent=args.losatp_match_extent or "cds",
             losatp_max_target_seqs=args.losatp_max_target_seqs,
             losatp_member_max_hits=args.losatp_member_max_hits,
             runtime=LosatRuntimeOptions(
@@ -1643,7 +1665,7 @@ def _linear_override_candidates(
         "labels.linear.rotation": args.label_rotation,
         "objects.features.line_stroke_color": args.line_stroke_color,
         "canvas.show_gc": args.show_gc,
-        **gc_content_overrides(args, gc_content_mode=args.gc_content_mode),
+        **gc_series_overrides(args, gc_content_mode=args.gc_content_mode),
         "canvas.show_skew": args.show_skew,
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,

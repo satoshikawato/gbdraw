@@ -11,13 +11,19 @@ import { evaluatePython } from './helpers/python-evaluator.mjs';
 
 // A Linear request of one record whose second CDS is `/pseudo`, rendered as the Web renders it: the request, its
 // staged resources, the output folder and the feature catalog the page admits (tests/test_web_catalog_rules.py).
-const rendered = async () => JSON.parse(await evaluatePython(`
+// `record`: a Python expression of another record, and `options` of the request's options, over the names the
+// snippet imports.
+const rendered = async (record = '_record()', options = 'None') => JSON.parse(await evaluatePython(`
 import json, tempfile
 from pathlib import Path
-from tests.test_web_catalog_rules import _record
+import pandas as pd
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
+from tests.test_web_catalog_rules import _feature, _record
 from tests.test_web_catalog_sequences import _rendered
+from gbdraw.api import LinearDiagramOptions
 from gbdraw.web_support.feature_catalog import FEATURE_CATALOG_SCHEMA
-request, paths, output, item = _rendered(Path(tempfile.mkdtemp()), _record()).__enter__()
+request, paths, output, item = _rendered(Path(tempfile.mkdtemp()), ${record}, options=${options}).__enter__()
 result = json.dumps({'request': request, 'paths': paths, 'output': output,
                      'catalog': {'schema': FEATURE_CATALOG_SCHEMA, 'items': [item]}})
 `));
@@ -45,8 +51,8 @@ result = synthesize_catalog_color_rules_json(*payload)
   JSON.stringify(payload.edit), JSON.stringify(payload.storedRows ?? null)]));
 
 // `withRequest` false: a Result without its request (a Result-only Session), whose catalog rows are its stored rows.
-const setup = async ({ withRequest = true, calls = [] } = {}) => {
-  const render = await rendered();
+const setup = async ({ withRequest = true, calls = [], record = undefined, options = undefined } = {}) => {
+  const render = await rendered(record, options);
   const [item] = render.catalog.items;
   const admission = admitFeatureCatalog(render.catalog, [{ name: item.resultName, content: '<svg />' }], { mode: 'linear' });
   const { extractedFeatures, biologicalFeatures } = admission.featureState;
@@ -113,6 +119,28 @@ test('a label rule is matched over the committed request\'s row of each label, b
     { feature: null, sourceText: 'no feature' }
   ];
   assert.deepEqual(await preparation.labelWinners(rows, targets), [1, 0, -1]);
+});
+
+// OV-4561: a label whose product holds U+000B shows it as a space. The CLI and Generate rename it by a Label TSV `label`
+// row written as drawn (`^foo bar$`) or with the character (`^foo\\vbar$`, or the character itself); the Web import
+// sends the text the label shows, and Python matches the label the request's qualifier priority names when that text
+// is it as drawn, so each picks the label there too, also for a label named from another qualifier (a qualifier
+// priority that puts `gene` first).
+test('a Label TSV label row spelled with a character XML forbids picks the label as the CLI does (OV-4561)', async () => {
+  const { preparation, extractedFeatures } = await setup({
+    record: "SeqRecord(Seq('ATGAAATAAGGGATGCCCTAA'), id='vt-record', features=["
+      + "_feature('CDS', 0, 9, product=['foo\\x0bbar']), _feature('CDS', 12, 21, gene=['foo\\x0bbaz'], product=['other'])])",
+    options: "LinearDiagramOptions(qualifier_priority_table=pd.DataFrame({'feature_type': ['CDS'], 'priorities': ['gene,product']}))"
+  });
+  const [first, second] = extractedFeatures.filter((feature) => feature.type === 'CDS');
+  const targets = [{ feature: first, sourceText: 'foo bar' }, { feature: second, sourceText: 'foo baz' }];
+  /** @param {string} valueRegex */
+  const row = (valueRegex) => ({ recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex, labelText: 'renamed' });
+  const cases = { '^foo\\vbar$': [0, -1], '^foo\u000bbar$': [0, -1], '^foo bar$': [0, -1], '^foo\\vbaz$': [-1, 0], '^foo baz$': [-1, 0] };
+  /** @type {Record<string, number[] | null>} */
+  const winners = {};
+  for (const valueRegex of Object.keys(cases)) winners[valueRegex] = await preparation.labelWinners([row(valueRegex)], targets);
+  assert.deepEqual(winners, cases);
 });
 
 // A group color edit names its features by identity: Python writes the rules over the committed request's rows,

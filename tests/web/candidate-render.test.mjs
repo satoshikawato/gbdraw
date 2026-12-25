@@ -231,9 +231,9 @@ test('an edited Legend order compiles to one order operation; the default order 
   assert.deepEqual(reordered.legendOrder.map(({ captions }) => [...captions]), [['GC content', 'Manual', 'CDS']]);
   assert.deepEqual(reordered.legendRenames, [{ from: 'GC content', to: 'GC percent', allowMissing: false }]);
 
-  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
   const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
-  installFakeSvgDom();
+  installSvgDom();
   const entry = (caption, y) => `<g data-legend-key="${caption}"><path fill="#123456" transform="translate(0, ${y})"/><text transform="translate(22, ${y})"/></g>`;
   const svg = new DOMParser().parseFromString(
     `<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend">${entry('CDS', 7)}${entry('GC content', 31)}${entry('Other', 55)}</g></g></svg>`
@@ -265,10 +265,10 @@ test('an edited Legend order compiles to one order operation; the default order 
 });
 
 test('canvas padding reaches every candidate Result once and is idempotent (D-09)', async () => {
-  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
   const { applyCanvasToSvg } = await import('../../gbdraw/web/js/app/legend-layout/composition-actions.js');
   const { captureDecorationContinuity } = await import('../../gbdraw/web/js/app/legend-layout/decoration-continuity.js');
-  installFakeSvgDom();
+  installSvgDom();
   const parse = () => new DOMParser().parseFromString('<svg viewBox="0 0 100 50" width="100px" height="50px"></svg>').documentElement;
 
   assert.equal(captureDecorationContinuity({ results: [], canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 } }), null);
@@ -944,6 +944,20 @@ test('a feature fill override is read with the Default colors domain (D-41, OV-3
   }
 });
 
+// Python draws a palette color only CairoSVG reads as written in the
+// spelling a browser draws; the live compile reads both as one paint,
+// so it writes nothing over the fill Python drew, and an edit to another
+// paint is written (the executor spells it as Python does).
+test('a live palette color only CairoSVG reads as written is the fill Python drew in a browser spelling', () => {
+  const fills = (paletteColor, pythonFill) => compileDirectEditorMutationPlan({
+    catalogAdmission: { ...admission(), renderedFeaturesByResult: [new Map([['f0001', { type: 'CDS', fill_color: pythonFill }]])] },
+    livePreview: { drawnTracks: [], domains: ['featureFills'], paletteColors: { CDS: paletteColor }, drawnContext: null, features: [] }
+  }).operationsByResult[0].featureFills.map(({ color }) => color);
+  assert.deepEqual(fills('rgb(50%, 128, 128)', 'rgb(127.5, 128, 128)'), []);
+  assert.deepEqual(fills('rgba(50%, 128, 128, 50%)', 'rgba(127.5, 128, 128, 0.5)'), []);
+  assert.deepEqual(fills('rgba(50%, 128, 128, 50%)', '#94a3b8'), ['rgba(50%, 128, 128, 50%)']);
+});
+
 // U3a A2a: a live fill or stroke of a renamed row addresses Python's key,
 // which the executor's Legend index keeps for the row (A1); no shown caption
 // rides along.
@@ -1030,8 +1044,8 @@ test('OV-4482: the replayed order keeps the place of a row only another Result o
     [[replayed], [replayed]], 'each Result replays the order the request sends');
   assert.deepEqual(replayed, editedLegendRowOrder(listed, { pythonRowKeys, originalLegendOrder: listed }));
 
-  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
-  installFakeSvgDom();
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  installSvgDom();
   const entry = (key, y) => `<g data-legend-key="${key}" transform="translate(0, ${y})"><path/><text/></g>`;
   // Result 0 as Python drew it from the request's order: the moved row first.
   const drawn = ['other proteins', 'codon start two', 'tRNA', 'GC content'];
@@ -1071,9 +1085,9 @@ test('two rows of one name keep their own Legend edits: fills, strokes, addition
   assert.deepEqual(operations.legendStrokes.map(({ caption }) => caption), ['GC content']);
   assert.deepEqual(operations.legendOrder.map(({ captions }) => [...captions]), [['GC content', 'Mine', 'GC skew']]);
 
-  const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
   const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
-  installFakeSvgDom();
+  installSvgDom();
   const entry = (key, fill, y) => `<g data-legend-key="${key}"><path fill="${fill}" transform="translate(0, ${y})"/><text transform="translate(22, ${y})"/></g>`;
   const svg = new DOMParser().parseFromString(
     `<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend">${entry('GC skew', '#bbbbbb', 7)}${entry('GC content', '#aaaaaa', 31)}</g></g></svg>`

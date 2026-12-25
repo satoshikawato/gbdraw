@@ -4,6 +4,7 @@ import { drawnBlockStrokeElement } from './feature-dom.js';
 import { drawnLegendNames, legendSwatch, sameLegendLine } from './legend-row-names.js';
 /** @import { DrawnLegendName, LegendRowName, LegendSwatchIdentity } from './legend-row-names.js' */
 /** @import { UserLegendColor } from './drawing/paint.js' */
+/** @import { SvgResultRoot } from './svg-result-ingestion.js' */
 import { LEGEND_ORDER_RECORD, pythonDrawnAttribute, resultBaseAttribute } from './result-paint-bases.js';
 import { LEGEND_MERGED_ROW } from './result-records.generated.js';
 import { legendEntryKey } from './drawing/paint.js';
@@ -11,6 +12,29 @@ import { legendCaptionRuns } from './legend-layout.js';
 import { normalizeStrokeWidth } from './style-overrides.js';
 
 export { parseTransform };
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+/**
+ * The `<svg>` root of a Result's SVG text, or null for a text that has none: a root of another name or letter case,
+ * an `svg` root outside the SVG namespace (in Chromium a plain element, without getElementById; OV-4562), or a
+ * document with a `parsererror`. The rule of what a Result root is wherever a Result's text is parsed to be admitted,
+ * read for Python's Legend rows or edited: admission (`parseSanitizedSvg` in svg-result-ingestion.js), the Legend
+ * reader (`pythonLegendRowKeys` and `resultSvgReader` in legend-draft-rows.js), and the edit of a Result that is not
+ * displayed (`commitResultEdit` in app/preview-runtime.js). The other parses of a live Result's text (Label TSV
+ * targets and the label reflow check in label-actions.js, the decoration snapshot in decoration-continuity.js) only
+ * read an admitted Result.
+ * @param {string} content
+ * @param {typeof DOMParser} parser
+ * @returns {SvgResultRoot | null}
+ */
+export const resultSvgRoot = (content, parser) => {
+  const document = new parser().parseFromString(content, 'image/svg+xml');
+  const root = document.documentElement;
+  // The root's name and namespace first: a refused text needs no walk for `parsererror`.
+  return root.localName === 'svg' && root.namespaceURI === SVG_NAMESPACE && !document.querySelector('parsererror')
+    ? /** @type {SvgResultRoot} */ (/** @type {Element} */ (root)) : null;
+};
 
 // The rules of a Legend row's color that the Legend owner, its readers and
 // Load share (OV-282, D-26, V-OD22). They read and build values only, so they

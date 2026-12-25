@@ -91,6 +91,8 @@ MEASUREMENT_TEXTS = (
     # OV-2760: captions written with <i> measure their runs, each in its own face; the others are literal.
     "<i>Danio rerio</i> (zebrafish)", "<i>E. coli</i> and <i>V. cholerae</i>", "<i>Homo sapiens</i>", "<i>f</i>",
     "x <i>f</i>", "<i>a  </i>  b", "<b>x</b>", "a & <i>b</i>", "<i></i>x", "<i>a</i",
+    # OV-4561: a character XML forbids (U+000B, a word processor's line break) measures as the space it is drawn as.
+    "small\u000bsubunit rRNA", "a\u000c\ufffeb", "<i>a\u000bb</i>",
 )
 MEASUREMENT_FAMILIES = (
     "'Liberation Sans', 'Arial', 'Helvetica', 'Nimbus Sans L', sans-serif",

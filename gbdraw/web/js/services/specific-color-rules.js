@@ -2,10 +2,11 @@
 import { currentPaletteName, isTypeColorValue, paletteFeatureColor, resolveColorToHex, ruleFill } from '../utils/color-utils.js';
 import { TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
-import { markedRows, parseSpecificRules, withoutImportedRows } from './file-imports.js';
+import { markedRows, parseSpecificRules, readRuleCaption, withoutImportedRows } from './file-imports.js';
 import { legendColorIdentity as fillIdentity } from './legend-row-names.js';
 import { ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
+import { xmlSafeText } from '../utils/xml-text.js';
 /** @import { PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
 /** @import { LegendOrderRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
@@ -31,7 +32,7 @@ export const normalizeSpecificRule = (rule, { fromFile = Boolean(rule?.fromFile)
   qual: normalizeText(rule?.qual),
   val: normalizeText(rule?.val),
   color: normalizeColor(rule?.color),
-  cap: normalizeText(rule?.cap),
+  cap: readRuleCaption(rule?.cap),
   ...(fromFile ? { fromFile: true } : {})
 });
 
@@ -109,26 +110,49 @@ export const applySpecificRuleProvenance = (canonicalRules, storedRules) => {
 // (legend-row-names.js), and merges rows of one drawn name and one swatch.
 /** @param {unknown} value @returns {SwatchColor} */
 const fillOf = (value) => /** @type {SwatchColor} */ (fillIdentity(value));
+// A caption as the Result writes it, each character XML forbids a space (`xmlSafeText`, Python's writer): a rule
+// row's name (`data-legend-name`), and the key below.
+/** @param {string} caption @returns {string} */
+const writtenCaption = (caption) => xmlSafeText(caption);
 // The key of the row Python draws under a caption: the caption itself (a
 // feature type's row by the type, a rule's row by the rule's caption), where
-// N-06 allocates no "<caption> [<hex>]" key.
+// N-06 allocates no "<caption> [<hex>]" key; as the Result writes it (Python's `_key_of_name`).
 /** @param {string} caption @returns {PythonLegendKey} */
-const captionRowKey = (caption) => /** @type {PythonLegendKey} */ (caption);
+const captionRowKey = (caption) => /** @type {PythonLegendKey} */ (writtenCaption(caption));
+// A rule row's name where it is not the row's key (`data-legend-name`, as Python's `_row_attributes` writes it).
+/** @param {string} caption @param {PythonLegendKey} key @returns {{ name?: string }} */
+const ruleRowName = (caption, key) => {
+  const name = writtenCaption(caption);
+  return name === key ? {} : { name };
+};
+// A Legend caption as the Result writes it, '' for a blank caption: read as gbdraw reads a caption
+// (`readRuleCaption`), each character XML forbids a space. The one reading of a caption that the Legend editor and the
+// color editors check, commit and write (a rename, an editor row's name, a typed row name), so a caption of only a
+// forbidden or ignorable character is blank there as in the Legend (OV-4616), and an edit writes the key and name
+// Generate writes (OV-4626).
+/** @param {unknown} caption @returns {PythonLegendKey} */
+export const writtenLegendCaption = (caption) => captionRowKey(readRuleCaption(caption));
+// The key of the row a rule's caption names, '' for a blank caption: the one reading of a rule's caption as a row key
+// outside the allocation by fill.
+/** @param {{ cap?: unknown } | null | undefined} rule @returns {PythonLegendKey} */
+export const legendRuleCaption = (rule) => writtenLegendCaption(rule?.cap);
 /** @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule */
-const allocatedRowBase = (rule) => `${rule.cap} [${fillIdentity(rule.color)}]`;
+const allocatedRowBase = (rule) => `${captionRowKey(rule.cap)} [${fillIdentity(rule.color)}]`;
 // The caption of a rule as a saved Session or a color table file is read
 // (PD-OI-042 scenario revision 2, accepted residual risk). Builds from
 // first-parent `main` fe6861f0 until the naming rule saved the key above as
 // the caption of a rule whose caption was written with several colors. A
-// caption that ends in the color ID of its own rule is read without it, once;
-// one that would be left blank is read as written. Python's reading is
+// caption, read first as gbdraw reads a caption (`readRuleCaption`), that ends
+// in the color ID of its own rule is read without it, once; one that would be
+// left blank is read as it was. Python's reading is
 // gbdraw/legend/table.py::saved_rule_caption; both answer
 // tests/fixtures/saved_rule_captions.json.
 /** @param {string} caption @param {unknown} color */
 export const savedRuleCaption = (caption, color) => {
+  const read = readRuleCaption(caption);
   const colorId = allocatedRowBase({ cap: '', color: String(color ?? '') });
-  const name = caption.endsWith(colorId) ? caption.slice(0, -colorId.length) : caption;
-  return name.trim() ? name : caption;
+  const name = read.endsWith(colorId) ? read.slice(0, -colorId.length) : read;
+  return readRuleCaption(name) ? name : read;
 };
 // Whether a rule of a saved Session is one Reset fill color wrote before it
 // wrote the type color value: a `hash` rule named like its type's "other"
@@ -558,7 +582,7 @@ export const drawnRuleMatches = ({ rules = [], features = [], palette }, { unkno
     if (rule === undefined) known = false;
     const read = rule === undefined && unknownMatch === 'bestKnown' ? matcher.first(feature) : rule;
     drawn.push({ type: normalizeText(feature.type), winner: read ?? null });
-    if (!rule || !normalizeText(rule.cap)) continue;
+    if (!rule || !readRuleCaption(rule.cap)) continue;
     const colored = takenBy.get(rule);
     if (colored) colored.push(feature);
     else takenBy.set(rule, [feature]);
@@ -638,8 +662,9 @@ const ruleInFills = (rule, fills, type) => {
   const normalized = normalizeSpecificRule(rule);
   if (!isTypeColorValue(normalized.color)) return normalized;
   const drawnType = normalized.feat === '*' ? normalizeText(type) : normalized.feat;
-  if (normalized.feat === '*' && !drawnType) throw new Error('A color rule for every feature type in the type color is keyed per feature type: read its rows with captionedRuleRows.');
-  return { ...normalized, color: normalizeColor(ruleFill(normalized.color, drawnType, fills.palette)), rowId: ruleRowId(normalized, drawnType) };
+  // ruleRowId owns the refusal of a rule for every type without its drawn type.
+  const rowId = ruleRowId(normalized, drawnType);
+  return { ...normalized, color: normalizeColor(ruleFill(normalized.color, drawnType, fills.palette)), rowId };
 };
 // The rows a rule can draw, each with the type it is drawn for (`*`: every
 // type) and the rule in that row's fill (`ruleInFills`): one, or a rule for
@@ -673,7 +698,7 @@ export const revisesWholeRuleRows = (current, next, rows, fills) => /** @type {c
 ]).every(([table, revised]) => {
   /** @param {Partial<SpecificColorRule>} rule */
   const keysOf = (rule) => ruleRowFills(rule, fills).map((row) => ruleRowId(row));
-  const captioned = table.filter((rule) => String(rule.cap ?? '').trim());
+  const captioned = table.filter((rule) => readRuleCaption(rule.cap));
   const touched = new Set(captioned.filter(revised).flatMap(keysOf));
   return !captioned.some((rule) => !revised(rule) && keysOf(rule).some((key) => touched.has(key)));
 });
@@ -882,7 +907,7 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
     takenKeys: new Set([...taken, ...dropped]),
     intents: ruleRows.map(({ key, rule }) => {
       const { cap, color } = /** @type {SpecificColorRule} */ (rule);
-      return { caption: key, color, ...(cap === key ? {} : { name: cap }) };
+      return { caption: key, color, ...ruleRowName(cap, key) };
     }),
     rekeyed,
     retired: retiredRuleRows(current, candidate, fills, rekeyed)
@@ -938,8 +963,9 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
 
 // The rules of one caption and one fill draw one Legend row: that pair is the
 // identity of their Legend group, for the row allocation and for the groups below.
+// Captions drawn alike (`xmlSafeText`, as Python's Legend writes a caption, `xml_safe_text`) are one caption.
 /** @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule */
-const legendGroupKey = (rule) => JSON.stringify([rule.cap, fillIdentity(rule.color)]);
+const legendGroupKey = (rule) => JSON.stringify([xmlSafeText(rule.cap), fillIdentity(rule.color)]);
 
 // Whether `rule` is in the Legend group `group` names: the same caption and the
 // same fill identity, a color name or spelling that is one fill being one fill.
@@ -1096,7 +1122,7 @@ export const captionedRuleRows = (context) => {
   const captioned = (context.rules || []).filter((rule) => normalizeText(rule?.cap));
   if (captioned.length === 0) return [];
   const fills = ruleFillsOf(context);
-  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: ruleRowId(row), name: row.cap }));
+  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
 };
 
 // THE Legend states of the Results of a drawing that its rule rows are keyed
@@ -1182,7 +1208,7 @@ export const buildLegendIntents = (rules, fills) => {
     for (const normalized of ruleRowFills(rule, fills)) {
       const caption = ruleRowId(normalized);
       if (caption && !byCaption.has(caption)) {
-        byCaption.set(caption, { caption, color: normalized.color, ...(normalized.cap === caption ? {} : { name: normalized.cap }) });
+        byCaption.set(caption, { caption, color: normalized.color, ...ruleRowName(normalized.cap, caption) });
       }
     }
   }

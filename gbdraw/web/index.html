@@ -3873,6 +3873,13 @@
                                         <input type="number" min="1" step="1" v-model.number="losat.blastp.maxHits" v-blank-null :aria-label="t('Pairwise display max hits per protein')" aria-describedby="help-comparison-pairwise-display-max-hits" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                     </div>
 
+                                    <div v-if="linearComparisonUi.sectionKeys.settings.includes('blastp-match-extent')">
+                                        <span class="linear-primary-label mb-1"><label for="linear-comparison-losatp-match-extent">{{ t('Match extent') }}</label> <setting-note id="comparison-match-extent-timing" setting="comparison"></setting-note> <help-tip id="help-comparison-match-extent" :text="t('Whole CDS draws each protein match across both whole CDSs. Aligned regions (HSP) draws each aligned region (HSP) that passes the result filters over the codons it aligns; its LOSATP search is separate from that of Whole CDS.')"></help-tip></span>
+                                        <select id="linear-comparison-losatp-match-extent" data-linear-comparison-losatp-match-extent v-model="losat.blastp.matchExtent" :aria-label="t('LOSATP match extent')" aria-describedby="help-comparison-match-extent comparison-match-extent-timing" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                            <option v-for="extent in linearComparisonUi.losatpMatchExtents" :key="extent.key" :value="extent.key">{{ extent.label }}</option>
+                                        </select>
+                                    </div>
+
                                     <div v-if="linearComparisonUi.sectionKeys.settings.includes('collinear-primary')" class="flex items-start text-xs">
                                         <label class="flex items-start gap-2 text-xs text-slate-600">
                                             <input type="checkbox" v-model="losat.blastp.collinearInferOrthogroups" :aria-label="t('Build similarity groups with within-record searches')" aria-describedby="help-comparison-infer-orthogroups" class="form-checkbox mt-0.5" :disabled="!semanticMutationAvailable">
@@ -6829,6 +6836,47 @@
                                     <option value="deviation">{{ t('Deviation') }}</option>
                                     <option value="percent">{{ t('Percent') }}</option>
                                 </select>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-1.5 items-start">
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Style') }} <help-tip id="help-gc-content-style" :text="t('Area fills the GC content track between its baseline and its values; Line draws its values as a line.')"></help-tip></span>
+                                    <select v-model="adv.gc_content_style" :aria-label="t('GC Content Style')" aria-describedby="help-gc-content-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Baseline') }} <help-tip id="help-gc-content-baseline" :text="t('The value the GC content track is drawn from. Auto: the mean GC content; in Percent mode 0, or the bottom of a range above 0. Mean: the mean GC content. Value: a GC percent, such as 50.')"></help-tip></span>
+                                    <select :value="depthSeriesMenuValue(adv.gc_content_baseline)" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline')" aria-describedby="help-gc-content-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                    <input v-if="typeof adv.gc_content_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_content.baseline'].max" step="any" v-committed-value="adv.gc_content_baseline" @change="adv.gc_content_baseline = seriesBaselineFromControl($event.target.value, adv.gc_content_baseline)" :aria-label="t('GC Content Baseline value')" aria-describedby="help-gc-content-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                </div>
+                                <div class="min-w-0 col-span-2">
+                                    <span class="input-label text-[10px]">{{ t('GC Content Negative Color') }} <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
+                                    <div class="flex items-center gap-1">
+                                        <input v-if="gcContentNegativeColorValue" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" :aria-label="t('GC Content Negative Color')" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <span v-else class="h-6 w-8 shrink-0 border rounded" aria-hidden="true"></span>
+                                        <span class="flex-1 text-[9px] text-slate-500">{{ adv.gc_content_negative_color ? t('Custom') : t('Default') }}</span>
+                                        <button type="button" @click="adv.gc_content_negative_color = null" :aria-label="t('Use the track color below the GC content baseline')" :title="t('Use the track color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !adv.gc_content_negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-1.5 items-start">
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Skew Style') }} <help-tip id="help-gc-skew-style" :text="t('Area fills the GC skew track between its baseline and its values; Line draws its values as a line. Applies to every GC skew track; set each track\'s colors in its track slot.')"></help-tip></span>
+                                    <select v-model="adv.gc_skew_style" :aria-label="t('GC Skew Style')" aria-describedby="help-gc-skew-style" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('style')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                </div>
+                                <div class="min-w-0">
+                                    <span class="input-label text-[10px]">{{ t('GC Skew Baseline') }} <help-tip id="help-gc-skew-baseline" :text="t('The value the GC skew track is drawn from. Auto and Mean: the mean GC skew. Value: a skew value, such as 0.')"></help-tip></span>
+                                    <select :value="depthSeriesMenuValue(adv.gc_skew_baseline)" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline')" aria-describedby="help-gc-skew-baseline" class="form-select form-input-compact min-w-0" :disabled="!semanticMutationAvailable">
+                                        <option v-for="choice in depthSeriesChoices('baseline')" :key="choice.value" :value="choice.value">{{ choice.label }}</option>
+                                    </select>
+                                    <input v-if="typeof adv.gc_skew_baseline === 'number'" type="number" :min="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].min" :max="SERIES_BASELINE_BOUNDS['objects.gc_skew.baseline'].max" step="any" v-committed-value="adv.gc_skew_baseline" @change="adv.gc_skew_baseline = seriesBaselineFromControl($event.target.value, adv.gc_skew_baseline)" :aria-label="t('GC Skew Baseline value')" aria-describedby="help-gc-skew-baseline" class="form-input form-input-compact mt-1" :disabled="!semanticMutationAvailable">
+                                </div>
                             </div>
 
                             <div v-if="adv.gc_content_mode === 'percent'" class="space-y-2">
@@ -9857,52 +9905,41 @@
             </footer>
         </section>
         </div>
-        <div
-            v-if="linearSourceRemovalDialog.open"
-            class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4"
-            data-linear-source-removal-overlay
-            @keydown.esc.prevent.stop="cancelLinearSourceRemoval"
-            @keydown.tab="trapDialogFocus"
-        >
-            <section
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="linear-source-removal-title"
-                aria-describedby="linear-source-removal-description"
-                data-linear-source-removal-dialog
-                class="w-full max-w-md rounded-xl border border-slate-200 bg-white p-4 shadow-2xl"
-            >
-                <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
-                <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
-                    {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
-                    <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
-                </p>
-                <p v-if="!linearSourceRemovalTarget" class="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
-                    {{ t('This File is no longer available. Cancel and try again.') }}
-                </p>
-                <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
-                    <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
-                    <button
-                        v-if="linearSourceRemovalDialog.origin === 'card'"
-                        type="button"
-                        data-linear-source-removal-primary
-                        :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
-                        @click="applyLinearSourceRemoval('clear')"
-                        class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold"
-                    >{{ t('Empty this slot') }}</button>
-                    <button
-                        type="button"
-                        :data-linear-source-removal-primary="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
-                        :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
-                        @click="applyLinearSourceRemoval('delete')"
-                        class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
-                    >{{ t('Remove file') }}</button>
-                </div>
-                <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
-                    {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
-                </p>
-            </section>
-        </div>
+        <!-- A Linear File card's Remove and Remove last sequence: Empty this slot or Remove file (one History step) -->
+        <choice-dialog v-if="linearSourceRemovalDialog.open" labelledby="linear-source-removal-title" describedby="linear-source-removal-description"
+             data-linear-source-removal-dialog
+             @cancel="cancelLinearSourceRemoval" @keydown.tab="trapDialogFocus"
+             class="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/45 p-4">
+            <h2 id="linear-source-removal-title" class="break-all text-base font-bold text-slate-800">{{ t('Remove {name}?', { name: linearSourceRemovalTargetName }) }}</h2>
+            <p id="linear-source-removal-description" class="mt-2 text-sm leading-relaxed text-slate-600">
+                {{ tn(linearSourceRemovalTarget?.records?.length || 0, 'It contains {count} record.', 'It contains {count} records.') }}
+                <span v-if="linearSourceRemovalTarget?.records?.some((record) => hasLinearDepthFiles(record.sequence))" data-setting="depth-sources"><setting-note setting="depth-sources"></setting-note></span>
+            </p>
+            <p v-if="!linearSourceRemovalTarget" class="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                {{ t('This File is no longer available. Cancel and try again.') }}
+            </p>
+            <div class="mt-4 flex min-w-0 flex-wrap justify-end gap-2">
+                <button type="button" @click="cancelLinearSourceRemoval" class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold">{{ t('Cancel') }}</button>
+                <button
+                    v-if="linearSourceRemovalDialog.origin === 'card'"
+                    type="button"
+                    data-dialog-initial-focus
+                    :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget)"
+                    @click="applyLinearSourceRemoval('clear')"
+                    class="btn btn-secondary min-w-0 px-3 py-2 text-xs font-bold"
+                >{{ t('Empty this slot') }}</button>
+                <button
+                    type="button"
+                    :data-dialog-initial-focus="linearSourceRemovalDialog.origin === 'global' ? '' : undefined"
+                    :disabled="!semanticMutationAvailable || (!linearSourceRemovalTarget || !linearSourceRemovalCanDelete)"
+                    @click="applyLinearSourceRemoval('delete')"
+                    class="btn min-w-0 border border-red-600 bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                >{{ t('Remove file') }}</button>
+            </div>
+            <p v-if="linearSourceRemovalDialog.origin === 'card' && !linearSourceRemovalCanDelete" class="ui-hint mt-2">
+                {{ t('The only File cannot be removed. Empty this slot to keep one input.') }}
+            </p>
+        </choice-dialog>
         <!-- A Circular File card's Remove: the file and the records it holds leave the drawing (one History step) -->
         <choice-dialog v-if="circularFileCards.removal.open" labelledby="circular-source-removal-title" describedby="circular-source-removal-description"
              data-circular-source-removal-dialog
@@ -10506,7 +10543,11 @@
              data-choice-prompt
              @cancel="resolveChoicePrompt('cancel')" @keydown.tab="trapDialogFocus"
              class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/45 p-4">
-            <h2 id="choice-prompt-title" class="text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
+            <!-- While a long question scrolls the dialog, its title and its answers stay in view (OV-4500):
+                 they stick to the panel's edges, over its padding (-top-6, -bottom-6), and cover the text scrolling under them,
+                 also text in a layer of its own, such as the turned caret of an open Details (z-10, OV-4643).
+                 data-dialog-sticky marks them, and the panel keeps its scroll padding at their height (ChoiceDialog) -->
+            <h2 id="choice-prompt-title" data-dialog-sticky="top" class="sticky -top-6 z-10 -mt-6 bg-white pt-6 text-base font-bold text-slate-800">{{ choicePrompt.title }}</h2>
             <div id="choice-prompt-description" class="mt-2 text-sm leading-relaxed text-slate-600">
                 <p v-if="choicePrompt.description">{{ choicePrompt.description }}</p>
                 <ul v-if="choicePrompt.lines.length" class="space-y-1" data-choice-prompt-lines>
@@ -10515,13 +10556,14 @@
                 <ul v-if="choicePrompt.items.length" class="mt-1 list-disc space-y-0.5 ps-5">
                     <li v-for="(item, index) in choicePrompt.items" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
                 </ul>
+                <!-- The note before the Details: opened, the places for a bug report are the panel's last lines (OV-4642) -->
+                <p v-if="choicePrompt.note" class="mt-2">{{ choicePrompt.note }}</p>
                 <details v-if="choicePrompt.details.length" class="mt-2 text-xs text-slate-500" data-choice-prompt-details>
                     <summary class="cursor-pointer select-none font-semibold">{{ t('Details (places in the file, for a bug report)') }}</summary>
-                    <ul class="mt-1 max-h-40 overflow-y-auto list-disc space-y-1 ps-5 break-words">
+                    <ul class="mt-1 list-disc space-y-1 ps-5 break-words">
                         <li v-for="(item, index) in choicePrompt.details" :key="index"><template v-for="(part, at) in choicePromptItemParts(item)" :key="at"><wbr v-if="at">{{ part }}</template></li>
                     </ul>
                 </details>
-                <p v-if="choicePrompt.note" class="mt-2">{{ choicePrompt.note }}</p>
             </div>
             <div v-if="choicePrompt.field" class="mt-3">
                 <label for="choice-prompt-field" class="block text-xs font-semibold text-slate-600">{{ choicePrompt.field.label }}</label>
@@ -10540,7 +10582,7 @@
                 <!-- Focus starts on Cancel, so that Enter never adds what the options describe -->
                 <button type="button" data-history-ignore data-dialog-initial-focus @click="resolveChoicePrompt('cancel')" class="choice-cancel">{{ choicePrompt.cancelLabel }}</button>
             </div>
-            <div v-else class="mt-4 flex flex-wrap justify-end gap-2">
+            <div v-else data-dialog-sticky="bottom" class="sticky -bottom-6 z-10 -mb-6 flex flex-wrap justify-end gap-2 bg-white pb-6 pt-4">
                 <button type="button" data-history-ignore @click="resolveChoicePrompt('cancel')" class="btn btn-secondary btn-sm">{{ choicePrompt.cancelLabel }}</button>
                 <button v-for="action in choicePrompt.actions" :key="action.id" type="button" data-history-managed
                         :data-choice-prompt-action="action.id" @click="resolveChoicePrompt(action.id)"
@@ -10573,9 +10615,9 @@
 
 <script type="text/x-template" id="choice-dialog-template">
     <div v-dialog-focus data-modal-overlay @click.self="$emit('cancel')" @keydown.esc.prevent.stop="$emit('cancel')">
-        <div ref="panel" role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
-             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 mx-4" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
-            <fieldset :disabled="busy" class="contents [&_button:disabled]:opacity-60 [&_button:disabled]:cursor-wait"><slot></slot></fieldset>
+        <div ref="panel" v-sticky-scroll-padding role="dialog" aria-modal="true" :aria-labelledby="labelledby" :aria-describedby="describedby" tabindex="-1"
+             :aria-busy="busy ? 'true' : null" class="bg-white rounded-xl shadow-2xl p-6 scroll-p-6 mx-4 max-h-[calc(100dvh-2rem)] overflow-y-auto" :class="wide ? 'w-full max-w-4xl' : 'max-w-md'">
+            <fieldset :disabled="busy" class="contents [&:disabled_button]:opacity-60 [&:disabled_button]:cursor-wait"><slot></slot></fieldset>
             <operation-error v-if="choiceError" compact :error="choiceError" class="mt-3"></operation-error>
             <p v-if="busy" role="status" class="mt-3 text-xs text-slate-500">{{ busyStatus || t('Applying an edit…') }}</p>
         </div>

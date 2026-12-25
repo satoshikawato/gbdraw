@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import re
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from xml.sax.saxutils import escape
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, TypeVar
@@ -52,6 +52,8 @@ class RecordOrigin:
     window_of: str | None = None
     # The length of every record of the source, each uncropped: the genome a source file is (OV-3143).
     source_file_length: int | None = None
+    # The ID of every record of the source, in source order: the records a depth file given for it may name.
+    source_record_ids: tuple[str, ...] = ()
 
 
 def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
@@ -61,6 +63,20 @@ def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     if isinstance(origin, RecordOrigin) and origin.content.same_as(RecordContent(record)):
         return origin
     return None
+
+
+def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
+    """The ID of every record of the input files of ``records``, drawn or not, in input order and once each: the
+    records of each record's source (its held origin), and the record itself (a record without one is its own
+    input)."""
+
+    ids: list[str] = []
+    for record in records:
+        origin = held_record_origin(record)
+        if origin is not None:
+            ids.extend(origin.source_record_ids)
+        ids.append(str(record.id))
+    return tuple(dict.fromkeys(ids))
 
 
 class RecordContent:
@@ -626,6 +642,42 @@ def _source_intervals(
     shift = (low // period) * period
     low, high = low - shift, high - shift
     return ((low, high),) if high <= period else ((low, period), (0, high - period))
+
+
+class RecordSourceFrame(NamedTuple):
+    """Where a record's bases lie in the record it was cut from: its coordinate map (``source = base + step *
+    local``, local 0-based, source 1-based) and that source's length. A whole record is ``(1, 1, len(record))``."""
+
+    base: int
+    step: Literal[1, -1]
+    source_length: int
+
+    def shown(self, length: int) -> tuple[tuple[int, int], ...]:
+        """The source intervals (0-based, half-open) of a record of ``length`` bases in this frame: one, or two for a
+        crop across the origin of a circular source (:func:`_source_intervals`)."""
+
+        return _source_intervals(0, length, self.base, self.step, self.source_length)
+
+    def local_base(self, source_base: int) -> int:
+        """The 1-based base of the record that shows the 1-based source base ``source_base``."""
+
+        return (source_base - self.base) * self.step % self.source_length + 1
+
+    def reflected(self, length: int) -> RecordSourceFrame:
+        """This frame once a record of ``length`` bases in it is reverse complemented."""
+
+        step: Literal[1, -1] = -1 if self.step == 1 else 1
+        return RecordSourceFrame(self.base + self.step * (length - 1), step, self.source_length)
+
+
+def record_source_frame(record: SeqRecord) -> RecordSourceFrame:
+    """``record``'s :class:`RecordSourceFrame`, read from its coordinate map and ``gbdraw_source_length``."""
+
+    base, step = _read_coord_map(record)
+    source_length = (getattr(record, "annotations", None) or {}).get("gbdraw_source_length")
+    return RecordSourceFrame(
+        base, 1 if step > 0 else -1, source_length if isinstance(source_length, int) else len(record)
+    )
 
 
 def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:

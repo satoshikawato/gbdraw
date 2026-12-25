@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { CANONICAL_REQUEST_SCHEMA } from '../../gbdraw/web/js/contracts/schema.generated.js';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
 import { sessionLoadEvent, sessionFileOf, sessionLoadEventOfBytes, readSavedSession } from './helpers/session-documents.mjs';
@@ -21,7 +21,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = {};
-installFakeSvgDom();
+installSvgDom();
 let restoredPrimaryReads = 0;
 let restoredPrimaryArrayBufferReads = 0;
 const restoredReadsByName = new Map();

@@ -1,6 +1,8 @@
 // @ts-check
 /** @import { LegendFontMetricsTable, LegendFontFaceTable } from '../utils/legend-font-metrics.generated.js' */
 import { FALLBACK_FACE_PREFIX, bundledFacePrefix, comparableFamilyName, isGenericFamily, parseFontFamilyList } from './font-families.js';
+import { ITALIC_MARKUP_PATTERN } from '../contracts/schema.generated.js';
+import { xmlSafeText } from '../utils/xml-text.js';
 
 // Python's Legend measurement and layout, ported operation for operation so
 // that the Web places an edited Legend's rows, sizes the Legend and docks it
@@ -194,12 +196,12 @@ export const loadLegendFontMetrics = () => {
 };
 
 /**
- * Python's `collapse_svg_white_space` (gbdraw/core/text.py): a line break or
- * tab becomes a space and a run of spaces one space, with no trimming; NBSP and
- * the other Unicode spaces stay.
+ * Python's `collapse_svg_white_space` (gbdraw/core/text.py): a character XML
+ * forbids, a line break or tab becomes a space and a run of spaces one space,
+ * with no trimming; NBSP and the other Unicode spaces stay.
  * @param {string} value
  */
-const collapseSvgWhiteSpace = (value) => value
+const collapseSvgWhiteSpace = (value) => xmlSafeText(value)
   .replace(/\r\n/g, ' ')
   .replace(/[\t\n\r]/g, ' ')
   .replace(/ +/g, ' ');
@@ -359,23 +361,23 @@ const measureTextRun = (metrics, { text: value, fontFile, fontSize }) => {
  * @property {boolean} italic
  */
 
-// Python's `_ITALIC_CAPTION` (gbdraw/legend/metrics.py): non-empty `<i>...</i>` runs, lower case and not nested,
-// with no other `<`, `>` or `&`, and no character XML rewrites or refuses.
-const CAPTION_CHARACTER = '[^<>&\\u0000-\\u0008\\u000b-\\u001f\\ud800-\\udfff\\ufffe\\uffff]';
-const ITALIC_CAPTION = new RegExp(`^${CAPTION_CHARACTER}*(?:<i>${CAPTION_CHARACTER}+</i>${CAPTION_CHARACTER}*)+$`, 'u');
+// Python's `ITALIC_MARKUP_PATTERN` (gbdraw/core/text.py): non-empty `<i>...</i>` runs, lower case and not nested,
+// with no other `<`, `>` or `&`, and no carriage return, read after `xmlSafeText`.
+const ITALIC_CAPTION = new RegExp(`^(?:${ITALIC_MARKUP_PATTERN})$`, 'u');
 
 /**
- * Python's `italic_markup_runs`: the styled runs a Legend caption is drawn and measured as. A caption in the
- * italic subset splits at its tags (inside the subset this is what Python's XML parse gives); any other caption is
- * one literal upright run.
+ * Python's `italic_markup_runs`: the styled runs a Legend caption is drawn and measured as. A character XML forbids
+ * reads as a space first (`xmlSafeText`). A caption in the italic subset splits at its tags (inside the subset this
+ * is what Python's XML parse gives); any other caption is one literal upright run.
  * @param {string} caption
  * @returns {LegendCaptionRun[]}
  */
-export const legendCaptionRuns = (caption) => (
-  ITALIC_CAPTION.test(caption)
-    ? caption.split(/<\/?i>/).flatMap((part, index) => (part ? [{ text: part, italic: index % 2 === 1 }] : []))
-    : [{ text: caption, italic: false }]
-);
+export const legendCaptionRuns = (caption) => {
+  const text = xmlSafeText(caption);
+  return ITALIC_CAPTION.test(text)
+    ? text.split(/<\/?i>/).flatMap((part, index) => (part ? [{ text: part, italic: index % 2 === 1 }] : []))
+    : [{ text, italic: false }];
+};
 
 /**
  * Python's `legend_caption_box` (`drawn_runs_box` of the caption's runs): each run measured in its own face,

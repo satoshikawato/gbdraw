@@ -20,7 +20,7 @@ recordIndex queryIndex subjectIndex depth min_depth max_depth window step tick f
 inner_gap_px outer_gap_px radius width spacing arrow_head_length_ratio arrow_shaft_width_ratio keep_definition_left_aligned color action feature_type qualifier value record_id label_text
 config configOverrides records anchors schema recordKey groupId direction sourceStrand role blast files
 input comparison protein_blastp_max_hits orthogroup_member_max_hits bitscore evalue identity
-losatp_max_hits losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes
+losatp_max_hits losatp_match_extent losatp_max_target_seqs losatp_member_max_hits losatp_mode losatn_task record_gencodes
 losat losat_search program pairs source losat_gencode comparison_sequence comparison_sequence_source comparison_fasta
 conservation_blast_files conservation_dataframes conservation_reference conservation_sequence_files
 conservation_labels conservation_colors conservation_losat_gencodes conservation_search_results reference_gencode
@@ -181,6 +181,7 @@ const REASONS = Object.freeze({
   ORIGIN_ORDER: 'Across the origin is ticked: give a Start greater than the End, or clear the box.',
   DISPLAY_START_BOUNDS: 'Use a display start between 1 and the record length.', CROP_START_CONFLICT: 'Choose a crop or an explicit display start.',
   REFERENCE_REQUIRED: 'Fill in the reference name on every row of the numeric series file.', REFERENCE_MISMATCH: 'Match depth references to the selected record.',
+  NO_ROWS: 'Choose a numeric series file that has data rows: this one has none.',
   WORKSPACE: 'Retry the operation.', OUT_OF_RANGE: 'Choose a record within the loaded range.',
   NO_MATCH: 'Choose an available record.', AMBIGUOUS: 'Use #<number> to distinguish records with the same ID.',
   SELECTOR_FORMAT: 'Use #<number> or a record ID.', SELECT_ONE: 'Select exactly one record.',
@@ -471,7 +472,10 @@ const FIELD_LABELS = Object.freeze({
   'config.adv.gc_content_show_axis': 'Percent Axis', 'config.adv.gc_content_show_ticks': 'Percent Ticks',
   'config.adv.gc_content_axis_labels': 'Numbered Ticks', 'config.adv.gc_content_tick_interval': 'Large Tick',
   'config.adv.gc_content_small_tick_interval': 'Small Tick',
-  'config.adv.gc_content_tick_font_size': 'Tick Font Size', 'config.adv.comparison_height': 'Match height',
+  'config.adv.gc_content_tick_font_size': 'Tick Font Size', 'config.adv.gc_content_style': 'GC Content Style',
+  'config.adv.gc_content_baseline': 'GC Content Baseline',
+  'config.adv.gc_content_negative_color': 'GC Content Negative Color', 'config.adv.gc_skew_style': 'GC Skew Style',
+  'config.adv.gc_skew_baseline': 'GC Skew Baseline', 'config.adv.comparison_height': 'Match height',
   'config.adv.pairwise_match_style': 'Match style', 'config.adv.scale_interval': 'Scale Interval',
   'config.adv.scale_font_size': 'Scale Font Size', 'config.adv.ruler_label_font_size': 'Ruler Label Font Size',
   'config.adv.scale_stroke_width': 'Linear scale line width', 'config.adv.scale_stroke_color': 'Scale Line Color',
@@ -506,6 +510,7 @@ const FIELD_LABELS = Object.freeze({
   'linearSeqs.definition': 'Organism / strain', 'linearSeqs.record_subtitle': 'Subtitle / title',
   protein_blastp_max_hits: 'Pairwise display max hits', losatp_max_hits: 'Pairwise display max hits',
   losatp_max_target_seqs: 'LOSATP Max target seqs', losatp_member_max_hits: 'Max hits per protein for groups',
+  losatp_match_extent: 'Match extent',
   losat_gencode: 'LOSAT Gencode', conservation_losat_gencodes: 'Comparison gencode',
   reference_gencode: 'Reference gencode', anchor_feature: 'Align at feature', conservation_ring_width: 'Ring Width',
   conservation_ring_gap: 'Ring Gap', orthogroup_member_max_hits: 'Max hits per protein for groups',

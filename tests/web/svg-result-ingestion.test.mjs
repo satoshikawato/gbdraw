@@ -40,6 +40,7 @@ import {
   reconcileMountedResult
 } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 import { PAINT_SLICE } from '../../gbdraw/web/js/services/drawing/paint.js';
+import { decodeAttributeText } from '../../gbdraw/web/js/services/svg-transform.js';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
 import {
   NO_SAVED_TYPE_COLORS, sessionLegendEditsByRowKey, sessionLegendEditsByRuleRowId, sessionSourceFactsOf
@@ -70,6 +71,7 @@ class FakeElement {
   constructor(tagName, attributes = {}, children = []) {
     this.tagName = tagName;
     this.localName = tagName;
+    this.namespaceURI = 'http://www.w3.org/2000/svg';
     this.attributes = new Map(Object.entries(attributes));
     this.children = [];
     this.parentElement = null;
@@ -1274,10 +1276,11 @@ test('a Legend color Python drew as rgb(), hsl() or #RRGGBBAA, changed and set b
   }
 });
 
-// OV-4038: a paint Python drew in a spelling CSS does not read (Default colors
-// keep it as written) draws no color, so #808080 set through the picker is a
-// change from it: the record of Python's value stays.
-test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, keeps its record', () => {
+// A paint an older gbdraw drew in a spelling CSS does not
+// read, which only CairoSVG draws, is the color its numbers name: #808080 set
+// through the picker returns the swatch to it, in the spelling Python writes
+// for it now, which a browser draws, and drops the record.
+test('a Legend color Python drew as rgb() that CSS does not read, changed and set to the color its numbers name, returns in a browser spelling', () => {
   const { admission } = currentFixture();
   const mounted = buildSvgRoot();
   mounted.querySelector('g[data-legend-key]').children[0].setAttribute('fill', 'rgb(50%, 128, 128)');
@@ -1290,7 +1293,7 @@ test('a Legend color Python drew as rgb() that CSS does not read, changed and se
   }).operationsByResult[0];
   reconcileMountedResult(mounted, legendColor('#ff0000'));
   reconcileMountedResult(mounted, legendColor('#808080'));
-  assert.ok(serializeNode(mounted).includes('<path fill="#808080" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'));
+  assert.ok(serializeNode(mounted).includes('<path fill="rgb(127.5, 128, 128)"></path>'));
 });
 
 // OV-3951: a stroke color set back to Python's color in another spelling (a
@@ -1643,6 +1646,35 @@ test('explicit category deletion stays idempotent while the category is absent',
   }));
 });
 
+// OV-4626: a rename and an editor row's name go into the Result as the Result writes them, each character XML forbids
+// a space (U+000B pasted from a word processor), live and in the request Generate reads, also where a Session saved
+// them raw; the renamed row's key is the key Generate writes for that caption, and the Result parses.
+test('a rename and an editor row\'s name with a character XML forbids are written as the Result writes them (OV-4626)', async () => {
+  const { legendRuleCaption } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  const { legendEditConfigLeaves } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
+  const legendEntries = [
+    { caption: 'Ribo\u000bsomal', originalCaption: 'CDS', color: '#222222' },
+    { caption: 'Mine\u000brow', originalCaption: 'Mine', color: '#333333' }
+  ];
+  const operations = compileDirectEditorMutationPlan({
+    catalogAdmission: currentFixture().admission, legendEntries, originalLegendOrder: ['CDS']
+  }).operationsByResult[0];
+  assert.deepEqual(operations.legendRenames, [{ from: 'CDS', to: 'Ribo somal', allowMissing: false }]);
+  assert.deepEqual(operations.legendAdds.map(({ caption, name }) => [caption, name]), [['Mine', 'Mine row']]);
+  assert.equal(operations.legendRenames[0].to, legendRuleCaption({ cap: 'Ribo\u000bsomal' }), 'the key Generate writes');
+  const leaves = legendEditConfigLeaves({
+    rules: [], results: { renderedFeaturesByResult: [], palette: {} }, canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 },
+    pythonRowKeys: ['CDS'], orderEdited: false, legendEntries, deletedLegendEntries: [], dormantLegendEntries: []
+  });
+  assert.deepEqual(Object.values(leaves), [[['CDS', 'Ribo somal']]], 'Generate names the row alike');
+
+  const mounted = buildSvgRoot();
+  reconcileMountedResult(mounted, operations);
+  const rows = mounted.querySelectorAll('g[data-legend-key]').map((group) => [group.getAttribute('data-legend-key'), group.getAttribute('data-legend-name')]);
+  assert.deepEqual(rows, [['Ribo somal', null], ['Mine', 'Mine row']]);
+  assert.ok(rows.flat().every((value) => value === null || !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value)), 'the Result parses');
+});
+
 test('a dormant category style applies on its first returning Result without creating a manual row', () => {
   const { response, admission } = currentFixture();
   const plan = compileDirectEditorMutationPlan({
@@ -1752,8 +1784,11 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 // The elements and attributes of an SVG text as FakeElements (the saved
 // Result of a fixture Session).
 const parseSvgText = (content) => {
-  const decode = (value) => value.replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  // XML attribute-value normalization: a literal tab, line feed or carriage
+  // return (a CRLF as one) reads as a space, a character reference as its character.
+  const decode = (value) => value.replace(/\r\n?|[\t\n]/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#([0-9]+);/g, (_reference, code) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, '&');
   const root = new FakeElement('#document');
   let parent = root;
   const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<[?!][^>]*>|<\/([\w:-]+)\s*>|<([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
@@ -1783,7 +1818,9 @@ const FORCED_STROKES = 'forced-label-underlay-strokes.v44.gbdraw-session.json.gz
 // reads them from there. The real sanitizer and selection on a legacy Result
 // are covered by "Pairwise pointer feedback" in linear-multi-record.playwright.spec.js.
 test('a Session 29 or 30 Result is admitted with one match attribute', () => {
-  const textParser = class { parseFromString(content) { return { documentElement: parseSvgText(content) }; } };
+  const textParser = class {
+    parseFromString(content) { return { documentElement: parseSvgText(content), querySelector: () => null }; }
+  };
   [
     ['BGC0000708-BGC0000713.v29.gbdraw-session.json.gz', 77],
     ['BGC0000708-BGC0000713.v30.gbdraw-session.json.gz', 77],
@@ -1969,6 +2006,115 @@ test('Load records the saved rows\' label source texts on their labels', () => {
   assert.deepEqual(plan.operationsByResult[0].callerTransforms.map((transform) => transform(svg)), [true]);
   assert.equal(svg.querySelector('text').getAttribute('data-label-source-text'), 'alpha protein');
   assert.deepEqual(createSavedResultPlan(results, null, null), createEmptySvgMutationPlan(1));
+});
+
+// A Result an older gbdraw drew may hold a Default color in a
+// spelling only CairoSVG reads, which a browser drops (the part draws in the
+// inherited paint, black). Load writes such a paint in the spelling a browser
+// draws (`browserColorSpelling`) and leaves the records of Python's paint as
+// saved, so a color set back returns in that spelling. A Result without such a
+// paint, a record's value included, is admitted as saved.
+test('Load writes a paint only CairoSVG reads in the spelling a browser draws and keeps the records as saved', () => {
+  const content = '<svg><path id="f0001" data-gbdraw-feature-id="f0001" data-gbdraw-feature-part="block"'
+    + ' data-gbdraw-record-index="0" fill="rgb(50%, 128, 128)" stroke="rgba(50%, 128, 128, 50%)" stroke-width="2.0"></path>'
+    + '<path id="f0002" fill="rgb(128, 128, 128)" stroke="RGB(50%,50%,50%)"></path>'
+    + '<g id="legend"><g id="feature_legend"><g data-legend-key="CDS"><path fill="#ff0000" data-gbdraw-base-fill="rgb(50%, 128, 128)"></path>'
+    + '<text>CDS</text></g></g></g></svg>';
+  const results = [{ name: 'diagram.svg', content }];
+  const plan = createSavedResultPlan(results, null, null);
+  assert.equal(plan.kind, 'MUTATING');
+  const svg = parseSvgText(content);
+  const { callerTransforms } = plan.operationsByResult[0];
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  const part = svg.querySelector('#f0001');
+  const swatch = svg.querySelector('g[data-legend-key]').children[0];
+  assert.deepEqual([part.getAttribute('fill'), part.getAttribute('stroke'), part.getAttribute('stroke-width')],
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)', '2.0']);
+  assert.deepEqual(['fill', 'stroke'].map((name) => svg.querySelector('#f0002').getAttribute(name)),
+    ['rgb(128, 128, 128)', 'RGB(50%,50%,50%)'], 'a paint a browser draws stays as written');
+  assert.deepEqual([swatch.getAttribute('fill'), swatch.getAttribute('data-gbdraw-base-fill')], ['#ff0000', 'rgb(50%, 128, 128)'],
+    'the edit and the record of Python\'s paint stay as saved');
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false]);
+
+  // The Legend color set back to the color Python's numbers name.
+  const { admission } = currentFixture();
+  reconcileMountedResult(svg, compileDirectEditorMutationPlan({
+    catalogAdmission: admission,
+    legendEntries: [{ caption: 'CDS', originalCaption: 'CDS', color: '#808080' }],
+    legendColorOverrides: { CDS: '#808080' },
+    originalLegendOrder: ['CDS']
+  }).operationsByResult[0]);
+  assert.equal(serializeNode(swatch), '<path fill="rgb(127.5, 128, 128)"></path>');
+
+  for (const kept of [
+    '<svg><path fill="rgb(128, 128, 128)" stroke="rgba(50%, 50%, 50%, 0.5)"></path></svg>',
+    '<svg><path fill="#ff0000" data-gbdraw-base-fill="rgb(50%, 128, 128)" data-gbdraw-base-stroke="rgb(50%, 128, 128)"></path></svg>'
+  ]) {
+    assert.deepEqual(createSavedResultPlan([{ name: 'diagram.svg', content: kept }], null, null), createEmptySvgMutationPlan(1), kept);
+  }
+
+  // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
+  const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
+  const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
+    sanitizer: { sanitize: (value) => value }, parser: textParser
+  });
+  const admitted = parseSvgText(getCommittedSvgContent(legacy));
+  assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)']);
+  assert.equal(admitted.querySelector('g[data-legend-key]').children[0].getAttribute('data-gbdraw-base-fill'), 'rgb(50%, 128, 128)');
+});
+
+// Load admits a saved Result through the page's DOMPurify, which trims each
+// attribute value (JavaScript's trim: U+00A0, U+3000 and U+FEFF too) and
+// writes the document as HTML: a tab or line feed it decoded from a character
+// reference (`&#10;`) becomes the character, which the XML parse reads as a
+// space. The plan reads each stored paint as that DOM will hold it; a paint
+// the browser then draws keeps the Result's bytes
+// (tests/web/svg-result-load-paints.playwright.spec.js admits these with DOMPurify).
+test('Load plans a respell only for a stored paint the sanitized DOM holds in a spelling a browser drops', () => {
+  const plan = (paint) => createSavedResultPlan([{ name: 'diagram.svg', content: `<svg><path ${paint}></path></svg>` }], null, null).kind;
+  for (const undrawn of [
+    'fill="rgb(50%,&#10;128,&#09;128)"', 'fill=" rgb(50%, 128, 128) "', 'stroke="&#10;rgba(50%, 128, 128, 50%)&#9;"',
+    'fill="rgb(50%,\t128,\r\n128)"', 'fill=" rgb(50%, 128, 128)　"', 'fill="﻿rgb(50%, 128, 128)"',
+    'fill="\u0085#ff0000\u0085"',
+    // The HTML writer of an older sanitizer wrote a no-break space as `&nbsp;`.
+    'fill="rgb(50%,&nbsp;128,&nbsp;128)"'
+  ]) {
+    assert.equal(plan(undrawn), 'MUTATING', undrawn);
+  }
+  for (const drawn of [
+    'fill=" rgb(1, 2, 3) " stroke="rgb(1, 2, 3) "', 'fill="#ff0000" stroke="&#10;rgba(1, 2, 3, 0.5)"',
+    'fill=" url(#g) " stroke=" currentColor "', 'fill=" #ff0000 " stroke=" red"', 'fill="　hsl(0, 0%, 50%)"',
+    // A reference to no character reads as U+FFFD, as the HTML parser reads it, and the Session loads.
+    'fill="&#x110000;"', 'stroke="&#99999999;red"', 'fill="&#0;red"', 'fill="&#xD800;"',
+    // The HTML parser reads `&#x85;` as U+2026, which no space rule takes.
+    'fill="&#x85;#ff0000&#x85;"'
+  ]) {
+    assert.equal(plan(drawn), 'EMPTY', drawn);
+  }
+});
+
+// A Result's text is read at Load by the sanitizer's HTML parser: a numeric
+// character reference to no character (0, a surrogate, above U+10FFFF) is
+// U+FFFD, and one of 0x80 to 0x9F the Windows-1252 character
+// (tests/web/svg-result-load-paints.playwright.spec.js compares with DOMPurify).
+test('An attribute value reads its numeric character references as the HTML parser reads them', () => {
+  assert.equal(decodeAttributeText('&#x110000;|&#99999999;|&#0;|&#xD800;|&#xdfff;'), '\ufffd|\ufffd|\ufffd|\ufffd|\ufffd');
+  assert.equal(decodeAttributeText('&#x80;&#x81;&#x85;&#x8d;&#x9F;&#160;&#x10FFFF;'), '\u20ac\x81\u2026\x8d\u0178\u00a0\u{10ffff}');
+  assert.equal(decodeAttributeText('a\tb\r\nc&#9;&amp;&lt;&quot;'), 'a b c\t&<"');
+});
+
+// The respell reads each fill and stroke of the DOM the app builds, and writes
+// one a browser drops as Python writes it now (`browserColorSpelling`).
+test('Load writes each paint of the sanitized DOM a browser drops as Python writes it now', () => {
+  const content = '<svg><path id="a" fill="rgb(50%, 128, 128)" stroke="rgba(50%, 128, 128, 50%)"></path>'
+    + '<path id="b" fill="\u0085#ff0000\u0085" stroke="rgb(1, 2, 3)"></path><path id="c" fill="url(#g)" stroke="currentColor"></path></svg>';
+  const { callerTransforms } = createSavedResultPlan([{ name: 'diagram.svg', content }], null, null).operationsByResult[0];
+  const svg = parseSvgText(content);
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
+  assert.deepEqual(['#a', '#b', '#c'].flatMap((id) => ['fill', 'stroke'].map((name) => svg.querySelector(id).getAttribute(name))),
+    ['rgb(127.5, 128, 128)', 'rgba(127.5, 128, 128, 0.5)', '#ff0000', 'rgb(1, 2, 3)', 'url(#g)', 'currentColor']);
+  assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [false]);
 });
 
 // A Session 46-50 Result drew a color rule's row under the key its Legend
@@ -2506,6 +2652,36 @@ test('a Result without a feature catalog takes Python\'s fills from the displaye
   assert.deepEqual(operations.featureFills, []);
   reconcileMountedResult(mounted, operations, { domains });
   assert.equal(mounted.querySelector('[data-gbdraw-feature-id]').getAttribute('stroke'), '#e63946');
+});
+
+// A color only CairoSVG reads as written draws in the browser at once:
+// the executor writes it in the spelling Python writes for it, the
+// `drawn` spelling of tests/fixtures/default_color_domain.json, and a value a
+// browser draws as written.
+test('the executor writes a color in the spelling a browser draws, as Python writes it', () => {
+  const mounted = buildSvgRoot();
+  const feature = mounted.querySelector('[data-gbdraw-feature-id]');
+  const swatch = mounted.querySelector('g[data-legend-key]').querySelector('path');
+  const domains = ['featureFills', 'legendFills', 'legendStrokes'];
+  const operations = (fill, legendFill, strokeColor) => ({
+    ...createEmptySvgMutationPlan(1).operationsByResult[0],
+    featureFills: [{ renderedId: 'f0001', color: fill }],
+    legendFills: [{ caption: 'CDS', color: legendFill }],
+    legendStrokes: [{
+      caption: 'CDS', strokeColor, strokeWidth: null,
+      reach: { listedIds: [], namedIds: [], ownStrokes: new Map(), featureRows: () => [] }
+    }]
+  });
+  reconcileMountedResult(mounted, operations('rgba(50%, 128, 128, 50%)', 'rgb(50%, 128, 128)', 'rgb(128., 0, 0)'), { domains });
+  assert.deepEqual(
+    [feature.getAttribute('fill'), swatch.getAttribute('fill'), swatch.getAttribute('stroke')],
+    ['rgba(127.5, 128, 128, 0.5)', 'rgb(127.5, 128, 128)', 'rgb(128, 0, 0)']
+  );
+  reconcileMountedResult(mounted, operations('rgb(10% 20% 30%)', 'hsl(120 50% 50%)', 'rgb(1,2,3)'), { domains });
+  assert.deepEqual(
+    [feature.getAttribute('fill'), swatch.getAttribute('fill'), swatch.getAttribute('stroke')],
+    ['rgb(10% 20% 30%)', 'hsl(120 50% 50%)', 'rgb(1,2,3)']
+  );
 });
 
 // OV-288 (Owner 2026-11-14): the executor reaches a Legend row's features by

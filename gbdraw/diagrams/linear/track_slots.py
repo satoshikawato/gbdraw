@@ -311,6 +311,19 @@ def _resolve_above_tracks(
     return [by_slot_index[slot.slot_index] for slot in slots], float(cursor)
 
 
+def linear_overlay_y_offset(anchor: LinearResolvedTrack | None, top_extent: float, bottom_extent: float) -> float:
+    """Where an overlay slot of these extents stands: centred on its anchor's extents (on the axis without one)."""
+
+    anchor_center = (
+        0.0
+        if anchor is None
+        else 0.5 * (
+            (float(anchor.y_offset) - float(anchor.top_extent)) + (float(anchor.y_offset) + float(anchor.bottom_extent))
+        )
+    )
+    return anchor_center - 0.5 * (float(bottom_extent) - float(top_extent))
+
+
 def resolve_linear_track_layout(
     slots: list[NormalizedLinearTrackSlot],
     *,
@@ -348,18 +361,12 @@ def resolve_linear_track_layout(
         anchor = anchor_by_id.get(
             (slot.annotation.anchor_slot or "") if slot.annotation is not None else ""
         )
-        anchor_center = 0.0
-        if anchor is not None:
-            anchor_center = 0.5 * (
-                (float(anchor.y_offset) - float(anchor.top_extent))
-                + (float(anchor.y_offset) + float(anchor.bottom_extent))
-            )
         resolved_overlay = LinearResolvedTrack(
             slot_index=slot.slot_index,
             id=slot.id,
             renderer=slot.renderer,
             side=slot.side,
-            y_offset=anchor_center - 0.5 * (slot_bottom - slot_top),
+            y_offset=linear_overlay_y_offset(anchor, slot_top, slot_bottom),
             height=float(height),
             spacing_after_px=float(spacing),
             top_extent=float(slot_top),
@@ -804,6 +811,11 @@ def resolve_linear_record_vertical_plan(
                 _resolved_slot(overlay, overlay_footprint, overlay.y_offset)
             )
             continue
+        if _slot_is_missing(overlay_footprint):
+            # Nothing to draw on this record (``ResolvedAnnotationTrack.records_without_anchor``): it lies at its
+            # anchor's origin and makes no slot present.
+            overlay_anchorings[overlay.id] = _OverlayAnchoring(anchor.id, 0.0, (), False)
+            continue
         relative_origin = float(overlay.y_offset) - float(anchor.y_offset)
         span = _overlay_span(annotation, tracks_by_id, footprint_map)
         span_tracks = span or ()
@@ -903,6 +915,7 @@ __all__ = [
     "LinearSlotFootprint",
     "LinearTrackLayout",
     "LinearWrapRow",
+    "linear_overlay_y_offset",
     "stack_linear_wrap_rows",
     "resolve_linear_track_layout",
     "resolve_linear_record_vertical_plan",

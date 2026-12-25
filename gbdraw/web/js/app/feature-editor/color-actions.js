@@ -36,7 +36,10 @@ import {
   setLegendStroke
 } from '../../services/drawing/paint.js';
 import { displayedLegendRowContext, displayedRuleFills } from '../../services/feature-visibility.js';
-import { colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor, legendEditRows, otherFeatureRowKey, reviseLegendRowRules } from '../../services/specific-color-rules.js';
+import {
+  colorRuleGroupTakes, colorRuleLegendGroups, drawnFeatureRowKeys, drawsAsTypeColor, groupLegendRowKeys, joinedGroupColor, joinedRuleColor,
+  legendEditRows, otherFeatureRowKey, reviseLegendRowRules, writtenLegendCaption
+} from '../../services/specific-color-rules.js';
 import { drawnBlockStrokeElement, featureStrokeElements } from '../../services/feature-dom.js';
 import { pythonDrawnAttribute } from '../../services/result-paint-bases.js';
 import {
@@ -504,8 +507,9 @@ const WITHOUT_HISTORY = (_label, fn) => fn();
 const normalizeColor = (value) => String(value || '').trim().toLowerCase();
 /** @param {unknown} left @param {unknown} right */
 const colorsMatch = (left, right) => normalizeColor(left) === normalizeColor(right);
-/** @param {unknown} value */
-const normalizeCaption = (value) => String(value || '').trim();
+// A caption as the Result writes it, '' when blank (`writtenLegendCaption`): a typed name, a rename and the
+// rows it names are checked and committed in that one reading (OV-4616, OV-4626).
+const normalizeCaption = writtenLegendCaption;
 /** @param {unknown} value */
 const normalizeCaptionKey = (value) => normalizeCaption(value).toLowerCase();
 /** @param {unknown} left @param {unknown} right */
@@ -1227,6 +1231,8 @@ export const createFeatureColorActions = ({
       clearLegendRenameDialog(drawing, { restoreInput: true });
       return;
     }
+    // The rename goes on as the Result writes the name (OV-4626): its dialogs show it and its commit writes it.
+    request.newCaption = newCaption;
 
     const currentColor =
       resolveColorToHex(request.currentColor) ||

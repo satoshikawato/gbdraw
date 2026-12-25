@@ -15,6 +15,7 @@ import numpy as np
 from pandas import DataFrame
 
 from gbdraw.analysis.protein_colinearity import (
+    PROTEIN_RESULT_MODES,
     ProteinBlastpMode,
     ProteinExtractionResult,
     build_legacy_protein_reference_map,
@@ -55,10 +56,12 @@ from gbdraw.session_io import (
 
 from .migration_report import SessionMigrationReport
 from .options import (
+    LOSATP_MODE_WIRE,
     LOSATP_NO_SEARCH_MODE,
     LinearMultiRecordOptions,
     LinearRecordTranslation,
     losatp_analysis_mode,
+    stored_protein_result_mode,
 )
 from .record_planning import (
     _SOURCE_BINDING_COLUMNS,
@@ -260,7 +263,7 @@ def _session_protein_mode(artifacts: Mapping[str, Any]) -> ProteinBlastpMode | N
     losat = drawing_draft_config(artifacts, "linear").get("losat")
     blastp = losat.get("blastp") if isinstance(losat, Mapping) else None
     configured = blastp.get("mode") if isinstance(blastp, Mapping) else None
-    if str(configured or "") in {"pairwise", "orthogroup", "collinear"}:
+    if str(configured or "") in PROTEIN_RESULT_MODES:
         return cast(ProteinBlastpMode, str(configured))
     return None
 
@@ -393,12 +396,7 @@ def _legacy_candidate_attempt_pairs(
         return ()
     mode = losatp_analysis_mode(search)
     if mode == LOSATP_NO_SEARCH_MODE:
-        options = request.options
-        mode = stored_result_mode or (
-            "collinear"
-            if options.collinearity_blocks is not None
-            else "orthogroup" if options.orthogroups is not None else "pairwise"
-        )
+        mode = stored_result_mode or LOSATP_MODE_WIRE[stored_protein_result_mode(request.options)]
     rows = resolve_record_row_positions(
         plan.records, plan.layout.multi_record_positions if plan.layout is not None else None
     )[1]
@@ -1725,7 +1723,6 @@ def _adapt_session_plan(
         losat_cache_entries=tuple(current_raw),
         losat_derived_cache_entries=source.current_derived_entries,
         protein_identity_manifest=manifest,
-        protein_source_mode=source.protein_source_mode,
     )
     unresolved, evidence = written_legacy_protein_artifacts(
         source.legacy_candidates,

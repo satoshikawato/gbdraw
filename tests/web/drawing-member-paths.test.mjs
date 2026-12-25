@@ -16,7 +16,7 @@ import { File } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
 import { validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
@@ -31,7 +31,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 // A Load prefetches the Worker's boot files unless the browser saves data; a node test fetches nothing.
@@ -207,6 +207,15 @@ const buildDrawingContexts = async (drawing, needs) => {
 /** @type {Record<string, Partial<Record<'circular' | 'linear', readonly string[]>>>} */
 const CONTEXT_BINDS = {
   records: { circular: ['circularSources'], linear: ['linearSeqs'] }, rings: { circular: ['files'] }, rows: { linear: ['linearSeqs'] }
+};
+
+// The rerender the last step started has ended, as the user waits for "Updating diagram" before the next action
+// (an action during it is refused as busy): a Node test has no Worker, so the rerender ends when it fails to start one.
+const untilRerenderEnds = async () => {
+  for (let round = 0; state.labelReflowProcessing.value; round += 1) {
+    assert.ok(round < 100, 'the rerender ends');
+    await settle();
+  }
 };
 
 // The actions a `byContext` member's edit is, each one History step.
@@ -454,6 +463,7 @@ const memberPathLosses = async (paths, mode, members = MEMBERS) => {
     }
     for (const [path, run] of Object.entries(paths)) {
       let checks;
+      await untilRerenderEnds();
       try {
         // Save never writes a member it writes into others (`drawn`): its Load gives a new drawing's value.
         const loaded = (foreign && MEMBER_SAMPLES[member].otherModeLoad === 'default') ? base : (MEMBER_SAMPLES[member].drawn ? fresh : sample);
@@ -547,6 +557,36 @@ test('every member of every slice survives the six state paths in a Circular and
     assert.deepEqual(differingLeaves(loss.key, loss.expected, loss.actual), KNOWN_LOSSES[lossNames([loss])[0]].leaves,
       `${lossNames([loss])[0]}: the known loss of ${KNOWN_LOSSES[lossNames([loss])[0]].defect} and no other leaf`);
   }
+}));
+
+// Issue #2166 (receipt R-1, Web): Match extent of LOSATP Pairwise matches alone, in a Linear drawing. Choosing
+// "Aligned regions (HSP)" is one History step whose Undo gives back Whole CDS (an absent value, D-26); Reset this
+// drawing returns Whole CDS; Duplicate copies HSP (PD-OI-090); Save then Load keeps it. Each check also compares the
+// whole member, so no other LOSAT value moves with the extent.
+test('LOSATP match extent hsp: one History step, Reset gives cds, Duplicate and Save then Load keep hsp', () => withBootPalettes(state, async () => {
+  await bootBases();
+  const drawings = await startCase('linear', 'losat', false);
+  const drawing = state.drawingOf(drawings.id);
+  installMember(drawing, 'losatProgram', 'blastp');
+  installMember(drawing, 'losat', { ...captureMember(drawing, 'losat'), blastp: { ...captureMember(drawing, 'losat').blastp, mode: 'pairwise' } });
+  const base = captureMember(drawing, 'losat');
+  assert.equal(base.blastp.matchExtent, 'cds');
+  // The control writes the leaf (`v-model="losat.blastp.matchExtent"`), as one step of the History input adapter.
+  await history.runUndoable('Change setting', () => { drawing.losat.blastp.matchExtent = 'hsp'; });
+  const sample = captureMember(drawing, 'losat');
+  assert.equal(refFree(sample), refFree({ ...base, blastp: { ...base.blastp, matchExtent: 'hsp' } }));
+  const extents = { Undo: 'cds', Redo: 'hsp', 'Reset this drawing': 'cds', 'Reset this drawing, Undo': 'hsp', 'the copy': 'hsp',
+    'the source': 'hsp', 'Save then Load': 'hsp' };
+  const seen = [];
+  for (const path of ['history', 'resetUndo', 'duplicate', 'saveLoad']) {
+    for (const { where, expected, actual, name = 'losat' } of await PATHS[path](drawings, 'losat', { base, sample, loaded: sample })) {
+      assert.ok(same(name, actual, expected), `${path} ${where}: ${refFree(actual)} is not ${refFree(expected)}`);
+      if (name !== 'losat') continue;
+      seen.push(where);
+      assert.equal(/** @type {{ blastp: { matchExtent: string } }} */ (actual).blastp.matchExtent, extents[where], `${path} ${where}`);
+    }
+  }
+  assert.deepEqual(seen, Object.keys(extents));
 }));
 
 // The guard's own test: over a path that drops one slice or one Session

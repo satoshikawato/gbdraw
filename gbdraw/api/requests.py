@@ -270,6 +270,9 @@ class RecordInput:
     ``replace(record, region=other)`` crops it again, as before windows
     (OV-2769); without ``region``, ``replace`` copies ``windows``. A region
     given with windows of the caller's own is refused: give one or the other.
+    ``source_record_ids`` are the IDs of every record of the file the record
+    was read from, when its source holds only some of them (a Session that
+    embeds the records a figure drew, OV-4329); empty, they are the source's.
     """
 
     source: RecordInputSource
@@ -279,6 +282,7 @@ class RecordInput:
     cardinality: RecordCardinality = RecordCardinality.EXACTLY_ONE
     display: RecordDisplayOptions = field(default_factory=RecordDisplayOptions)
     windows: Sequence[RecordWindow] = ()
+    source_record_ids: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -290,6 +294,7 @@ class RecordInput:
         cardinality: RecordCardinality = RecordCardinality.EXACTLY_ONE,
         display: RecordDisplayOptions = _NEW_DISPLAY,
         windows: Sequence[RecordWindow] = (),
+        source_record_ids: Sequence[str] = (),
     ) -> None:
         # The positional order of the fields before windows (D-09): ``region`` stays third. Each input left at its
         # default gets its own presentation and display, as the fields' default factories give.
@@ -305,6 +310,7 @@ class RecordInput:
         for name, value in (
             ("source", source), ("selector", selector), ("presentation", presentation),
             ("record_key", record_key), ("cardinality", cardinality), ("display", display), ("windows", windows),
+            ("source_record_ids", source_record_ids),
         ):
             object.__setattr__(self, name, value)
         if conflict:
@@ -366,6 +372,7 @@ class RecordInput:
                     "A record selector identifies one record and therefore requires "
                     "RecordCardinality.EXACTLY_ONE."
                 )
+        self._validate_source_record_ids()
         if region is not None:
             if not isinstance(region, RegionSpec):
                 raise ValidationError("Record region has an unsupported type.")
@@ -434,6 +441,20 @@ class RecordInput:
         )
         label = f"Record {name!r}" if name else "A record"
         return f"{label} ({file_name})" if file_name else label
+
+    def _validate_source_record_ids(self) -> None:
+        # Named by ``refusal_name``, so it runs after the selector's own type check.
+        ids: object = self.source_record_ids
+        if (
+            isinstance(ids, (str, bytes))
+            or not isinstance(ids, Sequence)
+            or not all(isinstance(record_id, str) and record_id for record_id in ids)
+        ):
+            raise ValidationError(
+                f"{self.refusal_name()}: source_record_ids must be a sequence of non-empty strings.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        object.__setattr__(self, "source_record_ids", tuple(ids))
 
     def _validate_windows(self) -> None:
         if isinstance(self.windows, (str, bytes)) or not isinstance(self.windows, Sequence):
@@ -739,13 +760,23 @@ class CircularBatchOutputPolicy:
         )
 
 
+def require_records(records: tuple[object, ...]) -> None:
+    """Refuse a diagram of no records (``NO_RECORDS``): the one owner of the rule. A request checks it first, and
+    ``gbdraw.draw_circular``/``draw_linear`` before they read an option or a record display, which may need one value
+    per record."""
+
+    if not records:
+        raise ValidationError(
+            "A diagram request requires at least one record input.", diagnostic={"code": "NO_RECORDS"}
+        )
+
+
 def _request_records(records: Sequence[RecordInput]) -> tuple[RecordInput, ...]:
     try:
         normalized = tuple(records)
     except TypeError as exc:
         raise ValidationError("A diagram request requires a record input sequence.") from exc
-    if not normalized:
-        raise ValidationError("A diagram request requires at least one record input.")
+    require_records(normalized)
     if not all(isinstance(record, RecordInput) for record in normalized):
         raise ValidationError("Diagram request records must be RecordInput values.")
     keys = [record.record_key for record in normalized if record.record_key is not None]

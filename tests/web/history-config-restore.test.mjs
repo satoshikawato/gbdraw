@@ -44,6 +44,22 @@ for (const [domain, key, first, second] of [
   assert.equal(state.activeDrawing()[domain][key], first, `${domain}.${key}: Redo explicit value`);
 }
 
+// The LOSATP Pairwise match extent is written only for hsp (issue #2166): a cds drawing's settings leave it out,
+// and an Undo to cds reads the omission as cds, never as the drawing's hsp.
+{
+  const blastp = () => state.activeDrawing().losat.blastp;
+  assert.equal(blastp().matchExtent, 'cds');
+  assert.equal(Object.hasOwn(buildConfigData(state.activeDrawing()).losat.blastp, 'matchExtent'), false);
+  await history.initializeIntentBaseline();
+  await history.runUndoable('Set match extent', () => { blastp().matchExtent = 'hsp'; });
+  assert.equal(buildConfigData(state.activeDrawing()).losat.blastp.matchExtent, 'hsp');
+  await history.undo();
+  assert.equal(blastp().matchExtent, 'cds', 'Undo returns the omitted default');
+  await history.redo();
+  assert.equal(blastp().matchExtent, 'hsp', 'Redo returns hsp');
+  await history.undo();
+}
+
 // OV-3351: an emptied number field holds null (`v-blank-null`). Undo of the
 // emptying restores the number, and Redo empties the field again, whether the
 // field's default is Auto (null) or a number, in every settings container.

@@ -14,7 +14,7 @@ every file, in the listed order, is part of the LOSAT query set
 The CLI, the Python API and the Web worker helper call
 :func:`read_comparison_sequence_file`. It returns records with only the ID and
 the sequence, so a ring and its interactive span export do not depend on the
-file format.
+file format; a GenBank / DDBJ record keeps its LOCUS topology too.
 """
 
 from __future__ import annotations
@@ -170,12 +170,15 @@ def read_comparison_sequence_file(
                 "(empty ORIGIN or CONTIG only); use a file that contains the sequence.",
                 reason="SEQUENCE_MISSING",
             )
+        topology = (record.annotations or {}).get("topology")
         records.append(
             SeqRecord(
                 Seq(sequence),
                 id=str(record.id),
                 name=str(record.id),
                 description=str(record.description or ""),
+                # The flat file's LOCUS topology, read by the order reference (``record_order`` "reference").
+                annotations={"topology": topology} if topology in ("linear", "circular") else {},
             )
         )
     return ComparisonSequenceFile(
@@ -203,13 +206,19 @@ class RepeatedRecordIds:
     source_path: str
 
     @property
-    def message(self) -> str:
-        """The warning every surface shows (the CLI logs it, the Web shows it after Generate)."""
+    def named(self) -> str:
+        """``<file>: record ID <id> names more than one record`` (or ``record IDs <ids> each name``)."""
 
         ids = ", ".join(self.record_ids)
         named = f"record ID {ids} names" if len(self.record_ids) == 1 else f"record IDs {ids} each name"
+        return f"{self.source_name}: {named} more than one record"
+
+    @property
+    def message(self) -> str:
+        """The warning every surface shows (the CLI logs it, the Web shows it after Generate)."""
+
         return (
-            f"Comparison sequence file {self.source_name}: {named} more than one record. The ring draws "
+            f"Comparison sequence file {self.named}. The ring draws "
             "every record, but the hover popup and the span export show the first record with that ID."
         )
 

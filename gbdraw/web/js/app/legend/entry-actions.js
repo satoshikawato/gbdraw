@@ -25,7 +25,7 @@
  * them as the Result draws it (`swatches`), which no listed row holds (OV-282).
  * @typedef {{ entries: ListedEntry[], generatedCaptions: Set<PythonLegendKey>, swatches: Map<PythonLegendKey, SwatchColor | null> }} LegendRowListing
  */
-import { normalizeOptionalHexColor, resolveColorToHex, toNativeColorInputValue } from '../../utils/color-utils.js';
+import { normalizeOptionalHexColor, paintKey, samePaint } from '../../utils/color-utils.js';
 import { diagnosticError } from '../../utils/error-normalization.js';
 import { keepBothNames, legendRowIdentity, legendSwatch } from '../../services/legend-row-names.js';
 import {
@@ -55,19 +55,17 @@ import {
   setLegendColor
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
-import { diffLegendIntents, legendRowEditKeys, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow } from '../../services/specific-color-rules.js';
+import {
+  diffLegendIntents, legendRowEditKeys, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow, writtenLegendCaption
+} from '../../services/specific-color-rules.js';
 import { draftLegendRows, rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedDrawnState, displayedLegendRowContext } from '../../services/feature-visibility.js';
 import { computed } from '../../utils/reactivity.js';
 
-/** @param {unknown} value */
-const normalizedColor = (value) => {
-  const resolved = String(resolveColorToHex(String(value || '').trim()) || value || '').trim().toLowerCase();
-  return resolved.startsWith('#') ? toNativeColorInputValue(resolved) : resolved;
-};
-
-/** @param {EntryRecord | null | undefined} entry */
-const legendCaption = (entry) => String(entry?.caption || '').trim();
+// A row's caption as the Result writes it (`writtenLegendCaption`, the one caption reading): a caption a Session saved
+// before it, with a character XML forbids, reads as the Result shows it (OV-4626).
+/** @param {EntryRecord | null | undefined} entry @returns {string} */
+const legendCaption = (entry) => writtenLegendCaption(entry?.caption);
 
 // The deletes and the Legend colors that land on each row of a Result, and each row's own name: the edits the
 // compile sends (`draftLegendRows` over the inventory and Python's rows), the deletes and colors where the executor
@@ -109,7 +107,7 @@ const inheritedColorKeys = (svg, overrides, inherit) => {
 // that shows the user's color `own` without one shows the edit (a Result saved before the records): null.
 /** @param {ResultLegendRow} row @param {string} own @returns {SwatchColor | null} */
 const pythonSwatch = (row, own) => (
-  own && row.pythonColor === row.color && normalizedColor(own) === normalizedColor(row.color) ? null : row.pythonColor
+  own && row.pythonColor === row.color && samePaint(own, row.color) ? null : row.pythonColor
 );
 
 // `colors` (the drawing's `originalLegendColors`) with Python's swatches of the rows a Result draws: the same
@@ -272,14 +270,15 @@ const placeByInventory = (placed, unplaced, inventory, keyOf) => {
  * @returns {EntryRecord[]}
  */
 const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
-  const drawnOriginals = new Set(drawn.map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
-  const deleted = new Set(drawing.deletedLegendEntries.value
-    .map((entry) => String(entry?.originalCaption || entry?.caption || '').trim()));
+  /** @type {ReadonlySet<string>} */
+  const drawnOriginals = new Set(drawn.map((entry) => legendEntryKey(entry)));
+  /** @type {ReadonlySet<string>} */
+  const deleted = new Set(drawing.deletedLegendEntries.value.map((entry) => legendEntryKey(entry)));
   /** @type {Set<string>} */
   const seen = new Set();
   /** @param {boolean} waits @returns {(entry: EntryRecord) => EntryRecord[]} */
   const keptOf = (waits) => (entry) => {
-    const caption = String(entry?.caption || '').trim();
+    const caption = legendCaption(entry);
     const originalCaption = String(entry?.originalCaption || '').trim();
     if (!caption || !originalCaption || (caption === originalCaption && !waits) || drawnOriginals.has(originalCaption)
       || deleted.has(originalCaption) || seen.has(originalCaption)) return [];
@@ -601,13 +600,12 @@ export const createLegendEntryActions = ({
     });
     const byDrawn = drawn.find((row) => row.drawnName === text) || drawn.find((row) => row.drawnName.toLowerCase() === lower);
     if (byDrawn) return byDrawn.key;
-    const wanted = normalizedColor(color);
     const shown = readLegendRowColors(drawing);
     const named = [
       ...listed.map((entry) => ({ entry, color: shown.listed(entry) })),
       ...deleted.map((entry) => ({ entry, color: shown.deleted(entry) }))
     ].filter(({ entry }) => String(legendEntryName(entry)).toLowerCase() === lower);
-    const found = named.find((row) => normalizedColor(row.color) === wanted) || named[0];
+    const found = named.find((row) => samePaint(row.color, color)) || named[0];
     return found ? legendEntryKey(found.entry) : null;
   };
 
@@ -686,7 +684,7 @@ export const createLegendEntryActions = ({
     /** @param {EntryRecord} entry @param {EntryRecord} next */
     const stepColor = (entry, next) => {
       const previous = before.get(legendEntryKey(next));
-      return !previous || normalizedColor(previous.color) !== normalizedColor(next.color) ? next.color : entry.color;
+      return !previous || !samePaint(previous.color, next.color) ? next.color : entry.color;
     };
     /** @type {EntryRecord[]} */
     let entries = mounted.entries.flatMap((entry) => {
@@ -756,14 +754,14 @@ export const createLegendEntryActions = ({
     const shown = readLegendRowColors(drawing);
     /** @type {{ caption: PythonLegendKey, color: string }[]} */
     const listed = drawing.legendEntries.value
-      .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: normalizedColor(shown.listed(entry)) }));
+      .map((/** @type {EntryRecord} */ entry) => ({ caption: legendEntryKey(entry), color: paintKey(shown.listed(entry)) }));
     const { owned, handover, intents } = ruleCommitRows(ruleIntents, listed, new Set(drawing.deletedLegendEntries.value.map(legendEntryKey)), {
       ownedKeys, rekeyed
     });
-    const desiredByCaption = new Map(intents.map((intent) => [intent.caption, normalizedColor(intent.color)]));
+    const desiredByCaption = new Map(intents.map((intent) => [intent.caption, paintKey(intent.color)]));
     for (const intent of intents) {
       const existing = listed.find((entry) => entry.caption === intent.caption);
-      if (existing && !owned.includes(existing) && existing.color !== normalizedColor(intent.color)) {
+      if (existing && !owned.includes(existing) && existing.color !== paintKey(intent.color)) {
         // OV-644: a typed refusal; its context names no row key.
         throw diagnosticError('LEGEND_ROW_CONFLICT', {}, { stage: 'rule-validation', operation: 'evaluateRules' });
       }
@@ -1277,7 +1275,7 @@ export const createLegendEntryActions = ({
     if (sessionBusy) return sessionBusy;
     const entry = drawing.legendEntries.value[idx];
     if (!entry?.caption) return false;
-    if (normalizedColor(readLegendRowColors(drawing).listed(entry)) === normalizedColor(newColor)) return false;
+    if (samePaint(readLegendRowColors(drawing).listed(entry), newColor)) return false;
     writeLegendRowColor(drawing, legendRowKeys(svgContainer.value?.querySelector?.('svg'), legendEntryKey(entry)), newColor);
     return true;
   };

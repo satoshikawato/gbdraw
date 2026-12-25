@@ -13,12 +13,12 @@ import { withDrawings } from './helpers/drawing-state.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 import { row, svgOf } from './helpers/legend-result-svg.mjs';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // The Legend owner (the real `findLegendRowNamed`) reads the displayed Result through Vue and the SVG DOM.
 globalThis.window = { Vue: { ref: (value) => ({ value }), reactive: (value) => value,
   computed: (getter) => ({ get value() { return getter(); } }), nextTick: async () => {} }, DOMPurify: { sanitize: (value) => value } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS = { escape: (value) => String(value) };
 
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');

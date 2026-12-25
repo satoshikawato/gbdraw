@@ -124,7 +124,7 @@ from .cli_utils.common import (
 from .cli_utils.diagram_run import (
     cli_output_formats,
     depth_overrides,
-    gc_content_overrides,
+    gc_series_overrides,
     label_filtering_override,
     label_style_overrides,
     legend_size_overrides,
@@ -306,12 +306,32 @@ def _add_record_layout_args(parser: argparse.ArgumentParser) -> None:
         action='store_true')
     parser.add_argument(
         '--record_order',
-        choices=['file', 'length'],
+        choices=['file', 'length', 'reference'],
         help=(
-            'Order of the records on one circle or on the multi-record canvas: file (as read) or length (longest '
-            'first, records of the same length as read). The Session stores the order drawn (default: file).'
+            'Order of the records on one circle or on the multi-record canvas: file (as read), length (longest '
+            'first, records of the same length as read) or reference (by their place on --order_reference, read '
+            'from --order_reference_hits; a record with mostly reverse hits is drawn reverse-complemented and '
+            'records without hits come last, as read). The Session stores the order and orientation drawn '
+            '(default: file).'
         ),
         default='file')
+    parser.add_argument(
+        '--order_reference',
+        metavar='FILE',
+        help=(
+            'The files of the genome that --record_order reference orders by (FASTA, GenBank, or DDBJ; one '
+            'genome, such as a chromosome and its plasmids).'
+        ),
+        type=str,
+        nargs='+')
+    parser.add_argument(
+        '--order_reference_hits',
+        metavar='BLAST',
+        help=(
+            'BLAST outfmt 6/7 table of the drawn records against --order_reference, for --record_order '
+            'reference.'
+        ),
+        type=str)
 
 
 class _OneCircleLayoutFields(TypedDict):
@@ -1322,7 +1342,7 @@ def _circular_config(args: argparse.Namespace, inputs: _CircularInputs) -> dict:
         "canvas.resolve_overlaps": args.resolve_overlaps,
         "canvas.feature_overlap_tolerance_bp": args.feature_overlap_tolerance_bp,
         "canvas.show_gc": args.show_gc,
-        **gc_content_overrides(args, gc_content_mode=inputs.gc_content_mode),
+        **gc_series_overrides(args, gc_content_mode=inputs.gc_content_mode),
         "canvas.show_skew": inputs.show_skew,
         "canvas.show_depth": bool(args.depth_track),
         "objects.depth.fill_color": args.depth_color,
@@ -1478,9 +1498,12 @@ def _circular_request_options(
         origin_feature=args.origin_feature,
         record_order=(
             None
-            if args.record_order == "file"
+            if args.record_order == "file" and not args.order_reference and args.order_reference_hits is None
             else CircularRecordOrderOptions(
-                by=args.record_order, input_ordered=inputs.record_manifest.input_ordered
+                by=args.record_order,
+                input_ordered=inputs.record_manifest.input_ordered,
+                reference=tuple(args.order_reference or ()),
+                reference_hits=args.order_reference_hits,
             )
         ),
     )

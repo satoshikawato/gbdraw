@@ -44,11 +44,11 @@ for (const source of [
   // feature-identity.js reads a record source's files from the input-type table.
   'services/input-types.js',
   // feature-selection.js reads a Shift+click range on the record axis and holds its gesture.
-  'services/region-axis.js', 'services/record-options.js', 'utils/pointer-gesture.js',
+  'services/region-axis.js', 'services/record-options.js', 'utils/python-spaces.js', 'utils/pointer-gesture.js',
   // svg-actions.js gives a similarity ring hit the ring hover (ring-hover.js); its Legend name and colour reads are
   // stubbed below.
   'app/feature-editor/ring-hover.js', 'services/legend-layout.js', 'services/font-families.js',
-  'utils/font-family-rules.generated.js'
+  'utils/font-family-rules.generated.js', 'utils/xml-text.js'
 ]) await copyModule(source);
 // The identity owner, with its rendered-identity reads counted.
 await copyModule('services/feature-identity.js', 'services/feature-identity-owner.js');

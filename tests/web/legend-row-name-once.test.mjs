@@ -13,14 +13,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { File } from 'node:buffer';
 import { loadPageVue } from './helpers/vue-runtime.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { row, svgOf } from './helpers/legend-result-svg.mjs';
 
 const Vue = loadPageVue();
 globalThis.window = { Vue, DOMPurify: { sanitize: (value) => value } };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.CSS = { escape: (value) => String(value) };
 installSessionImportWorker();

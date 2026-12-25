@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import { File } from 'node:buffer';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { validateWebConfigOverrides, pythonLegacySessionUpgrader } from './helpers/python-evaluator.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { drawingViewAt, savedDrawingView, savedModesView, withSavedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -29,7 +29,7 @@ globalThis.window = {
 };
 // Save Session downloads through a link (G2 saves the loaded Session); setUiLocale sets the page's lang.
 globalThis.document = { createElement: () => ({ click: () => {} }), documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();
@@ -603,6 +603,33 @@ test('a Session 46 caption of two fills keeps both Legend entries after the rule
   assert.deepEqual(codes(loaded).filter((code) => code === 'legend-entry-duplicate'), []);
   assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value.filter(({ caption }) => caption === 'Complex IV')
     .map(({ originalCaption }) => originalCaption), ['rule:["CDS","gene","^COX1$"]', 'rule:["CDS","gene","^COX2$"]']);
+});
+
+// OV-4560: a rule saved as "GC content [#a1a1a1]", named like a track row in that row's fill. Python drew the rule's
+// row in the block stroke and the GC content row without a line (D-13). Load keys the rule rows over Python's rows of
+// each saved Result, read from its SVG with the line each swatch has, so the read caption keys the same rule row and
+// the rename saved under its key stays on it. Rows read from the stored inventory and colors alone have no line: the
+// GC content row then looked like the rule's own row, and the rename moved to it.
+test('a Load keeps a saved rule row named like a track row on the row Python drew for the rule (OV-4560)', async () => {
+  const ruleRow = 'GC content [#a1a1a1]';
+  // The fixture's rule "Complex I" (#2ca02c), renamed and recolored as such a rule, in the request and the Result.
+  const session = JSON.parse(JSON.stringify(fixture('rule-captions-with-color-id.v46.gbdraw-session.json.gz'))
+    .split('"Complex I"').join(JSON.stringify(ruleRow)).split('#2ca02c').join('#a1a1a1'));
+  const [result] = session.results;
+  const drawn = result.content.replace('data-legend-key="Complex I"', `data-legend-key="${ruleRow}"`)
+    .replace('>Complex I</text>', `>${ruleRow}</text>`);
+  assert.notEqual(drawn, result.content, 'the Result draws the rule row');
+  result.content = drawn;
+  assert.match(drawn, /data-legend-key="GC content"><path [^>]*stroke="none"/, 'the GC content row has no line');
+  session.editorState.legend.originalColors[ruleRow] = '#a1a1a1';
+  const entry = session.modes.circular.editorState.legend.entries.find(({ originalCaption }) => originalCaption === ruleRow);
+  entry.caption = 'Respiratory chain I';
+  const { loaded, items } = await loadAnswering(session);
+  assert.deepEqual([items, codes(loaded)], [[], []]);
+  assert.deepEqual(modeDrawing(state, 'circular').legendEntries.value
+    .filter(({ originalCaption }) => originalCaption.startsWith('GC content'))
+    .map(({ originalCaption, caption }) => [originalCaption, caption]),
+  [[ruleRow, 'Respiratory chain I'], ['GC content', 'GC content']]);
 });
 
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a

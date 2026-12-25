@@ -17,7 +17,9 @@ Results still key those rows by caption, and Load moves them with these.
 A Session 46-50, which the Web reads itself: a Linear drawing whose
 committed LOSATP search its saved LOSAT rows answer takes the results of
 those rows, as a Session 27-44's does in its move (OV-3545), so the browser,
-which has no LOSAT, redraws it before the first Generate.
+which has no LOSAT, redraws it before the first Generate; and a Session that
+stores no file name (a CLI Session) takes the name each file is shown by, the
+file the command read, as a Session 27-44's move stores it.
 """
 
 from __future__ import annotations
@@ -106,17 +108,21 @@ def _embedded(resources: SessionResources) -> dict[str, dict[str, object]]:
 
 class SavedProteinResultRequests(TypedDict):
     """The committed requests of a Session 46-50 that took the results of their
-    saved LOSAT rows, by drawing ID (the drawing's mode), and the resources they
-    add, by ID, with their bytes."""
+    saved LOSAT rows, by drawing ID (the drawing's mode), the resources they
+    add, by ID, with their bytes, and the name each file is shown by where the
+    Session stores none, by resource ID."""
 
     requests: dict[str, CanonicalRequestJson]
     resources: dict[str, dict[str, object]]
+    resourceOriginalNames: dict[str, str]
 
 
 def saved_protein_results_json(document_json: str) -> str:
-    """``{"requests": {<drawing ID>: <request>}, "resources": {<ID>: ...}}``
-    for a Session 46-50 as JSON (:func:`gbdraw.session.mode_scoped_saved_protein_results`):
-    both empty when no request changes.
+    """``{"requests": {<drawing ID>: <request>}, "resources": {<ID>: ...},
+    "resourceOriginalNames": {<ID>: <name>}}`` for a Session 46-50 as JSON
+    (:func:`gbdraw.session.mode_scoped_saved_protein_results`): the first two
+    empty when no request changes, the names empty when the Session stores its
+    own.
 
     A Session this step cannot read returns ``{"error": ...}`` in the shape
     of :func:`gbdraw.web_support.error_adapter.serialize_web_error`.
@@ -131,6 +137,7 @@ def saved_protein_results_json(document_json: str) -> str:
     payload: SavedProteinResultRequests = {
         "requests": saved.requests,
         "resources": _embedded(saved.resources),
+        "resourceOriginalNames": saved.resource_original_names,
     }
     return json.dumps(payload)
 

@@ -20,7 +20,9 @@ import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from '.
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
-import { featureLegendRows, ruleFillsOf, ruleRowFills, ruleRowId } from './specific-color-rules.js';
+import {
+  featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
+} from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
 /** @import { CatalogFeatureProjection } from './feature-catalog.js' */
@@ -1089,8 +1091,6 @@ const drawnLegendFeatures = (catalogFeatures, context, { asRendered }) => {
   }
   return drawn;
 };
-/** @param {{ cap?: unknown } | null | undefined} rule */
-const legendRuleCaption = (rule) => String(rule?.cap ?? '').trim();
 
 // What Python derives the feature rows of a Result's Legend from
 // (gbdraw/legend/table.py::prepare_legend_table): per record, the types of

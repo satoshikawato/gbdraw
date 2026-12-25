@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { FEATURE_CATALOG_SCHEMA, admitFeatureCatalog } from '../../gbdraw/web/js/services/feature-catalog.js';
 import { getAllFeatureLegendGroups } from '../../gbdraw/web/js/services/legend-svg.js';
@@ -18,7 +18,7 @@ import { legendEditConfigLeaves } from '../../gbdraw/web/js/services/legend-draf
 import { ruleRowId } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { admitCurrentGeneratedResults, createEmptySvgMutationPlan } from '../../gbdraw/web/js/services/svg-result-ingestion.js';
 
-installFakeSvgDom();
+installSvgDom();
 
 const VECTORS = JSON.parse(readFileSync(new URL('../fixtures/legend_row_edit_vectors.json', import.meta.url), 'utf8'));
 // The executor keeps the rows' places until the Web lays the Legend out; Python lays it out again.

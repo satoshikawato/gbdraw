@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 // No type colors and no drawn types: rules of literal colors only (`RuleFills`).
 const NO_FILLS = Object.freeze({ palette: Object.freeze({}), types: Object.freeze([]) });
@@ -1207,6 +1207,16 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const otherName = build(sharedRows);
   await otherName.renameActions.renameLegendEntry(0, 'Packaging');
   assert.equal(otherName.stateLegendEntries.value[0].caption, 'Packaging');
+  // OV-4626: a rename is committed as the Result writes it (U+000B pasted from a word processor reads as a space);
+  // a name of only such characters, or of characters that draw nothing, is no name (OV-4616).
+  const forbidden = build(sharedRows);
+  await forbidden.renameActions.renameLegendEntry(0, 'Ribo\u000bsomal');
+  assert.equal(forbidden.stateLegendEntries.value[0].caption, 'Ribo somal');
+  for (const blank of ['\u0001', '\u200b\u000b']) {
+    const none = build(sharedRows);
+    await none.renameActions.renameLegendEntry(0, blank);
+    assert.equal(none.stateLegendEntries.value[0].caption, 'Shared [#112233]', `${JSON.stringify(blank)} is no name`);
+  }
   // OV-1216: a renamed row's key names it back; its name is no rename.
   for (const [typed, caption] of [['depth', 'depth'], ['Coverage', 'Coverage']]) {
     const renamed = build({
@@ -2675,7 +2685,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const splitResult = JSON.parse(await readFile(join(repoRoot, 'tests', 'fixtures', 'legend_row_edit_vectors.json'), 'utf8'))
     .cases.find(({ id }) => id === 'circular-type-name-other-row').unedited;
   const { DOMParser: hostParser, XMLSerializer: hostSerializer } = globalThis;
-  installFakeSvgDom();
+  installSvgDom();
   const splitSvg = new globalThis.DOMParser().parseFromString(splitResult, 'image/svg+xml').documentElement;
   Object.assign(globalThis, { DOMParser: hostParser, XMLSerializer: hostSerializer });
   // The captioned rule the vector's Result draws: it takes the CDS of product p0 (fs0), so the clicked feature (FS1)

@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { gallerySessionDocument, readSavedSession, sessionLoadEvent } from './helpers/session-documents.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
-import { installFakeSvgDom, serializeFakeSvgTree } from './fake-svg-dom.mjs';
+import { installSvgDom, serializeSvgTree } from '../../tools/svg-dom.mjs';
 import { buildPaletteColorOverrideRows } from '../../gbdraw/web/js/utils/color-utils.js';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -1241,8 +1241,8 @@ test('a v0.14.5 Session that stores "5kb" in its draft and request loads wrapped
 // A Load that moves a saved Result's rows (`rekeySavedRuleRows`) parses the Result: `run` gets an SVG DOM.
 const withSvgDom = async (run) => {
   const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
-  installFakeSvgDom();
-  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  installSvgDom();
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeSvgTree(node); } };
   try {
     return await run();
   } finally {
@@ -1743,8 +1743,8 @@ test('Session 51 keeps the record of a user Legend order; a Session without it r
   assert.equal(Object.hasOwn(legend, 'orderEdited'), false, 'no Session 50 writer wrote it');
   legend.orderEdited = false;
   const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
-  installFakeSvgDom();
-  globalThis.XMLSerializer = class { serializeToString(node) { return serializeFakeSvgTree(node); } };
+  installSvgDom();
+  globalThis.XMLSerializer = class { serializeToString(node) { return serializeSvgTree(node); } };
   try {
     const dropped = await outcomeOf(older);
     const geneRules = ['ATP synthase F0 subunit 6', 'ATP synthase F0 subunit 8', 'cytochrome b',
@@ -2275,7 +2275,7 @@ test('a Linear draft re-projected from a loaded request keeps its stored results
 // (`rekeySavedRuleRows`), which parses them: the test gives them an SVG DOM.
 test('a Session 47 Load then Save reuses Load\'s check of each protein LOSAT entry, and only with the manifest Load checked (OV-3277)', async () => {
   const { DOMParser: parser, XMLSerializer: serializer } = globalThis;
-  installFakeSvgDom();
+  installSvgDom();
   const { setStoredProteinResultFrameConverter } = await import('../../gbdraw/web/js/services/main-session-comparison-frame.js');
   setStoredProteinResultFrameConverter(async () => ({ result: { resources: {} } }));
   try {

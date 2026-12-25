@@ -376,6 +376,8 @@ def test_the_request_shape_module_is_the_description_as_frozen_data() -> None:
                 "minAnchors": 1, "maxUnitGap": 0, "maxDiagonalDrift": 0, "maxConflicts": 1, "mergeOrientation": "strand",
             },
         },
+        # A request without a match extent draws whole CDSs: only hsp is written.
+        "proteinBlastpMatchExtent": "cds",
         # A required field that holds null takes null (OV-777).
         **{key: None for key in (
             "losatpBin", "losatpThreads", "ncbiBlastpBin", "orthogroupMemberMaxHits", "proteinBlastpCandidateLimit",
@@ -920,7 +922,7 @@ def test_the_web_places_record_order_windows_and_counts_circular_records_as_the_
 
 
 _PYTHON_STRIP_SCRIPT = """
-const { pythonStrip } = await import('./gbdraw/web/js/services/genbank-header.js');
+const { pythonStrip } = await import('./gbdraw/web/js/utils/python-spaces.js');
 const read = [];
 for (let code = 0; code < 0x10000; code += 1) read.push(pythonStrip(`${String.fromCharCode(code)}a${String.fromCharCode(code)}`));
 process.stdout.write(JSON.stringify(read));
@@ -929,7 +931,7 @@ process.stdout.write(JSON.stringify(read));
 
 @pytest.mark.browser
 def test_the_web_python_strip_removes_every_bmp_space_python_removes() -> None:
-    # OV-3760: `pythonStrip` (services/genbank-header.js), run by Node over the BMP, strips what `str.strip` strips.
+    # `pythonStrip` (utils/python-spaces.js), run by Node over the BMP, strips what `str.strip` strips.
     completed = subprocess.run(
         ["node", "--input-type=module", "-e", _PYTHON_STRIP_SCRIPT],
         cwd=REPO_ROOT, check=True, capture_output=True, text=True,

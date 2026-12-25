@@ -1,6 +1,8 @@
 // Load of a Session 46-50 whose Linear request holds a LOSATP search (OV-3545): the browser's render has no LOSAT,
 // so Load gives the committed request the results of the LOSAT rows the file saved, in one Worker call, as a
-// Generate commits them; a redraw before the first Generate then needs no search. Other Sessions make no call.
+// Generate commits them; a redraw before the first Generate then needs no search. The same call names the files of
+// a CLI Session 46-50, which stores no name, as Python shows them: each table by the file the command read. Other
+// Sessions make no call.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -21,8 +23,8 @@ globalThis.window = {
 };
 globalThis.document = { body: { appendChild: () => {} }, createElement: () => ({ addEventListener: () => {}, click: () => {}, parentNode: null }) };
 globalThis.alert = () => {};
-const { installFakeSvgDom } = await import('./fake-svg-dom.mjs');
-installFakeSvgDom();
+const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+installSvgDom();
 installSessionImportWorker();
 
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
@@ -59,9 +61,9 @@ test('a CLI Session 47 Load commits its LOSATP search with the results of its sa
   for (const resourceId of [...named, ...Object.keys(session.resources)]) assert.ok(committed.resources[resourceId], resourceId);
 });
 
-test('a Session 46-50 without a LOSATP search, or whose search has no saved rows, makes no Worker call', async () => {
-  // A Linear request without protein comparisons, and a Pairwise search saved before any run (OV-3541's case).
-  for (const name of ['cli-linear-blacklist-file.v47', 'python-api-linear-pairs.v50']) {
+test('a Session 46-50 a CLI did not write, without a LOSATP search or whose search has no saved rows, makes no Worker call', async () => {
+  // A Pairwise search saved before any run (OV-3541's case).
+  for (const name of ['python-api-linear-pairs.v50']) {
     workerCalls.length = 0;
     const loaded = await load(fixture(name));
     assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
@@ -77,6 +79,38 @@ test('a Session 46-50 without a LOSATP search, or whose search has no saved rows
     workerCalls.length = 0;
     await load(session);
     assert.deepEqual(workerCalls, [], name);
+  }
+});
+
+// What the v0.14.5 Web showed: the file the command read names each table, on the File card and in the Session a
+// Save writes. The Session stores no name for its tables; Python gives them in the one call Load makes.
+test('a CLI Session 46-50 Load names each table by the file the command read, in one Worker call', async () => {
+  const session = fixture('cli-linear-tables.v50-cli0145');
+  assert.equal(session.webFiles.resourceOriginalNames, undefined);
+  workerCalls.length = 0;
+  const loaded = await load(session);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(workerCalls, ['storeSavedProteinResults']);
+  const committed = sessionConfig.getCommittedCanonicalSession();
+  const { colors, qualifierPriorityTable, labelWhitelistTable } = committed.renderRequest.diagramOptions;
+  assert.deepEqual([colors.defaultColors, colors.colorTable, labelWhitelistTable, qualifierPriorityTable]
+    .map(({ resourceId }) => committed.webFiles.resourceOriginalNames[resourceId]),
+  ['default_colors.tsv', 'colors.tsv', 'whitelist.tsv', 'priority.tsv']);
+  // A CLI Session without a table option or a search: one call, whose names change nothing it shows.
+  workerCalls.length = 0;
+  const plain = await load(fixture('cli-linear-blacklist-file.v47'));
+  assert.equal(plain.status, 'ok', JSON.stringify(plain.error));
+  assert.deepEqual(workerCalls, ['storeSavedProteinResults']);
+  // A file Python refuses loads with the names the Web gives it, and no row: it saved no rows for a search.
+  const refused = fixture('cli-linear-tables.v50-cli0145');
+  setLegacySessionUpgrader(async () => { throw { code: 'INPUT_INVALID', stage: 'helper', operation: 'storeSavedProteinResults' }; });
+  try {
+    const dialogs = [];
+    const kept = await load(refused, dialogs);
+    assert.equal(kept.status, 'ok', JSON.stringify(kept.error));
+    assert.deepEqual(dialogs.flatMap(({ items }) => items), []);
+  } finally {
+    setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
   }
 });
 
@@ -130,11 +164,16 @@ test('a reply of another shape, one that adds a resource the file holds, or one 
     const failure = { code: 'RESULT_INVALID', stage: 'helper', operation: 'storeSavedProteinResults' };
     const reply = (result) => ({ upgrade: async () => ({ result }) });
     await assert.rejects(readSavedProteinResults(session, reply({
-      requests: { linear: {} }, resources: { [Object.keys(session.resources)[0]]: {} }
+      requests: { linear: {} }, resources: { [Object.keys(session.resources)[0]]: {} }, resourceOriginalNames: {}
     })), failure);
+    // The names are required, each a string, of a resource the file holds.
+    const held = Object.keys(session.resources)[0];
+    for (const resourceOriginalNames of [undefined, { [held]: 1 }, { 'resource-not-held': 'a.tsv' }]) {
+      await assert.rejects(readSavedProteinResults(session, reply({ requests: {}, resources: {}, resourceOriginalNames })), failure);
+    }
     await assert.rejects(readSavedProteinResults(session, reply(null)), failure);
     await assert.rejects(readSavedProteinResults(session, { upgrade: null }), { ...failure, code: 'HELPER_PROTOCOL' });
-    setLegacySessionUpgrader(async () => ({ result: { requests: { circular: {} }, resources: {} } }));
+    setLegacySessionUpgrader(async () => ({ result: { requests: { circular: {} }, resources: {}, resourceOriginalNames: {} } }));
     try {
       const loaded = await load(session);
       assert.equal(loaded.status, 'error');

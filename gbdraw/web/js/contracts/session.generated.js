@@ -204,18 +204,23 @@
  * @property {unknown} [features]
  * @property {unknown} [font_family]
  * @property {unknown} [gc_content_axis_labels]
+ * @property {unknown} [gc_content_baseline]
  * @property {unknown} [gc_content_max_percent]
  * @property {unknown} [gc_content_min_percent]
  * @property {unknown} [gc_content_mode]
+ * @property {unknown} [gc_content_negative_color]
  * @property {unknown} [gc_content_radius_circular]
  * @property {unknown} [gc_content_show_axis]
  * @property {unknown} [gc_content_show_ticks]
  * @property {unknown} [gc_content_small_tick_interval]
+ * @property {unknown} [gc_content_style]
  * @property {unknown} [gc_content_tick_font_size]
  * @property {unknown} [gc_content_tick_interval]
  * @property {unknown} [gc_content_width_circular]
  * @property {unknown} [gc_height]
+ * @property {unknown} [gc_skew_baseline]
  * @property {unknown} [gc_skew_radius_circular]
+ * @property {unknown} [gc_skew_style]
  * @property {unknown} [gc_skew_width_circular]
  * @property {unknown} [identity]
  * @property {unknown} [identity_scale]
@@ -864,7 +869,45 @@
  * @property {never} [files]
  */
 /**
- * @typedef {object} SessionCheckedDrawing
+ * @typedef {{
+ *   activeDrawingId?: never,
+ *   autoLabelReflow?: never,
+ *   cInputType?: never,
+ *   downloadDpi?: never,
+ *   featurePanelTab?: never,
+ *   lInputType?: never,
+ *   losatExecution?: never,
+ *   mode?: never,
+ *   paletteInstantPreviewEnabled?: never,
+ *   richFeaturePopup?: never,
+ *   [key: string]: unknown
+ * }} SessionCheckedDrawingUi
+ */
+/**
+ * @typedef {object} SessionCheckedProjectUi
+ * @property {unknown} [activeDrawingId]
+ * @property {unknown} [autoLabelReflow]
+ * @property {unknown} [downloadDpi]
+ * @property {unknown} [featurePanelTab]
+ * @property {unknown} [losatExecution]
+ * @property {unknown} [paletteInstantPreviewEnabled]
+ * @property {unknown} [richFeaturePopup]
+ */
+/**
+ * @typedef {object} SessionCheckedProjectWebFiles
+ * @property {unknown} [resourceOriginalNames]
+ */
+/**
+ * @typedef {object} SessionCheckedCircularDrawingWebFiles
+ * @property {unknown} [bindings]
+ * @property {unknown} [circularInputOriginalName]
+ * @property {unknown} [circularOutputPrefixExplicit]
+ * @property {unknown} [conservationBlastSource]
+ * @property {unknown} [conservationLosatFastaSources]
+ * @property {unknown} [conservationSequenceSources]
+ */
+/**
+ * @typedef {object} SessionCheckedCircularDrawing
  * @property {unknown} [cliInvocation]
  * @property {unknown} [cliOptions]
  * @property {unknown} [config]
@@ -873,27 +916,52 @@
  * @property {string} id
  * @property {unknown} [losatCache]
  * @property {unknown} [losatDerivedCache]
- * @property {'circular' | 'linear'} mode
+ * @property {'circular'} mode
  * @property {string} name
  * @property {unknown} [orthogroupState]
  * @property {unknown} [proteinIdentityManifest]
  * @property {unknown} [renderRequest]
  * @property {unknown} [results]
  * @property {unknown} [runMetadata]
- * @property {unknown} [ui]
- * @property {unknown} [webFiles]
+ * @property {SessionCheckedDrawingUi} [ui]
+ * @property {SessionCheckedCircularDrawingWebFiles} [webFiles]
+ */
+/**
+ * @typedef {object} SessionCheckedLinearDrawingWebFiles
+ * @property {unknown} [bindings]
+ * @property {unknown} [linearRecordMetadata]
+ */
+/**
+ * @typedef {object} SessionCheckedLinearDrawing
+ * @property {unknown} [cliInvocation]
+ * @property {unknown} [cliOptions]
+ * @property {unknown} [config]
+ * @property {unknown} [editorState]
+ * @property {unknown} [features]
+ * @property {string} id
+ * @property {unknown} [losatCache]
+ * @property {unknown} [losatDerivedCache]
+ * @property {'linear'} mode
+ * @property {string} name
+ * @property {unknown} [orthogroupState]
+ * @property {unknown} [proteinIdentityManifest]
+ * @property {unknown} [renderRequest]
+ * @property {unknown} [results]
+ * @property {unknown} [runMetadata]
+ * @property {SessionCheckedDrawingUi} [ui]
+ * @property {SessionCheckedLinearDrawingWebFiles} [webFiles]
  */
 /**
  * @typedef {object} SessionChecked51
  * @property {unknown} [createdAt]
- * @property {SessionCheckedDrawing[]} drawings
+ * @property {(SessionCheckedCircularDrawing | SessionCheckedLinearDrawing)[]} drawings
  * @property {'gbdraw-session'} format
  * @property {unknown} [legacyArtifacts]
  * @property {Record<string, unknown>} resources
  * @property {unknown} [title]
- * @property {unknown} [ui]
+ * @property {SessionCheckedProjectUi} [ui]
  * @property {51} version
- * @property {unknown} [webFiles]
+ * @property {SessionCheckedProjectWebFiles} [webFiles]
  * @property {never} [results]
  * @property {never} [runMetadata]
  * @property {never} [cliInvocation]
