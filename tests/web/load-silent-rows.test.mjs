@@ -1243,6 +1243,19 @@ test('OV-4772: each drawing whose saved request Load cannot read has a row of it
     'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
     other('Plot copy')
   ]);
+  // (v) In a non-English UI a row quotes a drawing's name as the drawing bar shows it (review r2 L-C): a default name
+  // ("Linear", "Linear 3") in the UI language, as the request rows and the Results row show.
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  try {
+    await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
+    assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [0, 2])))).items.sort(),
+      [opened.replace('"Linear"', '"直鎖状"'), other('直鎖状 3')].sort());
+    assert.deepEqual((await dialogOf(three((session) => { session.drawings[2].results[0].content = uncomposed; }))).items, [
+      'Saved diagram of the drawing "直鎖状 3": its saved Results could not be read or shown and are left out; the drawing keeps its settings.'
+    ]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });
 
 // OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved

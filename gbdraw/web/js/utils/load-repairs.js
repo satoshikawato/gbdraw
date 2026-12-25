@@ -188,14 +188,15 @@ export const drawingResultsDropped = (index, name) => {
 };
 /**
  * A Session 51 drawing that Load names otherwise than stored (OV-4758): its name is blank or repeats an earlier
- * drawing's (`distinctDrawingNames`). `label` is the stored name, absent for a blank one; `used` the name it loads with.
+ * drawing's (`distinctDrawingNames`). `label` is the stored name as the drawing bar would show it, absent for a blank
+ * one; `used` the name it loads with, as the bar shows it.
  * @typedef {LoadRepair & { code: 'drawing-name-replaced', path: `drawings[${number}].name`, effect: 'changed', used: string }} DrawingNameRepair
  */
 /**
  * The record of a Session 51 drawing that Load names otherwise than stored, the names bounded as other labels are.
  * @param {number} index The drawing's place in the file's `drawings`.
- * @param {string} stored The drawing's stored name.
- * @param {string} used The name it loads with.
+ * @param {string} stored The drawing's stored name, as shown.
+ * @param {string} used The name it loads with, as shown.
  * @returns {DrawingNameRepair}
  */
 export const drawingRenamed = (index, stored, used) => {

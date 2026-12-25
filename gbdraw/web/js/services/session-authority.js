@@ -19,7 +19,7 @@ import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.genera
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
-import { distinctDrawingNames } from './drawing-view.js';
+import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -650,7 +650,9 @@ const drawingIdsAreUnique = (document) => {
 /**
  * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
  * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
- * `drawing-name-replaced` row in `repairs` (OV-4758). A new object where a name changes.
+ * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows a drawing of
+ * that ID and name (`shownDrawingName`). The stored names are what the document holds. A new object where a name
+ * changes.
  * @param {SessionChecked51} document
  * @param {LoadRepair[]} repairs
  * @returns {SessionChecked51}
@@ -661,7 +663,9 @@ const withDistinctDrawingNames = (document, repairs) => {
   if (names.every((name, index) => name === document.drawings[index].name)) return document;
   const drawings = document.drawings.map((drawing, index) => {
     if (names[index] === drawing.name) return drawing;
-    repairs.push(drawingRenamed(index, drawing.name, names[index]));
+    const id = /** @type {DrawingId} */ (drawing.id);
+    const shown = (/** @type {string} */ name) => shownDrawingName({ id, name }, drawing.mode);
+    repairs.push(drawingRenamed(index, shown(drawing.name), shown(names[index])));
     return { ...drawing, name: names[index] };
   });
   return { ...document, drawings };
@@ -1423,13 +1427,17 @@ export const drawingSetIndex = (at) => {
 };
 /**
  * The name a Load row of a Session 51 drawing quotes: its name as loaded,
- * which `withDistinctDrawingNames` made a name of its own (OV-4758). Display
- * text only: a drawing is found by its ID or its place in `drawings`. Every
- * row that names a drawing takes the name here.
+ * which `withDistinctDrawingNames` made a name of its own (OV-4758), as the
+ * drawing bar shows it (`shownDrawingName`: a default name in the UI language
+ * of the Load). Display text only: a drawing is found by its ID or its place in
+ * `drawings`. Every row that names a drawing takes the name here.
  * @param {unknown} drawing The drawing as loaded.
  * @returns {string}
  */
-export const loadedDrawingName = (drawing) => /** @type {Session51['drawings'][number]} */ (drawing).name;
+export const loadedDrawingName = (drawing) => {
+  const { id, mode, name } = /** @type {Session51['drawings'][number]} */ (drawing);
+  return shownDrawingName({ id: /** @type {DrawingId} */ (id), name }, mode);
+};
 /**
  * The Load row of the set at `at` whose request Load cannot read, kept
  * (`request-dropped`) or left out (`other-result-set-dropped`): a Session 51

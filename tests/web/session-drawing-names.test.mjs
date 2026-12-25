@@ -85,6 +85,30 @@ test('a name of a character Python strips and JavaScript\'s trim keeps is blank 
   assert.equal(await pythonProblem(drawings), null);
 });
 
+// Review r2 L-C: in a non-English UI a rename row quotes both names as the drawing bar shows a drawing of that ID and
+// name (`shownDrawingName`): a default name of the drawing's ID in the UI language, any other name as stored. The
+// stored names, which a Save writes and Python reads, stay in English.
+test('a rename row in a non-English UI quotes the names as the drawing bar shows them (review r2 L-C)', async () => {
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const { shownDrawingName } = await import('../../gbdraw/web/js/services/drawing-view.js');
+  try {
+    await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
+    const blank = withNames('Linear', ' ');
+    assert.deepEqual(drawingsOf(blank), [{ id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' }]);
+    assert.deepEqual(describeLoadRepairs(readSessionDocument(blank).repairs)?.items,
+      ['A drawing of this Session has no name; it was loaded as "直鎖状 2".']);
+    // "Linear 2" is the default name of `linear-2`, not of `linear`, whose bar shows it as stored.
+    const repeated = withNames('Linear 2', 'Linear 2');
+    assert.deepEqual(drawingsOf(repeated), [{ id: 'linear', name: 'Linear 2' }, { id: 'linear-2', name: 'Linear 2 copy' }]);
+    assert.deepEqual([['linear', 'Linear 2'], ['linear-2', 'Linear 2']].map(([id, name]) => shownDrawingName({ id, name }, 'linear')),
+      ['Linear 2', '直鎖状 2']);
+    assert.deepEqual(describeLoadRepairs(readSessionDocument(repeated).repairs)?.items,
+      ['Drawing "直鎖状 2": another drawing of this Session has the same name; it was loaded as "Linear 2 copy".']);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
 test('drawings of distinct names load with no row (OV-4758)', () => {
   assert.deepEqual(rowsOf(withNames('Plot', 'Other')), []);
 });

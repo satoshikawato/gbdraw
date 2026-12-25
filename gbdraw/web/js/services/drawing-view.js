@@ -7,7 +7,7 @@
 // slice's writers; `slices` holds the handles the writers take. A setting no
 // slice owns yet has the type its readers rely on, or `unknown` (state.js
 // builds the settings with Vue's untyped `reactive`).
-import { fillText, t } from '../utils/i18n.js';
+import { fillText, msg, t, tm } from '../utils/i18n.js';
 /** @import { Ref } from '../utils/reactivity.js' */
 /** @import { ModeProfileName } from '../mode-profiles.js' */
 /** @import { LayoutPreferences } from './layout-preferences.js' */
@@ -91,17 +91,18 @@ export const allocateDrawingId = (mode, takenIds) => {
   return /** @type {DrawingId} */ (id);
 };
 
-// The name of each mode's first drawing (Python's `DRAWING_NAMES`).
+// The name of each mode's first drawing (Python's `DRAWING_NAMES`), stored in English; the mode's catalog key, by
+// which the drawing bar and the Load rows show a default name in the UI language (`shownDrawingName`).
 /** @type {Readonly<Record<ModeProfileName, string>>} */
-const MODE_DRAWING_NAMES = Object.freeze({ circular: 'Circular', linear: 'Linear' });
+const MODE_DRAWING_NAMES = Object.freeze({ circular: msg('Circular'), linear: msg('Linear') });
 
 /**
  * The name a new drawing gets: its mode's name, followed by its ID's number
  * for a second drawing of the mode (`linear-2` is "Linear 2"). Python's
  * `gbdraw.session_drawings.allocate_session_drawing` takes the same rule; both
  * read the `names.defaults` vectors of
- * `tests/fixtures/sessions/drawings-vectors.json`. The drawing bar passes
- * `modeName` in the UI language to show a default name (`app/drawing-list.js`).
+ * `tests/fixtures/sessions/drawings-vectors.json`. `shownDrawingName` passes
+ * `modeName` in the UI language to show a default name.
  * @param {ModeProfileName} mode
  * @param {DrawingId} drawingId
  * @param {string} [modeName] the mode's name, by default as a Session stores it
@@ -111,6 +112,28 @@ export const defaultDrawingName = (mode, drawingId, modeName = MODE_DRAWING_NAME
   const number = String(drawingId).slice(String(mode).length + 1);
   return modeName + (number ? ` ${number}` : '');
 };
+
+/**
+ * A mode's name in the UI language ("Linear" is "直鎖状" in Japanese), as the
+ * drawing bar shows it.
+ * @param {ModeProfileName} mode
+ * @returns {string}
+ */
+export const shownModeName = (mode) => tm(MODE_DRAWING_NAMES[mode]);
+
+/**
+ * A drawing's name as the drawing bar shows it (OV-2477): the default name of
+ * its ID ("Circular", "Linear 2") in the UI language, any other name as stored
+ * ("Linear 2" held by the drawing `linear` is not its default). A default name
+ * stays stored in English: the stored name is what Load, Save and
+ * `distinctDrawingNames` read. The tab's label, a copy's name and every Load
+ * row that names a drawing read it here.
+ * @param {{ readonly id: DrawingId, readonly name: string }} drawing @param {ModeProfileName} mode
+ * @returns {string}
+ */
+export const shownDrawingName = ({ id, name }, mode) => (
+  name === defaultDrawingName(mode, id) ? defaultDrawingName(mode, id, shownModeName(mode)) : name
+);
 
 /**
  * A copy's name phrase in the UI language, stored as made (Owner D-35):
