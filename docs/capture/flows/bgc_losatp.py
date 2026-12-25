@@ -38,7 +38,6 @@ from flows.web_capture import (
     open_linear_comparison_disclosure,
     open_linear_raw_filename,
     select_linear_losat_mode,
-    set_feature_search_visible,
     wait_for_app_shell,
 )
 
@@ -766,6 +765,28 @@ def capture_bgc_losatp(
             output_prefix=output_prefix,
         )
 
+        name = screenshot_names["settings"]
+        losat_mode_group = settings.get_by_role(
+            "group", name="LOSAT Mode", exact=True
+        )
+        losat_mode_group.evaluate(
+            """
+            (element) => {
+              element.scrollIntoView({ block: 'center' });
+              let owner = element.parentElement;
+              while (owner) {
+                owner.scrollLeft = 0;
+                owner = owner.parentElement;
+              }
+              window.scrollTo(0, window.scrollY);
+            }
+            """
+        )
+        expect(losat_mode_group).to_be_in_viewport()
+        screenshot_bytes[name] = capture_screenshot(
+            page, output_paths[name]
+        )
+
         validator = assert_final or (
             assert_gui_bgc_similarity_groups_svg
             if mode == "orthogroup"
@@ -830,29 +851,6 @@ def capture_bgc_losatp(
                 }
             )
 
-        set_feature_search_visible(page, visible=False)
-        fit_complete_preview(page, target_zoom="40%")
-        name = screenshot_names["settings"]
-        losat_mode_group = settings.get_by_role(
-            "group", name="LOSAT Mode", exact=True
-        )
-        losat_mode_group.evaluate(
-            """
-            (element) => {
-              element.scrollIntoView({ block: 'center' });
-              let owner = element.parentElement;
-              while (owner) {
-                owner.scrollLeft = 0;
-                owner = owner.parentElement;
-              }
-              window.scrollTo(0, window.scrollY);
-            }
-            """
-        )
-        expect(losat_mode_group).to_be_in_viewport()
-        screenshot_bytes[name] = capture_screenshot(
-            page, output_paths[name]
-        )
         if align_orthogroup_id is not None:
             alignment_popup = _open_orthogroup_alignment_target(
                 page, align_orthogroup_id
