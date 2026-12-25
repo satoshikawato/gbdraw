@@ -22,8 +22,10 @@ from Bio.SeqRecord import SeqRecord
 import gbdraw
 from gbdraw.api import (
     GenBankInputSource,
+    GffFastaInputSource,
     LinearDiagramOptions,
     LinearDiagramRequest,
+    RecordCardinality,
     RecordInput,
     RenderOutputRequest,
     render_request,
@@ -37,6 +39,7 @@ from tests.utils.session_files import embedded_session, load_session_mapping
 from tests.test_web_helper_prepared_lookup import (  # noqa: F401 - the Worker's Python helpers fixture
     helpers,
 )
+from gbdraw.web_support.error_adapter import private_web_execution
 from gbdraw.web_support.request_render import (
     _render_staged_canonical_web_request_with_prepared_inputs,
     render_embedded_canonical_web_request,
@@ -300,6 +303,63 @@ def test_web_reply_carries_the_lines_and_warnings_the_cli_logs(tmp_path: Path) -
         document["drawings"][0]["renderRequest"], resource_paths=paths, workspace=workspace, _resource_names=names,
     )
     assert staged["metadata"]["inputSummaries"] == reply["metadata"]["inputSummaries"]
+
+
+
+def _gff3_row(seqid: str, start: int, end: int, attributes: str) -> str:
+    return f"{seqid}\tpred\tCDS\t{start}\t{end}\t.\t-\t0\t{attributes}"
+
+
+# ctg1 keeps one CDS and leaves out four rows written end..start (three named, the rest counted); ctg2's only row is
+# left out, so ctg2 is a record with no features; every row of the second file is left out.
+_ROWS_LEFT_OUT = {
+    "mixed": (
+        [_gff3_row("ctg1", 100, 900, "ID=a;product=kinase"), _gff3_row("ctg1", 2400, 1500, "ID=b"),
+         _gff3_row("ctg1", 2900, 2600, "product=x"), _gff3_row("ctg1", 1200, 1000, "ID=d"),
+         _gff3_row("ctg1", 1300, 1250, "ID=e"), _gff3_row("ctg2", 2400, 1500, "ID=f")],
+        ["Record ctg2 (rows.gff3) has no feature to draw: its 1 GFF3 row is left out.",
+         "Record ctg1 (rows.gff3): left out 4 GFF3 rows whose start is past their end: CDS 2400..1500 (ID b), "
+         "CDS 2900..2600, CDS 1200..1000 (ID d), and 1 more.",
+         "Record ctg2 (rows.gff3): left out 1 GFF3 row whose start is past its end: CDS 2400..1500 (ID f)."],
+    ),
+    "all": (
+        [_gff3_row("ctg2", 2400, 1500, "ID=f")],
+        ["Record ctg2 (rows.gff3) has no feature to draw: its 1 GFF3 row is left out.",
+         "Record ctg2 (rows.gff3): left out 1 GFF3 row whose start is past its end: CDS 2400..1500 (ID f)."],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ROWS_LEFT_OUT))
+def test_web_reply_names_the_gff3_rows_left_out_of_each_record(tmp_path: Path, case: str) -> None:
+    """A GFF3 row whose start is past its end is left out, and its record says so once, on the CLI and in the Web's
+    reply (the Worker renders with logging disabled); the record of a sequence whose rows are all left out is drawn."""
+
+    rows, messages = _ROWS_LEFT_OUT[case]
+    gff = tmp_path / "rows.gff3"
+    gff.write_text("##gff-version 3\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    fasta = tmp_path / "rows.fasta"
+    fasta.write_text("".join(f">{seqid}\n{'ACGT' * 750}\n" for seqid in ("ctg1", "ctg2")), encoding="utf-8")
+    request = LinearDiagramRequest(
+        records=(RecordInput(source=GffFastaInputSource(gff, fasta), cardinality=RecordCardinality.ALL),),
+        options=LinearDiagramOptions(),
+        output=RenderOutputRequest(output_prefix="rows", formats=("svg",), output_directory=tmp_path / "cli"),
+    )
+    summary = render_request(request).input_summary
+    assert [record.record_id for record in summary.records] == sorted({row.split("\t")[0] for row in rows})
+    warnings = [{"code": item.code, "message": item.message} for item in input_warnings(summary)]
+    assert [item["message"] for item in warnings] == messages
+    assert [item["code"] for item in warnings if "GFF3 row" in item["message"] and "left out " in item["message"]] == [
+        "gff3_rows_left_out"] * sum("left out " in message for message in messages)
+
+    document = _embedded(build_session_document(request))
+    with private_web_execution():
+        reply = render_embedded_canonical_web_request(
+            document["drawings"][0]["renderRequest"], resources=document["resources"], workspace=tmp_path / "web",
+        )
+    (web,) = reply["metadata"]["inputSummaries"]
+    assert web["warnings"] == warnings
+    assert web["lines"] == list(input_summary_lines(summary))
 
 
 _PAIR = "record #1 PROKKA01.1 and record #2 RAST0001.1"

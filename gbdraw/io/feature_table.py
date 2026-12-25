@@ -51,12 +51,15 @@ __all__ = [
     "FeatureColumns",
     "FeatureTable",
     "FlatRegion",
+    "GFF3_ROWS_LEFT_OUT_ANNOTATION",
+    "Gff3RowLeftOut",
     "LocationContext",
     "RegionPiece",
     "attach_feature_table",
     "drop_feature_table",
     "from_flat_region",
     "from_seq_features",
+    "gff3_rows_left_out",
     "record_feature_table",
     "seq_feature",
 ]
@@ -447,3 +450,31 @@ def record_feature_table(record: SeqRecord) -> FeatureTable:
         raise LookupError(f"Record {record.id!r} has no feature table: only records gbdraw's flat-file and GFF3 "
                           "readers return have one.")
     return table
+
+
+# --- The GFF3 rows a record's table cannot hold --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Gff3RowLeftOut:
+    """A GFF3 row its record leaves out: its start is past its end, so no location holds it (Biopython refuses one)."""
+
+    feature_type: str  # column 3, in the INSDC spelling (``canonical_feature_type``)
+    start: str  # columns 4 and 5, as written
+    end: str
+    row_id: str | None  # the first value of its ID attribute
+
+
+# The GFF3 rows a record leaves out (``Gff3RowLeftOut``), in file order: the GFF3 reader keeps them on the record, and
+# the fitted record and every crop of it carry them, so the input summary names them once per record on every
+# surface. It lives only in memory: no writer saves an annotation whose key starts with ``gbdraw_``.
+GFF3_ROWS_LEFT_OUT_ANNOTATION = "gbdraw_gff3_rows_left_out"
+
+
+def gff3_rows_left_out(record: SeqRecord) -> tuple[Gff3RowLeftOut, ...]:
+    """The GFF3 rows ``record`` leaves out (``GFF3_ROWS_LEFT_OUT_ANNOTATION``); none for a record of any other reader."""
+
+    carried = (getattr(record, "annotations", None) or {}).get(GFF3_ROWS_LEFT_OUT_ANNOTATION, ())
+    if isinstance(carried, tuple) and all(isinstance(item, Gff3RowLeftOut) for item in carried):
+        return carried
+    return ()

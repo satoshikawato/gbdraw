@@ -49,7 +49,7 @@ import pytest
 from Bio.SeqFeature import CompoundLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.io.feature_table import FeatureTable
+from gbdraw.io.feature_table import GFF3_ROWS_LEFT_OUT_ANNOTATION, FeatureTable, Gff3RowLeftOut
 from gbdraw.io.genome import parse_gff_fasta
 from gbdraw.io.gff3_records import Gff3Record, read_gff3_records
 from gbdraw.io.record_sequences import read_gff3_text
@@ -186,11 +186,6 @@ ASSEMBLY_CASES = [
         r1 . gene 1 100 . + . ID=b
         r1 . mRNA 10 90 . + . ID=m;Parent=a,b
     """),
-    ("shared_child_two_records", """
-        r1 . gene 1 100 . + . ID=a
-        r2 . gene 1 100 . + . ID=b
-        r1 . mRNA 10 90 . + . ID=m;Parent=a,b
-    """),
     ("shared_child_with_children", """
         r1 . gene 1 100 . + . ID=a
         r1 . gene 1 100 . + . ID=b
@@ -294,10 +289,6 @@ ASSEMBLY_CASES = [
     ("orphans_mixed_strands_inferred_parent", """
         r1 . exon 60 90 . - . ID=e2;Parent=missing
         r1 . exon 10 40 . + . ID=e1;Parent=missing
-    """),
-    ("orphan_parent_id_on_another_record", """
-        r2 . gene 1 100 . + . ID=g
-        r1 . mRNA 10 90 . + . ID=m;Parent=g
     """),
     # f. self-parent, children before their parents
     ("self_parent", """
@@ -611,6 +602,22 @@ def test_child_outside_each_row_of_its_parent_id_goes_to_the_feature_of_those_ro
     assert _table_rows(record.table) == _flat_rows(trees)
 
 
+def test_child_outside_two_rows_of_its_parent_id_of_different_types_goes_to_the_first(tmp_path: Path) -> None:
+    path = _gff3(tmp_path, """
+        r1 . gene 1 100 . + . ID=g
+        r1 . region 200 300 . + . ID=g
+        r1 . mRNA 150 160 . + . ID=m;Parent=g
+    """)
+    _assert_oracle_refuses(path, ValueError, "Did not find remapped ID location: g, [[0, 100], [199, 300]], [149, 160]")
+    (record,) = read_gff3_text(path, read_gff3_records)
+    # rows of two types are two features (BCBio's remap names the second g_2); the mRNA is the first one's
+    trees = [_tree(feature) for feature in record.record.features]
+    assert trees == [("gene", "g", [(0, 100, 1)], {"ID": ["g"]}, [
+        ("mRNA", "m", [(149, 160, 1)], {"ID": ["m"], "Parent": ["g"]}, [])]),
+                     ("region", "g_2", [(199, 300, 1)], {"ID": ["g"]}, [])]
+    assert _table_rows(record.table) == _flat_rows(trees)
+
+
 def _past_end(row: str) -> bool:
     columns = row.split("\t")
     return int(columns[3]) - 1 > int(columns[4])
@@ -636,29 +643,41 @@ _TAIR_MRNA = [_row("ID=g", end="400"), _row("ID=m;Parent=g", kind="mRNA", start=
     [_row("ID=g"), _row("Parent=missing", kind="exon", start="60", end="6")],
     [_row("ID=p", start="70", end="69"), _row("Parent=p", kind="exon", start="70", end="69")],  # empty spans load
     _TAIR_MRNA,
-], ids=["flat", "child", "parent", "flat_child_parent", "child_parent", "orphan", "empty_spans_kept", "tair_mrna"])
-def test_row_whose_start_is_past_its_end_is_left_out_with_a_warning(
+    [_row("ID=g"), _row("ID=q", seqid="r2", kind="gene", start="70", end="7"),
+     _row("ID=w", seqid="r2", kind="exon", start="80", end="8")],
+], ids=["flat", "child", "parent", "flat_child_parent", "child_parent", "orphan", "empty_spans_kept", "tair_mrna",
+        "every_row_of_a_sequence"])
+def test_row_whose_start_is_past_its_end_is_left_out_and_kept_on_its_record(
         tmp_path: Path, caplog: pytest.LogCaptureFixture, rows: list[str]) -> None:
     # The port reads the file as the oracle reads it without those rows; their children are children of a missing
-    # parent (one is a top-level feature, several get an inferred parent).
+    # parent (one is a top-level feature, several get an inferred parent). Each record keeps its rows left out, in
+    # file order, for the input summary to name; a sequence whose rows are all left out is a record without features.
+    # The reader logs nothing: the input summary is the one report of them, on every surface.
     left_out = [row for row in rows if _past_end(row)]
     path = _raw_gff3(tmp_path, _text(*rows))
     if left_out:
         _assert_oracle_refuses(path, ValueError, "must be greater than or equal to start location")
     (tmp_path / "kept").mkdir()
     kept = _raw_gff3(tmp_path / "kept", _text(*(row for row in rows if not _past_end(row))))
-    expected = oracle_gff3_records(kept)
-    with caplog.at_level("WARNING", logger="gbdraw.io.gff3_records"):
+    expected = {str(record.id): record for record in oracle_gff3_records(kept)}
+    with caplog.at_level("DEBUG", logger="gbdraw.io.gff3_records"):
         actual = read_gff3_text(path, read_gff3_records)
-    assert len(actual) == len(expected)
+    assert not [record for record in caplog.records if record.levelno >= 30]
+    seqids = sorted({*expected, *(row.split("\t")[0] for row in left_out)})
+    assert [str(read.record.id) for read in actual] == seqids
     sharing = _Sharing()
-    for want, got in zip(expected, actual):
-        _assert_record(want, got, sharing)
-    warned = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
-    assert len(warned) == len(left_out)
-    for message, row in zip(warned, left_out):
-        columns = row.split("\t")
-        assert f"{columns[2]} row at {columns[3]}..{columns[4]} on {columns[0]}" in message, message
+    for read in actual:
+        record_id = str(read.record.id)
+        rows_left_out = read.record.annotations.pop(GFF3_ROWS_LEFT_OUT_ANNOTATION, ())
+        assert rows_left_out == tuple(
+            Gff3RowLeftOut(kind, start, end, found.group(1) if (found := re.match(r"ID=(\w+)", attributes)) else None)
+            for seqid, _, kind, start, end, *_, attributes in (row.split("\t") for row in left_out)
+            if seqid == record_id
+        )
+        if record_id in expected:
+            _assert_record(expected[record_id], read, sharing)
+        else:
+            assert (read.record.features, len(read.record.seq), len(read.table)) == ([], 1, 0)
 
 
 def test_tair_mrna_children_keep_their_parts_under_an_inferred_parent(tmp_path: Path) -> None:
@@ -754,17 +773,15 @@ _ORPHANS_ON_TWO_SEQUENCES = {
         ])],
         "d": [("exon", "e2", [(59, 90, 1)], {"ID": ["e2"], "Parent": ["p"]}, [])],
     }),
-    # t1 is on c, an orphan alone (BCBio's rule: it stays top-level without its children); the CDS rows of c and d
-    # name it, so they get an inferred t1 on the sequence of the first of them
+    # t1 is on c, an orphan alone (BCBio's rule: it stays top-level without its children), and so is c's CDS that
+    # names it; d's CDS names a t1 that d does not have (OV-4867): it stays top-level on d
     "parent_on_one_sequence": (_text(_row("ID=t1;Parent=gone", seqid="c", kind="mRNA", end="50"),
                                      _row("Parent=t1", seqid="c", kind="CDS", start="10", end="20", phase="0"),
                                      _row("Parent=t1", seqid="d", kind="CDS", start="30", end="40", phase="0")), {
         "c": [("mRNA", "t1", [(0, 50, 1)], {"ID": ["t1"], "Parent": ["gone"]}, []),
-              ("inferred_parent", "t1", [(9, 40, 1)], {"ID": ["t1"]}, [
-                  ("CDS", "", [(9, 20, 1)], {"Parent": ["t1"], "phase": ["0"]}, []),
-                  ("CDS", "", [(29, 40, 1)], {"Parent": ["t1"], "phase": ["0"]}, []),
-              ])],
-    }),  # no record d: none of its rows is a feature of its own
+              ("CDS", "", [(9, 20, 1)], {"Parent": ["t1"], "phase": ["0"]}, [])],
+        "d": [("CDS", "", [(29, 40, 1)], {"Parent": ["t1"], "phase": ["0"]}, [])],
+    }),
 }
 
 
@@ -799,6 +816,53 @@ def test_children_of_one_parent_on_two_sequences_read_alike_under_every_hash_see
         assert read.stdout == expected, f"PYTHONHASHSEED={seed}"
 
 
+_MRNA_M = ("mRNA", "m", [(9, 90, 1)], {"ID": ["m"], "Parent": ["g"]}, [])
+_PARENT_ON_ANOTHER_SEQUENCE = {
+    "orphan_parent_id_on_another_record": ("""
+        r2 . gene 1 100 . + . ID=g
+        r1 . mRNA 10 90 . + . ID=m;Parent=g
+    """, {"r1": [_MRNA_M], "r2": [("gene", "g", [(0, 100, 1)], {"ID": ["g"]}, [])]}),
+    # b is on r2 only: the mRNA is a's alone
+    "shared_child_two_records": ("""
+        r1 . gene 1 100 . + . ID=a
+        r2 . gene 1 100 . + . ID=b
+        r1 . mRNA 10 90 . + . ID=m;Parent=a,b
+    """, {"r1": [("gene", "a", [(0, 100, 1)], {"ID": ["a"]}, [
+        ("mRNA", "m", [(9, 90, 1)], {"ID": ["m"], "Parent": ["a", "b"]}, [])])],
+          "r2": [("gene", "b", [(0, 100, 1)], {"ID": ["b"]}, [])]}),
+    # per-contig predictions concatenated, where ctgD lost its gene and mRNA rows: its CDS stays on ctgD
+    "prediction_that_lost_its_parents": ("""
+        ctgC . gene 100 900 . + . ID=g1
+        ctgC . mRNA 100 900 . + . ID=g1.t1;Parent=g1
+        ctgC . CDS 100 900 . + 0 Parent=g1.t1;product=kinase
+        ctgD . CDS 1500 2400 . - 0 Parent=g1.t1;product=transporter
+        ctgD . CDS 200 800 . + 0 ID=z
+    """, {"ctgC": [("gene", "g1", [(99, 900, 1)], {"ID": ["g1"]}, [
+        ("mRNA", "g1.t1", [(99, 900, 1)], {"ID": ["g1.t1"], "Parent": ["g1"]}, [
+            ("CDS", "", [(99, 900, 1)], {"Parent": ["g1.t1"], "product": ["kinase"], "phase": ["0"]}, [])])])],
+          "ctgD": [("CDS", "z", [(199, 800, 1)], {"ID": ["z"], "phase": ["0"]}, []),
+                   ("CDS", "", [(1499, 2400, -1)], {"Parent": ["g1.t1"], "product": ["transporter"], "phase": ["0"]},
+                    [])]}),
+    # t is on r2 (an orphan alone: top-level without its children); r1's CDS, first in the file, names t too: each
+    # CDS stays on its own sequence
+    "child_of_another_sequence_first": ("""
+        r1 . CDS 10 20 . + 0 Parent=t
+        r2 . mRNA 1 100 . + . ID=t;Parent=gone
+        r2 . CDS 30 40 . + 0 Parent=t
+    """, {"r1": [("CDS", "", [(9, 20, 1)], {"Parent": ["t"], "phase": ["0"]}, [])],
+          "r2": [("mRNA", "t", [(0, 100, 1)], {"ID": ["t"], "Parent": ["gone"]}, []),
+                 ("CDS", "", [(29, 40, 1)], {"Parent": ["t"], "phase": ["0"]}, [])]}),
+}
+
+
+@pytest.mark.parametrize("case", list(_PARENT_ON_ANOTHER_SEQUENCE))
+def test_parent_is_found_on_the_child_s_own_sequence(tmp_path: Path, case: str) -> None:
+    # OV-4867: a GFF3 Parent shares its child's sequence (column 1); dev took a feature of that ID on another sequence
+    # and drew the child there. An ID that only another sequence has is a missing parent on the child's own.
+    text, expected = _PARENT_ON_ANOTHER_SEQUENCE[case]
+    _assert_repaired(_gff3(tmp_path, text), expected)
+
+
 def _cds_group(parts: list[tuple[int, int, int | None]], parents: list[str], phases: list[str]) -> _Tree:
     return ("CDS", "c", parts, {"ID": ["c"], "Parent": parents, "phase": phases}, [])
 
@@ -809,14 +873,17 @@ def _gene(gene_id: str, children: list[_Tree]) -> _Tree:
 
 _JOINED = [(9, 20, 1), (49, 60, 1)]
 _SHARED_MEMBERS = {
-    # the rows of CDS c name a and b; the one feature they make is under both, its parts once each
+    # the rows of CDS c name a and b; b is not on their sequence r2 (OV-4867), so they get an inferred b there; the one
+    # feature they make is under a and the inferred b, its parts once each
     "shared_group_two_records": ("""
         r2 . gene 1 100 . + . ID=a
         r1 . gene 1 100 . + . ID=b
         r2 . CDS 50 60 . + 0 ID=c;Parent=a,b
         r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
-    """, {"r1": [_gene("b", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])],
-          "r2": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])]}),
+    """, {"r1": [_gene("b", [])],
+          "r2": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])]),
+                 ("inferred_parent", "b", [(9, 60, 1)], {"ID": ["b"]},
+                  [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])]}),
     # c 10-20 is a's and b's; each parent's feature c is made of the rows that name it
     "shared_member_of_two_groups": ("""
         r1 . gene 1 100 . + . ID=a
@@ -826,13 +893,14 @@ _SHARED_MEMBERS = {
         r1 . CDS 30 40 . + 2 ID=c;Parent=b
     """, {"r1": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])]),
                  _gene("b", [_cds_group([(9, 20, 1), (29, 40, 1)], ["a", "b"], ["0", "2"])])]}),
+    # r2's 10-20 names b, which is not on r2 (OV-4867): it is a's alone, and b holds only r1's 30-40
     "shared_member_across_records": ("""
         r2 . gene 1 100 . + . ID=a
         r1 . gene 1 100 . + . ID=b
         r2 . CDS 50 60 . + 0 ID=c;Parent=a
         r2 . CDS 10 20 . + 0 ID=c;Parent=a,b
         r1 . CDS 30 40 . + 2 ID=c;Parent=b
-    """, {"r1": [_gene("b", [_cds_group([(9, 20, 1), (29, 40, 1)], ["a", "b"], ["0", "2"])])],
+    """, {"r1": [_gene("b", [("CDS", "c", [(29, 40, 1)], {"ID": ["c"], "Parent": ["b"], "phase": ["2"]}, [])])],
           "r2": [_gene("a", [_cds_group(_JOINED, ["a", "b"], ["0", "0"])])]}),
     # two transcripts that share a coding sequence written once, as isoforms with the same CDS are
     "two_transcripts_share_a_cds": ("""
@@ -883,6 +951,16 @@ _ONE_PLACE = {
     "a_missing_parent_named_twice": ("r1 . CDS 11 40 . + 0 ID=c;Parent=x,x",
                                      [("CDS", "c", [(10, 40, 1)], {"ID": ["c"], "Parent": ["x", "x"], "phase": ["0"]},
                                        [])]),
+    # m is under an inferred parent: the CDS placed under m there adds no top-level copy for its missing parent (a
+    # file filtered to mRNA and CDS rows, a gene with two isoforms)
+    "a_parent_under_an_inferred_parent": ("""
+        r1 . mRNA 10 90 . + . ID=n;Parent=gone
+        r1 . mRNA 20 80 . + . ID=m;Parent=gone
+        r1 . CDS 31 40 . + 0 ID=x;Parent=m,miss
+    """, [("inferred_parent", "gone", [(9, 90, 1)], {"ID": ["gone"]}, [
+        ("mRNA", "n", [(9, 90, 1)], {"ID": ["n"], "Parent": ["gone"]}, []),
+        ("mRNA", "m", [(19, 80, 1)], {"ID": ["m"], "Parent": ["gone"]}, [
+            ("CDS", "x", [(30, 40, 1)], {"ID": ["x"], "Parent": ["m", "miss"], "phase": ["0"]}, [])])])]),
 }
 
 

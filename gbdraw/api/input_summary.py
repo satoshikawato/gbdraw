@@ -10,7 +10,8 @@ The feature counts come from the feature-drawing decision
 (:func:`gbdraw.features.visibility.should_render_feature`, with the inputs the
 drawing reads) and from the GFF3 type filter of record planning; the comparison
 counts come from the threshold tests of
-:func:`gbdraw.io.comparisons.filter_comparison_dataframe`.
+:func:`gbdraw.io.comparisons.filter_comparison_dataframe`. The GFF3 rows the GFF3 reader leaves out
+come from their record (:func:`gbdraw.io.feature_table.gff3_rows_left_out`).
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from gbdraw.features.selector_values import get_feature_type
 from gbdraw.features.visibility import should_render_feature
 from gbdraw.io.comparison_sequences import RepeatedRecordIds
 from gbdraw.io.comparisons import ComparisonThresholdName, ComparisonThresholdTally
+from gbdraw.io.feature_table import Gff3RowLeftOut, gff3_rows_left_out
 from gbdraw.io.filenames import given_file_name
 from gbdraw.io.record_fit import FeatureOutsideRecord
 from gbdraw.layout.linear import RecordCaptionsLeftOut
@@ -55,6 +57,7 @@ InputWarningCode = Literal[
     "annotation_set_not_drawn",
     "comparison_record_id_repeated",
     "feature_outside_record",
+    "gff3_rows_left_out",
     "record_captions_overlap",
     "one_circle_input_not_drawn",
     "scale_marks_thinned",
@@ -66,7 +69,8 @@ COMPARISON_TABLE_EMPTY: InputWarningCode = "comparison_table_empty"
 ANNOTATION_SET_NOT_DRAWN: InputWarningCode = "annotation_set_not_drawn"
 COMPARISON_RECORD_ID_REPEATED: InputWarningCode = "comparison_record_id_repeated"
 FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
-# How many features left out of a record its warning names; it counts the rest.
+GFF3_ROWS_LEFT_OUT: InputWarningCode = "gff3_rows_left_out"
+# How many features (or GFF3 rows) left out of a record its warning names; it counts the rest.
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
@@ -130,7 +134,9 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # For a record that leaves features out, or whose source record draws its scale marks wider apart than asked in
+    # The GFF3 rows its source record leaves out because their start is past their end (``gff3_rows_left_out``).
+    gff3_rows_left_out: tuple[Gff3RowLeftOut, ...] = ()
+    # For a record that leaves features or GFF3 rows out, or whose source record draws its scale marks wider apart than asked in
     # one of its drawn records, the identity of its source record (``source_record_subject``), which the whole record
     # and its crops share, so they warn once about those features and those marks; empty for any other record.
     source_subject: tuple[str, ...] = ()
@@ -282,6 +288,8 @@ def _source_content(
     digest = hashlib.blake2b(digests[id(source)].encode(), digest_size=16)
     for feature in outside:
         digest.update(f"\0{_feature_outside_record_text(feature)}".encode())
+    for row in gff3_rows_left_out(source):
+        digest.update(f"\0\0{_gff3_row_text(row)}".encode())
     return digest.hexdigest()
 
 
@@ -340,6 +348,7 @@ def summarize_inputs(
     for index, (record, item) in enumerate(zip(records, provenance, strict=True)):
         source_length = item.source_length if item.source_length is not None else len(record.seq)
         under_bp = left_off.get(index)
+        rows_left_out = gff3_rows_left_out(window_source(record).record)
         summaries.append(RecordInputSummary(
             record_index=index,
             record_id=str(record.id),
@@ -362,8 +371,12 @@ def summarize_inputs(
             features_track=draws_features,
             left_off_circle_under_bp=under_bp,
             features_outside_record=item.features_outside_record,
-            # Only a record that leaves features out is warned about by its source record, which reads its bases.
-            source_subject=source_record_subject(record, item, digests) if item.features_outside_record else (),
+            gff3_rows_left_out=rows_left_out,
+            # Only a record that leaves features or rows out is warned about by its source record, which reads its
+            # bases.
+            source_subject=(
+                source_record_subject(record, item, digests) if item.features_outside_record or rows_left_out else ()
+            ),
         ))
     return InputSummary(
         records=tuple(summaries),
@@ -605,6 +618,8 @@ def _no_feature_reason(record: RecordInputSummary) -> str:
         reasons = [f"its {_count(outside, 'feature')} {'does' if outside == 1 else 'do'} not fit in the record"]
     elif record.region is not None and not hidden and not not_drawn:
         return f"its region {_region_text(record.region)} holds no feature of a type drawn"
+    elif not record.features and (rows := len(record.gff3_rows_left_out)):
+        return f"its {_count(rows, 'GFF3 row')} {'is' if rows == 1 else 'are'} left out"
     elif not record.features:
         return "it has no features"
     elif not_drawn:
@@ -621,6 +636,22 @@ def _no_feature_reason(record: RecordInputSummary) -> str:
 
 def _feature_outside_record_text(feature: FeatureOutsideRecord) -> str:
     return f"{feature.feature_type} {feature.location}" + (f" ({feature.name})" if feature.name else "")
+
+
+def _gff3_row_text(row: Gff3RowLeftOut) -> str:
+    return f"{row.feature_type} {row.start}..{row.end}" + (f" (ID {row.row_id})" if row.row_id else "")
+
+
+def _gff3_rows_left_out_text(record: RecordInputSummary) -> str:
+    """The warning text after the record's label that names the GFF3 rows its source record leaves out, the first
+    few by type, coordinates as written and ID."""
+
+    rows = record.gff3_rows_left_out
+    named = [_gff3_row_text(row) for row in rows[:_FEATURES_OUTSIDE_RECORD_NAMED]]
+    if len(rows) > len(named):
+        named.append(f"and {len(rows) - len(named):,} more")
+    whose = "whose start is past its end" if len(rows) == 1 else "whose start is past their end"
+    return f": left out {_count(len(rows), 'GFF3 row')} {whose}: {', '.join(named)}."
 
 
 def _features_outside_record_text(record: RecordInputSummary) -> str:
@@ -731,6 +762,12 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         # The source record's identity, so the whole record and its windows warn once.
         lambda record: record.source_subject,
         _features_outside_record_text,
+    ))
+    warnings.extend(_record_warnings(
+        GFF3_ROWS_LEFT_OUT,
+        [record for record in summary.records if record.gff3_rows_left_out and record.left_off_circle_under_bp is None],
+        lambda record: record.source_subject,
+        _gff3_rows_left_out_text,
     ))
     warnings.extend(_named_apart(list(_comparison_warnings(summary))))
     warnings.extend(
