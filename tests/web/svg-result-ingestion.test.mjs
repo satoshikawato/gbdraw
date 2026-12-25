@@ -1596,11 +1596,12 @@ test('an edited row of the form a GC content or Depth track no longer draws may 
 });
 
 // The keys Python's facts report for a labelled GC content slot that draws below its baseline (its one-row form is
-// keyed by the row name of the dinucleotide, not the label) and for the second of two Depth tracks of one label, whose
-// one-row form is numbered: an edit of either key is admitted while the track draws the other form.
+// keyed by its label; `GC content`, the key of the default row, is held by an edit made before the label was set)
+// and for the second of two Depth tracks of one label, whose one-row form is numbered: an edit of either key is
+// admitted while the track draws the other form.
 test('an edited row of the form a labelled or numbered track no longer draws may be missing from its Result', () => {
   for (const [key, drawn, otherForm] of [
-    ['GC content', ['GC content (%) (+)', 'GC content (%) (-)'], ['GC content']],
+    ['GC content', ['GC content (%) (+)', 'GC content (%) (-)'], ['GC content (%)', 'GC content']],
     ['Signal (2)', ['Signal (+)', 'Signal (-)', 'Signal'], ['Signal (2)']]
   ]) {
     for (const rename of [false, true]) {

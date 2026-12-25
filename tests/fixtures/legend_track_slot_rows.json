@@ -676,6 +676,35 @@
       ]
     },
     {
+      "name": "circular: a skew slot's two colors in two spellings of one color draw its one row (OV-4541)",
+      "mode": "circular",
+      "dinucleotide": "GC",
+      "palette": {
+        "gc_content": "#a0a0a0",
+        "skew_high": "#111111",
+        "skew_low": "#222222"
+      },
+      "slots": [
+        "features:features",
+        "a:dinucleotide_skew@positive_color=#FF0000,negative_color=#ff0000",
+        "b:dinucleotide_skew@positive_color=red,negative_color=#ff0000,legend_label=Strand bias"
+      ],
+      "rows": [
+        [
+          "GC skew",
+          "skew_high",
+          "a",
+          "#FF0000"
+        ],
+        [
+          "Strand bias",
+          "skew_high",
+          "b",
+          "#FF0000"
+        ]
+      ]
+    },
+    {
       "name": "circular: a slot labelled like a feature row claims its numbered row",
       "mode": "circular",
       "dinucleotide": "GC",
