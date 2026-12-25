@@ -66,7 +66,8 @@ test('Generate feedback follows cold/warm work, rejects duplicates, and ignores 
   worker.emit({ type: 'progress', requestId, stage: 'finalizing' });
   assert.deepEqual(events.map(e => e.stage), ['preparing-runtime', 'preparing-resources', 'rendering', 'rendering', 'rendering', 'rendering', 'finalizing']);
   assert.deepEqual(events.map(e => e.notice), [undefined, undefined, undefined, notice, undefined, undefined, undefined]);
-  assert.ok(events.every(e => e.requestId === requestId));
+  // A request has no ID before it is posted (D-96): its preparation reports null, the Worker's progress its posted ID.
+  assert.deepEqual(events.map(e => e.requestId), [null, null, requestId, requestId, requestId, requestId, requestId]);
   worker.emit({ type: 'run', requestId, ok: true, results: [{ name: 'out.svg', content: '<svg/>' }] });
   assert.equal((await first).results[0].name, 'out.svg');
   assertClean(worker);
@@ -135,7 +136,8 @@ test('Generate helper preparation reports real cold initialization and shares th
   worker.initialize();
   await flush();
   const requestId = worker.messages.find(message => message.type === 'helper').requestId;
-  assert.equal(events[0].requestId, requestId);
+  // Reported before the post, the preparation carries no ID (D-96).
+  assert.equal(events[0].requestId, null);
   worker.emit({ type: 'helper', requestId, ok: true, result: { rules: [] } });
   await helper;
   assertClean(worker);

@@ -424,6 +424,54 @@ test('a full Cancel before the answer to a stop drains every request and waits f
   interruptBuffer[0] = 0;
 });
 
+// D-96: a request takes its ID when it is posted, after its wait for a stop's drain. A run's full Cancel during that
+// wait marks canceled every ID posted so far; the Worker never answers such an ID, so a request of another owner that
+// goes on (D-86) must be posted above it, and the run's own request is rejected as canceled without being posted.
+for (const owner of ['another owner', 'the run']) {
+  test(`a full Cancel while ${owner === 'the run' ? "the run's own" : "another owner's"} helper waits for a stop's drain ${owner === 'the run' ? 'rejects it unposted' : 'posts it above the Cancel'} (D-96)`, async () => {
+    const worker = await warmWorker();
+    const [{ interruptBuffer, requestSlot }] = worker.sent('init');
+    const stop = new AbortController();
+    const stopped = runDiagramGeneration(payload('AAAA'), { signal: stop.signal });
+    await runsSent(worker, 2);
+    const stoppedRejected = assert.rejects(stopped, /canceled/);
+    stop.abort();
+    await stoppedRejected;
+    if (owner === 'the run') openRun();
+    const helper = runDiagramHelperOperation('checkExportLimit', {});
+    // Its outcome, taken at once: the run's own helper is rejected by the Cancel before the case reads it.
+    const outcome = helper.then((value) => ({ value }), (error) => ({ error }));
+    const helperOutcome = () => Promise.race([outcome, flush().then(() => ({ pending: true }))]);
+    await flush();
+    assert.equal(worker.sent('helper').length, 0, 'the helper waits for the drain');
+    if (owner !== 'the run') openRun();
+    const own = runDiagramGeneration(payload('AAAA'));
+    const ownRejected = assert.rejects(own, /canceled/);
+    assert.equal(cancelDiagramGeneration(), true);
+    await ownRejected;
+    const through = requestSlot[1];
+    worker.emit({ type: 'stop', id: worker.sent('stop').at(-1).id, ok: true });
+    worker.drain();
+    await flush();
+    assert.equal(worker.sent('run').length, 2, 'the canceled render is never posted');
+    const posted = worker.sent('helper');
+    if (owner === 'the run') {
+      const failure = (await helperOutcome()).error;
+      assert.match(String(failure?.message), /canceled/, "the run's own helper is rejected as canceled");
+      assert.equal(posted.length, 0, "the run's own helper is not posted");
+    } else {
+      assert.equal(posted.length, 1);
+      assert.ok(posted[0].requestId > through,
+        `posted under ID ${posted[0].requestId}, above the Cancel's ${through}: the Worker answers it`);
+      worker.emit({ type: 'helper', requestId: posted[0].requestId, ok: true, result: { ok: true } });
+      assert.deepEqual((await helperOutcome()).value?.result, { ok: true });
+    }
+    assert.equal(worker.terminated, undefined);
+    assert.equal(listenerCount(worker), 0);
+    interruptBuffer[0] = 0;
+  });
+}
+
 // A stop's drain never ends the engine by itself: the stopped render may run to its end (a page without an interrupt buffer, or a long
 // call the interrupt cannot reach), and the requests queued behind it in the Worker (an edit's evaluation) still land.
 // The user is never stuck behind it: a Cancel of the Generate that waits is a full Cancel, whose timeout replaces an

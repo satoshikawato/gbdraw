@@ -115,9 +115,10 @@ import { toRaw } from '../utils/vue-raw.js';
  */
 
 /**
- * A progress report of a request. `notice` names labels that may not fit
+ * A progress report of a request. `requestId` is the ID it is posted under, null while it prepares and has not been
+ * posted yet (D-96). `notice` names labels that may not fit
  * (CAPACITY-WARN), sent while Python renders, before it places them.
- * @typedef {{ requestId: number, stage: string, notice?: LabelCapacityNotice } & Partial<RuntimePreparationStep>} RequestProgress
+ * @typedef {{ requestId: number | null, stage: string, notice?: LabelCapacityNotice } & Partial<RuntimePreparationStep>} RequestProgress
  */
 
 /**
@@ -522,14 +523,14 @@ let drainState = null;
 let initState = null;
 /**
  * @typedef {object} GenerateRequest The one running Generate request.
- * @property {number} requestId
+ * @property {number | null} requestId The ID of its post to its engine (`takePostedRequestId`); null until then, and
+ *   again while it waits to be sent again.
  * @property {RunWorkerWork | null} owner The run whose Worker work it is, if any (D-86).
  * @property {boolean} settled
  * @property {(() => void) | null} cleanup Null until its Worker listeners exist.
  * @property {Worker | null} engine The booted Worker it is on, from its initialization; null while it waits.
  * @property {(() => void) | null} resend Send it again after an end of its engine that is not its owner's (D-88): to
- *   the next engine, under the same ID (a full Cancel, which marks IDs canceled on a kept Worker, rejects it); null
- *   while it waits and once sent again.
+ *   the next engine, under a new ID of that post; null while it waits and once sent again.
  * @property {(value: GenerationResponse) => void} resolve
  * @property {(error: unknown) => void} reject
  */
@@ -538,7 +539,6 @@ let activeRequest = null;
 /**
  * @typedef {object} AuxiliaryRequest A feature-extraction or helper request
  *   that waits on the Worker.
- * @property {number} requestId
  * @property {(() => void) | null} cleanup Null until its listeners exist.
  * @property {(error: unknown) => void} reject
  * @property {RunWorkerWork | null} owner The run whose Worker work it is, if any (D-86).
@@ -559,7 +559,8 @@ let activeRequest = null;
 /**
  * The Worker work of a run under the busy overlay (Generate or a committed-candidate run, after its entry), opened at
  * the run's one door (`openRunWorkerWork`): a request started while it is open is the run's (D-86).
- * @typedef {Readonly<{ run: number }>} RunWorkerWork
+ * Only its identity counts: each opening is a new object, and owners are compared with `===` (`endedWith`).
+ * @typedef {object} RunWorkerWork
  */
 /**
  * Whose requests an engine end rejects (D-86): a run's (its Cancel or its failure), none (an engine replaced: out of
@@ -570,15 +571,13 @@ let activeRequest = null;
  */
 /** @type {RunWorkerWork | null} */
 let runWork = null;
-let nextRunWork = 1;
 /**
  * Open a run's Worker work (D-86): a Cancel while it is open, or a failure of a render it started, rejects its own
  * requests, and the Worker work of others (an edit's rule evaluation, a helper or feature request) goes on.
  * @returns {() => void} Close it, when the run ends.
  */
 export const openRunWorkerWork = () => {
-  const work = Object.freeze({ run: nextRunWork });
-  nextRunWork += 1;
+  const work = Object.freeze({});
   runWork = work;
   return () => {
     if (runWork === work) runWork = null;
@@ -591,6 +590,17 @@ const activeFeatureRequests = new Set();
 /** @type {Set<AuxiliaryRequest>} */
 const activeHelperRequests = new Set();
 let nextRequestId = 1;
+/**
+ * The ID of a request posted to the Worker now (D-96): every request takes it in the turn of its post, after each of
+ * its waits (a drain, a boot, its resources), so IDs rise in the order the Worker receives them, and a full Cancel,
+ * which marks canceled every ID taken so far (`interruptAllRequests`), never covers a request that waited through it.
+ * @returns {number}
+ */
+const takePostedRequestId = () => {
+  const requestId = nextRequestId;
+  nextRequestId += 1;
+  return requestId;
+};
 /**
  * What the Worker keeps besides a render's own resources: those of every drawing's committed
  * request, and the files every drawing's draft holds while its request omits them.
@@ -805,6 +815,7 @@ const rejectWorkerRequests = (error, ending) => {
     if (!endedWith(pending.owner, ending) && resend) {
       pending.cleanup?.();
       pending.cleanup = null;
+      pending.requestId = null;
       resends.push(resend);
     } else settleActiveRequest(pending, () => pending.reject(error));
   }
@@ -1097,18 +1108,18 @@ const settleActiveRequest = (request, callback) => {
  * @param {GenerateRequest} request
  */
 const stopGenerateRequest = (request) => {
-  const sent = request.cleanup !== null;
+  const { requestId } = request;
   if (request.settled) return;
   settleActiveRequest(request, () => request.reject(new DiagramGenerationCanceledError()));
-  if (!sent || !worker) return;
-  if (workerRequestSlot && workerInterruptBuffer) stopWorkerRequest(workerRequestSlot, workerInterruptBuffer, request.requestId);
+  if (requestId === null || !worker) return;
+  if (workerRequestSlot && workerInterruptBuffer) stopWorkerRequest(workerRequestSlot, workerInterruptBuffer, requestId);
   // The Worker may have pruned its resources for the stopped request: send every byte again.
   resourceTransport.reset();
-  drainWorker(worker, { type: 'stop', id: `diagram-stop-${request.requestId}`, requestId: request.requestId });
+  drainWorker(worker, { type: 'stop', id: `diagram-stop-${requestId}`, requestId });
 };
 
 /**
- * Take the one running Generate request, with the next request ID; null while one runs. Its promise settles through
+ * Take the one running Generate request; null while one runs. It takes its ID when it is posted. Its promise settles through
  * `request.resolve` and `request.reject`; `signal` stops it alone (`stopGenerateRequest`).
  * @param {AbortSignal | null} signal
  * @returns {{ request: GenerateRequest, promise: Promise<GenerationResponse> } | null}
@@ -1116,9 +1127,8 @@ const stopGenerateRequest = (request) => {
 const startGenerateRequest = (signal) => {
   if (activeRequest) return null;
   /** @type {GenerateRequest} */
-  const request = { requestId: nextRequestId, owner: runWork, settled: false, cleanup: null, engine: null, resend: null,
+  const request = { requestId: null, owner: runWork, settled: false, cleanup: null, engine: null, resend: null,
     resolve: () => {}, reject: () => {} };
-  nextRequestId += 1;
   /** @type {Promise<GenerationResponse>} */
   const promise = new Promise((resolve, reject) => {
     request.resolve = resolve;
@@ -1143,6 +1153,26 @@ const generateProgressReporter = (request, onProgress) => (stage, detail = null)
 };
 
 /**
+ * Admit the completed reply of a posted render: resolve the request with its normalized result, or fail it and end its
+ * engine when the result cannot be read; then replace the engine if the reply says it ran out of memory.
+ * @param {{ request: GenerateRequest, requestId: number,
+ *   results: unknown[] | WorkerGenerationPayload | string | number | boolean | null | undefined,
+ *   held: Readonly<HeldRenderState>, currentWorker: Worker, failWorker: (error: unknown) => void }} reply
+ */
+const admitRenderReply = ({ request, requestId, results, held, currentWorker, failWorker }) => {
+  /** @type {NormalizedGeneration} */
+  let normalized;
+  try {
+    normalized = normalizeGenerationResponse(results, held);
+  } catch (error) {
+    failWorker(error);
+    return;
+  }
+  settleActiveRequest(request, () => request.resolve(markCurrentWorkerGenerationResponse({ requestId, ...normalized })));
+  replaceEngineOutOfMemory(currentWorker, results && typeof results === 'object' && !Array.isArray(results) ? results.error : undefined);
+};
+
+/**
  * @param {GenerationPayload} [payload]
  * @param {{ onProgress?: ((progress: RequestProgress) => void) | null, held?: Readonly<HeldRenderState>, drawingId?: string | null,
  *   signal?: AbortSignal | null }} [options]
@@ -1157,7 +1187,6 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
   const started = startGenerateRequest(signal);
   if (!started) return Promise.reject(new Error('A diagram generation request is already running.'));
   const { request, promise } = started;
-  const { requestId } = request;
   const reportProgress = generateProgressReporter(request, onProgress);
 
   const live = () => !request.settled && activeRequest === request;
@@ -1246,16 +1275,7 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
             }
             if (request.settled || activeRequest !== request) return;
           }
-          /** @type {NormalizedGeneration} */
-          let normalized;
-          try {
-            normalized = normalizeGenerationResponse(data.results, held);
-          } catch (error) {
-            failWorker(error);
-            return;
-          }
-          settleActiveRequest(request, () => request.resolve(markCurrentWorkerGenerationResponse({ requestId, ...normalized })));
-          replaceEngineOutOfMemory(currentWorker, data.results?.error);
+          admitRenderReply({ request, requestId, results: data.results, held, currentWorker, failWorker });
           return;
         }
         failWorker(deserializeWorkerError(data.error, { operation: 'generate' }));
@@ -1268,6 +1288,8 @@ export const runDiagramGeneration = (payload = {}, { onProgress = null, held = N
         ? deserializeWorkerError({ code: 'UNKNOWN', operation: 'generate', stage: 'unknown' })
         : deserializeWorkerError({ code: 'RESULT_INVALID', operation: 'generate', stage: 'result-admission', context: { reason: 'REPLY_TOO_LARGE' } }));
 
+      const requestId = takePostedRequestId();
+      request.requestId = requestId;
       request.cleanup = listenToWorker(currentWorker, { message: handleMessage, crash });
       recordSessionLifecycleEvent('worker-post-start', { requestId });
       // The inputs travel as Blobs, which postMessage passes as handles (OV-2749).
@@ -1328,23 +1350,20 @@ const runAuxiliaryWorkerRequest = ({
     rejectRequest = reject;
   });
 
-  // One send to the Worker; an engine end that is not its owner's sends it again, once (D-85, D-86), with an ID of its
-  // own: a full Cancel covers every ID up to the last one sent.
+  // One send to the Worker; an engine end that is not its owner's sends it again, once (D-85, D-86), with the ID of
+  // that post (D-96).
   /** @param {boolean} mayResend */
   const send = async (mayResend) => {
-    const requestId = nextRequestId;
-    nextRequestId += 1;
     /** @type {AuxiliaryRequest | null} */
     let request = null;
     let failureStage = 'initialization';
     try {
       const reportStep = typeof onProgress === 'function'
-        ? (/** @type {RuntimePreparationStep | null} */ step) => onProgress({ requestId, stage: 'preparing-runtime', ...(step || {}) }) : null;
+        ? (/** @type {RuntimePreparationStep | null} */ step) => onProgress({ requestId: null, stage: 'preparing-runtime', ...(step || {}) }) : null;
       if (drainState) await awaitDrain(owner);
       if (!workerInitialized) reportStep?.(null);
       const currentWorker = await awaitWorkerInitialized(owner, reportStep, () => true);
       request = {
-        requestId,
         owner,
         cleanup: null,
         reject: rejectRequest,
@@ -1418,6 +1437,7 @@ const runAuxiliaryWorkerRequest = ({
           stagedResources: preparedResources.stagedResources,
           retainedResourceTokens: preparedResources.retainedResourceTokens };
       }
+      const requestId = takePostedRequestId();
       stopListening = listenToWorker(currentWorker, { message: handleMessage, crash });
       currentWorker.postMessage({
         type,
@@ -1491,6 +1511,7 @@ export const cancelDiagramGeneration = () => {
   resourceTransport.reset();
   // A drain after a stop alone still needs the full Cancel's interrupt and answer; a second Cancel adds nothing.
   if (!drainState?.canceling) {
+    // Every ID taken so far is that of a request posted (`takePostedRequestId`); one still waiting is posted above it.
     interruptAllRequests(workerRequestSlot, workerInterruptBuffer, nextRequestId - 1);
     drainWorker(currentWorker, { type: 'cancel', id: `diagram-cancel-${Date.now()}-${nextRequestId}` });
   }

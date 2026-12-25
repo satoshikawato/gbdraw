@@ -124,7 +124,6 @@ const FUNCTION_STATEMENTS = {
   'components.js::FileUploader.setup': 119,
   'components.js::SettingsSectionIndex.setup': 115,
   'services/config.js::importSessionDocument': 558,
-  'services/diagram-generation.js::runDiagramGeneration': 87,
   'services/diagram-resource-staging.js::createDiagramResourceTransport': 87,
   'services/feature-catalog.js::validateAndProjectCatalogItem': 184,
   'services/feature-override-identity.js::migrateLegacyFeatureOverrides': 94,
