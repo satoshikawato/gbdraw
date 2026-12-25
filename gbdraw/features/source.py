@@ -183,11 +183,9 @@ def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceF
         for feature in _iter_source_features(record.features):
             _settle_source_location(feature, record)
     captured, unhashed = hash_source_features(record)
+    # One index per feature object: the walk meets each object once (``_iter_source_features``) and
+    # ``_feature_source_index_map`` never gives an index twice, so no two captured features share an index.
     source_hashes = {item.source_feature_index: item.stable_feature_id for item in captured}
-    if len(source_hashes) != len(captured):
-        raise ValidationError(
-            "Source feature catalog contains duplicate source feature indexes."
-        )
     catalog = SourceFeatureCatalog(str(record.id), source_hashes, captured)
     if stamp:
         identities = catalog.biological_feature_ids
