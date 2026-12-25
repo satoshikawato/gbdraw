@@ -224,6 +224,8 @@ def capture_gui_precomputed_circular_rings(
         expect(track_preset).to_have_value("middle")
         page.get_by_label("Separate Strands", exact=True).uncheck()
         circular_file_card(page, 1).scroll_into_view_if_needed()
+        # No heading stays hovered in the image.
+        page.mouse.move(0, 0)
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[0]] = (
             capture_screenshot(
                 page,
