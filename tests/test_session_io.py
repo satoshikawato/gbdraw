@@ -3635,10 +3635,19 @@ def _linear_replay(session: dict, tmp_path: Path):
 
 
 def _linear_losat_session(cards: list[dict], program: str) -> dict:
+    # No program: the upload source, which compares nothing without a table (Load reads a missing source as LOSAT).
+    if not program:
+        return _linear_upload_session(cards)
     session = _minimal_session({"linearSeqs": cards}, mode="linear")
-    if program:
-        session["config"]["blastSource"] = "losat"
-        session["config"]["losatProgram"] = program
+    session["config"]["blastSource"] = "losat"
+    session["config"]["losatProgram"] = program
+    return session
+
+
+def _linear_upload_session(cards: list[dict]) -> dict:
+    # The upload source the 0.12 and 0.13 Web wrote; under "Run LOSAT" a card's table is not drawn (OV-4765).
+    session = _minimal_session({"linearSeqs": cards}, mode="linear")
+    session["config"]["blastSource"] = "upload"
     return session
 
 
@@ -3756,11 +3765,11 @@ def test_gui_only_linear_session_binds_each_uploaded_table_to_its_cards_first_re
 ) -> None:
     files = {"two": _file_entry("two.gb", _two_records()), "one": _file_entry("one.gb", _circular_genbank(
         ("TESTB", "b", "41..125")).encode())}
-    session = _linear_losat_session([
+    session = _linear_upload_session([
         {"gb": files[card["gb"]] if card["gb"] else None}
         | ({"blast": _file_entry(card["blast"], b"TESTA\tTESTB\n")} if "blast" in card else {})
         for card in cards
-    ], "blastn")
+    ])
     spec, args = _linear_replay(session, tmp_path)
     assert args.blast is None
     rows = _comparisons_table_rows(args)
@@ -3775,9 +3784,41 @@ def test_gui_only_linear_session_keeps_b_for_uploaded_tables_when_no_card_is_spl
     one = _file_entry("one.gb", _circular_genbank(("TESTB", "b", "41..125")).encode())
     table = _file_entry("t.tsv", b"TESTB\tTESTB\n")
     # A table on the last card compares with nothing, and 0.13.0 did not draw it (OV-4712).
-    session = _linear_losat_session([{"gb": one, "blast": table}, {"gb": one, "blast": table}], "blastn")
+    session = _linear_upload_session([{"gb": one, "blast": table}, {"gb": one, "blast": table}])
     _, args = _linear_replay(session, tmp_path)
     assert (args.comparisons_table, [Path(path).name for path in args.blast]) == (None, ["files_linearSeqs_0_blast-t.tsv"])
+
+
+@pytest.mark.parametrize(
+    ("source", "drawn"),
+    [
+        # OV-4765: Web Load and gbdraw 0.13.0 run "Run LOSAT" on every adjacent pair and do not draw a table left on a
+        # card (an upload made before the source was switched).
+        ({"blastSource": "losat", "losatProgram": "blastn"}, ["--losat", "losatn"]),
+        # Load reads a missing source as LOSAT, and "none" as no comparison.
+        ({"losatProgram": "blastn"}, ["--losat", "losatn"]),
+        ({"blastSource": "none", "losatProgram": "blastn"}, []),
+        # The upload source the 0.12 and 0.13 Web wrote draws the table and searches nothing.
+        ({"blastSource": "upload", "losatProgram": "blastn"}, ["-b", "files_linearSeqs_0_blast-hits.tsv"]),
+    ],
+)
+def test_gui_only_linear_session_takes_its_comparison_source_as_web_load_reads_it(
+    tmp_path: Path, source: dict, drawn: list[str]
+) -> None:
+    session = _minimal_session({"linearSeqs": [
+        {"gb": _file_entry("testa.gb", _circular_genbank(("TESTA", "a", "41..125")).encode()),
+         "blast": _file_entry("hits.tsv", b"TESTA\tTESTB\t95.0\t100\t5\t0\t1\t100\t1\t100\t1e-30\t180\n")},
+        {"gb": _file_entry("testb.gb", _circular_genbank(("TESTB", "b", "41..125")).encode())},
+    ]}, mode="linear")
+    session["config"].update(source)
+    spec, _ = _linear_replay(session, tmp_path)
+    args = list(spec.args)
+    comparison = [
+        Path(token).name if index and args[index - 1] == "-b" else token
+        for index, token in enumerate(args)
+        if token in ("--losat", "-b", "--comparisons_table") or (index and args[index - 1] in ("--losat", "-b"))
+    ]
+    assert comparison == drawn
 
 
 @pytest.mark.parametrize(
@@ -3802,7 +3843,7 @@ def test_gui_only_linear_session_names_each_uploaded_table_by_its_stored_name_in
         for index, ids in enumerate(records)
     ]
     session_path = tmp_path / "gui.json"
-    session_path.write_text(json.dumps(_linear_losat_session(cards, "")), encoding="utf-8")
+    session_path.write_text(json.dumps(_linear_upload_session(cards)), encoding="utf-8")
     spec = session_to_cli_args(
         json.loads(session_path.read_text(encoding="utf-8")), mode="linear", temp_dir=tmp_path / "args",
         output_override=None, format_override=None,

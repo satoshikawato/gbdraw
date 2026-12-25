@@ -19,6 +19,8 @@
 - Fixed: in the replay of such a Linear Session, a comparison table uploaded on any sequence compares that sequence
   with the next one, as in the Web app. Before, a table on a sequence that followed one without a table compared the
   wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
+- Fixed: such a Linear Session saved with "Run LOSAT" selected and an uploaded comparison table left on a sequence now
+  replays as the Web app draws it: the search runs and the leftover table is not drawn.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep
