@@ -163,28 +163,38 @@ export const copyDrawingName = (name, names) => {
 };
 
 /**
+ * The name a drawing of a project loads with, and the index of the earlier
+ * drawing that keeps the name its stored name repeats (null when the drawing
+ * keeps its name or its name is blank).
+ * @typedef {{ readonly name: string, readonly keeper: number | null }} LoadedDrawingName
+ */
+
+/**
  * The names the drawings of a project load with (OV-4758): in order, each
  * drawing keeps its name unless that is blank or repeats an earlier drawing's
- * name under the rule of `drawingNamesProblem`. Such a drawing gets a new
- * drawing's name (`defaultDrawingName`) when its name is blank, else its
- * name; when another drawing's name repeats that one, the copy name of it
- * (`copyDrawingName`) that no other drawing's name repeats. A drawing's
- * identity is its ID, which no name changes.
+ * name as loaded under the rule of `drawingNamesProblem`; that earlier
+ * drawing is the keeper. Such a drawing gets a new drawing's name
+ * (`defaultDrawingName`) when its name is blank, else its name; when another
+ * drawing's name repeats that one, the copy name of it (`copyDrawingName`)
+ * that no other drawing's name repeats. A drawing's identity is its ID, which
+ * no name changes.
  * @param {readonly { id: DrawingId, mode: ModeProfileName, name: string }[]} drawings
- * @returns {string[]}
+ * @returns {LoadedDrawingName[]}
  */
 export const distinctDrawingNames = (drawings) => {
   const names = drawings.map(({ name }) => name);
-  drawings.forEach(({ id, mode, name }, index) => {
-    if (!drawingNamesProblem(names.slice(0, index + 1))) return;
+  return drawings.map(({ id, mode, name }, index) => {
+    if (!drawingNamesProblem(names.slice(0, index + 1))) return { name, keeper: null };
+    // A blank name repeats no name: the rule finds it blank first.
+    const keeper = names.slice(0, index).findIndex((other) => drawingNamesProblem([other, name]) === 'REPEATED_NAME');
     // The names the drawing's name may not repeat: the earlier drawings' names as loaded, then the later drawings'
     // names that keep, so a later drawing keeps a name of its own.
     const taken = names.reduce((kept, other, at) => (
       at === index || drawingNamesProblem([...kept, other]) ? kept : [...kept, other]), /** @type {string[]} */ ([]));
     const base = isBlankDrawingName(name) ? defaultDrawingName(mode, id) : name;
     names[index] = drawingNamesProblem([...taken, base]) ? copyDrawingName(base, taken) : base;
+    return { name: names[index], keeper: keeper < 0 ? null : keeper };
   });
-  return names;
 };
 
 /**

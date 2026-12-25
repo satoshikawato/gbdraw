@@ -88,10 +88,11 @@ test('a name of a character Python strips and JavaScript\'s trim keeps is blank 
     ['A drawing of this Session has no name; it was loaded as "Linear 2".']);
 });
 
-// Review r2 L-C: in a non-English UI a rename row quotes both names as the drawing bar shows a drawing of that ID and
-// name (`shownDrawingName`): a default name of the drawing's ID in the UI language, any other name as stored. The
-// stored names, which a Save writes and Python reads, stay in English.
-test('a rename row in a non-English UI quotes the names as the drawing bar shows them (review r2 L-C)', async () => {
+// In a non-English UI a rename row quotes both names as the drawing bar shows them (`shownDrawingName`): a default
+// name of a drawing's ID in the UI language, any other name as stored. The repeated name is quoted as the tab of the
+// drawing that keeps it shows it, the loaded name as the renamed drawing's tab shows it. The stored names, which a
+// Save writes and Python reads, stay in English.
+test('a rename row in a non-English UI quotes the names as the drawing bar shows them', async () => {
   const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
   const { shownDrawingName } = await import('../../gbdraw/web/js/services/drawing-view.js');
   try {
@@ -100,13 +101,45 @@ test('a rename row in a non-English UI quotes the names as the drawing bar shows
     assert.deepEqual(drawingsOf(blank), [{ id: 'linear', name: 'Linear' }, { id: 'linear-2', name: 'Linear 2' }]);
     assert.deepEqual(describeLoadRepairs(readSessionDocument(blank).repairs)?.items,
       ['A drawing of this Session has no name; it was loaded as "直鎖状 2".']);
-    // "Linear 2" is the default name of `linear-2`, not of `linear`, whose bar shows it as stored.
+    // "Linear 2" is the default name of `linear-2`, not of `linear`, which keeps it and whose tab shows it as stored.
     const repeated = withNames('Linear 2', 'Linear 2');
     assert.deepEqual(drawingsOf(repeated), [{ id: 'linear', name: 'Linear 2' }, { id: 'linear-2', name: 'Linear 2 copy' }]);
     assert.deepEqual([['linear', 'Linear 2'], ['linear-2', 'Linear 2']].map(([id, name]) => shownDrawingName({ id, name }, 'linear')),
       ['Linear 2', '直鎖状 2']);
     assert.deepEqual(describeLoadRepairs(readSessionDocument(repeated).repairs)?.items,
-      ['Drawing "直鎖状 2": another drawing of this Session has the same name; it was loaded as "Linear 2 copy".']);
+      ['Drawing "Linear 2": another drawing of this Session has the same name; it was loaded as "Linear 2 copy".']);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+const CIRCULAR_LINEAR = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+
+/** The Session 51 of a Circular drawing `circular` and a Linear drawing `linear`, with the names `names`. */
+const circularLinearWithNames = (...names) => {
+  const document = structuredClone(CIRCULAR_LINEAR);
+  names.forEach((name, index) => { document.drawings[index].name = name; });
+  return document;
+};
+
+test('a rename row quotes the repeated name as the tab of the drawing that keeps it shows it', async () => {
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const items = (document) => describeLoadRepairs(readSessionDocument(document).repairs)?.items;
+  const repeated = (label, used) => `Drawing "${label}": another drawing of this Session has the same name; it was loaded as "${used}".`;
+  try {
+    await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
+    // "Circular" is the default name of `circular`, which keeps it: its tab shows "環状".
+    const circular = circularLinearWithNames('Circular', 'Circular');
+    assert.deepEqual(drawingsOf(circular), [{ id: 'circular', name: 'Circular' }, { id: 'linear', name: 'Circular copy' }]);
+    assert.deepEqual(items(circular), [repeated('環状', 'Circular copy')]);
+    assert.deepEqual(items(withNames('Linear', 'Linear')), [repeated('直鎖状', 'Linear copy')]);
+    // The third drawing repeats the name the first keeps, not the free name the second was loaded as.
+    assert.deepEqual(items(withNames('Linear', 'Linear', 'Linear')),
+      [repeated('直鎖状', 'Linear copy'), repeated('直鎖状', 'Linear copy 2')]);
+    // A stored name a free name would take stays the third drawing's; the second gets the next free name.
+    assert.deepEqual(items(withNames('Linear', 'Linear', 'Linear copy')), [repeated('直鎖状', 'Linear copy 2')]);
+    // "CIRCULAR" repeats "Circular" under the name rule, but is not the default name of `circular` spelled exactly.
+    assert.deepEqual(items(circularLinearWithNames('Circular', 'CIRCULAR')), [repeated('CIRCULAR', 'CIRCULAR copy')]);
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }

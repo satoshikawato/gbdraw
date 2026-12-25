@@ -19,7 +19,7 @@ import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.genera
 import { repairByDescription } from '../utils/contract-repair.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, loadRepair } from '../utils/load-repairs.js';
-import { distinctDrawingNames, isBlankDrawingName, shownDrawingName } from './drawing-view.js';
+import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -650,8 +650,9 @@ const drawingIdsAreUnique = (document) => {
 /**
  * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
  * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
- * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows a drawing of
- * that ID and name (`shownDrawingName`), and gives no stored name for a blank one (`isBlankDrawingName`, OV-4773).
+ * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows them
+ * (`shownDrawingName`): the repeated name as the tab of the drawing that keeps it shows it, the loaded name as the
+ * renamed drawing's tab shows it; a blank name, which no drawing keeps, gives no stored name (OV-4773).
  * The stored names are what the document holds. A new object where a name changes.
  * @param {SessionChecked51} document
  * @param {LoadRepair[]} repairs
@@ -659,14 +660,15 @@ const drawingIdsAreUnique = (document) => {
  */
 const withDistinctDrawingNames = (document, repairs) => {
   // A stored ID is the drawing's identity (`drawingIdsAreUnique`).
-  const names = distinctDrawingNames(document.drawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
-  if (names.every((name, index) => name === document.drawings[index].name)) return document;
+  const shown = (/** @type {SessionChecked51['drawings'][number]} */ drawing, /** @type {string} */ name) => (
+    shownDrawingName({ id: /** @type {DrawingId} */ (drawing.id), name }, drawing.mode));
+  const loaded = distinctDrawingNames(document.drawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
+  if (loaded.every(({ name }, index) => name === document.drawings[index].name)) return document;
   const drawings = document.drawings.map((drawing, index) => {
-    if (names[index] === drawing.name) return drawing;
-    const id = /** @type {DrawingId} */ (drawing.id);
-    const shown = (/** @type {string} */ name) => shownDrawingName({ id, name }, drawing.mode);
-    repairs.push(drawingRenamed(index, isBlankDrawingName(drawing.name) ? null : shown(drawing.name), shown(names[index])));
-    return { ...drawing, name: names[index] };
+    const { name, keeper } = loaded[index];
+    if (name === drawing.name) return drawing;
+    repairs.push(drawingRenamed(index, keeper === null ? null : shown(document.drawings[keeper], drawing.name), shown(drawing, name)));
+    return { ...drawing, name };
   });
   return { ...document, drawings };
 };
