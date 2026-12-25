@@ -97,8 +97,8 @@ const REASONS = Object.freeze({
   PDF_SIZE: 'Use SVG, which has no size limit.',
   // A requested figure size the figure cannot fit (gbdraw/layout/figure_size.py). With Python's lengths in the
   // context, the FIGURE_SIZE phrases word the parts and the smallest size; this is the text without them.
-  FIGURE_TOO_NARROW: 'The figure cannot be this narrow. Set a larger Figure width, or leave it empty (Auto).',
-  FIGURE_TOO_SHORT: 'The figure cannot be this short. Set a larger Figure height, or leave it empty (Auto).',
+  FIGURE_TOO_NARROW: 'The figure cannot be this narrow. Set a larger Width (Figure size in Layout), or leave it empty (Auto).',
+  FIGURE_TOO_SHORT: 'The figure cannot be this short. Set a larger Height (Figure size in Layout), or leave it empty (Auto).',
   SELECTOR_NO_MATCH: 'No record has a feature that this selector names. Check the key and the value, for example gene=COX1.',
   SELECTOR_AMBIGUOUS: 'In one record, this selector names features that start at different bases. Use a selector that names one feature, such as locus_tag=<tag>.',
   // Align at feature reads the drawn request, so new Record Layout rows count after a Generate (OV-2501).
@@ -727,9 +727,9 @@ const PHRASES = Object.freeze({
   // FIGURE_TOO_NARROW, FIGURE_TOO_SHORT: Python's lengths as its message writes them (`180 mm`).
   figureTooNarrow: 'The figure cannot be {requested} wide: the parts that do not shrink need {minimum} ({parts}).',
   figureTooShort: 'The figure cannot be {requested} tall at {atWidth} wide: it needs {minimum} ({parts}).',
-  figureWidthRemedy: 'Set Figure width to at least {minimum}, or leave it empty (Auto).',
-  figureWidthLegendRemedy: 'Set Figure width to at least {minimum}, place the Legend at the top or bottom, or leave it empty (Auto).',
-  figureHeightRemedy: 'Set Figure height to at least {minimum}, or leave it empty (Auto).',
+  figureWidthRemedy: 'Set Width (Figure size in Layout) to at least {minimum}, or leave it empty (Auto).',
+  figureWidthLegendRemedy: 'Set Width (Figure size in Layout) to at least {minimum}, place the Legend at the top or bottom, or leave it empty (Auto).',
+  figureHeightRemedy: 'Set Height (Figure size in Layout) to at least {minimum}, or leave it empty (Auto).',
   figureParts2: '{first}, {second}', figureParts3: '{first}, {second}, {third}',
   figureParts4: '{first}, {second}, {third}, {fourth}',
   liveEditFailed: 'Live edit failed: direct edits already applied are kept; geometry may still need updating.',
@@ -1566,7 +1566,7 @@ export const normalizeUserFacingError = (value, {
     params: { limit: numberText(limit), width: numberText(width), height: numberText(height) } };
   // A Save or Load over the browser's limits: the refusal's own sentences (receipt session.file-container).
   const sessionLimit = sessionLimitParts(result);
-  // A refused figure size names its control (Figure width, Figure height) in its own sentence, so it shows no
+  // A refused figure size names its control (Width, Height, with Figure size in Layout) in its own sentence, so it shows no
   // Setting line with the internal path.
   const figureSize = reason === 'FIGURE_TOO_NARROW' || reason === 'FIGURE_TOO_SHORT';
   const figureSizeSentences = figureSizeParts(result.context);

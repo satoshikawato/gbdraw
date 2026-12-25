@@ -53,7 +53,8 @@ import {
 } from '../../services/drawing/paint.js';
 /** @import { KeptLegendRow, LegendRow } from '../../services/drawing/paint.js' */
 import {
-  diffLegendIntents, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow, writtenLegendCaption
+  diffLegendIntents, isRenamedLegendRow, legendColorCopies, legendRowRules, legendRowRulesByKey, otherFeatureRowKey,
+  rulesOfLegendRow, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
 import { displayedLegendRowContext } from '../../services/feature-visibility.js';
@@ -202,7 +203,7 @@ const dormantAfterDraw = (drawing, { previous, dormant, drawn }) => {
   const keptOf = (waits) => (entry) => {
     const caption = legendCaption(entry);
     const originalCaption = String(entry?.originalCaption || '').trim();
-    if (!caption || !originalCaption || (caption === originalCaption && !waits) || drawnOriginals.has(originalCaption)
+    if (!caption || !originalCaption || (!waits && !isRenamedLegendRow(entry)) || drawnOriginals.has(originalCaption)
       || deleted.has(originalCaption) || seen.has(originalCaption)) return [];
     seen.add(originalCaption);
     // A dormant row is Python's: it holds no color (V-OD22).
@@ -532,10 +533,13 @@ export const createLegendEntryActions = ({
   const shownLegendEntryName = (entry) => legendRowNames.value.get(legendEntryKey(entry))?.drawnName ?? legendEntryName(entry);
   // Whether `typed` names the row of the key `caption`: its key, its name, or
   // its drawn name. Typing one of them into the row's name field is no rename.
+  // The typed text reads as the Legend reads a caption (`writtenLegendCaption`),
+  // trimmed as the sanitized Result's keys and names are (OV-4826).
   /** @param {unknown} caption @param {unknown} typed */
   const legendRowIsNamed = (caption, typed) => {
     const key = /** @type {PythonLegendKey} */ (String(caption ?? '').trim());
-    const text = String(typed ?? '').trim();
+    /** @type {string} */
+    const text = writtenLegendCaption(typed).trim();
     const names = legendRowNames.value.get(key);
     return text === key || (Boolean(names) && (text === names?.name || text === names?.drawnName));
   };
@@ -544,10 +548,12 @@ export const createLegendEntryActions = ({
   // ignoring case (a shown numbered name such as `CDS (2)` names that row);
   // else a listed or deleted row whose name is the text ignoring case, the one
   // in `color` first, else the first in legend order. Null when no row has
-  // the name (a color rule's name that no row shows is the rule owner's).
+  // the name (a color rule's name that no row shows is the rule owner's). The
+  // text reads as the Legend reads a caption (`writtenLegendCaption`), trimmed
+  // as the sanitized Result's keys and names are (OV-4826).
   /** @param {unknown} typed @param {unknown} color @returns {PythonLegendKey | null} */
   const findLegendRowNamed = (typed, color) => {
-    const text = String(typed ?? '').trim();
+    const text = writtenLegendCaption(typed).trim();
     if (!text) return null;
     const lower = text.toLowerCase();
     const drawing = state.activeDrawing();
