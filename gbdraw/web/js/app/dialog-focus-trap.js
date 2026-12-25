@@ -6,8 +6,8 @@
 // scrolling boxes, inside their scroll padding (which keeps clear of the rows
 // that stick to their edges), until the control is in view, so Enter never acts
 // on a control the user cannot see; a control taller than the space shows its
-// start (OV-4698). A control in an answer row that sticks is
-// in view of the box the row sticks in, so that box is not scrolled (OV-4695).
+// start (OV-4698). A control in an answer row that sticks is in view of the box
+// the row sticks in, so that box is not scrolled (OV-4695).
 // Every focus move inside a dialog goes through here: its first focus, Tab
 // (trapDialogFocus), and a new measure of its sticky answer row (components.js).
 /** @param {HTMLElement} root @param {HTMLElement} target */

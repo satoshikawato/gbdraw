@@ -50,9 +50,10 @@ const focusScopes = [];
 // A choice dialog's use marks its answer row `data-dialog-sticky`. While the
 // row covers at most half of the panel's height, it sticks to the panel's
 // bottom edge over its padding and covers the text scrolling under it
-// (OV-4500), and the panel's bottom scroll padding is the row's height, so a
-// control that takes focus (focusInDialog: the first focus and Tab) and the
-// lines Page Down brings in stop clear of it. A taller row (buttons that wrap
+// (OV-4500), and the panel's bottom scroll padding is the row's height, so the
+// lines Page Down brings in and a control that takes focus (focusInDialog: the
+// first focus and Tab) stop clear of it; a control taller than the space shows
+// its start (OV-4698). A taller row (buttons that wrap
 // to many lines in a narrow, short window) would leave the text too little of
 // the panel, or none (OV-4504): it scrolls with the text, as the title does,
 // and the panel keeps its class value of the padding, as at its top. Sticking

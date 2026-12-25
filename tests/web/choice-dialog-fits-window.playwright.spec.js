@@ -36,10 +36,11 @@ const reachable = (locator) => locator.evaluate((element) => {
   return box.top >= 0 && box.bottom <= window.innerHeight && Boolean(hit) && (hit === element || element.contains(hit));
 });
 
-// The choice prompt's answer row (the row of buttons, or the Cancel under a list of described answers, OV-4698) sticks
-// to the panel's bottom while it covers at most half of the panel (OV-4500); its title does not stick (OV-4504). Where the panel starts, where its sticky answer row (when it has one) starts, the
-// title's height, and the panel's scroll padding, whose bottom must equal the row so that focus and PageDown stop
-// clear of it.
+// The choice prompt's answer row (the row of buttons, or the Cancel under a list of described answers, OV-4698)
+// sticks to the panel's bottom while it covers at most half of the panel (OV-4500); its title does not stick
+// (OV-4504). Where the panel starts, where its sticky answer row (when it has one) starts, the title's height, and
+// the panel's scroll padding, whose bottom must equal the row so that PageDown and focus stop clear of it (a focused
+// control taller than the space shows its start, OV-4698).
 const answerRow = (dialog) => dialog.evaluate((panel) => {
   const view = panel.getBoundingClientRect();
   const style = getComputedStyle(panel);
@@ -386,7 +387,7 @@ test('a narrow window wraps the title, and Tab stops on the first answer in view
   // OV-4698: an answer taller than the space above the Cancel row takes the focus with its start in view.
   await askInPage(page, {
     title: 'Every annotation set already has a row',
-    description: 'Row 1 draws Inverted repeats. Choose what the new Annotations row draws.',
+    description: 'Row 1 (annotations-1) draws Inverted repeats. Choose what the new Annotations row draws.',
     actions: [
       { id: 'again', label: 'Draw Inverted repeats again', detail: 'A second row draws Inverted repeats; the figure shows it twice.', icon: 'ph-copy' },
       { id: 'unset', label: 'Add a row without a set', detail: 'Choose the set later in the new row.', icon: 'ph-plus' }
@@ -403,6 +404,7 @@ test('a narrow window wraps the title, and Tab stops on the first answer in view
   expect(tallBox.height, 'the answer is taller than the space above the Cancel row')
     .toBeGreaterThan(space.rowTop - space.viewTop - space.paddingTop);
   expect(tallBox.y, 'Tab: the tall answer\'s start in view').toBeGreaterThanOrEqual(space.viewTop + space.paddingTop - 0.5);
+  expect(tallBox.y, 'Tab: the tall answer\'s start above the Cancel row').toBeLessThan(space.rowTop);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });
