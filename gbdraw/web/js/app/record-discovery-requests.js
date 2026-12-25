@@ -121,9 +121,9 @@ export const createRecordDiscoveryRequests = ({ state }) => {
  * The split a Generate wrote into a drawing's cards before it decided to run (OV-4766). Generate takes it back when it
  * commits no Result, unless it stopped to ask for missing BLAST tables: then the split stays, as a committed one does.
  * @typedef {object} LinearGenerateSplit
- * @property {() => void} takeBack Installs the cards as this Generate found them, only while the drawing's cards are
- *   exactly what its split wrote (the inputs slice's capture of them, every field): a card added, removed, moved or
- *   edited in place since is the user's, and the cards stay.
+ * @property {() => void} takeBack Installs the cards as this Generate found them, only while the drawing's cards and
+ *   record rows are exactly what its split wrote (every field of each): a card added, removed, moved or edited in
+ *   place since, or a record row moved, is the user's, and the cards stay.
  */
 
 /**
@@ -154,8 +154,15 @@ export const createRecordDiscoveryRuns = ({
   };
   /** @param {readonly LinearSeq[]} cards */
   const cardUids = (cards) => cards.map((seq) => seq.uid).join('\n');
-  /** @param {DrawingState} drawing */
-  const capturedCards = (drawing) => INPUTS_SLICE.capture(drawing.slices.inputs).linearSeqs;
+  /**
+   * @param {DrawingState} drawing
+   * @returns {LinearCardsCapture}
+   */
+  const captureLinearCards = (drawing) => ({
+    cards: INPUTS_SLICE.capture(drawing.slices.inputs).linearSeqs,
+    // A record row is flat (uid, row and canonical placement numbers): a spread copies it whole.
+    rows: drawing.linearRecordRows.map((/** @type {LinearRecordRow} */ row) => ({ ...row }))
+  });
   /** @param {DrawingState} drawing */
   const materializeAutomaticLinearRecords = async (drawing) => {
     if (drawing.mode !== 'linear') return;
@@ -184,20 +191,15 @@ export const createRecordDiscoveryRuns = ({
       await refreshLinearRecords(drawing);
       return null;
     }
-    /** @type {LinearCardsCapture} */
-    const found = {
-      cards: capturedCards(drawing),
-      // A record row is flat (uid, row and canonical placement numbers): a spread copies it whole.
-      rows: drawing.linearRecordRows.map((/** @type {LinearRecordRow} */ row) => ({ ...row }))
-    };
+    const found = captureLinearCards(drawing);
     await materializeAutomaticLinearRecords(drawing);
-    const split = capturedCards(drawing);
-    if (cardUids(split) === cardUids(found.cards)) return null;
-    // The capture holds plain values and file refs, so its JSON is its value (as History compares its captures).
+    const split = captureLinearCards(drawing);
+    if (cardUids(split.cards) === cardUids(found.cards)) return null;
+    // A capture holds plain values and file refs, so its JSON is its value (as History compares its captures).
     const written = JSON.stringify(split);
     return {
       takeBack: () => {
-        if (JSON.stringify(capturedCards(drawing)) === written) restoreLinearCards(drawing, found);
+        if (JSON.stringify(captureLinearCards(drawing)) === written) restoreLinearCards(drawing, found);
       }
     };
   };
