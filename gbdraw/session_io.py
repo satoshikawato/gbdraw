@@ -11,6 +11,7 @@ import copy
 import csv
 import dataclasses
 import hashlib
+import itertools
 import json
 import logging
 import math
@@ -341,16 +342,17 @@ class SessionRunSpec:
     cli_invocation_args: tuple[str, ...] = ()
     file_bindings: tuple[SessionFileBinding, ...] = ()
     # By the path a restored CLI table's cell names (:func:`resolve_table_path`), the name the Session gave the file
-    # the replay copied there (:func:`_restore_cli_table_paths`).
+    # the replay copied there (:func:`_restore_cli_table_paths`); so too for the comparisons table a Linear Session
+    # 27-30 replay writes for its uploaded tables (:func:`_append_linear_uploaded_tables`).
     table_file_names: Mapping[str, str] = dataclasses.field(default_factory=dict)
 
     @property
     def file_names(self) -> dict[str, str]:
-        """By the path of the copy the replay reads (``args``, or a cell of a restored CLI table), the name the
-        Session gave that file, for a request's ``file_names``: the copy is named '<role>-<file>' (OV-202, OV-4161,
-        OV-4438). The name is its slot entry's (:func:`stored_file_name`), not its binding's, which is sanitized for a
-        file path ('pair hits.tsv' -> 'pair_hits.tsv'). Every slot entry of a binding is a file object: the replay
-        materialized it. Built by the one builder of a request's ``file_names``
+        """By the path of the copy the replay reads (``args``, or a cell of a restored CLI table or of a written
+        comparisons table), the name the Session gave that file, for a request's ``file_names``: the copy is named
+        '<role>-<file>' (OV-202, OV-4161, OV-4438). The name is its slot entry's (:func:`stored_file_name`), not its
+        binding's, which is sanitized for a file path ('pair hits.tsv' -> 'pair_hits.tsv'). Every slot entry of a
+        binding is a file object: the replay materialized it. Built by the one builder of a request's ``file_names``
         (:func:`gbdraw.session_request_codec.request_file_names`), each copy's path standing as its resource id."""
 
         from .session_request_codec import request_file_names
@@ -7103,6 +7105,7 @@ def _gui_session_to_cli_args(
     run_args: list[str] = []
     invocation_args: list[str] = []
     bindings: list[SessionFileBinding] = []
+    table_file_names: dict[str, str] = {}
 
     output_prefix = output_override or _string_or_none(form.get("prefix"))
     if output_prefix:
@@ -7124,7 +7127,7 @@ def _gui_session_to_cli_args(
             temp_dir=temp_dir,
         )
     else:
-        _append_linear_gui_args(
+        table_file_names = _append_linear_gui_args(
             run_args,
             invocation_args,
             bindings,
@@ -7143,6 +7146,7 @@ def _gui_session_to_cli_args(
         source_session=session,
         cli_invocation_args=tuple(invocation_args),
         file_bindings=tuple(bindings),
+        table_file_names=table_file_names,
     )
 
 
@@ -7964,7 +7968,10 @@ def _append_linear_gui_args(
     form: Mapping[str, Any],
     adv: Mapping[str, Any],
     temp_dir: Path,
-) -> None:
+) -> dict[str, str]:
+    """The Linear arguments of a Session 27-30, appended to ``run_args`` and ``invocation_args``. Returns, by the path
+    a written comparisons table's cell names, the name the Session gave that file (``SessionRunSpec.table_file_names``)."""
+
     if _string_or_none(form.get("scale_style")):
         _append_pair(run_args, invocation_args, "--scale_style", str(form.get("scale_style")))
     if form.get("align_center") is True:
@@ -8035,8 +8042,9 @@ def _append_linear_gui_args(
         gff=input_type != "gb",
         temp_dir=temp_dir,
     )
+    table_file_names: dict[str, str] = {}
     if any(record.card.get("blast") for record in record_inputs):
-        _append_linear_uploaded_tables(
+        table_file_names = _append_linear_uploaded_tables(
             run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
         )
     elif (program := _gui_linear_losat_program(config, adv)) == "blastp":
@@ -8068,24 +8076,45 @@ def _append_linear_gui_args(
         card_files=_linear_card_files(run_args, bindings, "gb" if input_type == "gb" else "gff"),
     )
     if form.get("show_depth") is True:
-        # Each record of a split card draws its card's depth files, as the Web's split copies them.
-        depth_rows = [_as_list(record.card.get("depth")) for record in record_inputs]
-        track_count = max((len(row) for row in depth_rows), default=0)
-        for track_index in range(track_count):
-            _append_flag(run_args, invocation_args, "--depth_track")
-            for record, row in zip(record_inputs, depth_rows):
-                if track_index >= len(row) or not row[track_index]:
+        _append_linear_depth_tracks(
+            run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
+        )
+    return table_file_names
+
+
+def _append_linear_depth_tracks(
+    run_args: list[str],
+    invocation_args: list[str],
+    bindings: list[SessionFileBinding],
+    *,
+    session: Mapping[str, Any],
+    record_inputs: Sequence[_LinearRecordInput],
+    temp_dir: Path,
+) -> None:
+    """The ``--depth_track`` options of the Linear record inputs. Each record of a split card draws its card's depth
+    files, as the Web's split copies them; a card's depth file is written once for all its records."""
+
+    cards = _linear_card_records(record_inputs)
+    depth_rows = [_as_list(card.records[0].card.get("depth")) for card in cards]
+    track_count = max((len(row) for row in depth_rows), default=0)
+    for track_index in range(track_count):
+        _append_flag(run_args, invocation_args, "--depth_track")
+        for card, row in zip(cards, depth_rows):
+            first = card.records[0]
+            if track_index >= len(row) or not row[track_index]:
+                for _ in card.records:
                     _append_value(run_args, invocation_args, "none")
-                    continue
-                _append_materialized_value(
-                    run_args,
-                    invocation_args,
-                    bindings,
-                    session=session,
-                    slot=f"files.linearSeqs[{record.card_index}].depth"
-                    + (f"[{track_index}]" if isinstance(record.card.get("depth"), list) else ""),
-                    temp_dir=temp_dir,
-                )
+                continue
+            _append_materialized_value(
+                run_args,
+                invocation_args,
+                bindings,
+                session=session,
+                slot=f"files.linearSeqs[{first.card_index}].depth"
+                + (f"[{track_index}]" if isinstance(first.card.get("depth"), list) else ""),
+                temp_dir=temp_dir,
+                repeat=len(card.records),
+            )
 
 
 def _append_linear_definition_line_style_args(
@@ -8128,6 +8157,7 @@ class _LinearRecordInput(NamedTuple):
     """
 
     card_index: int  # the card's place in ``files.linearSeqs``
+    number: int  # the card's number in Web Load, which every message about the card names (:func:`_linear_loaded_cards`)
     card: Mapping[str, object]
     row: int  # the card's place among the cards that hold a record file, from 1
     record_id: str  # ``#k`` of a split card's record, else the card's own record selector
@@ -8143,42 +8173,82 @@ class _LinearRecordInput(NamedTuple):
 _LINEAR_CARD_FILE_REQUIRED = {"code": "INPUT_INVALID", "field": "records", "reason": "REQUIRED"}
 
 
+class _LoadedCard(NamedTuple):
+    """A Linear card that Web Load keeps."""
+
+    card_index: int  # its place in ``files.linearSeqs``
+    number: int  # its number in Web Load: its place among the cards Load keeps, from 1
+    card: Mapping[str, object]
+
+
+def _linear_loaded_cards(linear_seqs: Sequence[object]) -> list[_LoadedCard]:
+    """The Linear cards Web Load keeps, in order, numbered as Load shows them: Load drops a card with none of its
+    GenBank, GFF3 and FASTA files (``collapseEmptyLinearSeqList``), so a card's number counts only the kept cards."""
+
+    kept = [
+        (index, seq)
+        for index, seq in enumerate(linear_seqs)
+        if isinstance(seq, Mapping) and any(seq.get(role) for role in ("gb", "gff", "fasta"))
+    ]
+    return [_LoadedCard(index, number, seq) for number, (index, seq) in enumerate(kept, start=1)]
+
+
 def _linear_record_inputs(
     session: Mapping[str, Any], linear_seqs: Sequence[Any], *, gff: bool, temp_dir: Path
 ) -> list[_LinearRecordInput]:
     """The record inputs of the Linear cards, the one card-to-record mapping of every argument of the replay."""
 
     role = "gff" if gff else "gb"
-    cards: list[tuple[int, Mapping[str, object]]] = []
-    for index, seq in enumerate(linear_seqs):
-        if not isinstance(seq, Mapping):
-            continue
+    cards: list[_LoadedCard] = []
+    for loaded in _linear_loaded_cards(linear_seqs):
+        seq = loaded.card
         if gff and bool(seq.get("gff")) != bool(seq.get("fasta")):
-            # Web Generate refuses the card; a card with neither file is left out below, as Load drops it.
+            # Web Generate refuses the card.
             have, missing = ("GFF3", "FASTA") if seq.get("gff") else ("FASTA", "GFF3")
             raise ValidationError(
-                f"Linear sequence #{index + 1} has a {have} file and no {missing} file. Add both files, or remove"
-                " that sequence.",
+                f"Linear sequence #{loaded.number} has a {have} file and no {missing} file. Add both files, or"
+                " remove that sequence.",
                 diagnostic=_LINEAR_CARD_FILE_REQUIRED,
             )
         if seq.get(role):
-            cards.append((index, seq))
+            cards.append(loaded)
     if not cards:
         raise ValidationError("Linear GUI session has no embedded sequence files.")
     record_inputs: list[_LinearRecordInput] = []
-    for row, (index, card) in enumerate(cards, start=1):
+    for row, (index, number, card) in enumerate(cards, start=1):
         selector = str(card.get("region_record_id") or "").strip()
         count = 1 if selector else _linear_card_record_count(session, index, gff=gff, temp_dir=temp_dir)
         crop = (card.get("region_start"), card.get("region_end"), _mapping_list(card.get("windows")))
         reverse = bool(card.get("region_reverse"))
         if count < 2:
-            record_inputs.append(_LinearRecordInput(index, card, row, selector, False, *crop, reverse))
+            record_inputs.append(_LinearRecordInput(index, number, card, row, selector, False, *crop, reverse))
             continue
         record_inputs.extend(
-            _LinearRecordInput(index, card, row, f"#{k}", True, *(crop if k == 1 else (None, None, [])), reverse)
+            _LinearRecordInput(
+                index, number, card, row, f"#{k}", True, *(crop if k == 1 else (None, None, [])), reverse
+            )
             for k in range(1, count + 1)
         )
     return record_inputs
+
+
+class _LinearCardRecords(NamedTuple):
+    """The record inputs of one Linear card, which follow each other (:func:`_linear_record_inputs`)."""
+
+    first_number: int  # the place of its first record among the record inputs, from 1
+    records: list[_LinearRecordInput]
+
+
+def _linear_card_records(record_inputs: Sequence[_LinearRecordInput]) -> list[_LinearCardRecords]:
+    """The record inputs grouped by their card, in order."""
+
+    groups: list[_LinearCardRecords] = []
+    number = 1
+    for _, group in itertools.groupby(record_inputs, key=lambda record: record.card_index):
+        records = list(group)
+        groups.append(_LinearCardRecords(number, records))
+        number += len(records)
+    return groups
 
 
 def _append_linear_uploaded_tables(
@@ -8189,46 +8259,45 @@ def _append_linear_uploaded_tables(
     session: Mapping[str, Any],
     record_inputs: Sequence[_LinearRecordInput],
     temp_dir: Path,
-) -> None:
+) -> dict[str, str]:
     """The cards' uploaded comparison tables, each on the edge from its card's first record to the next card's first
     record: the Web keeps a split card's table on the record that keeps the card's identity (review r4 M2). ``-b``
     when it binds each table there (no card split, the tables on the first cards), else a ``--comparisons_table``. A
-    table on the last card compares with nothing; 0.13.0 did not draw it."""
+    table on the last card compares with nothing; 0.13.0 did not draw it.
 
-    first_numbers: dict[int, int] = {}
-    cards: dict[int, Mapping[str, object]] = {}
-    for number, record in enumerate(record_inputs, start=1):
-        first_numbers.setdefault(record.card_index, number)
-        cards[record.card_index] = record.card
-    card_order = list(first_numbers)
-    edges = [(index, subject) for index, subject in zip(card_order, card_order[1:]) if cards[index].get("blast")]
+    Returns, by the path a written table's cell names, the name the Session gave that file, as
+    :func:`_restore_cli_table_paths` does for a CLI table (``SessionRunSpec.table_file_names``)."""
+
+    cards = _linear_card_records(record_inputs)
+    edges = [(query, subject) for query, subject in zip(cards, cards[1:]) if query.records[0].card.get("blast")]
     if not edges:
-        return
-    if not any(record.split for record in record_inputs) and [index for index, _ in edges] == card_order[:len(edges)]:
+        return {}
+    if not any(record.split for record in record_inputs) and [query for query, _ in edges] == cards[:len(edges)]:
         _append_flag(run_args, invocation_args, "-b")
-        for index, _ in edges:
+        for query, _ in edges:
             _append_materialized_value(
                 run_args,
                 invocation_args,
                 bindings,
                 session=session,
-                slot=f"files.linearSeqs[{index}].blast",
+                slot=f"files.linearSeqs[{query.records[0].card_index}].blast",
                 temp_dir=temp_dir,
             )
-        return
-    entries = [
-        ComparisonsTableEntry(
-            query=f"#{first_numbers[index]}",
-            subject=f"#{first_numbers[subject]}",
-            source="table",
-            blast=_materialized_slot(session, f"files.linearSeqs[{index}].blast", temp_dir)[0].name,
-        )
-        for index, subject in edges
-    ]
+        return {}
     path = temp_dir / "session-comparisons.tsv"
+    entries: list[ComparisonsTableEntry] = []
+    names: dict[str, str] = {}
+    for query, subject in edges:
+        slot = f"files.linearSeqs[{query.records[0].card_index}].blast"
+        cell = _materialized_slot(session, slot, temp_dir)[0].name
+        entries.append(ComparisonsTableEntry(
+            query=f"#{query.first_number}", subject=f"#{subject.first_number}", source="table", blast=cell
+        ))
+        names[source_path_key(resolve_table_path(path, cell))] = stored_file_name(get_session_slot(session, slot))
     path.write_text(comparisons_table_text(entries), encoding="utf-8")
     run_args.extend(["--comparisons_table", str(path)])
     invocation_args.extend(["--comparisons_table", "comparisons.tsv"])
+    return names
 
 
 def _linear_card_record_count(session: Mapping[str, Any], index: int, *, gff: bool, temp_dir: Path) -> int:
@@ -8259,20 +8328,22 @@ def _append_linear_record_files(
     gff: bool,
     temp_dir: Path,
 ) -> None:
-    """The record files of the Linear record inputs: ``--gbk``, or ``--gff`` and ``--fasta``, one per input in order."""
+    """The record files of the Linear record inputs: ``--gbk``, or ``--gff`` and ``--fasta``, one per input in order;
+    a card's file is written once for all its records (review r5b N2)."""
 
     first = len(bindings)
     for option, role in ((("--gff", "gff"), ("--fasta", "fasta")) if gff else (("--gbk", "gb"),)):
         _append_flag(run_args, invocation_args, option)
-        for record in record_inputs:
-            if record.card.get(role):
+        for card in _linear_card_records(record_inputs):
+            if card.records[0].card.get(role):
                 _append_materialized_value(
                     run_args,
                     invocation_args,
                     bindings,
                     session=session,
-                    slot=f"files.linearSeqs[{record.card_index}].{role}",
+                    slot=f"files.linearSeqs[{card.records[0].card_index}].{role}",
                     temp_dir=temp_dir,
+                    repeat=len(card.records),
                 )
     _name_record_files_apart(invocation_args, bindings, first)
 
@@ -8349,21 +8420,21 @@ def _append_linear_gui_sequence_options(
     # record the CLI reads, and a card drawn whole reads every record of its file.
     region_specs: list[tuple[str, str]] = []
 
-    def card_region(index: int, span: str) -> tuple[str, str]:
-        card_file = card_files.get(index)
+    def card_region(record: _LinearRecordInput, span: str) -> tuple[str, str]:
+        card_file = card_files.get(record.card_index)
         if card_file is None:
-            raise ValidationError(f"Linear sequence #{index + 1} has a region but no record file.")
+            raise ValidationError(f"Linear sequence #{record.number} has a region but no record file.")
         return f"{card_file.run_name}:#1:{span}", f"{card_file.shown_name}:#1:{span}"
 
     for record in record_inputs:
-        index = record.card_index
+        number = record.number
         record_selectors.append(record.record_id)
         card_windows = record.windows
         if card_windows:
             # A card whose windows its crop fields cannot hold: several (D-01), or one across the origin (D-34). One
             # region per window, in order. The CLI places them in that order; the Record Layout columns are not
             # written, as for every other record.
-            region_specs.extend(card_region(index, _card_window_span(index, window)) for window in card_windows)
+            region_specs.extend(card_region(record, _card_window_span(number, window)) for window in card_windows)
             reverse_flags.append(False)
             continue
         start = record.region_start
@@ -8372,7 +8443,7 @@ def _append_linear_gui_sequence_options(
         has_end = end not in (None, "")
         if has_start != has_end:
             raise ValidationError(
-                f"Linear sequence #{index + 1} has an incomplete region start/end."
+                f"Linear sequence #{number} has an incomplete region start/end."
             )
         wants_reverse = record.reverse
         if has_start and has_end:
@@ -8381,15 +8452,15 @@ def _append_linear_gui_sequence_options(
                 end_int = int(cast(Any, end))
             except (TypeError, ValueError) as exc:
                 raise ValidationError(
-                    f"Linear sequence #{index + 1} has invalid region coordinates."
+                    f"Linear sequence #{number} has invalid region coordinates."
                 ) from exc
             if start_int < 1 or end_int < 1:
                 raise ValidationError(
-                    f"Linear sequence #{index + 1} region coordinates must be >= 1."
+                    f"Linear sequence #{number} region coordinates must be >= 1."
                 )
             # The card's crop fields: an End before the Start reverses the span, as a region string without :origin.
             suffix = ":rc" if wants_reverse else ""
-            region_specs.append(card_region(index, f"{start_int}-{end_int}{suffix}"))
+            region_specs.append(card_region(record, f"{start_int}-{end_int}{suffix}"))
             reverse_flags.append(False)
         else:
             reverse_flags.append(wants_reverse)
@@ -8408,13 +8479,13 @@ def _append_linear_gui_sequence_options(
             _append_pair(run_args, invocation_args, "--multi_record_position", f"#{number}@{record.row}")
 
 
-def _card_window_span(index: int, window: Mapping[str, object]) -> str:
-    """The span of a ``--region`` of one window of Linear card ``index`` (0-based)."""
+def _card_window_span(number: int, window: Mapping[str, object]) -> str:
+    """The span of a ``--region`` of one window of the Linear card Web Load numbers ``number``."""
 
     start = _nonnegative_integer(window.get("start"))
     end = _nonnegative_integer(window.get("end"))
     if not start or not end:
-        raise ValidationError(f"Linear sequence #{index + 1} has a window without a valid start and end.")
+        raise ValidationError(f"Linear sequence #{number} has a window without a valid start and end.")
     return region_text(start, end, _js_truthy(window.get('reverseComplement')))
 
 
@@ -8584,14 +8655,16 @@ def _append_materialized_value(
     session: Mapping[str, Any],
     slot: str,
     temp_dir: Path,
+    repeat: int = 1,
 ) -> None:
-    """The materialized file of ``slot``."""
+    """The materialized file of ``slot``, written once and given ``repeat`` times in a row (the records of a split
+    Linear card read their card's one file)."""
 
     path, name = _materialized_slot(session, slot, temp_dir)
-    arg_index = len(run_args)
-    run_args.append(str(path))
-    invocation_args.append(_shown_file_token(name))
-    bindings.append(SessionFileBinding(argIndex=arg_index, slot=slot, name=name))
+    for _ in range(repeat):
+        bindings.append(SessionFileBinding(argIndex=len(run_args), slot=slot, name=name))
+        run_args.append(str(path))
+        invocation_args.append(_shown_file_token(name))
 
 
 def _materialized_slot(session: Mapping[str, Any], slot: str, temp_dir: Path) -> tuple[Path, str]:

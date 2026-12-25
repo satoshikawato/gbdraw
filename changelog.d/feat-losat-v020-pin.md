@@ -16,6 +16,9 @@
   first record with the first record of the next sequence. It leaves out an added sequence that holds no file, as the
   Web app does, and refuses a GFF3 sequence that holds only its GFF3 file or only its FASTA file, naming the sequence,
   as the Web app's Generate does.
+- Fixed: in the replay of such a Linear Session, a comparison table uploaded on any sequence compares that sequence
+  with the next one, as in the Web app. Before, a table on a sequence that followed one without a table compared the
+  wrong pair of sequences. A table on the last sequence has no next sequence and is not drawn, as in the Web app.
 - Changed: the precomputed TLOSATX tables of the metazoan mitochondrial examples (zebrafish, fruit fly and nematode
   against human mtDNA) are now what LOSAT v0.2.0 writes, and the figures drawn from them in the Circular
   comparison-ring tutorial and the conservation-ring guides show slightly different rings: the filters still keep
