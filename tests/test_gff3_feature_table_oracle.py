@@ -15,7 +15,10 @@ lines (``read_gff3_text``). For each input:
 - the feature table's rows are the oracle's flattened rows (``oracle_gff3_rows``)
   with equal type and parts;
 - an input the oracle refuses, the port refuses with the same exception type and
-  message.
+  message, except the refusals the port repairs (``REPAIRED`` section below): a
+  "." attribute column, rows that share an ID and hold a child outside each of
+  their spans, a row whose start is past its end. The oracle still refuses those
+  files; the port loads them with the features their rows describe.
 
 The corpus files do not reach every assembly rule, so constructed inputs
 (``ASSEMBLY_CASES``) add them: a feature under two parents, multipart groups,
@@ -38,6 +41,7 @@ from Bio.SeqFeature import CompoundLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.io.feature_table import FeatureTable
+from gbdraw.io.genome import parse_gff_fasta
 from gbdraw.io.gff3_records import Gff3Record, read_gff3_records
 from gbdraw.io.record_sequences import read_gff3_text
 from tests.utils.gff3_oracle import oracle_gff3_records, oracle_gff3_rows
@@ -256,11 +260,6 @@ ASSEMBLY_CASES = [
         r1 . region 1 100 . + . ID=g
         r1 . mRNA 10 90 . + . ID=m;Parent=g
     """),
-    ("dup_parent_ids_child_outside_every_span", """
-        r1 . gene 1 100 . + . ID=g
-        r1 . region 200 300 . + . ID=g
-        r1 . mRNA 150 160 . + . ID=m;Parent=g
-    """),
     ("one_parent_child_outside_its_span", """
         r1 . gene 1 100 . + . ID=a
         r1 . mRNA 150 160 . + . ID=m;Parent=a
@@ -350,10 +349,6 @@ def _raw_gff3(tmp_path: Path, text: str) -> Path:
     path.write_bytes(text.encode("utf-8"))
     return path
 
-
-_FLAT_BAD = _row("Note=flat", kind="region", start="50", end="5")
-_CHILD_BAD = _row("Parent=p", kind="exon", start="60", end="6")
-_PARENT_BAD = _row("ID=q", kind="gene", start="70", end="7")
 
 # Constructed inputs that reach BCBio-GFF's line map, attribute split, directives, annotation lines and FASTA part,
 # and gbdraw's separator repair; one (id, file text) per case.
@@ -452,18 +447,11 @@ LINE_CASES = [
     ("key_with_space", _text(_row("ID=a;my key=v"))),
     ("first_piece_without_word_key", _text(_row("-x=1;ID=a"))),
     # e. refusals
-    ("refused_dot_attributes", _text(_row("."))),
     ("refused_unescaped_equals", _text(_row("ID=a;Note=x=y"))),
     ("refused_empty_attributes_column", _text(_row("") + "\textra")),
     ("refused_seven_columns", _text("r1\t.\tgene\t1\t100\t.\t+")),
     ("refused_non_integer_start", _text(_row("ID=a", start="1.5"))),
     ("refused_non_integer_end", _text(_row("ID=a", end="x"))),
-    ("refused_end_before_start_flat", _text(_row("ID=g"), _FLAT_BAD)),
-    ("refused_end_before_start_child", _text(_row("ID=p"), _CHILD_BAD)),
-    ("refused_end_before_start_parent", _text(_PARENT_BAD)),
-    ("refused_end_before_start_flat_child_parent", _text(_row("ID=p"), _PARENT_BAD, _CHILD_BAD, _FLAT_BAD)),
-    ("refused_end_before_start_child_parent", _text(_row("ID=p"), _PARENT_BAD, _CHILD_BAD)),
-    ("refused_end_before_start_orphan", _text(_row("Parent=missing", kind="exon", start="60", end="6"))),
     ("dot_seqid_next_to_named", _text(_row("ID=a", seqid="."), _row("ID=b"))),
     ("dot_seqids_only", _text(_row("ID=a", seqid="."), _row("ID=b", seqid="."))),
     # f. FASTA and records
@@ -522,6 +510,164 @@ def test_position_beyond_int64_goes_to_rare(tmp_path: Path) -> None:
     _assert_tree(expected.features, actual.record.features, _Sharing(), "r1")
     assert list(actual.table.rare) == [1] and _table_rows(actual.table) == _oracle_rows(expected)[:1]
     assert str(actual.table.rare[1]) == str(expected.features[1].location)
+
+
+# --- REPAIRED: files the oracle refuses whole that the port loads (OV-4785, OV-4098) --------------------------------
+# Each test states that the oracle refuses the file with dev's error, then pins what the port reads from it.
+
+_Tree = tuple[str, str, list[tuple[int, int, int | None]], dict[str, list[str]], list["_Tree"]]
+
+
+def _tree(feature: SeqFeature) -> _Tree:
+    """A feature as (type, id, parts, qualifiers, children)."""
+
+    parts = [(int(part.start), int(part.end), part.strand) for part in feature.location.parts]
+    return (str(feature.type), str(feature.id), parts, dict(feature.qualifiers),
+            [_tree(child) for child in feature.sub_features])
+
+
+def _flat_rows(trees: list[_Tree]) -> list[tuple[str, int, list[tuple[int, int, int | None]]]]:
+    """The table rows of trees: one row per feature in preorder."""
+
+    rows = []
+    for kind, _, parts, _, children in trees:
+        rows.append((kind, int(len(parts) > 1), parts))
+        rows.extend(_flat_rows(children))
+    return rows
+
+
+def _assert_oracle_refuses(path: Path, error: type[Exception], message: str) -> None:
+    with pytest.raises(error, match=re.escape(message)):
+        oracle_gff3_records(path)
+
+
+def test_dot_attribute_column_reads_as_no_attributes(tmp_path: Path) -> None:
+    # "." in column 9 is an empty column (GFF3 specification): the row reads as an 8-column row does.
+    rows = [_row(".", source="src"), _row(".", kind="exon", start="20", end="30", strand="-", phase="0"),
+            _row("ID=g", start="40", end="90"), _row(".", source=".", start=".", end=".")]
+    path = _raw_gff3(tmp_path, _text(*rows))
+    _assert_oracle_refuses(path, ValueError, "not enough values to unpack (expected 2, got 0)")
+    (record,) = read_gff3_text(path, read_gff3_records)
+    assert [_tree(feature) for feature in record.record.features] == [
+        ("gene", "", [(0, 100, 1)], {"source": ["src"]}, []),
+        ("exon", "", [(19, 30, -1)], {"phase": ["0"]}, []),
+        ("gene", "g", [(39, 90, 1)], {"ID": ["g"]}, []),
+    ]
+    (tmp_path / "eight").mkdir()
+    eight_columns = _raw_gff3(tmp_path / "eight", _text(*(row.removesuffix("\t.") for row in rows)))
+    (expected,) = oracle_gff3_records(eight_columns)
+    _assert_record(expected, record, _Sharing())
+
+
+# The rows of one gene that share its ID (a trans-spliced gene, as NCBI writes one) and a child outside each of them.
+_SPLIT_GENE = """
+    ##sequence-region r1 1 2000
+    r1 . gene 1601 1700 . + . ID=g;part=1
+    r1 . gene 201 300 . - . ID=g;part=2
+    r1 . mRNA {mrna} . ? . ID=m;Parent=g
+    r1 . exon 1601 1700 . + . ID=e1;Parent=m
+    r1 . exon 201 300 . - . ID=e2;Parent=m
+    r1 . CDS 1601 1700 . + 0 ID=c;Parent=m
+    r1 . CDS 201 300 . - 2 ID=c;Parent=m
+    r1 . exon 201 250 . - . ID=x;Parent=g
+"""
+
+
+@pytest.mark.parametrize(("mrna", "part"), [
+    ("201 1700", (200, 1700, None)),  # the span of both rows, as chloroplast rps12 is written
+    ("1601 2300", (1600, 2300, None)),  # across the origin of the 2000 bp record, as mitochondrial nad2 is written
+], ids=["child_spans_the_rows", "child_crosses_the_origin"])
+def test_child_outside_each_row_of_its_parent_id_goes_to_the_feature_of_those_rows(
+        tmp_path: Path, mrna: str, part: tuple[int, int, None]) -> None:
+    path = _gff3(tmp_path, _SPLIT_GENE.format(mrna=mrna))
+    first, last = (int(value) for value in mrna.split())
+    _assert_oracle_refuses(path, ValueError, (
+        f"Did not find remapped ID location: g, [[1600, 1700], [200, 300]], [{first - 1}, {last}]"))
+    (record,) = read_gff3_text(path, read_gff3_records)
+    cds = ("CDS", "c", [(1600, 1700, 1), (200, 300, -1)], {"ID": ["c"], "Parent": ["m"], "phase": ["0", "2"]}, [])
+    mrna_tree = ("mRNA", "m", [part], {"ID": ["m"], "Parent": ["g"]}, [
+        ("exon", "e1", [(1600, 1700, 1)], {"ID": ["e1"], "Parent": ["m"]}, []),
+        ("exon", "e2", [(200, 300, -1)], {"ID": ["e2"], "Parent": ["m"]}, []),
+        cds,
+    ])
+    # x lies in the second row: BCBio's remap names its parent g_2, as dev reads a file whose children all fit.
+    gene = ("gene", "g", [(1600, 1700, 1), (200, 300, -1)], {"ID": ["g"], "part": ["1", "2"]}, [
+        mrna_tree, ("exon", "x", [(200, 250, -1)], {"ID": ["x"], "Parent": ["g_2"]}, []),
+    ])
+    trees = [_tree(feature) for feature in record.record.features]
+    assert trees == [gene]
+    assert _table_rows(record.table) == _flat_rows(trees)
+
+
+def _past_end(row: str) -> bool:
+    columns = row.split("\t")
+    return int(columns[3]) - 1 > int(columns[4])
+
+
+_FLAT_BAD = _row("Note=flat", kind="region", start="50", end="5")
+_CHILD_BAD = _row("Parent=p", kind="exon", start="60", end="6")
+_PARENT_BAD = _row("ID=q", kind="gene", start="70", end="7")
+# A mitochondrial mRNA written from its first exon's start plus the record length to its last exon's end.
+_TAIR_MRNA = [_row("ID=g", end="400"), _row("ID=m;Parent=g", kind="mRNA", start="2050", end="300", strand="?"),
+              _row("ID=e1;Parent=m", kind="exon", start="50", end="60", strand="-"),
+              _row("ID=e2;Parent=m", kind="exon", start="200", end="300"),
+              _row("ID=c;Parent=m", kind="CDS", start="50", end="60", strand="-", phase="0"),
+              _row("ID=c;Parent=m", kind="CDS", start="200", end="300", phase="1")]
+
+
+@pytest.mark.parametrize("rows", [
+    [_row("ID=g"), _FLAT_BAD],
+    [_row("ID=p"), _CHILD_BAD],
+    [_row("ID=g", start="200", end="300"), _PARENT_BAD],
+    [_row("ID=p"), _PARENT_BAD, _CHILD_BAD, _FLAT_BAD],
+    [_row("ID=p"), _PARENT_BAD, _CHILD_BAD],
+    [_row("ID=g"), _row("Parent=missing", kind="exon", start="60", end="6")],
+    [_row("ID=p", start="70", end="69"), _row("Parent=p", kind="exon", start="70", end="69")],  # empty spans load
+    _TAIR_MRNA,
+], ids=["flat", "child", "parent", "flat_child_parent", "child_parent", "orphan", "empty_spans_kept", "tair_mrna"])
+def test_row_whose_start_is_past_its_end_is_left_out_with_a_warning(
+        tmp_path: Path, caplog: pytest.LogCaptureFixture, rows: list[str]) -> None:
+    # The port reads the file as the oracle reads it without those rows; their children are children of a missing
+    # parent (one is a top-level feature, several get an inferred parent).
+    left_out = [row for row in rows if _past_end(row)]
+    path = _raw_gff3(tmp_path, _text(*rows))
+    if left_out:
+        _assert_oracle_refuses(path, ValueError, "must be greater than or equal to start location")
+    (tmp_path / "kept").mkdir()
+    kept = _raw_gff3(tmp_path / "kept", _text(*(row for row in rows if not _past_end(row))))
+    expected = oracle_gff3_records(kept)
+    with caplog.at_level("WARNING", logger="gbdraw.io.gff3_records"):
+        actual = read_gff3_text(path, read_gff3_records)
+    assert len(actual) == len(expected)
+    sharing = _Sharing()
+    for want, got in zip(expected, actual):
+        _assert_record(want, got, sharing)
+    warned = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warned) == len(left_out)
+    for message, row in zip(warned, left_out):
+        columns = row.split("\t")
+        assert f"{columns[2]} row at {columns[3]}..{columns[4]} on {columns[0]}" in message, message
+
+
+def test_tair_mrna_children_keep_their_parts_under_an_inferred_parent(tmp_path: Path) -> None:
+    (record,) = read_gff3_text(_raw_gff3(tmp_path, _text(*_TAIR_MRNA)), read_gff3_records)
+    assert [(kind, parts, [child[0] for child in children])
+            for kind, _, parts, _, children in map(_tree, record.record.features)] == [
+        ("gene", [(0, 400, 1)], []),
+        ("inferred_parent", [(49, 300, None)], ["exon", "exon", "CDS"]),
+    ]
+
+
+def test_gff3_and_fasta_pair_with_each_repaired_kind_loads(tmp_path: Path) -> None:
+    # dev raises ParseError on this pair at its first refused row.
+    gff = _gff3(tmp_path, _SPLIT_GENE.format(mrna="1601 2300") + "r1 . gene 1801 1900 . + . .\n"
+                + "r1 . mRNA 2050 300 . ? . ID=n;Parent=g\n")
+    fasta = tmp_path / "case.fasta"
+    fasta.write_text(">r1\n" + "ACGT" * 500 + "\n", encoding="utf-8")
+    (record,) = parse_gff_fasta(str(gff), str(fasta))
+    assert len(record.seq) == 2000
+    assert [(str(feature.type), str(feature.location)) for feature in record.features] == [
+        ("gene", "[1800:1900](+)"), ("gene", "join{[1600:1700](+), [200:300](-)}")]
 
 
 # --- Generated attribute columns ------------------------------------------------------------------------------------

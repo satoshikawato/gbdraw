@@ -26,3 +26,9 @@
   parsing rules gbdraw's reader ports, with the Biopython License Agreement
   text, which the Biopython row now links too; the gbdraw wheel and source
   archive carry that text as `LICENSE_BCBIO_GFF.txt`.
+- Fixed: three kinds of GFF3 row no longer make gbdraw refuse the whole
+  file: a "." attributes column reads as no attributes (OV-4785); a child
+  outside each of the rows that share its parent's ID (a trans-spliced gene,
+  such as NCBI writes in plant organelles) goes to the feature of those rows;
+  and a row whose start is past its end is left out with a warning that names
+  it. The Arabidopsis thaliana TAIR10.1 genome from NCBI now loads (OV-4098).

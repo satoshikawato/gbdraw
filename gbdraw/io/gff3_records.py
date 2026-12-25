@@ -10,9 +10,12 @@ with the duplicate-ID remap of ``_MultiIDRemapper``, orphans and inferred
 parents, the ``##FASTA`` records, directives) and the record order (sorted by
 id). gbdraw's own rules on top: the repair of attribute columns that mix
 ``;`` and `` ;`` separators (on the lines before ``##FASTA``), the INSDC spelling
-of feature types (``canonical_feature_type``), and the join of the rows that
+of feature types (``canonical_feature_type``), the join of the rows that
 share a type and an ID into one feature of several parts (multipart
-normalization).
+normalization), and the reading of three kinds of row that make BCBio refuse
+the whole file: a "." attribute column has no attributes, a child outside each
+row of its parent's shared ID goes to the first of them, and a row whose start
+is past its end is left out with a WARNING.
 
 bcbio-gff 0.7.1, whose GFF3 parsing rules this module ports, is distributed
 under the Biopython License Agreement; its text is in ``LICENSE_BCBIO_GFF.txt``.
@@ -214,11 +217,14 @@ def _lone_key(item: list[str]) -> tuple[str, str]:
 
 
 def _attribute_items(column: str | None) -> tuple[list[tuple[str, str]], bool]:
-    """The (key, value) items of an attribute column and whether it is GFF2, as ``_split_keyvals`` splits them."""
+    """The (key, value) items of an attribute column and whether it is GFF2, as ``_split_keyvals`` splits them.
+
+    A column of "." (None) has no items, as the GFF3 specification writes an empty column, and as a row without
+    column 9 reads; BCBio refuses the file there (``_split_keyvals(None)`` returns one value where two are unpacked).
+    """
 
     if column is None:
-        # ``_split_keyvals(None)`` returns its qualifiers alone, which BCBio unpacks into two names.
-        raise ValueError("not enough values to unpack (expected 2, got 0)")
+        return [], False
     if column[-1] == ";":
         column = column[:-1]
     parts = column.split(" ; ") if " ; " in column else list(map(str.strip, column.split(";")))
@@ -261,7 +267,7 @@ def _full_qualifiers(pairs: Sequence[tuple[str, str]], extra: tuple[str | None, 
 
 
 def _line_qualifiers(source: _LineQualifiers) -> Qualifiers:
-    pairs = [] if source.attributes is None else _attribute_items(source.attributes)[0]
+    pairs = _attribute_items(source.attributes)[0]
     quals = _full_qualifiers(pairs, source.extra)
     if source.drop_id:
         del quals["ID"]
@@ -341,6 +347,12 @@ def _map_columns(line: str, mapped: _MappedLines) -> None:
     if feature_type is None:
         feature_type = mapped.types[columns[2]] = canonical_feature_type(str(columns[2]))
     located = (_gff2_located if is_gff2 else _gff3_located)(columns, pairs, int(first) - 1, int(last), feature_type)
+    if located.start > located.end:
+        # No location holds the row (Biopython's SimpleLocation refuses it, and BCBio the whole file with it); its
+        # children are children of a missing parent.
+        logger.warning("Left out the GFF3 %s row at %s..%s on %s%s: its start is past its end.", parts[2], parts[3],
+                       parts[4], parts[0], "" if located.qualifier_id is None else f" (ID {located.qualifier_id})")
+        return
     if located.parents is not None:
         mapped.children.append(located)
     elif located.id:
@@ -415,8 +427,6 @@ def _add_ann_to_rec(record: SeqRecord, key: str, vals: list[str] | list[Directiv
 
 
 def _get_feature(line: _Located) -> Gff3Node:
-    if line.start > line.end:  # Biopython's SimpleLocation refuses it
-        raise ValueError(f"End location ({line.end}) must be greater than or equal to start location ({line.start})")
     return Gff3Node(line.type, line.id, line.qualifier_id,
                     [(line.start, line.end, line.strand)], False, line.qualifiers, [])
 
@@ -428,15 +438,17 @@ def _add_toplevel_feature(base: _Base, line: _Located) -> Gff3Node:
 
 
 def _remap_id(base_id: str, parents: list[_Located], line: _Located) -> str:
-    """``_MultiIDRemapper.remap_id``: the id of the first parent of the base id whose span holds ``line``."""
+    """``_MultiIDRemapper.remap_id``: the id of the first parent of the base id whose span holds ``line``.
+
+    When none does, the first parent's (the base id), as with one parent: the rows that share an ID are one feature
+    in GFF3, such as a trans-spliced gene whose child spans its rows or the origin, and the multipart normalization
+    joins rows of one type into it. BCBio refuses the file there ("Did not find remapped ID location").
+    """
 
     for index, parent in enumerate(parents):
         if line.start >= parent.start and line.end <= parent.end:
             return "%s_%s" % (base_id, index + 1) if index > 0 else base_id
-    if len(parents) == 1:
-        return base_id
-    raise ValueError("Did not find remapped ID location: %s, %s, %s" % (
-        base_id, [[p.start, p.end] for p in parents], [line.start, line.end]))
+    return base_id
 
 
 def _identify_dup_ids(parents: list[_Located]) -> dict[str, list[_Located]]:
