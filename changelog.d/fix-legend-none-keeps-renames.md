@@ -1,0 +1,1 @@
+- Fixed: Legend row names you changed in the Web app now come back when you set the Legend position to none, Generate, and show the Legend again; before, only colour changes came back.
