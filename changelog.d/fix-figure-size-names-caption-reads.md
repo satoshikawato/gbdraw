@@ -1,0 +1,1 @@
+- Changed: Web: the figure-size messages name the Width and Height fields as the Layout panel shows them, under Figure size.

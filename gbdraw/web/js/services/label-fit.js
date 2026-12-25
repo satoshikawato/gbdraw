@@ -184,15 +184,15 @@ export const LABEL_CAPACITY_REMEDY_WORDS = Object.freeze({
 /** @typedef {keyof typeof LABEL_CAPACITY_REMEDY_WORDS} LabelCapacityRemedy */
 // The `figure_size` remedy with Python's estimate, by the sides it names (D-14).
 const LARGER_FIGURE_WORDS = Object.freeze({
-  width: msg('Make the figure larger: Figure width about {width} (Figure size in Layout).'),
-  height: msg('Make the figure larger: Figure height about {height} (Figure size in Layout).'),
-  both: msg('Make the figure larger: Figure width about {width}, Figure height about {height} (Figure size in Layout).')
+  width: msg('Make the figure larger: Width about {width} (Figure size in Layout).'),
+  height: msg('Make the figure larger: Height about {height} (Figure size in Layout).'),
+  both: msg('Make the figure larger: Width about {width}, Height about {height} (Figure size in Layout).')
 });
 // The `figure_size` remedy without an estimate (NO-ROW-WAYS), by the sides it names (PD-OI-114 r3).
 const LARGER_FIGURE_FIELD_WORDS = Object.freeze({
-  width: msg('Make the figure larger: increase Figure width (Figure size in Layout).'),
-  height: msg('Make the figure larger: increase Figure height (Figure size in Layout).'),
-  both: msg('Make the figure larger: increase Figure width and Figure height (Figure size in Layout).')
+  width: msg('Make the figure larger: increase Width (Figure size in Layout).'),
+  height: msg('Make the figure larger: increase Height (Figure size in Layout).'),
+  both: msg('Make the figure larger: increase Width and Height (Figure size in Layout).')
 });
 /**
  * A way to make room as the dialog shows it: a catalog key and its values.

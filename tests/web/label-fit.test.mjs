@@ -1040,7 +1040,7 @@ test('the dialog over a sized capacity stop names the larger figure Python estim
   await dialog.openLabelFitDialog(normalizeReport({ ...capacityReport(['filter', 'figure_size', 'linear']),
     largerFigure: { width: '240.3 mm', height: null } }), { mode: 'circular' });
   assert.deepEqual(dialog.labelFitDialog.remedies[1], {
-    text: 'Make the figure larger: Figure width about {width} (Figure size in Layout).', params: { width: '240.3 mm' }
+    text: 'Make the figure larger: Width about {width} (Figure size in Layout).', params: { width: '240.3 mm' }
   });
   await dialog.openLabelFitDialog(normalizeReport(capacityReport(['filter', 'figure_size', 'linear'])), { mode: 'circular' });
   assert.deepEqual(dialog.labelFitDialog.remedies[1], { text: 'Make the figure larger (Figure size in Layout).', params: {} });

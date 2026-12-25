@@ -261,23 +261,23 @@ test('a refused size names the parts that do not shrink and the way out, with Py
   const { minimum, primary, legend, padding } = narrow.context;
   assert.equal(narrow.summary, 'An input value is invalid. The figure cannot be 40 mm wide:'
     + ` the parts that do not shrink need ${minimum} (record names and labels past the sequence ends ${primary},`
-    + ` legend ${legend}, padding ${padding}). Set Figure width to at least ${minimum}, place the Legend at the top or`
+    + ` legend ${legend}, padding ${padding}). Set Width (Figure size in Layout) to at least ${minimum}, place the Legend at the top or`
     + ' bottom, or leave it empty (Auto).');
   const { minimum: tall, primary: records } = short.context;
   assert.ok(short.summary.startsWith(`An input value is invalid. The figure cannot be 10 mm tall at 180 mm wide: it needs ${tall} (records ${records}, `), short.summary);
-  assert.ok(short.summary.endsWith(`Set Figure height to at least ${tall}, or leave it empty (Auto).`), short.summary);
+  assert.ok(short.summary.endsWith(`Set Height (Figure size in Layout) to at least ${tall}, or leave it empty (Auto).`), short.summary);
   assert.match(circular.summary, /\(map at its smallest [0-9.]+ mm, legend [0-9.]+ mm, padding [0-9.]+ mm\)/);
   // Without its lengths a refusal says what to change.
   const bare = normalizeUserFacingError({ code: 'INPUT_INVALID', operation: 'generate', stage: 'render',
     context: { reason: 'FIGURE_TOO_NARROW', configPath: 'canvas.figure_width', requested: '40mm <b>' } });
-  assert.ok(bare.summary.endsWith('The figure cannot be this narrow. Set a larger Figure width, or leave it empty (Auto).'), bare.summary);
+  assert.ok(bare.summary.endsWith('The figure cannot be this narrow. Set a larger Width (Figure size in Layout), or leave it empty (Auto).'), bare.summary);
   assert.equal(bare.context.requested, undefined, 'only a bounded length is kept');
 });
 
 test('the larger-figure remedy names Python\'s estimate for each requested side', () => {
   assert.deepEqual(labelCapacityRemedyText('figure_size', null), { text: 'Make the figure larger (Figure size in Layout).', params: {} });
   assert.deepEqual(labelCapacityRemedyText('figure_size', { width: '240.3 mm', height: null }),
-    { text: 'Make the figure larger: Figure width about {width} (Figure size in Layout).', params: { width: '240.3 mm' } });
+    { text: 'Make the figure larger: Width about {width} (Figure size in Layout).', params: { width: '240.3 mm' } });
   assert.deepEqual(labelCapacityRemedyText('figure_size', { width: '240.3 mm', height: '9.5 in' }).params,
     { width: '240.3 mm', height: '9.5 in' });
   assert.deepEqual(labelCapacityRemedyText('filter', { width: '240.3 mm', height: null }).params, {});
@@ -285,11 +285,11 @@ test('the larger-figure remedy names Python\'s estimate for each requested side'
 
 test('the larger-figure remedy without an estimate names the requested size fields only (NO-ROW-WAYS)', () => {
   assert.deepEqual(labelCapacityRemedyText('figure_size', { width: true, height: null }),
-    { text: 'Make the figure larger: increase Figure width (Figure size in Layout).', params: {} });
+    { text: 'Make the figure larger: increase Width (Figure size in Layout).', params: {} });
   assert.deepEqual(labelCapacityRemedyText('figure_size', { width: null, height: true }),
-    { text: 'Make the figure larger: increase Figure height (Figure size in Layout).', params: {} });
+    { text: 'Make the figure larger: increase Height (Figure size in Layout).', params: {} });
   assert.deepEqual(labelCapacityRemedyText('figure_size', { width: true, height: true }),
-    { text: 'Make the figure larger: increase Figure width and Figure height (Figure size in Layout).', params: {} });
+    { text: 'Make the figure larger: increase Width and Height (Figure size in Layout).', params: {} });
   assert.deepEqual(labelCapacityRemedyText('filter', { width: true, height: null }).params, {});
 });
 
