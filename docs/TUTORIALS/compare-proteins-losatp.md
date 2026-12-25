@@ -55,15 +55,28 @@ files selected.
 
 In the drawing bar, choose the **Linear** tab to make the Linear drawing. Select
 **GenBank**. Confirm that **No comparison** is pressed in the **Comparison**
-command group. Choose all five files in one pick in the **Add GenBank/DDBJ files**
-zone below the File list, in the table order. MIBiG has
+command group. In the **Add GenBank/DDBJ files** zone below the File list,
+choose the five files one per pick, in the table order: each pick adds a File at
+the end of the list, and the file dialog sets the order inside one pick. MIBiG has
 already cut each cluster out of its genome, so each file holds one cluster. Keep
 each record whole: leave all optional Region fields blank. For a cluster inside
 a whole genome of your own, you would first enter its coordinates in the
 record's options (**Record options** for a one-record file) › **Region** ›
 **Start** and **End**.
 
-In **File 5**, open **Record options** and turn on
+Then open each File by clicking its header, and enter its **Organism / strain**
+and **Subtitle / title** from this table. Type the `<i>` tags literally: the
+figure uses them to set the taxon name in italics.
+
+| File | GenBank file | Organism / strain | Subtitle / title |
+|---|---|---|---|
+| 1 | `BGC0000708.gbk` | `<i>Streptomyces lividus</i> CBS 844.73` | `Lividomycin biosynthetic gene cluster` |
+| 2 | `BGC0000709.gbk` | `<i>Streptomyces fradiae</i> ATCC 10745` | `Neomycin biosynthetic gene cluster` |
+| 3 | `BGC0000711.gbk` | `<i>Streptomyces fradiae</i> MCIMB 8233` | `Neomycin biosynthetic gene cluster` |
+| 4 | `BGC0000712.gbk` | `<i>Streptomyces rimosus</i> subsp. <i>paromomycinus</i> NRRL 2455` | `Paromomycin biosynthetic gene cluster` |
+| 5 | `BGC0000713.gbk` | `<i>Streptomyces ribosidificus</i> ATCC 21294` | `Ribostamycin biosynthetic gene` |
+
+In **File 5**, which is already open, open **Record options** and turn on
 **Reverse complement** only for `BGC0000713`. This changes only its display
 orientation; it does not crop, split, or alter the source record.
 

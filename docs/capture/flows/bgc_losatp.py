@@ -157,9 +157,9 @@ def _set_bgc_inputs(page: Page) -> None:
             name=f"Record options for sequence {index}",
             exact=True,
         )
-        # The cards stay folded, as they are after a pick. The Definition and
-        # Subtitle fields are filled inside a card, so its header is clicked;
-        # File 5 stays open (the text opens it for Reverse complement).
+        # The cards are folded after a pick. The tutorial text tells the
+        # reader to open each File by clicking its header and to fill its
+        # names, so each card is opened here and left open, as the reader has it.
         card_header = page.locator(
             "details.file-card-fold > summary"
         ).nth(index - 1)
@@ -187,8 +187,6 @@ def _set_bgc_inputs(page: Page) -> None:
         else:
             expect(reverse_control).not_to_be_checked()
         record_options.click()
-        if index < len(BGC_RECORD_PRESENTATION):
-            card_header.click()
 
 
 def _set_gallery_quality_presentation(

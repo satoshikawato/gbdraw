@@ -52,14 +52,16 @@ In the drawing bar, choose the **Linear** tab to make the Linear drawing. On it,
 **No comparison** is pressed in the **Comparison** command group. Under **Input
 Genomes**, keep **GenBank** selected.
 
-1. In the **Add GenBank/DDBJ files** zone below the File list, choose both
-   `NC_001416.gb` and `NC_042057.1.gb` in one pick.
+1. In the **Add GenBank/DDBJ files** zone below the File list, choose
+   `NC_001416.gb`. Then choose `NC_042057.1.gb` in a second pick. Each pick adds
+   a File at the end of the list, so one file per pick gives the order you
+   want; the file dialog sets the order inside one pick.
 
-Each file becomes a File card, so Lambda is first and DE3 second. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
+Each file becomes a File card, so Lambda is **File 1** and DE3 is **File 2**. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
 
 ![Two complete GenBank records selected for a Linear diagram](../images/t-gui-03/01-input-ready.png)
 
-*The two green upload controls confirm the input order: Lambda first, DE3 second.*
+*The folded cards **File 1** and **File 2** show the file names, shortened in the middle when long, and confirm the input order: Lambda first, DE3 second.*
 
 ### Step 2: Generate the map without comparison links
 
