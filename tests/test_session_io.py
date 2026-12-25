@@ -3686,6 +3686,15 @@ def test_gui_only_linear_session_leaves_out_a_card_without_a_record_file(tmp_pat
     b = _file_entry("b.gb", b"LOCUS       B\n")
     _, args = _linear_replay(_linear_losat_session([{"gb": a}, {"gb": None, "losat_gencode": 4}], "blastn"), tmp_path)
     assert (len(args.gbk), args.losat) == (1, None)
+    # OV-4768: one record has nothing to compare, so the Web runs no LOSATP search (resolveLinearComparisonPlan) and
+    # draws the record alone; so does the replay, also when the source is missing (Load reads it as LOSAT).
+    for cards, source in (([{"gb": a}], "losat"), ([{"gb": a}], None), ([{"gb": a}, {"gb": None}], "losat")):
+        session = _linear_losat_session(cards, "blastp")
+        session["config"]["losat"] = {"blastp": {"mode": "orthogroup"}}
+        if source is None:
+            del session["config"]["blastSource"]
+        _, args = _linear_replay(session, tmp_path)
+        assert (len(args.gbk), args.losat) == (1, None)
     _, args = _linear_replay(_linear_losat_session(
         [{"gb": a, "losat_gencode": 11}, {"gb": None, "losat_gencode": 4, "region_reverse": True},
          {"gb": b, "losat_gencode": 2, "region_reverse": True}], "tblastx"), tmp_path)

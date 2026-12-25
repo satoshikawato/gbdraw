@@ -8061,7 +8061,8 @@ def _append_linear_gui_args(
             table_file_names = _append_linear_uploaded_tables(
                 run_args, invocation_args, bindings, session=session, record_inputs=record_inputs, temp_dir=temp_dir
             )
-    elif program == "blastp":
+    elif program == "blastp" and len(record_inputs) > 1:
+        # OV-4768: the Web runs a LOSATP search only when it has more than one record to compare.
         _append_linear_gui_blastp_args(
             run_args,
             invocation_args,
