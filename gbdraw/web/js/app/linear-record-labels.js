@@ -16,6 +16,16 @@ import { joinSentences, listText, t } from '../utils/i18n.js';
 
 const { computed } = window.Vue;
 
+/**
+ * A definition line row of Linear Record Labels, by how its visibility is set: a row with a visibility select
+ * (`visibilityType` 'mode') names that select's id, which its caption's `for`, the Auto note's link and the focus read.
+ * @typedef {{ key: string, readonly label: string }} DefinitionLineStyleRowBase
+ * @typedef {DefinitionLineStyleRowBase & { visibilityType?: undefined }} DefinitionLineStyleTextRow
+ * @typedef {DefinitionLineStyleRowBase & { visibilityKey: 'linear_show_replicon', visibilityType: 'boolean' }} DefinitionLineStyleBooleanRow
+ * @typedef {DefinitionLineStyleRowBase & { visibilityKey: 'linear_accession_visibility' | 'linear_length_visibility', visibilityType: 'mode', visibilityControlId: string }} DefinitionLineStyleModeRow
+ * @typedef {DefinitionLineStyleTextRow | DefinitionLineStyleBooleanRow | DefinitionLineStyleModeRow} DefinitionLineStyleRow
+ */
+/** @type {ReadonlyArray<DefinitionLineStyleRow>} */
 export const definitionLineStyleRows = Object.freeze([
   { key: 'name', get label() { return t('Name / Species'); } },
   { key: 'subtitle', get label() { return t('Subtitle'); } },
@@ -23,6 +33,8 @@ export const definitionLineStyleRows = Object.freeze([
   { key: 'accession', get label() { return t('Accession'); }, visibilityKey: 'linear_accession_visibility', visibilityType: 'mode', visibilityControlId: 'linear-label-visibility-accession' },
   { key: 'length', get label() { return t('Length / Coordinates'); }, visibilityKey: 'linear_length_visibility', visibilityType: 'mode', visibilityControlId: 'linear-label-visibility-length' }
 ]);
+/** @param {DefinitionLineStyleRow} row @returns {row is DefinitionLineStyleModeRow} */
+const isModeRow = (row) => row.visibilityType === 'mode';
 /** @param {DrawingState} drawing @param {string} kind */
 const ensureDefinitionLineStyle = (drawing, kind) => {
   const key = String(kind || '');
@@ -79,21 +91,19 @@ export const createLinearRecordLabels = ({
   });
   const linearLabelAutoFields = computed(() => {
     const drawing = state.activeDrawing();
-    return definitionLineStyleRows.filter((row) => (
-      row.visibilityType === 'mode'
-      && requireLinearLabelVisibilityMode(drawing.adv[row.visibilityKey]) === 'auto'
-    ));
+    return definitionLineStyleRows.filter(isModeRow)
+      .filter((row) => requireLinearLabelVisibilityMode(drawing.adv[row.visibilityKey]) === 'auto');
   });
   const linearLabelAutoDisclosure = computed(() => {
     if (!linearLabelAutoFields.value.length) return '';
-    const fields = listText(linearLabelAutoFields.value.map((/** @type {{ label: string }} */ row) => row.label));
+    const fields = listText(linearLabelAutoFields.value.map((/** @type {DefinitionLineStyleModeRow} */ row) => row.label));
     const shown = resolveLinearLabelVisibility('auto', {
       hasSharedRow: linearLabelHasSharedRow.value
     });
     // The shown Result already has Auto's outcome: say what it shows.
     const applied = getCommittedLinearDefinitionVisibility();
     const effect = linearLabelAutoFields.value
-      .every((/** @type {{ visibilityKey: string }} */ row) => applied[row.visibilityKey] === shown)
+      .every((/** @type {DefinitionLineStyleModeRow} */ row) => applied[row.visibilityKey] === shown)
       ? (shown ? t('Auto shows these fields throughout the diagram') : t('Auto hides these fields throughout the diagram'))
       : (shown
         ? t('Auto will show these fields throughout the diagram on the next successful Generate')
@@ -103,11 +113,10 @@ export const createLinearRecordLabels = ({
       : joinSentences(t('{fields}: {effect} because at least one rendered row contains multiple records.', { fields, effect }),
         t('Choose Show in Record Labels to keep a field visible.'));
   });
-  /** @param {string} key */
-  const focusLinearLabelVisibility = async (key) => {
+  /** @param {DefinitionLineStyleModeRow['visibilityControlId']} controlId The visibility select's id, from its row. */
+  const focusLinearLabelVisibility = async (controlId) => {
     if (mode.value !== 'linear') return;
-    const id = definitionLineStyleRows.find((row) => row.key === key)?.visibilityControlId;
-    const select = id ? document.getElementById(id) : null;
+    const select = document.getElementById(controlId);
     if (select) await revealSetting(select);
   };
   /** @param {string} kind */

@@ -571,6 +571,26 @@ test('the Annotation lane field shows its caption and is named by it', async ({ 
   await expect(field.locator('xpath=ancestor::label[1]')).toBeVisible();
 });
 
+// A slot id is text the user types: the draft may hold one twice while Generate refuses it. Each Linear custom-stack
+// row's "h" caption still names that row's own Height field, so its click focuses that field.
+test('a Linear custom-stack row Height caption focuses its own field when two rows share a slot id', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await loadMode(page, 'linear');
+  const rows = page.locator('#linear-custom-track-slots-panel [role="group"]')
+    .filter({ has: page.locator('input[aria-label^="Linear track slot id "]') });
+  const ids = rows.locator('input[aria-label^="Linear track slot id "]');
+  const shared = await ids.nth(0).inputValue();
+  await ids.nth(1).fill(shared);
+  await expect(ids.nth(1)).toHaveValue(shared);
+  for (const index of [0, 1]) {
+    const caption = rows.nth(index).locator('.track-slot-field-label label', { hasText: /^h$/ });
+    await caption.click();
+    await expect(rows.nth(index).getByRole('textbox', { name: `Linear track slot ${shared} Height`, exact: true }),
+      `row ${index + 1}: its "h" caption focuses its own Height`).toBeFocused();
+  }
+});
+
 // R12 for the whole region annotation editor (OV-4565): every control shows a
 // caption, and its accessible name holds that caption. The caption comes from a
 // <label> or from aria-labelledby to text drawn on screen; an aria-label, a

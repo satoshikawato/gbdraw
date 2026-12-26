@@ -508,8 +508,8 @@ test('a path that leads to a setting docks its section when the rail is alone', 
   // Record Labels visibility, reached from the Layout note: the field's setting, in Titles.
   await alone();
   const visibility = page.locator('select[id^="linear-label-visibility-"]').first();
-  const key = (await visibility.getAttribute('id')).replace('linear-label-visibility-', '');
-  await page.evaluate((key) => window.__GBDRAW_APP__.focusLinearLabelVisibility(key), key);
+  const controlId = await visibility.getAttribute('id');
+  await page.evaluate((id) => window.__GBDRAW_APP__.focusLinearLabelVisibility(id), controlId);
   await expect(visibility).toBeFocused();
   expect(await paneState(page)).toMatchObject({ docked: 'titles', marked: ['Go to Titles'] });
   expect(await inView(visibility), 'the visibility setting is inside the panel').toBe(true);
@@ -874,7 +874,7 @@ test('phone width: Record Labels brings its setting into view above the fixed Ge
   await openApp(page);
   await setMode(page, 'linear');
   const visibility = page.locator('select[id^="linear-label-visibility-"]').first();
-  const key = (await visibility.getAttribute('id')).replace('linear-label-visibility-', '');
+  const controlId = await visibility.getAttribute('id');
   const place = () => visibility.evaluate((select) => {
     const box = select.getBoundingClientRect();
     return { aboveBar: Math.round(document.querySelector('.generate-bar').getBoundingClientRect().top - box.bottom),
@@ -886,7 +886,7 @@ test('phone width: Record Labels brings its setting into view above the fixed Ge
     window.scrollBy(0, select.getBoundingClientRect().top - document.querySelector('.generate-bar').getBoundingClientRect().top - 4);
   });
   expect((await place()).aboveBar).toBeLessThan(0);
-  await page.evaluate((key) => window.__GBDRAW_APP__.focusLinearLabelVisibility(key), key);
+  await page.evaluate((id) => window.__GBDRAW_APP__.focusLinearLabelVisibility(id), controlId);
   await expect(visibility).toBeFocused();
   const shown = await place();
   expect(shown.aboveBar, 'the setting ends above the Generate bar').toBeGreaterThanOrEqual(0);
