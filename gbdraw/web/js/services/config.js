@@ -2957,6 +2957,16 @@ const storedDrawingInputsOf = (document, drawing, sessionResourceTable, sourceFa
 };
 
 /**
+ * Whether Load restores a drawing's settings only, by drawing ID: another Session 51 drawing's own answer
+ * (`storedDrawingInputsOf`, OV-4854), else the opened drawing's (`opened`), which decides for a drawing without one.
+ * @param {ReadonlyMap<DrawingId, StoredDrawingInputs>} storedDrawingInputs
+ * @param {boolean} opened
+ * @param {DrawingId} drawingId
+ * @returns {boolean}
+ */
+const drawingSettingsOnly = (storedDrawingInputs, opened, drawingId) => storedDrawingInputs.get(drawingId)?.settingsOnly ?? opened;
+
+/**
  * The one-drawing view (`drawingViewOf`) of the drawing a Session 51 opens
  * (`openedDrawingOf`).
  * @template {SessionInput} T
@@ -8758,10 +8768,6 @@ const importSessionDocument = async (e, options = {}) => {
     // Any other Session 46-50 slice is stored settings: its track stacks install as saved (R11).
     /** @param {DrawingId} drawingId */
     const isStoredSlice = (drawingId) => projectedConfigOf(drawingId) === null;
-    // Whether Load restores a drawing's settings only, by drawing ID: the opened drawing's answer (`settingsOnly`), or
-    // another Session 51 drawing's own (`storedDrawingInputsOf`, OV-4854).
-    /** @param {DrawingId} drawingId */
-    const settingsOnlyOf = (drawingId) => storedDrawingInputs.get(drawingId)?.settingsOnly ?? settingsOnly;
     // The 51 document of a Session 46-50 (preflight read each drawing's part
     // of the file as its own entry, found by drawing ID, and where the file
     // holds its saved Result set, `setSources`).
@@ -8874,7 +8880,7 @@ const importSessionDocument = async (e, options = {}) => {
     const storedFiles = new Map((upgraded && projectedDrawingId !== null ? upgraded.drawings : []).flatMap((entry, index) => {
       const inputs = storedDrawingInputs.get(/** @type {DrawingId} */ (entry.id));
       return inputs ? [[/** @type {DrawingId} */ (entry.id), loadFiles(inputs.files, draftConfigOf(/** @type {DrawingId} */ (entry.id)),
-        inputs.inputType, `${drawingSetPath(index)}webFiles.bindings`, { ...fileReading, resolveRecordInputs: !settingsOnlyOf(/** @type {DrawingId} */ (entry.id)), circularRequest: inputs.circularRequest })]] : [];
+        inputs.inputType, `${drawingSetPath(index)}webFiles.bindings`, { ...fileReading, resolveRecordInputs: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, /** @type {DrawingId} */ (entry.id)), circularRequest: inputs.circularRequest })]] : [];
     }));
     const noFiles = projectedDrawingId === null ? projectedFiles : loadFiles(null, null, 'gb', filesAt, fileReading);
     /** @param {DrawingId} drawingId @returns {ReturnType<typeof loadFiles>} The drawing's files, by its ID. */
@@ -9176,7 +9182,7 @@ const importSessionDocument = async (e, options = {}) => {
       drafts.set(id, draft);
     }
     // What each drawing's Depth fit drops (B45): it runs on the restored files, unless the drawing loads settings only.
-    plan.drawings.filter(({ id }) => !settingsOnlyOf(id)).forEach(({ id, mode }) => repairs.push(...depthFitRepairs(mode,
+    plan.drawings.filter(({ id }) => !drawingSettingsOnly(storedDrawingInputs, settingsOnly, id)).forEach(({ id, mode }) => repairs.push(...depthFitRepairs(mode,
       /** @type {SettingsContainers} */ (installedSettings.get(id)), draftPartOf(id).slice.config?.adv, {
       at: `${pathIn(draftPartOf(id).at, 'config')}.adv`,
       resolveTrackPlacements: !isStoredSlice(id),
@@ -9424,7 +9430,7 @@ const importSessionDocument = async (e, options = {}) => {
         // Unless the drawing loads settings only, its stacks are resolved when it holds its request's projection or comes
         // from a Session 27-44, whose one draft has no stored slice (as 0.14.5; its pre-read listed the rows); a stored
         // Session 46-51 slice installs as saved (R11).
-        resolveTrackPlacements: !settingsOnlyOf(id) && (legacyRead !== null || !isStoredSlice(id)),
+        resolveTrackPlacements: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, id) && (legacyRead !== null || !isStoredSlice(id)),
         applyCanvasPadding: id !== plan.activeDrawingId,
         requestLayout: requestLayoutOf(id)
       }));
@@ -9468,7 +9474,7 @@ const importSessionDocument = async (e, options = {}) => {
       comparisonClassification: projectedDrawingId === null || drawing.id === projectedDrawingId
         ? comparisonClassification : storedDrawingInputs.get(drawing.id)?.comparisonClassification ?? null,
       importedComparisonResolution: draftConfigOf(drawing.id)?.importedComparisonResolution,
-      fitDepth: !settingsOnlyOf(drawing.id)
+      fitDepth: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, drawing.id)
     }));
     // The Linear drawing the Files card list folds: the shown one, else a
     // Session 27-50's Linear part's (a Session 51's first Linear drawing);
