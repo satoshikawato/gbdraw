@@ -654,7 +654,7 @@ test('a Load keeps a saved rule row named like a track row on the row Python dre
   session.editorState.legend.originalColors[ruleRow] = '#a1a1a1';
   const entry = session.modes.circular.editorState.legend.entries.find(({ originalCaption }) => originalCaption === ruleRow);
   entry.caption = 'Respiratory chain I';
-  const { loaded, items } = await loadAnswering(session);
+  const { loaded, items } = await withTreeSerializer(() => loadAnswering(session));
   assert.deepEqual([items, codes(loaded)], [[], []]);
   // Load moves the rule row to its rule's id (OV-4762) and the name saved under it is the rule's caption (D-106): the
   // rule's row keeps the rename, listed under its key; the GC content row keeps its own name.
@@ -666,6 +666,11 @@ test('a Load keeps a saved rule row named like a track row on the row Python dre
     .filter(({ originalCaption }) => originalCaption.startsWith('GC content') || originalCaption === ruleId)
     .map(({ originalCaption, caption }) => [originalCaption, caption]),
   [[ruleId, ruleId], ['GC content', 'GC content']]);
+  // The figure after Load shows the rename on the rule's row, drawn in the block stroke, and the GC content row,
+  // without a line, keeps its own name.
+  const { shown } = await displayedLegendRows(state, drawing);
+  assert.deepEqual(shown.filter(([key]) => key === ruleId || key === 'GC content').map(([key, name, , stroke]) => [key, name, stroke !== 'none']),
+    [[ruleId, 'Respiratory chain I', true], ['GC content', 'GC content', false]]);
 });
 
 // OV-719 (inventory B48): a Session 46 keeps the first Legend entry of a

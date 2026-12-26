@@ -11,6 +11,8 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -193,6 +195,58 @@ def test_a_default_color_row_with_edge_spaces_replaces_the_palette_color_of_its_
     resolved = _resolve_default_color_file(tmp_path, f"{written}\t#123456\n", load_comparison=False)
     assert resolved.default_color_map["CDS"] == "#123456"
     assert resolved.default_colors["feature_type"].tolist().count("CDS") == 1
+
+
+# A type cell with a byte order mark, a no-break space and U+001C (a space to Python's str.strip, not to JavaScript's
+# trim) at its edges. The Web reads a table file's type cell in two steps: ``stripTableCell`` when it imports the file
+# (Python's ``strip_table_cell``), then ``normalizeTsvCell`` when it writes the cell into a request (Python's
+# ``feature_type_text``, which reads every table a request or the Python API gives as a DataFrame).
+_EDGE_TYPE_CELL = "﻿ CDS\u001c"
+
+
+def _web_type_cells(defaults_text: str, rules_text: str) -> dict[str, str]:
+    script = """
+import {readFileSync} from 'node:fs';
+const {parseColorTable, parseSpecificRules} = await import('./gbdraw/web/js/services/file-imports.js');
+const {normalizeTsvCell} = await import('./gbdraw/web/js/utils/tsv-cell.js');
+const [defaults, rules] = JSON.parse(readFileSync(0, 'utf8'));
+const [defaultType] = Object.keys(parseColorTable(defaults).colors);
+const [rule] = parseSpecificRules(rules).rules;
+console.log(JSON.stringify({default: normalizeTsvCell(defaultType), rule: normalizeTsvCell(rule.feat),
+  typedDefault: normalizeTsvCell(defaults.split('\\t')[0]), typedRule: normalizeTsvCell(rules.split('\\t')[0])}));
+"""
+    result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=REPO, check=True, text=True,
+                            capture_output=True, input=json.dumps([defaults_text, rules_text]))
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the Web import")
+def test_a_type_cell_with_edge_spaces_keys_one_row_on_the_cli_and_the_web(tmp_path: Path) -> None:
+    defaults_text = f"{_EDGE_TYPE_CELL}\t#123456\n"
+    rules_text = f"{_EDGE_TYPE_CELL}\tproduct\t^Z$\t#ff0000\tRed\n"
+    web = _web_type_cells(defaults_text, rules_text)
+    assert web["default"] == web["rule"] == "CDS"
+    from_files = resolve_feature_inputs(
+        color_table=color_io.read_color_table(_tsv(tmp_path, "rules.tsv", rules_text)),
+        default_colors=None,
+        feature_visibility_table=None,
+        default_color_overrides=color_io.read_default_color_overrides(_tsv(tmp_path, "colors.tsv", defaults_text)),
+    )
+    # The cells a Web request carries after the import, and the cells as typed into the Web's table editors (no
+    # import step: both sides keep U+001C, which JavaScript's trim does not take).
+    for default_cell, rule_cell in ((web["default"], web["rule"]), (web["typedDefault"], web["typedRule"])):
+        from_frames = resolve_feature_inputs(
+            color_table=DataFrame([[f" {rule_cell} ", "product", "^Z$", "#ff0000", "Red"]],
+                                  columns=["feature_type", "qualifier_key", "value", "color", "caption"]),
+            default_colors=None,
+            feature_visibility_table=None,
+            default_color_overrides=DataFrame([[f" {default_cell} ", "#123456"]], columns=["feature_type", "color"]),
+        )
+        assert from_frames.color_table["feature_type"].tolist() == [rule_cell]
+        assert from_frames.default_color_map[default_cell] == "#123456"
+    assert from_files.color_table["feature_type"].tolist() == [web["rule"]]
+    assert from_files.default_color_map[web["default"]] == "#123456"
+    assert from_files.default_colors["feature_type"].tolist().count("CDS") == 1
 
 
 def test_invalid_specific_table_color_stays_a_gbdraw_error(tmp_path: Path) -> None:
