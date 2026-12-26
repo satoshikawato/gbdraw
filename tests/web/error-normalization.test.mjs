@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { normalizeCircularGeometryShortcuts } from '../../gbdraw/web/js/services/circular-track-slot-model.js';
-import { diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
+import { COMPOSITION_FAILURE_CODE, diagnosticError, liveEditFailure, normalizeCaughtError, normalizeUserFacingError, operationErrorTitle, OUT_OF_MEMORY_CODE } from '../../gbdraw/web/js/utils/error-normalization.js';
 import { deserializeWorkerError, normalizeGenerationResponse } from '../../gbdraw/web/js/services/diagram-generation.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
+import { COMPOSITION_METADATA_ATTRIBUTE, COMPOSITION_SCHEMA_ATTRIBUTE, CompositionMetadataError, parseCompositionMetadata } from '../../gbdraw/web/js/app/legend-layout/composition-actions.js';
 import { INPUT_NAME_CHARACTERS } from '../../gbdraw/web/js/contracts/schema.generated.js';
 globalThis.self = {};
 const { serializeError, callJsonHelper, resolveGenerationCleanupOutcome } = await import('../../gbdraw/web/js/workers/diagram-generation-worker.js');
@@ -41,11 +42,15 @@ const versionRefusal = (context) => normalizeUserFacingError({ code: 'INPUT_INVA
   context: { field: 'schema', ...context } }, { operation: 'session-load' }).summary;
 assert.match(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 49, latestSessionVersion: 48 }),
   /Session version 49 is newer than this gbdraw supports \(48\)\./);
-assert.match(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: '27–33, 39–42, 44, and 46–48' }),
+assert.match(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44', '46–48'] }),
   /Unsupported session version: 34\. This gbdraw reads Session versions 27–33, 39–42, 44, and 46–48\./);
+// The Diagnostics detail lists the versions as the English summary does, with its "and".
+assert.match(normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema',
+  reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['27–33', '39–42', '44'] } },
+{ operation: 'session-load' }).details[0].text, /\nreadSessionVersions: 27–33, 39–42, and 44$/);
 assert.doesNotMatch(versionRefusal({ reason: 'SESSION_TOO_NEW', sessionVersion: 99, latestSessionVersion: 48 }), /Check the required fields/);
 // A context word list that is not a version list is dropped, not shown.
-assert.doesNotMatch(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: '<b>27</b>' }), /<b>/);
+assert.doesNotMatch(versionRefusal({ reason: 'SESSION_VERSION_UNSUPPORTED', sessionVersion: 34, readSessionVersions: ['<b>27</b>'] }), /<b>/);
 // Receipt session.file-container: the settings and results over the browser's cap,
 // on Save and on Load, and browser storage too short for the inputs, on Load and on
 // Save with and without an estimate: the receipt's texts, exactly, and no Retry (it
@@ -61,13 +66,22 @@ assert.equal(sessionLimit({ sessionBytes: 600 * 1024 * 1024, sessionByteLimit: 5
   'The Session was not loaded: its settings and results are 600.0 MB, and the browser loads at most 512 MB. '
   + 'The gbdraw command line can draw this Session.');
 assert.equal(sessionLimit({ storageNeedBytes: 3 * 1024 * 1024 * 1024, storageFreeBytes: 1536 * 1024 * 1024 }, 'session-load').summary,
-  'The Session was not loaded: its inputs need 3072.0 MB of browser storage and 1536.0 MB is free. '
+  'The Session was not loaded: its inputs need 3,072.0 MB of browser storage and 1,536.0 MB is free. '
   + 'Free up disk space, then load it again. The gbdraw command line can draw this Session.');
 const saveStorage = sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, storageFreeBytes: 100 * 1024 * 1024,
-  largestInputs: 'depth-a.tsv, depth\u0007b.tsv, ' + 'x'.repeat(400) }, 'session-save');
-assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{1,200}\. Free up disk space, or close private windows, then save again\.$/);
+  largestInputs: ['depth-a.tsv', 'depth\u0007b.tsv', 'x'.repeat(400), 'fourth.tsv'] }, 'session-save');
+// Each name is cut at the bound Python's Generate refusal uses (INPUT_NAME_CHARACTERS, 200).
+assert.match(saveStorage.summary, /^The Session was not saved: it needs up to 700\.0 MB of browser storage and 100\.0 MB is free\. Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\. Free up disk space, or close private windows, then save again\.$/);
+assert.match(sessionLimit({ storageNeedBytes: 1, largestInputs: [`${'n'.repeat(116)}.tsv`] }, 'session-save').summary,
+  new RegExp(`Largest inputs: ${'n'.repeat(116)}\\.tsv\\.`), 'a 120-character name shows in full');
 assert.deepEqual(saveStorage.actions, ['select-input']);
-assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: 'genome.gbk' }, 'session-save').summary,
+// Round 3 (review A, L1): every context list reads in the Diagnostics as the summary writes it, "and" or none, and one
+// place decides which (`contextList`), not a key test in the detail.
+assert.match(saveStorage.summary, /Largest inputs: depth-a\.tsv, depth b\.tsv, x{200}\./);
+assert.match(saveStorage.details[0].text, new RegExp(`\nlargestInputs: depth-a\\.tsv, depth b\\.tsv, x{200}(\n|$)`));
+assert.doesNotMatch(readFileSync(new URL('../../gbdraw/web/js/utils/error-normalization.js', import.meta.url), 'utf8'),
+  /key === 'readSessionVersions'/, 'the detail decides a list\'s "and" where the summary does');
+assert.equal(sessionLimit({ storageNeedBytes: 700 * 1024 * 1024, largestInputs: ['genome.gbk'] }, 'session-save').summary,
   'The Session was not saved: the browser has no room for it (up to 700.0 MB). Largest inputs: genome.gbk. '
   + 'Free up disk space, or close private windows, then save again.');
 // What is free is dropped without what is needed.
@@ -191,7 +205,7 @@ for (const kind of ['color', 'label']) {
   // The rule match over a committed request of one record, without or with a CDS the rule reads (E6).
   for (const withFeature of [false, true]) {
     const rule = kind === 'color' ? { feat: 'CDS', qual: 'product', val: pattern }
-      : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern };
+      : { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: pattern, line: 1 };
     const args = [JSON.stringify([rule]), kind, kind === 'label' ? '[]' : 'null', 'null'];
     let destroys = 0;
     const proxy = (helperName, ...arguments_) => {
@@ -685,7 +699,7 @@ test('a Circular placement names the room the GC rows keep inside it and their r
   // OV-2314: a row whose own (typed) width is wider than the band is the failed row, with its width
   // (tests/test_circular_radial_layout.py, HmmtDNA with a GC content row of w=8).
   const wide = layout({ reason: 'CANNOT_FIT', slotIndex: 2, slotWidthPx: 3120, innerPx: 0, outerPx: 386, slotTrack: 'gc_content' });
-  assert.match(wide.summary, /^A circular track does not fit\. Track row 3\. Track width: 3120 px\. Move the track.* Available band: 0–386 px\. To make room, do one of the following\. Select Hide GC Content, or reduce GC Content Width \(with Custom Track Slots on, the row width\)\.$/);
+  assert.match(wide.summary, /^A circular track does not fit\. Track row 3\. Track width: 3,120 px\. Move the track.* Available band: 0–386 px\. To make room, do one of the following\. Select Hide GC Content, or reduce GC Content Width \(with Custom Track Slots on, the row width\)\.$/);
   // Unknown or repeated names are dropped; nothing is left of a list without a known name.
   assert.equal(layout({ reason: 'CANNOT_FIT', keptInsideTracks: 'gc_skew,PRIVATE,gc_skew' }).context.keptInsideTracks, 'gc_skew');
   for (const keptInsideTracks of ['PRIVATE', '', ['gc_content'], 7]) {
@@ -1047,6 +1061,10 @@ test('a Depth series without a file says to attach a TSV or remove the series (T
     assert.deepEqual([model.code, model.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 1 }]);
     assert.equal(model.summary, expected);
   }
+  // Generate writes the ordinal as data ("#1000", run-analysis.js), and the summary groups it as every shown number.
+  const thousandth = roundtrip(new Error('Depth series #1000 (logical track index 999) has no TSV source in any record. Add a TSV or remove the series.'));
+  assert.deepEqual([thousandth.code, thousandth.context], ['DEPTH_INVALID', { reason: 'DEPTH_SERIES_SOURCE', seriesIndex: 999 }]);
+  assert.match(thousandth.summary, / Depth series 1,000\. /);
 });
 
 test('a drawing with every record OFF names the fix (record selection)', () => {
@@ -1134,4 +1152,65 @@ test('a numeric series refusal names the series setting, Log Scale and BED rows'
   const bed = producerSummary('DEPTH_INVALID', { reason: 'BED_INTERVAL', seriesIndex: 0 });
   assert.match(bed, /A BED row is a reference, a 0-based start of 0 or more and an end greater than its start/);
   assert.doesNotMatch(bed, /bedGraph|samtools/);
+});
+
+// OV-4755: a diagram whose composition metadata is not JSON (app/legend-layout/composition-actions.js) is a Result
+// that cannot be read, never a Session file that is not JSON: Load names the saved Result, and an operation in the
+// page keeps the sentence of a Result it cannot accept.
+/**
+ * The error that the real composition reader throws for a root SVG with these composition attributes.
+ * @param {string | null} schema
+ * @param {string | null} raw
+ * @param {boolean} [root]
+ * @returns {CompositionMetadataError}
+ */
+const compositionFailure = (schema, raw, root = true) => {
+  const attributes = { [COMPOSITION_SCHEMA_ATTRIBUTE]: schema, [COMPOSITION_METADATA_ATTRIBUTE]: raw };
+  const svg = root ? { getAttribute: (/** @type {string} */ name) => (Object.hasOwn(attributes, name) ? attributes[name] : null) } : null;
+  try {
+    parseCompositionMetadata(/** @type {Element} */ (/** @type {unknown} */ (svg)));
+  } catch (error) {
+    if (error instanceof CompositionMetadataError) return error;
+    throw error;
+  }
+  throw new Error('The composition reader accepted a broken composition.');
+};
+
+test('OV-4755: malformed composition metadata is a Result error, not a Session file error', () => {
+  const thrown = compositionFailure('1', '{"legendSide":');
+  assert.match(thrown.message, /^The SVG composition metadata is not valid JSON:/);
+  const load = normalizeUserFacingError(thrown, { operation: 'session-load' });
+  assert.deepEqual([load.code, load.stage, load.context], ['RESULT_INVALID', 'result-admission', {}]);
+  assert.equal(load.summary, 'The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.');
+  assert.deepEqual(load.actions, ['select-input']);
+  assert.doesNotMatch(load.summary, /not a gbdraw Session|valid JSON/);
+  const live = normalizeUserFacingError(thrown, { operation: 'generate' });
+  assert.deepEqual([live.code, live.summary], ['RESULT_INVALID', 'The generated result could not be accepted. Retry the operation.']);
+});
+
+// OV-4756: every failure of the composition reader is a Result that cannot be read, chosen by the error's code: the
+// reasons other than malformed JSON were "The operation failed without recognized diagnostic information".
+test('OV-4756: every composition failure is a Result that cannot be read, by its code', () => {
+  const failures = {
+    'not JSON': compositionFailure('1', '{"legendSide":'),
+    'not an object': compositionFailure('1', '[1]'),
+    'unsupported schema': compositionFailure('9', '{}'),
+    'invalid field': compositionFailure('1', '{"legendSide":"nowhere"}'),
+    'incomplete': compositionFailure('1', null),
+    'missing': compositionFailure(null, null),
+    'no root SVG': compositionFailure(null, null, false)
+  };
+  const { invalidMetadata, missingMetadata, invalidSvg } = COMPOSITION_FAILURE_CODE;
+  assert.deepEqual(Object.values(failures).map((error) => error.code), [invalidMetadata, invalidMetadata, invalidMetadata, invalidMetadata,
+    invalidMetadata, missingMetadata, invalidSvg]);
+  for (const [kind, error] of Object.entries(failures)) {
+    const load = normalizeUserFacingError(error, { operation: 'session-load' });
+    assert.deepEqual([kind, load.code, load.stage, load.context, load.actions], [kind, 'RESULT_INVALID', 'result-admission', {}, ['select-input']]);
+    assert.equal(load.summary, 'The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.');
+    const live = normalizeUserFacingError(error, { operation: 'generate' });
+    assert.deepEqual([kind, live.code, live.stage, live.summary], [kind, 'RESULT_INVALID', 'result-admission', 'The generated result could not be accepted. Retry the operation.']);
+  }
+  // The code decides, not the text: the same sentence with no composition code is not read as a composition failure.
+  const bare = normalizeUserFacingError(new Error(failures['not JSON'].message), { operation: 'session-load' });
+  assert.notEqual(bare.code, 'RESULT_INVALID');
 });

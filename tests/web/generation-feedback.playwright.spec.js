@@ -14,6 +14,8 @@ const committedIs = (page, key) => page.evaluate(async key =>
   (await import('./js/services/config.js')).getCommittedCanonicalRenderRequest() === window[key], key);
 const status = page => page.locator('[data-generation-progress]');
 const generate = page => page.getByRole('button', { name: 'Generate Diagram', exact: true });
+// While Generate runs, the button is named by the state it shows (label in name, OV-4566).
+const runningGenerate = page => page.getByRole('button', { name: 'Processing...', exact: true });
 const prepare = async (page, baseURL) => {
   const externalRequests = [];
   await page.context().route(/^https?:\/\//, async route => {
@@ -106,7 +108,7 @@ test('Generate reports real cold/warm stages and preserves the successful Result
   // First use names the step the runtime is on (no percentages); the plain text shows only before the first step.
   const runtimeStatus = /^Preparing diagram runtime \(first use\)(\.\.\.|: step [1-5] of 5, [A-Za-z ]+\.\.\.)$/;
   await expect(status(page)).toHaveText(runtimeStatus);
-  await expect(generate(page)).toBeDisabled();
+  await expect(runningGenerate(page)).toBeDisabled();
   await screenshot(page, testInfo, 'cold-runtime-visible');
   await awaitSuccess(page);
   const cold = await record(page, testInfo, 'cold');
@@ -153,7 +155,7 @@ test('Generate reports real cold/warm stages and preserves the successful Result
   await generate(page).click();
   await page.waitForFunction(() => Boolean(window.releaseFeedbackResponse));
   await expect(status(page)).toHaveText('Finalizing diagram results...');
-  await expect(generate(page)).toBeDisabled();
+  await expect(runningGenerate(page)).toBeDisabled();
   expect(await page.evaluate(() => window.__GBDRAW_APP__.results === window.successfulResults)).toBe(true);
   await screenshot(page, testInfo, 'finalization-visible');
   await page.getByRole('button', { name: /Cancel$/ }).click();

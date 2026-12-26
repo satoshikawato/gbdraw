@@ -373,7 +373,10 @@ class SessionBuildContext:
     output_prefix: str | None
     render_formats: tuple[str, ...]
     source_session: Mapping[str, Any] | None = None
-    cli_invocation_args: tuple[str, ...] = ()
+    # ``None``: the command line is not the drawing's settings (it named a preset that the command wrote into the
+    # request), so the Session holds no ``cliInvocation``; its request is the record, and the Web's Source recipe
+    # lists the options it holds.
+    cli_invocation_args: tuple[str, ...] | None = ()
     file_bindings: tuple[SessionFileBinding | Mapping[str, Any], ...] = ()
     # What the run reported beside its Results (``gbdraw.api.run_metadata``,
     # the producer of what a Web Save writes); the Session keeps it as it is,
@@ -6974,6 +6977,23 @@ def _bind_run_files_to_their_inputs(files: Mapping[str, object], request: object
             take(entry, track_file(track_index, index))
 
 
+def _write_cli_invocation(payload: dict[str, Any], context: SessionBuildContext) -> None:
+    """Write the command line of ``context`` as the Session's ``cliInvocation``; leave none for a command line that is
+    not the drawing's settings (``cli_invocation_args`` ``None``)."""
+
+    if context.cli_invocation_args is None:
+        payload.pop("cliInvocation", None)
+        return
+    payload["cliInvocation"] = {
+        "schema": 1,
+        "mode": context.mode,
+        "args": [str(arg) for arg in context.cli_invocation_args],
+        "renderFormats": [normalize_format_token(fmt) for fmt in context.render_formats],
+        "fileBindings": [_binding_to_json(binding) for binding in context.file_bindings],
+        "generatedBy": "gbdraw",
+    }
+
+
 def build_session_json(
     context: SessionBuildContext,
     *,
@@ -7079,14 +7099,7 @@ def build_session_json(
     orthogroup_state.pop("groups", None)
     orthogroup_state.pop("selectedOrthogroupAlignmentFeature", None)
     payload["orthogroupState"] = orthogroup_state
-    payload["cliInvocation"] = {
-        "schema": 1,
-        "mode": context.mode,
-        "args": [str(arg) for arg in context.cli_invocation_args],
-        "renderFormats": [normalize_format_token(fmt) for fmt in context.render_formats],
-        "fileBindings": [_binding_to_json(binding) for binding in context.file_bindings],
-        "generatedBy": "gbdraw",
-    }
+    _write_cli_invocation(payload, context)
     if canonical_request is None:
         raise ValidationError(
             f"A canonical typed request is required to write a version {CURRENT_SESSION_VERSION} session."

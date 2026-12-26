@@ -17,8 +17,12 @@ import { diagnosticError } from '../utils/error-normalization.js';
 import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './linear-comparisons.js';
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
-import { isPlainObject } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, loadRepair } from '../utils/load-repairs.js';
+import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
+import {
+  DRAWING_LIST_FIELD, SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, drawingSetIndex, drawingSetPath,
+  loadRepair
+} from '../utils/load-repairs.js';
+import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -45,7 +49,9 @@ import {
 /** @import { AlignmentResetRequest } from './session-active-config-contract.js' */
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
+/** @import { StoredRequestDropped } from './session-request.js' */
 /** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
+/** @import { DrawingId } from './drawing-view.js' */
 
 /**
  * How code reads an unvalidated value: through its properties `K`, each of
@@ -157,9 +163,9 @@ const ARTIFACT_FEATURE_FIELDS = Object.freeze([
 ]);
 
 const SUPPORTED_SESSION_VERSION_SET = new Set(SUPPORTED_SESSION_VERSIONS);
-// The versions this reader takes (`SUPPORTED_SESSION_VERSIONS`), in words,
-// for the refusal of another version (OV-1253); session-authority.test.mjs
-// pins the text, "27–33, 39–42, 44, and 46–50" today.
+// The versions this reader takes (`SUPPORTED_SESSION_VERSIONS`), one run each,
+// for the refusal of another version (OV-1253), which lists them as the UI
+// language lists items; session-authority.test.mjs pins the runs.
 const READ_SESSION_VERSIONS = (() => {
   /** @type {[number, number][]} */
   const runs = [];
@@ -168,8 +174,7 @@ const READ_SESSION_VERSIONS = (() => {
     if (last && version === last[1] + 1) last[1] = version;
     else runs.push([version, version]);
   }
-  const words = runs.map(([first, end]) => (first === end ? String(first) : `${first}\u2013${end}`));
-  return words.length > 1 ? `${words.slice(0, -1).join(', ')}, and ${words[words.length - 1]}` : words.join('');
+  return Object.freeze(runs.map(([first, end]) => (first === end ? String(first) : `${first}\u2013${end}`)));
 })();
 const OLDEST_SESSION_VERSION = Math.min(...SUPPORTED_SESSION_VERSIONS);
 // The newest version this app reads; Save may still write an older one (SESSION_VERSION).
@@ -261,7 +266,8 @@ export const holdsNothing = (value) => value === undefined || value === null
  *   `ui.selectedResultIndex`), whose elements are never dropped one by one;
  * - `slices`: the mode slices, each a part of `modes`;
  * - `requestOwned`: fields the stored request's reader reads, absent ones
- *   included (`readSessionRequests`, K22);
+ *   included, with what the description says of them (`readSessionRequests`,
+ *   K22, `drawingRequestFault`);
  * - `readerOwnedObjects`: types whose keys and values the reader table reads
  *   (config-field-readers.js): the reader checks only that each is an object;
  * - `readerOwnedValues`: types whose values the reader table reads: the reader
@@ -298,16 +304,13 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   }
   const fields = SESSION_PART_RULES.readerOwnedValues.includes(name)
     ? Object.fromEntries(Object.keys(shape.fields).map((field) => [field, READER_OWNED_VALUE]))
-    : shape.fields;
+    : Object.fromEntries(Object.entries(shape.fields).map(([field, value]) => [
+      field, SESSION_PART_RULES.requestOwned.includes(field) ? READER_OWNED_VALUE : value
+    ]));
   const optional = [...shape.optional, ...SESSION_PART_RULES.requestOwned.filter((field) => Object.hasOwn(fields, field) && !shape.optional.includes(field))];
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
@@ -367,7 +370,7 @@ const bandRepair = (row, stored, root) => {
       : bandHolds(root, key) && SESSION_PART_PATHS.includes(row.path) ? 'session-part-dropped' : 'session-field-dropped',
     path: row.path,
     effect: row.effect,
-    ...(inputs.length ? { label: inputs.join(', ') } : {})
+    ...(inputs.length ? { names: inputs } : {})
   });
 };
 
@@ -606,14 +609,16 @@ export const readSessionDocument = (value) => {
   // project holds the resources every drawing names. The description drops
   // a drawing without an ID, a name or a diagram mode; two drawings of one
   // ID leave no drawing to find by its ID: the file is no Session this app
-  // reads (R2).
+  // reads (R2). A drawing whose name is blank or repeats an earlier one's
+  // loads with a free name, with a row (OV-4758, PD-OI-099).
   if (isDrawingsBand(checked)) {
     if (!drawingIdsAreUnique(checked)) throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'SESSION_FORMAT' });
+    const named = withDistinctDrawingNames(checked, repairs);
     // Each drawing's Web-only artifact fields are read as a Session 40-50's top level's.
-    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (checked).drawings);
+    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (named).drawings);
     const read = entries.map((entry, index) => (isPlainObject(entry) ? withoutArtifactWebOnlyFields(entry, drawingSetPath(index), repairs) : entry));
     const document = read.some((entry, index) => entry !== entries[index])
-      ? /** @type {SessionChecked} */ ({ ...checked, drawings: read }) : checked;
+      ? /** @type {SessionChecked} */ ({ ...named, drawings: read }) : named;
     const inputs = readSessionInputs(document, repairs);
     const inputDrawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
     const comparisons = inputDrawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
@@ -638,6 +643,37 @@ export const readSessionDocument = (value) => {
 const drawingIdsAreUnique = (document) => {
   const ids = document.drawings.map((entry) => entry.id);
   return new Set(ids).size === ids.length;
+};
+
+/**
+ * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
+ * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
+ * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows them
+ * (`shownDrawingName`): a name that repeats the kept one exactly as the tab of the drawing that keeps it shows it, a
+ * name that differs from it only in case as the file spells it, the loaded name as the renamed drawing's tab shows it;
+ * a blank name, which no drawing keeps, gives no stored name (OV-4773). A keeper keeps its stored name, so its loaded
+ * name is the name its tab is made from.
+ * The stored names are what the document holds. A new object where a name changes.
+ * @param {SessionChecked51} document
+ * @param {LoadRepair[]} repairs
+ * @returns {SessionChecked51}
+ */
+const withDistinctDrawingNames = (document, repairs) => {
+  // A stored ID is the drawing's identity (`drawingIdsAreUnique`).
+  const shown = (/** @type {SessionChecked51['drawings'][number]} */ drawing, /** @type {string} */ name) => (
+    shownDrawingName({ id: /** @type {DrawingId} */ (drawing.id), name }, drawing.mode));
+  const storedDrawings = document.drawings;
+  const loaded = distinctDrawingNames(storedDrawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
+  if (storedDrawings.every((drawing, index) => loaded[index].name === drawing.name)) return document;
+  const drawings = storedDrawings.map((drawing, index) => {
+    const { name, keeper } = loaded[index];
+    if (name === drawing.name) return drawing;
+    const label = keeper === null ? null
+      : loaded[keeper].name === drawing.name ? shown(storedDrawings[keeper], drawing.name) : drawing.name;
+    repairs.push(drawingRenamed(index, label, shown(drawing, name)));
+    return { ...drawing, name };
+  });
+  return { ...document, drawings };
 };
 
 /**
@@ -1359,7 +1395,7 @@ const committedResultSetFaults = (set, version, storedSchema = storedRequestSche
   const expectedCatalogSchema = FEATURE_CATALOG_SCHEMA_BY_SESSION_VERSION[Number(version)] ?? 3;
   if (featureCatalog !== null && (!isPlainObject(featureCatalog) || featureCatalog.schema !== expectedCatalogSchema)) {
     faults.push({ kind: 'catalog' });
-  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null && faults[0]?.kind !== 'results') {
+  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null) {
     faults.push({ kind: 'catalog-null' });
   }
   return faults;
@@ -1376,30 +1412,97 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
- * written as the description reader writes a list member's (`list[i].`).
- * @typedef {`${typeof DRAWING_LIST_FIELD}[${number}].`} DrawingSetPath
- */
+/** @typedef {import('../utils/load-repairs.js').DrawingSetPath} DrawingSetPath */
 /**
  * Where a committed Result set is in a Session: the top level or the other
  * mode's set of a Session 27-50, or a Session 51 drawing's (the prefix of its
  * paths).
  * @typedef {'' | 'otherModeResult.' | DrawingSetPath} ResultSetPath
  */
-/** @param {number} index @returns {DrawingSetPath} */
-export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
-/** The index of the Session 51 drawing whose set is at `at`, else null. @param {ResultSetPath} at */
-export const drawingSetIndex = (at) => {
-  const matched = /^drawings\[(\d+)\]\.$/.exec(at);
-  return matched ? Number(matched[1]) : null;
+export { drawingSetIndex, drawingSetPath };
+/**
+ * The name a Load row of a Session 51 drawing quotes: its name as loaded,
+ * which `withDistinctDrawingNames` made a name of its own (OV-4758), as the
+ * drawing bar shows it (`shownDrawingName`: a default name in the UI language
+ * of the Load). Display text only: a drawing is found by its ID or its place in
+ * `drawings`. Every row that names a drawing takes the name here.
+ * @param {unknown} drawing The drawing as loaded.
+ * @returns {string}
+ */
+export const loadedDrawingName = (drawing) => {
+  const { id, mode, name } = /** @type {Session51['drawings'][number]} */ (drawing);
+  return shownDrawingName({ id: /** @type {DrawingId} */ (id), name }, mode);
+};
+/**
+ * The Load row of the set at `at` whose request Load cannot read, kept
+ * (`request-dropped`) or left out (`other-result-set-dropped`): a Session 51
+ * drawing's names the drawing (`drawingRequestDropped`, OV-4772) and says
+ * whether its input files go with the request (a drawing that saves none of
+ * its own, no `webFiles.bindings`, as the CLI and the Python API write it, had
+ * them named by its request alone); a Session 46-50 stored set's names its
+ * request's mode. Every producer of the two rows asks here.
+ * @param {'request-dropped' | 'other-result-set-dropped'} code
+ * @param {string} path Where in the request.
+ * @param {ResultSetPath} at @param {unknown} set
+ * @returns {LoadRepair}
+ */
+export const requestDroppedRow = (code, path, at, set) => {
+  if (drawingSetIndex(at) !== null) {
+    const { webFiles } = /** @type {NonNullable<UnvalidatedFields<'webFiles', UnvalidatedFields<'bindings'>>>} */ (set);
+    return drawingRequestDropped(code, path, loadedDrawingName(set), !isPlainObject(webFiles?.bindings));
+  }
+  const mode = code === 'other-result-set-dropped'
+    ? /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode : undefined;
+  return loadRepair({ code, path, effect: 'dropped', ...(mode === 'circular' || mode === 'linear' ? { mode } : {}) });
+};
+/**
+ * The drawing shapes of the admission description, one per mode (a Session
+ * 51's `drawings`; the reader picks a drawing's by its `mode`).
+ * @type {readonly Extract<ContractShape, { kind: 'object' }>[]}
+ */
+const ADMITTED_DRAWINGS = (() => {
+  const { types } = SESSION_ADMISSION_DESCRIPTION;
+  /** @param {ContractShape} shape @returns {ContractShape} */
+  const resolved = (shape) => (shape.kind === 'ref' ? resolved(types[shape.name]) : shape);
+  const band = SESSION_ADMISSION_DESCRIPTION.bands.find(({ minVersion }) => versionHoldsDrawings(minVersion));
+  const root = band ? resolved(types[band.root]) : null;
+  const list = root?.kind === 'object' ? resolved(root.fields[DRAWING_LIST_FIELD]) : null;
+  const drawings = list?.kind === 'array' ? resolved(list.items) : null;
+  return /** @type {Extract<ContractShape, { kind: 'object' }>[]} */ (
+    (drawings?.kind === 'union' ? drawings.options : []).map(resolved).filter((shape) => shape.kind === 'object'));
+})();
+/**
+ * Load: why a Session 51 drawing's stored request is not one its drawing
+ * holds by the admission description (a drawing holds a request of its own
+ * mode, `_checked_drawing`), as the request reader says so, or null. The
+ * description repair leaves the request to its reader (`requestOwned`), which
+ * leaves it out with what depends on it (`readResultSetRequest`), as a
+ * request it cannot read: the drawing stays with its settings. A set that is
+ * no drawing's, and a drawing without a request, have none.
+ * @param {SessionInput} set
+ * @param {ResultSetPath} at
+ * @returns {StoredRequestDropped | null}
+ */
+export const drawingRequestFault = (set, at) => {
+  const { mode, renderRequest } = /** @type {NonNullable<UnvalidatedFields<'mode' | 'renderRequest'>>} */ (set);
+  if (drawingSetIndex(at) === null || renderRequest == null) return null;
+  const drawing = ADMITTED_DRAWINGS.find(({ fields }) => {
+    const tag = fields.mode;
+    return tag?.kind === 'literal' && tag.values.includes(/** @type {string} */ (mode));
+  });
+  const shape = drawing?.fields.renderRequest;
+  if (!shape) return null;
+  const [found] = shapeViolations(renderRequest, shape, SESSION_ADMISSION_DESCRIPTION.types, `${at}renderRequest`);
+  return found ? { kind: 'request-dropped', path: found.path, reason: found.reason } : null;
 };
 /**
  * Load: a committed Result set as far as it can be restored (A7b, A9, A19,
  * A20). Results that cannot be read are dropped with the members that name
  * them (positional: rule 6); an absent editor state reads as an empty one; a
  * stale receipt reads as none, with a row; a catalog that cannot be read is
- * dropped, and the Results stay without one (`feature-recovery-failed`).
+ * dropped, and the Results stay without one (`feature-recovery-failed`). A
+ * set that loses its Results lists no catalog: no Result is left for one to
+ * describe, and no preview stays (OV-4770).
  * @param {SessionInput} set
  * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
  * @param {ResultSetPath} at
@@ -1423,13 +1526,39 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
     editorState.alignmentResetReceipt = null;
   }
   if (kinds.has('catalog') || kinds.has('catalog-null')) {
-    repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    if (!kinds.has('results')) {
+      repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    }
     editorState.featureCatalog = null;
   }
   if (!kinds.has('results')) return { ...set, editorState };
-  repairs.push(loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' }));
+  // A Session 51 drawing's row names the drawing (`storedResultSets`: the set at a drawing's place is its entry).
+  const drawingIndex = drawingSetIndex(at);
+  repairs.push(drawingIndex === null
+    ? loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' })
+    : drawingResultsDropped(drawingIndex, loadedDrawingName(set)));
   return /** @type {SessionInput} */ (withoutResultSetMembers({ ...set, results: [], editorState }));
 };
+
+/**
+ * Load: the set of a Session 51 drawing Load does not open, without its
+ * Results: a stored drawing's Results load only with their catalog and the
+ * checks of its display, so a fault of its set other than a receipt (one
+ * Save refuses, A20, or a catalog that does not describe them) leaves them
+ * out, with what names them, as `readCommittedResultSet` leaves out the
+ * opened drawing's unreadable Results. The drawing keeps its request, which
+ * names its input files and the settings its draft does not hold: it loads
+ * them as it does with its Results (OV-4629). Its catalog is not listed
+ * (`readCommittedResultSet`).
+ * @param {SessionInput} set
+ * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
+ * @param {ResultSetPath} at
+ * @param {LoadRepair[]} repairs Collects the rows.
+ * @returns {SessionInput}
+ */
+export const readDrawingSetWithoutResults = (set, faults, at, repairs) => readCommittedResultSet(set, [
+  ...faults, { kind: 'results' }
+], at, repairs);
 
 /**
  * @param {SessionInput} set
@@ -1589,11 +1718,7 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
     const { at, set } = stored;
     const faults = [...storedSetFaults(stored, data, version, storedSchemas), ...uncomposed(at)];
     if (faults.some(({ kind }) => kind === 'request')) {
-      const mode = /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode;
-      repairs.push(loadRepair({
-        code: 'other-result-set-dropped', path: `${at}renderRequest`, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {})
-      }));
+      repairs.push(requestDroppedRow('other-result-set-dropped', `${at}renderRequest`, at, set));
       data = withStoredResultSet(data, at, null);
     } else if (faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
       repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
@@ -1612,15 +1737,14 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
  * Load: one drawing's committed Result set of a Session 51, read after its
  * request (`readSessionRequests`) as `readSessionAuthorityParts` reads a
  * Session 46-50's: the drawing Load projects keeps what can be restored of
- * its set, as the top-level set does; any other drawing's set is dropped on
- * a fault of its own (`session-part-dropped`), as the other mode's set is.
- * Null drops the set (the drawing stays).
+ * its set, as the top-level set does; any other drawing's set loads without
+ * its Results on a fault of its own (`readDrawingSetWithoutResults`).
  * @param {{ at: ResultSetPath, projected: boolean, set: SessionInput }} stored
  * @param {number} version
  * @param {unknown} storedSchema The schema the file stored for the set's request (RK-1).
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {readonly ResultSetPath[]} [uncomposedSets]
- * @returns {SessionInput | null}
+ * @returns {SessionInput}
  */
 export const readDrawingResultSetParts = ({ at, projected, set }, version, storedSchema, repairs, uncomposedSets = []) => {
   /** @type {ResultSetFault[]} */
@@ -1629,8 +1753,7 @@ export const readDrawingResultSetParts = ({ at, projected, set }, version, store
     ...(uncomposedSets.includes(at) ? [/** @type {ResultSetFault} */ ({ kind: 'results' })] : [])
   ];
   if (!projected && faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
-    repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
-    return null;
+    return readDrawingSetWithoutResults(set, faults, at, repairs);
   }
   return withReadRunNotices(readCommittedResultSet(set, faults, at, repairs));
 };
@@ -1944,8 +2067,10 @@ export const storedResultSets = (data) => {
 /**
  * `data` with its set at `at` replaced by `set`; a null `set` leaves a stored
  * set out (the projected set of a Session 27-50 is never left out). A Session
- * 50 drawing whose set is left out stays, without its set: no request, no
- * Results, and none of the set's catalog, run metadata or invocation.
+ * 51 drawing whose set is left out (its request cannot be read) stays,
+ * without its set: no request, no Results, and none of the set's catalog,
+ * run metadata or invocation. One whose request reads keeps it when its
+ * Results are left out (`readDrawingSetWithoutResults`).
  * @template {SessionInput} T
  * @param {T} data @param {ResultSetPath} at @param {SessionInput | null} set
  * @returns {T}

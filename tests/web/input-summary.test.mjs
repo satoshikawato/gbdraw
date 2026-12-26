@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import { drawnInputSummaries, inputSummaryOf, oneCircleOmittedText, validateInputSummaries } from '../../gbdraw/web/js/services/input-summary.js';
 import { visibilityPaintState } from '../../gbdraw/web/js/app/result-paint-record.js';
+import { SOURCE_LOCALE, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 
 const results = [{ name: 'a.svg' }, { name: 'b.svg' }];
 const summary = (overrides = {}) => ({
@@ -146,4 +147,21 @@ test('a Result on one circle names what it did not draw in one notice, and each 
     'Not drawn on one circle: numeric series "cover.depth.tsv". They stay in this drawing and are drawn again when One circle is off.');
   assert.equal(oneCircleOmittedText(summary(), 'depth'), '');
   assert.equal(oneCircleOmittedText(null), '');
+});
+
+// OV-4221: the names are one list of shown items (`itemListText`), each worded by the UI language, so a language lists
+// them its own way (a right-to-left language reads them right to left) instead of an English ', ' join of English names.
+test('the one-circle notice lists the inputs it names as the UI language lists items (OV-4221)', async () => {
+  const oneCircleOmitted = [{ kind: 'regions', name: 'islands' }, { kind: 'depth', name: 'cover.depth.tsv' }];
+  const [drawn] = drawnInputSummaries([summary({ oneCircleOmitted })]);
+  const names = ['Regionsatz „islands“', 'numerische Reihe „cover.depth.tsv“'];
+  try {
+    await setUiLocale('de', async () => ({ default: {
+      'Not drawn on one circle: {names}. They stay in this drawing and are drawn again when One circle is off.': '{names}',
+      'region annotation set "{name}"': 'Regionsatz „{name}“', 'numeric series "{name}"': 'numerische Reihe „{name}“'
+    } }));
+    assert.equal(oneCircleOmittedText(drawn), names.join(', '));
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

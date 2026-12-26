@@ -1193,7 +1193,7 @@ test('Load keeps a saved Result\'s bytes when its records change nothing', () =>
     });
     assert.equal(plan.kind, 'MUTATING');
     return captureMetrics(() => admitCurrentSessionResults(createCurrentSessionResultSource(results, admission), {
-      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser
+      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser, displayChecks: { bindsComposition: null }
     }));
   };
   const drawn = admit('#aaaaaa');
@@ -1762,9 +1762,11 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
   const current = admitCurrentSessionResults(currentSource, {
     mutationPlan: createEmptySvgMutationPlan(1),
     sanitizer: sanitizer(calls),
-    parser: FakeDomParser
+    parser: FakeDomParser,
+    displayChecks: { bindsComposition: null }
   });
-  assert.equal(FakeDomParser.calls, 0);
+  // A saved Result is parsed once, for the checks its drawing's display runs on it (OV-4564).
+  assert.equal(FakeDomParser.calls, 1);
   assert.equal(current[0].content.includes('<script>'), false);
   assert.equal(getCommittedSvgResultMetadata(current[0]).selectedFeatureTypes, null);
   assert.throws(
@@ -1774,11 +1776,64 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 
   const legacy = admitLegacyImportedResults(
     createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]),
-    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'] }
+    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'], displayChecks: null }
   );
-  assert.equal(FakeDomParser.calls, 1);
+  assert.equal(FakeDomParser.calls, 2);
   assert.equal(getCommittedSvgResultMetadata(legacy[0]).sourceClass, 'legacy-import');
   assert.deepEqual(getCommittedSvgResultMetadata(legacy[0]).selectedFeatureTypes, ['CDS']);
+});
+
+// OV-4564 (review): both Load admissions take the display's checks as a required option, so a caller cannot leave
+// them out by omission; null says it has none. Every reader compares the option with null, so an omitted one fails at
+// its first read (a TypeError) and admits nothing: a reader that tested it for falsiness would skip the checks here.
+test('a saved Result admission without the display checks throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  assert.throws(
+    () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1) }),
+    { name: 'TypeError', message: /bindsComposition/ }
+  );
+  assert.throws(
+    () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), plain),
+    { name: 'TypeError', message: /bindsComposition/ }
+  );
+});
+
+test('a display check port whose bindsComposition is neither a function nor null throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  for (const port of [{ bindsComposition: true }, {}]) {
+    assert.throws(
+      () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1), displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+    assert.throws(
+      () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), { ...plain, displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+  }
+});
+
+// The display mounts the root the plan's transforms leave, so its checks read that root, not the saved text.
+test('the display checks of a saved Result run after the plan\'s transforms', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  /** @type {Array<[string | null, string]>} */
+  const seen = [];
+  const displayChecks = { bindsComposition: (svg, sourceClass) => { seen.push([svg.getAttribute('data-probe'), sourceClass]); } };
+  const mark = (svg) => { svg.setAttribute('data-probe', 'transformed'); return true; };
+  admitCurrentSessionResults(currentSource, {
+    ...plain,
+    mutationPlan: { kind: 'MUTATING', operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [mark] }] },
+    displayChecks
+  });
+  admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), {
+    ...plain, transformSvg: mark, displayChecks
+  });
+  assert.deepEqual(seen, [['transformed', 'current-session'], ['transformed', 'legacy-import']]);
 });
 
 // The elements and attributes of an SVG text as FakeElements (the saved
@@ -1835,7 +1890,7 @@ test('a Session 29 or 30 Result is admitted with one match attribute', () => {
 
     const [admitted] = admitLegacyImportedResults(
       createLegacyImportResultSource(normalizeLogicalResults(session.results)),
-      { sanitizer: { sanitize: (value) => value }, parser: textParser }
+      { sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null }
     );
     const content = getCommittedSvgContent(admitted);
     assert.equal(content.includes('data-gbdraw-pairwise-match-id'), false, name);
@@ -2056,7 +2111,7 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
   const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
   const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
-    sanitizer: { sanitize: (value) => value }, parser: textParser
+    sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null
   });
   const admitted = parseSvgText(getCommittedSvgContent(legacy));
   assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),

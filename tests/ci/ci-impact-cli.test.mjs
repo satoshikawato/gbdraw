@@ -270,41 +270,6 @@ test('dev control-plane changes run the full profile without inherited evidence'
   }
 });
 
-test('dev direct-parent staging failures force the current run to full', async () => {
-  for (const code of [
-    'NO_MATCHING_RUN',
-    'RUN_NOT_SUCCESSFUL',
-    'AGGREGATE_JOB_NOT_SUCCESSFUL',
-    'API_REQUEST_FAILED'
-  ]) {
-    const outcome = await buildImpactPlan({
-      configuration: configuration({
-        CI_IMPACT_PROFILE: 'dev',
-        CI_IMPACT_EVENT_NAME: 'push'
-      }),
-      token: 'test-token',
-      runGitImpl: () => gitResult('M', '.gitignore'),
-      verifyWorkflowEvidenceImpl: async () => {
-        throw new PromotionReadinessError(code, `Direct parent evidence unavailable: ${code}`);
-      }
-    });
-    assert.equal(outcome.plan.impact, 'metadata', code);
-    assert.equal(outcome.plan.decision, 'full', code);
-    assert.equal(outcome.plan.basis, 'INHERITED_EVIDENCE_UNAVAILABLE', code);
-    assert.deepEqual(outcome.plan.requiredJobs, [
-      'web-change-budget',
-      'core',
-      'recipes-standard',
-      'gallery',
-      'browser',
-      'playwright-functional',
-      'playwright-performance',
-      'lint',
-      'losat-cache-browser-acceptance'
-    ], code);
-  }
-});
-
 test('documentation-only PRs stay selective without querying any base staging state', async () => {
   for (const code of [
     'NO_MATCHING_RUN', 'RUN_NOT_SUCCESSFUL', 'AGGREGATE_JOB_NOT_SUCCESSFUL', 'API_REQUEST_FAILED'
@@ -337,50 +302,39 @@ test('documentation-only PRs stay selective without querying any base staging st
   }
 });
 
-test('documentation-only dev pushes without a successful direct parent run the full dev tier', async () => {
-  for (const code of [
-    'NO_MATCHING_RUN', 'RUN_NOT_SUCCESSFUL', 'AGGREGATE_JOB_NOT_SUCCESSFUL', 'API_REQUEST_FAILED'
-  ]) {
-    for (const [path, impact] of [
-      ['docs/FAQ.md', 'documentation'],
-      ['docs/internal/SELECTIVE_CI.md', 'policy-documentation']
+// Dev and Gallery take one rule: a light push whose direct parent has no successful run of
+// the same workflow runs that workflow's complete profile and leaves exact-SHA evidence.
+test('light dev and Gallery pushes without a successful direct parent run the complete profile', async () => {
+  for (const profile of ['dev', 'gallery']) {
+    for (const code of [
+      'NO_MATCHING_RUN', 'RUN_NOT_SUCCESSFUL', 'AGGREGATE_JOB_NOT_SUCCESSFUL', 'API_REQUEST_FAILED'
     ]) {
-      const outcome = await buildImpactPlan({
-        configuration: configuration({
-          CI_IMPACT_PROFILE: 'dev',
-          CI_IMPACT_EVENT_NAME: 'push'
-        }),
-        token: 'test-token',
-        runGitImpl: () => gitResult('M', path),
-        verifyWorkflowEvidenceImpl: async () => {
-          throw new PromotionReadinessError(code, `Direct parent staging unavailable: ${code}`);
-        }
-      });
-      assert.equal(outcome.plan.impact, impact, code);
-      assert.equal(outcome.plan.decision, 'full', code);
-      assert.equal(outcome.plan.basis, 'INHERITED_EVIDENCE_UNAVAILABLE', code);
-      assert.equal(outcome.plan.inheritedEvidence, null, code);
-      assert.deepEqual(outcome.plan.requiredJobs, knownJobsFor('dev'), code);
-      assert.equal(outcome.evidenceFailure.code, code);
-    }
-  }
-});
-
-test('documentation-only Gallery pushes fail closed without browser or performance jobs', async () => {
-  for (const code of [
-    'NO_MATCHING_RUN', 'RUN_NOT_SUCCESSFUL', 'API_REQUEST_FAILED'
-  ]) {
-    await assert.rejects(buildImpactPlan({
-      configuration: configuration({
-        CI_IMPACT_PROFILE: 'gallery',
-        CI_IMPACT_EVENT_NAME: 'push'
-      }),
-      token: 'test-token',
-      runGitImpl: () => gitResult('M', 'docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md'),
-      verifyWorkflowEvidenceImpl: async () => {
-        throw new PromotionReadinessError(code, `Direct parent Gallery run failed: ${code}`);
+      for (const [path, impact] of [
+        ['.gitignore', 'metadata'],
+        ['docs/FAQ.md', 'documentation'],
+        ['docs/internal/SELECTIVE_CI.md', 'policy-documentation'],
+        ['docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md', 'policy-documentation']
+      ]) {
+        const label = `${profile} ${code} ${path}`;
+        const outcome = await buildImpactPlan({
+          configuration: configuration({
+            CI_IMPACT_PROFILE: profile,
+            CI_IMPACT_EVENT_NAME: 'push'
+          }),
+          token: 'test-token',
+          runGitImpl: () => gitResult('M', path),
+          verifyWorkflowEvidenceImpl: async () => {
+            throw new PromotionReadinessError(code, `Direct parent evidence unavailable: ${code}`);
+          }
+        });
+        assert.equal(outcome.plan.impact, impact, label);
+        assert.equal(outcome.plan.decision, 'full', label);
+        assert.equal(outcome.plan.basis, 'INHERITED_EVIDENCE_UNAVAILABLE', label);
+        assert.equal(outcome.plan.inheritedEvidence, null, label);
+        assert.deepEqual(outcome.plan.requiredJobs, knownJobsFor(profile), label);
+        assert.equal(outcome.evidenceFailure.code, code, label);
       }
-    }), { code: 'DOCUMENTATION_BASE_EVIDENCE_UNAVAILABLE' }, code);
+    }
   }
 });
 

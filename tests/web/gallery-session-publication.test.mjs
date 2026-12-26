@@ -991,6 +991,37 @@ const assertPendingCardNamesFileCardOnly = async (cliSource, label, slot, stored
   }
 }
 
+// A command's track rows publish as its Gallery entry: the CLI writes each row with the side, the lane and the tick
+// layout it is drawn with (by the Axis index when the command states one), as the Web writes it, so the rebuilt
+// request is the committed one.
+{
+  const directory = await makeTempDir('gbdraw-gallery-cli-axis-placement-');
+  const axis = ['--circular_track_axis_index', '0'];
+  for (const [name, options, slots, side, lane] of [
+    ['split', axis, ['features:features@lane_direction=split', 'gc_content:gc_content', 'ticks:ticks'], 'overlay', 'split'],
+    ['inside', axis, ['features:features@lane_direction=inside', 'ticks:ticks'], 'inside', 'inside'],
+    ['side only', [], ['features:features@side=overlay'], 'overlay', 'split'],
+    // With no Axis index a row that states no side is read as Load places it, and a features row that states
+    // neither side nor lane is written with the lane its track type draws it with.
+    ['side only with ticks', [], ['features:features@side=overlay', 'ticks:ticks'], 'overlay', 'split'],
+    ['no placement middle', ['--track_type', 'middle'], ['features:features', 'ticks:ticks'], 'overlay', 'split'],
+    ['no placement spreadout', ['--track_type', 'spreadout'], ['genes:features', 'ticks:ticks'], 'inside', 'inside'],
+    // On the Axis, side=overlay alone states the split lane.
+    ['side only on the axis', axis, ['features:features@side=overlay', 'ticks:ticks'], 'overlay', 'split']
+  ]) {
+    const file = path.join(directory, `${name.replaceAll(' ', '-')}.gbdraw`);
+    execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/NC_001416.gb', ...options,
+      ...slots.flatMap((slot) => ['--circular_track_slot', slot]),
+      '-o', file.replace(/\.gbdraw$/, ''), '-f', 'interactive_svg', '--session_output', file],
+    { env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 1_800_000 });
+    const source = await loadSessionFile(file);
+    const [features] = source.renderRequest.diagramOptions.tracks.circularTrackSlots;
+    assert.deepEqual([features.side, features.params.lane_direction], [side, lane], name);
+    const { equivalence } = await prepareGallerySessionForPublication(source);
+    assert.deepEqual(equivalence.differences, [], name);
+  }
+}
+
 // A Web Session whose drawing holds Legend row edits (a rename, a deletion, a moved row, a rename of a row its Result
 // does not draw, which Save lists marked `dormant`, OV-120) and a canvas padding publishes: Generate's request carries
 // them as config leaves (`legendEditConfigLeaves`), and the rebuild sends the leaves the Session's Legend draft and

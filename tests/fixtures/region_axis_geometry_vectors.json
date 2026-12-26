@@ -957,6 +957,3612 @@
      ]
     }
    ]
+  },
+  {
+   "name": "features-circular-whole",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.12000000000000455,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 335,
+       "f2b716b3e": 1915,
+       "f3b31d5f0": 2075,
+       "f68af5bf6": 2655,
+       "f7ae95d78": 0,
+       "f8bf5c877": 2325,
+       "f99779301": 0,
+       "f9994ca32": 0,
+       "fae042734": 525,
+       "fb54df545": 1650,
+       "fcdc56178": 1150
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.384924,
+        -367.574798
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.154769,
+        -367.573186
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        318.136651,
+        184.120753
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        -0.384924,
+        367.574798
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1501,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        -0.384924,
+        -367.574798
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 3000,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1150.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1650.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 2075.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 2325.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1915.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 525.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 2655.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 335.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-whole",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 3000
+       }
+      ],
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 335,
+       "f2b716b3e": 1915,
+       "f3b31d5f0": 2075,
+       "f68af5bf6": 2655,
+       "f7ae95d78": 0,
+       "f8bf5c877": 2325,
+       "f99779301": 1500,
+       "f9994ca32": 0,
+       "fae042734": 525,
+       "fb54df545": 1650,
+       "fcdc56178": 1150
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.333333,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.0,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        667.0,
+        0.0
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        1000.333333,
+        0.0
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1501,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        1999.666667,
+        0.0
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 3000,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1150.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1650.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 2075.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 2325.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1915.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 1500.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 525.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 2655.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 335.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-circular-whole-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.12000000000000455,
+      "source": {
+       "anchorBase": 3000,
+       "recordBase": 3000,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2665,
+       "f2b716b3e": 1085,
+       "f3b31d5f0": 925,
+       "f68af5bf6": 345,
+       "f7ae95d78": 0,
+       "f8bf5c877": 675,
+       "f99779301": 0,
+       "f9994ca32": 0,
+       "fae042734": 2475,
+       "fb54df545": 1350,
+       "fcdc56178": 1850
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.384924,
+        -367.574798
+       ],
+       "displayIndex": 0,
+       "sourceBase": 3000,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.154769,
+        -367.573186
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2999,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        318.136651,
+        184.120753
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 2000,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        -0.384924,
+        367.574798
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1500,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        -0.384924,
+        -367.574798
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 1,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 345.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 675.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 925.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1085.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1350.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1850.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2475.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2665.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-whole-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 3000
+       }
+      ],
+      "source": {
+       "anchorBase": 3000,
+       "recordBase": 3000,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2665,
+       "f2b716b3e": 1085,
+       "f3b31d5f0": 925,
+       "f68af5bf6": 345,
+       "f7ae95d78": 0,
+       "f8bf5c877": 675,
+       "f99779301": 1500,
+       "f9994ca32": 0,
+       "fae042734": 2475,
+       "fb54df545": 1350,
+       "fcdc56178": 1850
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.333333,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 3000,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.0,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2999,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        667.0,
+        0.0
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 2000,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        1000.333333,
+        0.0
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1500,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        1999.666667,
+        0.0
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 1,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 1500.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 345.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 675.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 925.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1085.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1350.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1850.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2475.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2665.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-circular-display-start",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.12000000000000455,
+      "source": {
+       "anchorBase": 1001,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2335,
+       "f2b716b3e": 915,
+       "f3b31d5f0": 1075,
+       "f68af5bf6": 1655,
+       "f7ae95d78": 2000,
+       "f8bf5c877": 1325,
+       "f99779301": 2000,
+       "f9994ca32": 2000,
+       "fae042734": 2525,
+       "fb54df545": 650,
+       "fcdc56178": 150
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.384924,
+        -367.574798
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        1.154769,
+        -367.573186
+       ],
+       "displayIndex": 1,
+       "sourceBase": 1002,
+       "recordOffset": 1001
+      },
+      {
+       "point": [
+        318.136651,
+        184.120753
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 2001,
+       "recordOffset": 2000
+      },
+      {
+       "point": [
+        -0.384924,
+        367.574798
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 2501,
+       "recordOffset": 2500
+      },
+      {
+       "point": [
+        -0.384924,
+        -367.574798
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 1000,
+       "recordOffset": 999
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2250.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 1750.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 2000.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 2000.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 1075.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 1325.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 915.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 2000.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2525.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 1655.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2335.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-display-start",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 3000
+       }
+      ],
+      "source": {
+       "anchorBase": 1001,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2335,
+       "f2b716b3e": 915,
+       "f3b31d5f0": 1075,
+       "f68af5bf6": 1655,
+       "f7ae95d78": 2000,
+       "f8bf5c877": 1325,
+       "f99779301": 500,
+       "f9994ca32": 2000,
+       "fae042734": 2525,
+       "fb54df545": 650,
+       "fcdc56178": 150
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.333333,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        1.0,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 1002,
+       "recordOffset": 1001
+      },
+      {
+       "point": [
+        667.0,
+        0.0
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 2001,
+       "recordOffset": 2000
+      },
+      {
+       "point": [
+        1000.333333,
+        0.0
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 2501,
+       "recordOffset": 2500
+      },
+      {
+       "point": [
+        1999.666667,
+        0.0
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 1000,
+       "recordOffset": 999
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2250.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 1750.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 2000.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 2000.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 1075.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 1325.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 915.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 500.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2525.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 1655.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2335.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-circular-window",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.45000000000000284,
+      "source": {
+       "anchorBase": 2601,
+       "recordBase": 2601,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 735,
+       "f68af5bf6": 55,
+       "f7ae95d78": 400,
+       "f99779301": 400,
+       "f9994ca32": 400
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        1.44346,
+        -367.572166
+       ],
+       "displayIndex": 0,
+       "sourceBase": 2601,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        4.330291,
+        -367.549492
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2602,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        318.569592,
+        183.370651
+       ],
+       "displayIndex": 266,
+       "sourceBase": 2867,
+       "recordOffset": 266
+      },
+      {
+       "point": [
+        -1.44346,
+        367.572166
+       ],
+       "displayIndex": 400,
+       "sourceBase": 1,
+       "recordOffset": 400
+      },
+      {
+       "point": [
+        -1.44346,
+        -367.572166
+       ],
+       "displayIndex": 799,
+       "sourceBase": 400,
+       "recordOffset": 799
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 2950,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 50
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 55.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 735.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-window",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 800
+       }
+      ],
+      "source": {
+       "anchorBase": 2601,
+       "recordBase": 2601,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 735,
+       "f68af5bf6": 55,
+       "f7ae95d78": 400,
+       "f99779301": 400,
+       "f9994ca32": 400
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        1.25,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 2601,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        3.75,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2602,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        666.25,
+        0.0
+       ],
+       "displayIndex": 266,
+       "sourceBase": 2867,
+       "recordOffset": 266
+      },
+      {
+       "point": [
+        1001.25,
+        0.0
+       ],
+       "displayIndex": 400,
+       "sourceBase": 1,
+       "recordOffset": 400
+      },
+      {
+       "point": [
+        1998.75,
+        0.0
+       ],
+       "displayIndex": 799,
+       "sourceBase": 400,
+       "recordOffset": 799
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 2950,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 50
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 55.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 735.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-circular-window-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.45000000000000284,
+      "source": {
+       "anchorBase": 400,
+       "recordBase": 400,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 65,
+       "f68af5bf6": 745,
+       "f7ae95d78": 400,
+       "f99779301": 400,
+       "f9994ca32": 400
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        1.44346,
+        -367.572166
+       ],
+       "displayIndex": 0,
+       "sourceBase": 400,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        4.330291,
+        -367.549492
+       ],
+       "displayIndex": 1,
+       "sourceBase": 399,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        318.569592,
+        183.370651
+       ],
+       "displayIndex": 266,
+       "sourceBase": 134,
+       "recordOffset": 266
+      },
+      {
+       "point": [
+        -1.44346,
+        367.572166
+       ],
+       "displayIndex": 400,
+       "sourceBase": 3000,
+       "recordOffset": 400
+      },
+      {
+       "point": [
+        -1.44346,
+        -367.572166
+       ],
+       "displayIndex": 799,
+       "sourceBase": 2601,
+       "recordOffset": 799
+      }
+     ],
+     "features": [
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 65.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 2950,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 50
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 745.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-window-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 800
+       }
+      ],
+      "source": {
+       "anchorBase": 400,
+       "recordBase": 400,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 65,
+       "f68af5bf6": 745,
+       "f7ae95d78": 400,
+       "f99779301": 400,
+       "f9994ca32": 400
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        1.25,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 400,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        3.75,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 399,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        666.25,
+        0.0
+       ],
+       "displayIndex": 266,
+       "sourceBase": 134,
+       "recordOffset": 266
+      },
+      {
+       "point": [
+        1001.25,
+        0.0
+       ],
+       "displayIndex": 400,
+       "sourceBase": 3000,
+       "recordOffset": 400
+      },
+      {
+       "point": [
+        1998.75,
+        0.0
+       ],
+       "displayIndex": 799,
+       "sourceBase": 2601,
+       "recordOffset": 799
+      }
+     ],
+     "features": [
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 65.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 2950,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 50
+        }
+       ],
+       "expectedMidpoint": 400.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 650.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 745.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-circular-crop-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -90.0,
+      "degreesPerBp": 0.12857142857143344,
+      "source": {
+       "anchorBase": 2900,
+       "recordBase": 2900,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 2800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2565,
+       "f2b716b3e": 985,
+       "f3b31d5f0": 825,
+       "f68af5bf6": 245,
+       "f8bf5c877": 575,
+       "fae042734": 2375,
+       "fb54df545": 1250,
+       "fcdc56178": 1750
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.412418,
+        -367.574769
+       ],
+       "displayIndex": 0,
+       "sourceBase": 2900,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.237252,
+        -367.572918
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2899,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        318.260529,
+        183.906542
+       ],
+       "displayIndex": 933,
+       "sourceBase": 1967,
+       "recordOffset": 933
+      },
+      {
+       "point": [
+        -0.412418,
+        367.574769
+       ],
+       "displayIndex": 1400,
+       "sourceBase": 1500,
+       "recordOffset": 1400
+      },
+      {
+       "point": [
+        -0.412418,
+        -367.574769
+       ],
+       "displayIndex": 2799,
+       "sourceBase": 101,
+       "recordOffset": 2799
+      }
+     ],
+     "features": [
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 245.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 575.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 825.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 985.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1250.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1750.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2375.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2565.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2650.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-linear-crop-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "linear",
+      "rows": [
+       {
+        "xStartPx": 0.0,
+        "xEndPx": 2000.0,
+        "yPx": 0.0,
+        "bandTopPx": -22.5,
+        "bandBottomPx": 22.5,
+        "displayStart": 0,
+        "displayEnd": 2800
+       }
+      ],
+      "source": {
+       "anchorBase": 2900,
+       "recordBase": 2900,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 2800,
+       "isCircular": false
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2565,
+       "f2b716b3e": 985,
+       "f3b31d5f0": 825,
+       "f68af5bf6": 245,
+       "f8bf5c877": 575,
+       "fae042734": 2375,
+       "fb54df545": 1250,
+       "fcdc56178": 1750
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        0.357143,
+        0.0
+       ],
+       "displayIndex": 0,
+       "sourceBase": 2900,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        1.071429,
+        0.0
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2899,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        666.785714,
+        0.0
+       ],
+       "displayIndex": 933,
+       "sourceBase": 1967,
+       "recordOffset": 933
+      },
+      {
+       "point": [
+        1000.357143,
+        0.0
+       ],
+       "displayIndex": 1400,
+       "sourceBase": 1500,
+       "recordOffset": 1400
+      },
+      {
+       "point": [
+        1999.642857,
+        0.0
+       ],
+       "displayIndex": 2799,
+       "sourceBase": 101,
+       "recordOffset": 2799
+      }
+     ],
+     "features": [
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 150.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 245.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 575.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 825.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 985.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1250.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1750.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2375.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2565.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2650.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-one-circle-whole",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -89.49880668257757,
+      "degreesPerBp": 0.07159904534606198,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 335,
+       "f2b716b3e": 1915,
+       "f3b31d5f0": 2075,
+       "f68af5bf6": 2655,
+       "f7ae95d78": 0,
+       "f8bf5c877": 2325,
+       "f99779301": 1500,
+       "f9994ca32": 0,
+       "fae042734": 525,
+       "fb54df545": 1650,
+       "fcdc56178": 1150
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        3.44497,
+        -367.558856
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        3.904283,
+        -367.554264
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        349.853304,
+        -112.756579
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        349.712126,
+        113.193681
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1501,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        -212.209783,
+        300.130619
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 3000,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      },
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1150.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1650.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 2075.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 2325.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1915.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 1500.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 525.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 2655.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 335.0
+      }
+     ]
+    },
+    {
+     "recordIndex": 1,
+     "recordKey": "other",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": 126.30071599045345,
+      "degreesPerBp": 0.07159904534606198,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 2000,
+       "drawnLength": 2000,
+       "isCircular": true
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        -217.797998,
+        296.100342
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        -218.167846,
+        295.827942
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        -365.575764,
+        38.285001
+       ],
+       "displayIndex": 666,
+       "sourceBase": 667,
+       "recordOffset": 666
+      },
+      {
+       "point": [
+        -349.712126,
+        -113.193681
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        -3.44497,
+        -367.558856
+       ],
+       "displayIndex": 1999,
+       "sourceBase": 2000,
+       "recordOffset": 1999
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "features-one-circle-whole-rc",
+   "records": [
+    {
+     "recordIndex": 0,
+     "recordKey": "rec",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": -89.49880668257757,
+      "degreesPerBp": 0.07159904534606198,
+      "source": {
+       "anchorBase": 3000,
+       "recordBase": 3000,
+       "step": -1,
+       "sourceLength": 3000,
+       "drawnLength": 3000,
+       "isCircular": true
+      },
+      "drawnMiddles": {
+       "f0cf4fc68": 2665,
+       "f2b716b3e": 1085,
+       "f3b31d5f0": 925,
+       "f68af5bf6": 345,
+       "f7ae95d78": 0,
+       "f8bf5c877": 675,
+       "f99779301": 1500,
+       "f9994ca32": 0,
+       "fae042734": 2475,
+       "fb54df545": 1350,
+       "fcdc56178": 1850
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        3.44497,
+        -367.558856
+       ],
+       "displayIndex": 0,
+       "sourceBase": 3000,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        3.904283,
+        -367.554264
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2999,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        349.853304,
+        -112.756579
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 2000,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        349.712126,
+        113.193681
+       ],
+       "displayIndex": 1500,
+       "sourceBase": 1500,
+       "recordOffset": 1500
+      },
+      {
+       "point": [
+        -212.209783,
+        300.130619
+       ],
+       "displayIndex": 2999,
+       "sourceBase": 1,
+       "recordOffset": 2999
+      }
+     ],
+     "features": [
+      {
+       "tag": "overOrigin",
+       "stable_feature_id": "f7ae95d78",
+       "location_parts": [
+        {
+         "start": 2900,
+         "end": 3000
+        },
+        {
+         "start": 0,
+         "end": 100
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "overOriginMinus",
+       "stable_feature_id": "f9994ca32",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 100
+        },
+        {
+         "start": 2900,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 0.0
+      },
+      {
+       "tag": "ends",
+       "stable_feature_id": "f99779301",
+       "location_parts": [
+        {
+         "start": 0,
+         "end": 50
+        },
+        {
+         "start": 2950,
+         "end": 3000
+        }
+       ],
+       "expectedMidpoint": 1500.0
+      },
+      {
+       "tag": "late",
+       "stable_feature_id": "fa784ced6",
+       "location_parts": [
+        {
+         "start": 2700,
+         "end": 2800
+        }
+       ],
+       "expectedMidpoint": 250.0
+      },
+      {
+       "tag": "windowSpliced",
+       "stable_feature_id": "f68af5bf6",
+       "location_parts": [
+        {
+         "start": 2620,
+         "end": 2650
+        },
+        {
+         "start": 2660,
+         "end": 2690
+        }
+       ],
+       "expectedMidpoint": 345.0
+      },
+      {
+       "tag": "threePart",
+       "stable_feature_id": "f8bf5c877",
+       "location_parts": [
+        {
+         "start": 2200,
+         "end": 2250
+        },
+        {
+         "start": 2300,
+         "end": 2350
+        },
+        {
+         "start": 2400,
+         "end": 2450
+        }
+       ],
+       "expectedMidpoint": 675.0
+      },
+      {
+       "tag": "minusAscending",
+       "stable_feature_id": "f3b31d5f0",
+       "location_parts": [
+        {
+         "start": 2000,
+         "end": 2050
+        },
+        {
+         "start": 2100,
+         "end": 2150
+        }
+       ],
+       "expectedMidpoint": 925.0
+      },
+      {
+       "tag": "threePartMinus",
+       "stable_feature_id": "f2b716b3e",
+       "location_parts": [
+        {
+         "start": 1950,
+         "end": 1980
+        },
+        {
+         "start": 1900,
+         "end": 1930
+        },
+        {
+         "start": 1850,
+         "end": 1880
+        }
+       ],
+       "expectedMidpoint": 1085.0
+      },
+      {
+       "tag": "splicedMinus",
+       "stable_feature_id": "fb54df545",
+       "location_parts": [
+        {
+         "start": 1700,
+         "end": 1800
+        },
+        {
+         "start": 1500,
+         "end": 1600
+        }
+       ],
+       "expectedMidpoint": 1350.0
+      },
+      {
+       "tag": "splicedPlus",
+       "stable_feature_id": "fcdc56178",
+       "location_parts": [
+        {
+         "start": 1000,
+         "end": 1100
+        },
+        {
+         "start": 1200,
+         "end": 1300
+        }
+       ],
+       "expectedMidpoint": 1850.0
+      },
+      {
+       "tag": "transOrder",
+       "stable_feature_id": "fae042734",
+       "location_parts": [
+        {
+         "start": 600,
+         "end": 650
+        },
+        {
+         "start": 400,
+         "end": 450
+        }
+       ],
+       "expectedMidpoint": 2475.0
+      },
+      {
+       "tag": "windowMinus",
+       "stable_feature_id": "f0cf4fc68",
+       "location_parts": [
+        {
+         "start": 340,
+         "end": 370
+        },
+        {
+         "start": 300,
+         "end": 330
+        }
+       ],
+       "expectedMidpoint": 2665.0
+      },
+      {
+       "tag": "early",
+       "stable_feature_id": "f35ebd022",
+       "location_parts": [
+        {
+         "start": 200,
+         "end": 300
+        }
+       ],
+       "expectedMidpoint": 2750.0
+      }
+     ]
+    },
+    {
+     "recordIndex": 1,
+     "recordKey": "other",
+     "axis": {
+      "kind": "circular",
+      "radiusPx": 390.0,
+      "bandInnerPx": 349.05000000000007,
+      "bandOuterPx": 386.1,
+      "startAngleDeg": 126.30071599045345,
+      "degreesPerBp": 0.07159904534606198,
+      "source": {
+       "anchorBase": 1,
+       "recordBase": 1,
+       "step": 1,
+       "sourceLength": 2000,
+       "drawnLength": 2000,
+       "isCircular": true
+      }
+     },
+     "probes": [
+      {
+       "point": [
+        -217.797998,
+        296.100342
+       ],
+       "displayIndex": 0,
+       "sourceBase": 1,
+       "recordOffset": 0
+      },
+      {
+       "point": [
+        -218.167846,
+        295.827942
+       ],
+       "displayIndex": 1,
+       "sourceBase": 2,
+       "recordOffset": 1
+      },
+      {
+       "point": [
+        -365.575764,
+        38.285001
+       ],
+       "displayIndex": 666,
+       "sourceBase": 667,
+       "recordOffset": 666
+      },
+      {
+       "point": [
+        -349.712126,
+        -113.193681
+       ],
+       "displayIndex": 1000,
+       "sourceBase": 1001,
+       "recordOffset": 1000
+      },
+      {
+       "point": [
+        -3.44497,
+        -367.558856
+       ],
+       "displayIndex": 1999,
+       "sourceBase": 2000,
+       "recordOffset": 1999
+      }
+     ]
+    }
+   ]
   }
  ]
 }

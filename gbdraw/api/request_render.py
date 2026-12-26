@@ -1600,7 +1600,7 @@ def _normalize_request_records(
             gff_keep_all_features=inputs.gff_keep_all_features,
             loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
-            circle_diagram=circle_diagram,
+            fit="circular" if circle_diagram else "linear",
             file_names=request.file_names,
         )
 
@@ -1772,11 +1772,10 @@ def _coerce_resolved_collection(
         # transient context (display options, label and subtitle) without
         # changing records, source membership, keys or places: the resolver
         # placed each record (a File card's records by ``numbered_places``).
-        rebound = tuple(
-            replace(
-                item,
-                display=request.records[item.input_index].display,
-                presentation=_relabelled(
+        rebinds = [
+            (
+                request.records[item.input_index].display,
+                _relabelled(
                     item.presentation,
                     effective_record_presentation(
                         request.records[item.input_index].presentation, request.record_options, item.place
@@ -1784,10 +1783,18 @@ def _coerce_resolved_collection(
                 ),
             )
             for item in value.provenance
-        )
-        if rebound == value.provenance:
+        ]
+        # Only the two rebound fields can differ: compared alone, a drawn record's file's N record IDs are not
+        # compared again for each record drawn (OV-4327 review r3).
+        if all(
+            item.display == display and item.presentation == presentation
+            for item, (display, presentation) in zip(value.provenance, rebinds, strict=True)
+        ):
             return value
-        return ResolvedRecordCollection(value.records, rebound)
+        return ResolvedRecordCollection(value.records, tuple(
+            replace(item, display=display, presentation=presentation)
+            for item, (display, presentation) in zip(value.provenance, rebinds, strict=True)
+        ))
     records = tuple(value)
     if len(records) != len(request.records):
         raise ValidationError(
@@ -1894,15 +1901,18 @@ def _resolve_first_record_output(
     )
 
 
-def _warn_circular_topologies(collection: ResolvedRecordCollection) -> None:
+def _warn_circular_topologies(collection: ResolvedRecordCollection, *, draws_features: bool) -> None:
     """Warn about each source record whose annotation does not say it is circular, once per source record (its
-    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052)."""
+    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052).
+
+    A drawing whose track stack has no enabled ``features`` slot draws no feature that wraps the origin, so a linear
+    record needs no warning there; a record without topology information is still named."""
 
     warned: set[tuple[bool, tuple[str, ...]]] = set()
     digests: dict[int, str] = {}
     for record, item in zip(collection.records, collection.provenance, strict=True):
         topology = getattr(record, "annotations", {}).get("topology")
-        if topology is None or topology == "circular":
+        if topology is None or topology == "circular" or (topology == "linear" and not draws_features):
             continue
         key = (topology == "linear", source_record_subject(record, item, digests))
         if key in warned:
@@ -2318,7 +2328,9 @@ def plan_circular_request(
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
         if not one_circle:
-            _warn_circular_topologies(collection)
+            _warn_circular_topologies(
+                collection, draws_features=slots_draw_features(_circular_track_slots(materialized_request.options))
+            )
     return CircularRequestPlan(
         request=materialized_request,
         records=records,
@@ -2391,7 +2403,9 @@ def plan_circular_batch_request(
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
-        _warn_circular_topologies(collection)
+        _warn_circular_topologies(
+            collection, draws_features=slots_draw_features(_circular_track_slots(materialized_request.options))
+        )
     return CircularBatchRequestPlan(
         request=materialized_request,
         records=records,
@@ -3887,13 +3901,19 @@ def _plan_track_slots(
     """The plan's explicit track stack, parsed as the drawing parses it; ``None`` without one."""
 
     if isinstance(plan, CircularRequestPlan):
-        circular = plan.request.options.tracks
-        if circular is not None and circular.circular_track_slots is not None:
-            return parse_circular_track_slots(list(circular.circular_track_slots))
-        return None
+        return _circular_track_slots(plan.request.options)
     linear = plan.request.options.tracks
     if linear is not None and linear.linear_track_slots is not None:
         return parse_linear_track_slots(list(linear.linear_track_slots))
+    return None
+
+
+def _circular_track_slots(options: CircularDiagramOptions) -> list[CircularTrackSlot] | None:
+    """The explicit Circular track stack of ``options``, parsed as the drawing parses it; ``None`` without one."""
+
+    circular = options.tracks
+    if circular is not None and circular.circular_track_slots is not None:
+        return parse_circular_track_slots(list(circular.circular_track_slots))
     return None
 
 

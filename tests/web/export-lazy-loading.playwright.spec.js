@@ -71,7 +71,8 @@ const mountExportFixture = async (page, { interactive = false, size = { width: 1
       createLegacyImportResultSource([{
         name: 'lazy-export.svg',
         content: new XMLSerializer().serializeToString(svg)
-      }])
+      }]),
+      { displayChecks: null }
     )[0];
     state.results.value = [committedResult];
     state.selectedResultIndex.value = 0;

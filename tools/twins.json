@@ -810,21 +810,6 @@
       "source": "inventory C section B (colour precedence; OV-199, OV-281, OV-282)"
     },
     {
-      "id": "concern:editor-table-readers",
-      "concern": "Editor table readers (key forms, comments, blank lines)",
-      "pythonOwner": [
-        "gbdraw/io/table_text.py:read_table_lines",
-        "gbdraw/io/table_text.py:read_literal_table"
-      ],
-      "jsOwner": [
-        "gbdraw/web/js/services/file-imports.js:EDITOR_TABLE_OPTIONS"
-      ],
-      "vector": null,
-      "reason": "The editor reads a table the user types; the D-01 matrix and one JavaScript key list pin the forms.",
-      "retireWhen": "the Web calls the Python owner (Worker) instead of its own copy",
-      "source": "inventory C section B (editor table key forms, readers; OV-221, OV-265, OV-266)"
-    },
-    {
       "id": "concern:gallery-publication",
       "concern": "Gallery Session publication",
       "pythonOwner": [
@@ -1134,17 +1119,19 @@
     },
     {
       "id": "vector:tests/fixtures/sessions/drawings-vectors.json",
-      "concern": "Drawing IDs and the move of a Session 46-50 to the list of drawings (Session 51)",
+      "concern": "Drawing IDs, the move of a Session 46-50 to the list of drawings (Session 51), and the rule that a drawing's name is not blank and not repeated",
       "pythonOwner": [
         "gbdraw/session_drawings.py:allocate_drawing_id",
-        "gbdraw/session_drawings.py:drawings_document_from_mode_scoped"
+        "gbdraw/session_drawings.py:drawings_document_from_mode_scoped",
+        "gbdraw/session_drawings.py:_identity_problem"
       ],
       "jsOwner": [
         "gbdraw/web/js/services/drawing-view.js:allocateDrawingId",
-        "gbdraw/web/js/services/session-drawings-upgrade.js:upgradeModeScopedSession"
+        "gbdraw/web/js/services/session-drawings-upgrade.js:upgradeModeScopedSession",
+        "gbdraw/web/js/services/drawing-view.js:drawingNamesProblem"
       ],
       "vector": "tests/fixtures/sessions/drawings-vectors.json",
-      "reason": "The Web allocates a new drawing's ID and moves a Session 46-50 to drawings without Python (PD-OI-090); Python reads and re-saves the same files. The ids and upgrades vectors pin both sides.",
+      "reason": "The Web allocates a new drawing's ID and moves a Session 46-50 to drawings without Python (PD-OI-090); Python reads and re-saves the same files. The Web also checks a drawing's name (the drawing bar's rename) without the Python Worker. Python's rule is two built-ins (`str.strip`, `str.casefold`) whose tables change with the Unicode version, so the Web's copy is written by hand: it is neither generated nor asked of Python. The ids, upgrades and names.identities vectors pin both sides.",
       "retireWhen": "Session 46-50 is no longer read and drawing IDs are allocated on one side only",
       "source": "twin.unregistered.v1 on feat/web-drawings-b e83a60a06 (DRAWINGS-B; P0e)"
     },
@@ -1714,10 +1701,9 @@
       "retireWhen": "the Web reads every text table through the Python readers (Worker) instead of its own readers, or one side stops reading these tables",
       "source": "table line reading fix (OV-4571, OV-4572, OV-4573, OV-4574, OV-4620): one owner of the lines Python reads on each side",
       "whyNotAskPython": "Session Load reads the stored tables into the editors without Python (a Load that needs no Python leaves the Worker unconstructed), and building a request reads the rows synchronously from the page; the command line cannot run the Web's code.",
-      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the set of spaces Python's str.strip() takes, is already generated (PYTHON_SPACE_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
+      "whyNotGenerate": "The rule is a parse of text, not a value. Its one value, the characters a line and a key cell lose at their ends (the spaces Python's str.strip() takes and U+FEFF), is already generated (TYPED_LIST_TRIMMED_PATTERN, tools/generate_web_contracts.py); what remains is code in each language.",
       "retireBy": "2027-06-30",
-      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged.",
-      "pending": true
+      "waiver": "The row registers the twin of a fix pull request before that fix lands; no row was retired first because this authority-only pull request holds no production change. That fix also retires the row concern:editor-table-readers, the same twin (the Python and Web readers of the editor tables, their comments and blank lines), which this vector now pins, so the registry does not grow once both pull requests have merged."
     }
   ]
 }

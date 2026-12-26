@@ -920,7 +920,7 @@
  * @property {string} name
  * @property {unknown} [orthogroupState]
  * @property {unknown} [proteinIdentityManifest]
- * @property {unknown} [renderRequest]
+ * @property {{ mode: 'circular', [key: string]: unknown } | null} [renderRequest]
  * @property {unknown} [results]
  * @property {unknown} [runMetadata]
  * @property {SessionCheckedDrawingUi} [ui]
@@ -945,7 +945,7 @@
  * @property {string} name
  * @property {unknown} [orthogroupState]
  * @property {unknown} [proteinIdentityManifest]
- * @property {unknown} [renderRequest]
+ * @property {{ mode: 'linear', [key: string]: unknown } | null} [renderRequest]
  * @property {unknown} [results]
  * @property {unknown} [runMetadata]
  * @property {SessionCheckedDrawingUi} [ui]

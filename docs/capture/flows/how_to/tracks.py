@@ -535,7 +535,7 @@ def _fit_circular_preview(
 
 def _configure_title(page: Page, title: str) -> None:
     toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-    plot_title = page.get_by_role("textbox", name="Plot Title", exact=True)
+    plot_title = page.get_by_role("textbox", name="Plot Title text", exact=True)
     plot_title.fill(title)
     expect(plot_title).to_have_value(title)
     title_position = page.get_by_label("Plot Title Position", exact=True)
@@ -813,14 +813,26 @@ def capture_gui_annotation_tracks(
         with page.expect_file_chooser() as chooser:
             page.get_by_role("button", name="Import TSV", exact=True).click()
         chooser.value.set_files(GUI_ANNOTATION_TABLE_PATH)
-        annotation_set_id = page.get_by_label("Annotation set id", exact=True)
+        annotation_set_id = page.get_by_role(
+            "textbox", name="Annotation set id", exact=True
+        )
         expect(annotation_set_id).to_have_value("plastome_regions")
-        legend_label = page.get_by_label("Set legend label", exact=True)
+        legend_label = page.get_by_role("textbox", name="Legend label", exact=True)
         legend_label.fill("Plastome structural regions")
         expect(legend_label).to_have_value("Plastome structural regions")
         # A one-record input names the record instead of offering a select.
-        expect(page.get_by_label("Annotation target record", exact=True)).to_have_count(0)
-        lane_controls = page.get_by_label("Annotation lane", exact=True)
+        expect(page.get_by_role("combobox", name="Target record")).to_have_count(0)
+        # The lane fields sit in each annotation's style row: open the rows as
+        # a user would, then find each field by its role and name (a label's
+        # text also holds the field's hidden width copy, app/field-hint.js).
+        for style_row in annotations_section.locator("xpath=..").locator(
+            "[data-annotation-style]"
+        ).all():
+            if style_row.get_attribute("open") is None:
+                toggle_disclosure(style_row.locator(":scope > summary"))
+        lane_controls = page.get_by_role(
+            "spinbutton", name="Annotation lane", exact=True
+        )
         expect(lane_controls).to_have_count(4)
         for index, lane in enumerate((0, 1, 0, 1)):
             lane_control = open_ancestor_details(lane_controls.nth(index))

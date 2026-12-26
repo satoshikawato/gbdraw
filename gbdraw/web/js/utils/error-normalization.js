@@ -6,7 +6,14 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import {
   INPUT_NAME_CHARACTERS, SESSION_CONTAINER_DAMAGED_MESSAGE, SESSION_CONTAINER_NO_DOCUMENT_MESSAGE
 } from '../contracts/schema.generated.js';
-import { fillText, msg, numberText } from './i18n.js';
+import { fillText, itemListText, msg, numberText } from './i18n.js';
+import { listWithMoreText } from './limited-list.js';
+
+/**
+ * How many of its largest inputs a refused Save names (`largestInputs`): the one count, which the producer
+ * (services/session-file.js) picks by and the context reads back by. Each name is cut at INPUT_NAME_CHARACTERS.
+ */
+export const LARGEST_INPUT_COUNT = 3;
 const OPERATIONS = new Set(['unknown', 'generate', 'align', 'feature-extraction', 'export-svg', 'export-png', 'export-pdf', 'evaluateCatalogRules', 'evaluateRules', 'embedFonts', 'pdfFonts', 'buildProteinLosatCacheKeys', 'checkExportLimit', 'computeLabelFitRow', 'continuedFeatureIds', 'convertRingTablesToSearchFrame', 'convertStoredProteinResultFrames',
   'addRegionAnnotation', 'convertLosatpPairsToGenomicPayload', 'decideAutoOrientation', 'deriveRegionDrawing', 'extractCdsProteinFasta', 'extractFirstFasta', 'findInOtherFiles',
   'hydrateProteinLosatTsv', 'listGffFastaRecords', 'listSequenceRecords', 'planCardWindows', 'planGenomeScales', 'planLinearUnits',
@@ -263,10 +270,6 @@ const REASON_ACTIONS = Object.freeze({ GZIP_EXPANDED_SIZE: ['select-input'], REP
   INPUT_MEMORY: ['retry', 'save-session', 'reload'] });
 // The reasons that state the whole failure: the code's message is not shown with them.
 const WHOLE_FAILURE_REASONS = new Set(['REPLY_TOO_LARGE', 'INPUT_MEMORY']);
-// What a decline names as changed under an evaluation of rule inputs (OV-447,
-// OV-449): the label table import and the Specific rules import read it here.
-// A key of its own (OV-1415): the label table's notice shows it with `tm`.
-export const RULE_INPUT_CHANGE_WORDS = msg("colors, color rules, the Legend, or the diagram's inputs");
 // The code of an engine that ran out of memory (its DEFINITIONS entry below): the service that owns the Worker
 // replaces that engine when a reply carries it.
 export const OUT_OF_MEMORY_CODE = 'OUT_OF_MEMORY';
@@ -302,8 +305,10 @@ const DEFINITIONS = Object.freeze({
   // OV-1206: the Specific rules owner (`runSpecificRuleWrite`) retried while
   // the rule inputs kept changing and gave up. Its result names no cause, so
   // one phrase covers a redraw too: the label table decline words a redraw
-  // apart (OV-449), which here would need a wider port from the owner.
-  RULE_INPUTS_CHANGED: [`The Specific rules file was not applied: ${RULE_INPUT_CHANGE_WORDS} changed while it was applied. Retry the table import.`, ['retry']],
+  // apart (OV-449), which here would need a wider port from the owner. The
+  // label table's decline names the same inputs in its own whole sentence
+  // (services/label-import-plan.js; I18N_STYLE 1.3).
+  RULE_INPUTS_CHANGED: ['The Specific rules file was not applied: colors, color rules, the Legend, or the diagram\'s inputs changed while it was applied. Retry the table import.', ['retry']],
   INPUT_REQUIRED: ['Supply GenBank input or matching GFF3 and FASTA inputs.', ['select-input', 'retry']],
   FASTA_REQUIRED: ['Supply a matching FASTA input for each GFF3 input.', ['select-input', 'retry']],
   INPUT_UNREADABLE: ['An input could not be read. Replace or reselect it.', ['select-input', 'retry']],
@@ -385,6 +390,10 @@ const OPERATION_DEFINITIONS = Object.freeze({
     WORKER_INIT: ['The diagram runtime could not start, so the Session was not saved. Retry; if it fails again, reload the page.', ['retry', 'reload']],
     CLEANUP_FAILED: ['Temporary resource cleanup failed, so the Session was not saved. Retry; if it fails again, reload the page.', ['retry', 'reload']],
     UNKNOWN: ['The Session was not saved, and the failure gave no recognized diagnostic information. Retry; if it fails again, reload the page.', ['retry', 'reload']]
+  })),
+  // A Load that refuses a saved Result: Retry reads the same file and fails the same way (OV-4755).
+  'session-load': Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
+    RESULT_INVALID: ['The Session was not loaded: a Result saved in it could not be read. Choose another Session file, or Generate the diagram again from its input files.', ['select-input']]
   })),
   readFeatureSequences: Object.freeze(/** @type {Readonly<Record<string, readonly [string, readonly string[], string?]>>} */ ({
     FEATURE_IDENTITY: ['The request of the shown Result does not draw this feature, so its sequence cannot be read. Generate again; if it continues, save a Session for investigation.', ['retry', 'save-session']]
@@ -610,6 +619,15 @@ const fieldName = (field) => {
  */
 export const settingName = (key) => (key.includes('.') && Object.hasOwn(FIELD_LABELS, key) ? namePart(key) : null);
 const CODES = new Set(Object.keys(DEFINITIONS));
+// The codes of a `CompositionMetadataError`, which app/legend-layout/composition-actions.js throws: each says that a
+// Result's diagram composition cannot be read, so the Result is one that cannot be admitted, never a Session file that
+// is not JSON (OV-4755, OV-4756). The code decides, not the message.
+export const COMPOSITION_FAILURE_CODE = Object.freeze({
+  invalidMetadata: 'INVALID_COMPOSITION_METADATA', missingMetadata: 'MISSING_COMPOSITION_METADATA', invalidSvg: 'INVALID_SVG'
+});
+const COMPOSITION_FAILURE_CODES = new Set(Object.values(COMPOSITION_FAILURE_CODE));
+/** @type {{ code: string, stage: string }} */
+const COMPOSITION_FAILURE = Object.freeze({ code: 'RESULT_INVALID', stage: 'result-admission' });
 // Python exception classes the adapter may name for RENDER_FAILED (class names, never messages).
 const EXCEPTION_TYPES = new Set(`ValidationError ParseError ConfigError ExportError GbdrawError ZeroDivisionError
 FloatingPointError OverflowError ArithmeticError AssertionError AttributeError IndexError KeyError LookupError
@@ -733,16 +751,28 @@ const NOT_A_SESSION = Object.freeze({
   JSON_FORMAT: PHRASES.notASession, CONTAINER_DAMAGED: REASONS.CONTAINER_DAMAGED, CONTAINER_NO_DOCUMENT: REASONS.CONTAINER_NO_DOCUMENT
 });
 /**
+ * Shown items as one value of a text (file names, identifiers, version runs),
+ * written by `errorListText`: one after the other (`itemListText`; English
+ * `A, B, C`), or as a list that ends in "and" and how many more it leaves out
+ * (`listWithMoreText`).
+ * @typedef {object} ErrorTextList
+ * @property {readonly string[]} items
+ * @property {true} [and] The list ends in "and".
+ * @property {number} [more] How many items the list leaves out after `items`: it ends in "and" and the item that
+ *   stands for them ("A, B, C, and 2 more").
+ */
+/**
  * One sentence or phrase of a user-facing error text. `text` is the English
  * template and its catalog key; each `{name}` takes `params[name]`: a part is
- * shown through its own key, a string or a number as written (identifiers,
- * file names, counts). A `verbatim` text is no key: it is shown as written
- * (Python words it, D-09). A part with a `context` is read with the key that
- * `tx` reads in that context: a control's words that mean something else elsewhere.
+ * shown through its own key, a list as the UI language lists items, a string
+ * or a number as written (identifiers, file names, counts). A `verbatim` text
+ * is no key: it is shown as written (Python words it, D-09). A part with a
+ * `context` is read with the key that `tx` reads in that context: a control's
+ * words that mean something else elsewhere.
  * @typedef {object} ErrorTextPart
  * @property {string} text
  * @property {string} [context]
- * @property {Readonly<Record<string, string | number | ErrorTextPart>>} [params]
+ * @property {Readonly<Record<string, string | number | ErrorTextPart | ErrorTextList>>} [params]
  * @property {true} [verbatim]
  */
 /**
@@ -765,13 +795,46 @@ export const reasonText = (reason) => (Object.hasOwn(REASONS, reason) ? REASONS[
  * @typedef {(text: string, params?: Readonly<Record<string, string | number>>, context?: string) => string} PartText
  */
 /**
- * @param {ErrorTextPart} part
- * @param {PartText} shown
+ * A list value as a text writes it: the English text (`englishList`), or the shown text (`shownList` in
+ * utils/error-text.js).
+ * @typedef {(list: ErrorTextList) => string} ListText
+ */
+/**
+ * A list value of a text, shown or (`english`) the English text of every UI language: the one place that decides its
+ * form. A list that ends in "and" or leaves items out is `listWithMoreText`'s, in English or in the UI language; any
+ * other lists its items one after the other (`itemListText`, `A, B, C`), the same text in every UI language of this
+ * app, which all read left to right.
+ * @param {ErrorTextList} list
+ * @param {boolean} english
  * @returns {string}
  */
-const renderPart = (part, shown) => {
+export const errorListText = ({ items, and, more }, english) => (and || more
+  ? listWithMoreText(items, more, english) : itemListText(items));
+/** @type {ListText} */
+const englishList = (list) => errorListText(list, true);
+/**
+ * The context lists that end in "and" (the Session versions this app reads: "27–33, 39–42, and 44").
+ * @type {ReadonlySet<keyof UserFacingContext>}
+ */
+const CONTEXT_LISTS_ENDING_IN_AND = new Set(/** @type {(keyof UserFacingContext)[]} */ (['readSessionVersions']));
+/**
+ * A list of the context as every text writes it, the summary's value and the Diagnostics line alike: one place decides
+ * whether it ends in "and".
+ * @param {keyof UserFacingContext} key
+ * @param {readonly string[]} items
+ * @returns {ErrorTextList}
+ */
+const contextList = (key, items) => (CONTEXT_LISTS_ENDING_IN_AND.has(key) ? { items, and: true } : { items });
+/**
+ * @param {ErrorTextPart} part
+ * @param {PartText} shown
+ * @param {ListText} list
+ * @returns {string}
+ */
+const renderPart = (part, shown, list) => {
   const { params } = part;
-  const values = params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name, typeof value === 'object' ? renderPart(value, shown) : value]));
+  const values = params && Object.fromEntries(Object.entries(params).map(([name, value]) => [name,
+    typeof value !== 'object' ? value : 'items' in value ? list(value) : renderPart(value, shown, list)]));
   return part.verbatim ? fillText(part.text, values) : shown(part.text, values, part.context);
 };
 /**
@@ -780,10 +843,11 @@ const renderPart = (part, shown) => {
  * @param {readonly ErrorTextPart[]} parts
  * @param {PartText} [shown] the shown text of a key with its values
  * @param {string} [separator] between two parts
+ * @param {ListText} [list] the text of a list value
  * @returns {string}
  */
-export const renderErrorText = (parts, shown = fillText, separator = ' ') =>
-  parts.map((part) => renderPart(part, shown)).join(separator);
+export const renderErrorText = (parts, shown = fillText, separator = ' ', list = englishList) =>
+  parts.map((part) => renderPart(part, shown, list)).join(separator);
 /**
  * The leading whole parts whose English text fits in `limit` characters, so the
  * summary and the shown text are one cut; a first part longer than `limit` is
@@ -797,7 +861,7 @@ const capParts = (parts, limit) => {
   const kept = [];
   let length = -1;
   for (const part of parts) {
-    length += 1 + renderPart(part, fillText).length;
+    length += 1 + renderPart(part, fillText, englishList).length;
     if (length > limit) break;
     kept.push(part);
   }
@@ -858,7 +922,7 @@ const FEATURE_TYPE = /^[A-Za-z0-9_'-]{1,40}$/;
  * @property {number} [labelCapacityInner] The same for the inner labels.
  * @property {number} [sessionVersion] The version of a Session file this app does not read.
  * @property {number} [latestSessionVersion] The newest Session version this app reads.
- * @property {string} [readSessionVersions] The Session versions this app reads, as words ("27–33, 39–42, and 44").
+ * @property {readonly string[]} [readSessionVersions] The Session versions this app reads, one run each ("27–33", "44").
  * @property {string} [geneticCodes] The NCBI genetic codes LOSAT reads, as Python names them ("1–6, 9–16, 21–33").
  * @property {string} [cardUid] The Linear card whose LOSAT Gencode was refused, whose input "Show in Comparison" focuses.
  * @property {number} [sessionBytes] The size in bytes of the settings and results (`gbdraw-session.json`) of a Session
@@ -866,7 +930,8 @@ const FEATURE_TYPE = /^[A-Za-z0-9_'-]{1,40}$/;
  * @property {number} [sessionByteLimit] The size in bytes of settings and results that the browser loads at most.
  * @property {number} [storageNeedBytes] The browser storage in bytes that a refused Load or Save needs.
  * @property {number} [storageFreeBytes] The free browser storage in bytes the browser estimated; absent with no estimate.
- * @property {string} [largestInputs] The file names of the largest inputs of a Session that Save refused.
+ * @property {readonly string[]} [largestInputs] The file names of the largest inputs of a Session that Save refused,
+ *   largest first.
  * @property {string} [inputName] The name of the input file that could not be read (a gzip file over its expanded cap).
  * @property {string} [losatMessage] The first line LOSAT wrote about a run that exited with an error, as written.
  * @property {number} [limit] An export format's size limit per side, in its unit (EXPORT_LIMIT), or the expanded size
@@ -1029,7 +1094,6 @@ const nativeValidation = (message) => {
   ])) if (template.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason } };
   if (/^Invalid managed flag for (?:circular|linear)\.[a-z_]+\.$/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'config', reason: 'FIELDS' } };
   if (/^Missing canonical resource:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'FIELDS' } };
-  if (/^The SVG composition metadata is not valid JSON:/.test(message)) return { code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'JSON_FORMAT' } };
   // has() holds here, and every stored entry is a NativeValidation.
   if (NATIVE_VALIDATIONS.has(message)) return /** @type {NativeValidation} */ (NATIVE_VALIDATIONS.get(message));
   if (/^Invalid region (?:spec|coordinates) for LOSAT FASTA extraction: [\s\S]*$/.test(message)) {
@@ -1108,6 +1172,21 @@ const typedTrackValidation = (error) => {
  */
 const identifier = (value, domain, fallback) => typeof value === 'string' && value.length <= 80 && domain.has(value) ? value : fallback;
 /**
+ * A producer's text as one line of at most `limit` characters, shown as text; '' for no text.
+ * @param {unknown} value
+ * @param {number} limit
+ * @returns {string}
+ */
+const oneLine = (value, limit) => (typeof value === 'string'
+  ? value.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, limit).trimEnd() : '');
+/**
+ * Session versions as runs ("27–33", "44"), at most 40 of them.
+ * @param {unknown} value
+ * @returns {value is string[]}
+ */
+const isVersionRuns = (value) => Array.isArray(value) && value.length > 0 && value.length <= 40
+  && value.every((run) => typeof run === 'string' && /^[0-9]{1,4}(?:\u2013[0-9]{1,4})?$/.test(run));
+/**
  * @param {DiagnosticContext | null | undefined} value The producer's context, unvalidated.
  * @returns {UserFacingContext}
  */
@@ -1127,7 +1206,7 @@ const contextFor = (value) => {
     if (Number.isSafeInteger(value[key]) && value[key] >= 1 && value[key] <= 1e12) context[key] = value[key];
   }
   // The Web names the feature of a reported placement row (nameFeaturePlacementFailure).
-  const caption = typeof value.featureCaption === 'string' ? value.featureCaption.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80).trimEnd() : '';
+  const caption = oneLine(value.featureCaption, 80);
   if (caption) context.featureCaption = caption;
   // Python alone decides whether a record ID can be shown (gbdraw/web_support/error_adapter.py); else it sends the position.
   if (typeof value.recordName === 'string' && value.recordName !== '') context.recordName = value.recordName;
@@ -1136,10 +1215,8 @@ const contextFor = (value) => {
   if (Number.isSafeInteger(value.latestSessionVersion)) context.latestSessionVersion = value.latestSessionVersion;
   if (typeof value.geneticCodes === 'string' && /^[0-9\u2013, ]{1,80}$/.test(value.geneticCodes)) context.geneticCodes = value.geneticCodes;
   if (typeof value.cardUid === 'string' && /^[A-Za-z0-9_.:~-]{1,128}$/.test(value.cardUid)) context.cardUid = value.cardUid;
-  if (typeof value.readSessionVersions === 'string' && /^[0-9\u2013, and]{1,200}$/.test(value.readSessionVersions)) {
-    context.readSessionVersions = value.readSessionVersions;
-  }
-  // A refused Save: both sizes together, or neither; the names are one line of at most 200 characters.
+  if (isVersionRuns(value.readSessionVersions)) context.readSessionVersions = [...value.readSessionVersions];
+  // A refused Save: both sizes together, or neither.
   if (Number.isSafeInteger(value.sessionBytes) && Number.isSafeInteger(value.sessionByteLimit)
     && value.sessionBytes > 0 && value.sessionByteLimit > 0) {
     context.sessionBytes = value.sessionBytes;
@@ -1150,14 +1227,15 @@ const contextFor = (value) => {
     context.storageNeedBytes = value.storageNeedBytes;
     if (Number.isSafeInteger(value.storageFreeBytes) && value.storageFreeBytes >= 0) context.storageFreeBytes = value.storageFreeBytes;
   }
-  const inputs = typeof value.largestInputs === 'string' ? value.largestInputs.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200).trimEnd() : '';
-  if (inputs) context.largestInputs = inputs;
+  // At most LARGEST_INPUT_COUNT names, each on one line and cut at the bound of an input name (INPUT_NAME_CHARACTERS).
+  const inputs = (Array.isArray(value.largestInputs) ? value.largestInputs : []).slice(0, LARGEST_INPUT_COUNT)
+    .map((name) => oneLine(name, INPUT_NAME_CHARACTERS)).filter(Boolean);
+  if (inputs.length) context.largestInputs = inputs;
   // Python's Generate refusal cuts the name at the same bound (gbdraw/web_support/error_adapter.py).
-  const inputName = typeof value.inputName === 'string'
-    ? value.inputName.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, INPUT_NAME_CHARACTERS).trimEnd() : '';
+  const inputName = oneLine(value.inputName, INPUT_NAME_CHARACTERS);
   if (inputName) context.inputName = inputName;
   // LOSAT's own words: one line of at most 200 characters, shown as text.
-  const losatMessage = typeof value.losatMessage === 'string' ? value.losatMessage.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200).trimEnd() : '';
+  const losatMessage = oneLine(value.losatMessage, 200);
   if (losatMessage) context.losatMessage = losatMessage;
   // The diagram mode whose Result the failure concerns, when it is not the one shown (E1).
   if (value.diagramMode === 'circular' || value.diagramMode === 'linear') context.diagramMode = value.diagramMode;
@@ -1209,7 +1287,7 @@ const sessionVersionGuidance = ({ reason, sessionVersion, latestSessionVersion, 
     return { text: PHRASES.sessionTooNew, params: { version: sessionVersion, latest: latestSessionVersion } };
   }
   if (reason === 'SESSION_VERSION_UNSUPPORTED' && readSessionVersions) {
-    return { text: PHRASES.sessionUnsupported, params: { version: sessionVersion, versions: readSessionVersions } };
+    return { text: PHRASES.sessionUnsupported, params: { version: sessionVersion, versions: contextList('readSessionVersions', readSessionVersions) } };
   }
   return null;
 };
@@ -1228,7 +1306,7 @@ const sessionLimitParts = ({ code, operation, context }) => {
   const save = SESSION_WRITES.has(operation);
   if (code !== 'SESSION_SIZE_LIMIT' || (!save && operation !== 'session-load')) return null;
   /** @param {number} bytes */
-  const megabytes = (bytes) => (bytes / 1048576).toFixed(1);
+  const megabytes = (bytes) => numberText(bytes / 1048576, 1);
   if (storageNeedBytes !== undefined) {
     const need = megabytes(storageNeedBytes);
     const free = storageFreeBytes === undefined ? undefined : megabytes(storageFreeBytes);
@@ -1238,7 +1316,7 @@ const sessionLimitParts = ({ code, operation, context }) => {
     }
     return [free === undefined ? { text: PHRASES.storageNotSavedNoEstimate, params: { need } }
       : { text: PHRASES.storageNotSaved, params: { need, free } },
-    ...(largestInputs === undefined ? [] : [{ text: PHRASES.largestInputs, params: { inputs: largestInputs } }]),
+    ...(largestInputs === undefined ? [] : [{ text: PHRASES.largestInputs, params: { inputs: contextList('largestInputs', largestInputs) } }]),
     { text: PHRASES.storageSaveRemedy }];
   }
   if (sessionBytes === undefined || sessionByteLimit === undefined) return null;
@@ -1450,7 +1528,7 @@ export const normalizeUserFacingError = (value, {
 } = {}) => {
   if (!value) return null;
   const object = value && typeof value === 'object' ? value : {};
-  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
+  const source = /** @type {Record<string, any>} */ (object.code === 'CUSTOM_TRACK_PLAN_INVALID' ? typedTrackValidation(object) : COMPOSITION_FAILURE_CODES.has(object.code) ? COMPOSITION_FAILURE : CODES.has(object.code) ? object : nativeValidation(typeof value === 'string' ? value : object.message) || object);
   // `summary`, `details`, and `actions` are assigned below, before the model is returned.
   const result = /** @type {UserFacingError} */ ({
     code: identifier(source.code, CODES, identifier(code, CODES, 'UNKNOWN')),
@@ -1477,8 +1555,9 @@ export const normalizeUserFacingError = (value, {
   const letter = codepoint === undefined ? '' : codepoint > 0x20 && codepoint < 0x7f
     ? `"${String.fromCodePoint(codepoint)}"` : `U+${codepoint.toString(16).toUpperCase().padStart(4, '0')}`;
   const featureSpan = featureStart !== undefined && featureEnd !== undefined ? `${featureStart}..${featureEnd}` : '';
-  const featureName = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
-    .filter(Boolean).join(', ');
+  // The feature's type and span, then its ID: shown items, listed as the UI language lists items (`ErrorTextList`).
+  const featureNames = [[featureType, featureSpan].filter(Boolean).join(' '), featureId !== undefined ? `ID ${featureId}` : '']
+    .filter(Boolean);
   const { labelFitCounts, labelCapacityOuter, labelCapacityInner, exceptionType } = result.context;
   const { inputName, losatMessage } = result.context;
   const { limit, width, height, rowLength, dpi, geneticCodes } = result.context;
@@ -1511,7 +1590,7 @@ export const normalizeUserFacingError = (value, {
     slotWidthPx !== undefined && { text: PHRASES.trackWidth, params: { px: slotWidthPx } },
     seriesIndex !== undefined && { text: PHRASES.depthSeries, params: { series: seriesIndex + 1 } },
     configPath !== undefined && !figureSize && { text: PHRASES.setting, params: { path: configPath } },
-    featureName && { text: PHRASES.feature, params: { feature: featureName } },
+    featureNames.length > 0 && { text: PHRASES.feature, params: { feature: { items: featureNames } } },
     // `undefined > 1` is false: with no count there is no line.
     /** @type {number} */ (featureCount) > 1 && { text: PHRASES.featuresAffected, params: { count: /** @type {number} */ (featureCount) } },
     shownField !== null && { text: PHRASES.field, params: { field: shownField } },
@@ -1547,7 +1626,8 @@ export const normalizeUserFacingError = (value, {
   Number.isSafeInteger(summaryLimit) ? Math.max(0, Math.min(summaryLimit, 1000)) : 1000);
   result.summary = renderErrorText(result.summaryParts);
   const detail = [`Code: ${result.code}`, `Operation: ${result.operation}`, `Stage: ${result.stage}`,
-    ...Object.entries(result.context).map(([key, item]) => `${key}: ${item}`),
+    ...Object.entries(result.context).map(([key, item]) => `${key}: ${Array.isArray(item)
+      ? englishList(contextList(/** @type {keyof UserFacingContext} */ (key), item)) : item}`),
     ...result.secondary.map((item) => `Secondary: ${item.code} / ${item.stage}`)].join('\n');
   result.details = [{ label: 'Diagnostics', text: detail.slice(0,
     Number.isSafeInteger(detailLimit) ? Math.max(0, Math.min(detailLimit, 4000)) : 4000) }].slice(0, 8);

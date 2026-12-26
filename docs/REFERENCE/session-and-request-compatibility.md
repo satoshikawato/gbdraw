@@ -125,10 +125,9 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
-A Circular record's `axis` may also list, in `originJoins`, the features its drawing
-draws as one block over the record's origin; a click and Shift+click range selection
-orders such a feature by the middle of that block. A saved Result without the list
-orders it by its parts as written until the next Generate.
+The `axis` of either mode may also give, in `drawnMiddles`, the middle of the drawn
+extent of each feature with more than one part, by which a click and Shift+click
+range selection orders that feature.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and
@@ -265,9 +264,12 @@ refused.
 
 A record of request schema 10 may also hold `sourceRecordIds`, the ID of every
 record of the file it was read from. The command line writes it when a Session
-holds only the records a Circular grid or batch drew of a multi-record file, so
-a replay reads the file's other records as part of the input, as the command
-did (a Depth file that names only an undrawn record draws no track). The Web
+holds only the records a Circular grid or batch drew of a multi-record file, and
+the Python API on each record that `read_genbank()`, `read_gff()` or
+`read_fasta()` read from a multi-record file (the Session holds such a record as
+read, not its file), so a replay reads the file's other records as part of the
+input, as the drawing did (a Depth file that names only an undrawn record draws
+no track). The Web
 app keeps it for such a Session: after Load, Generate and Save write it again on
 the records that read the stored file, so the figure reads the same input. A
 request or Session without it reads the records its resources hold as the
@@ -639,6 +641,61 @@ reads as a missing one in a file that holds saved Results or a feature list;
 in a file without them it marks a settings-only Session. When the settings of the
 other diagram mode's saved result cannot be read, that diagram and its Results
 are left out, with a row.
+
+A Session 51 drawing holds no saved request or a request of its own mode. The
+command line and the Python API refuse a file with a drawing whose request is of
+the other mode or is not an object. The web app's Load reads such a request as
+one whose settings cannot be read and lists it in the Load dialog with a row of
+its own that names the drawing, such as `Saved diagram of the drawing "{label}":
+its settings could not be read; that diagram and its Results are left out.` for
+a drawing Load does not open, and a row that begins `Saved diagram of the
+drawing "{label}": the settings of the saved diagram could not be read.` for the
+one it opens. The drawing opens with the settings and input files that the file
+saves as its draft, and its saved diagram, Results, feature list and run
+metadata are left out. The other drawings load unchanged. A Session 46 to 50
+file has no drawings of its own, so its rows name the mode instead, such as
+`Saved Circular diagram: its settings could not be read; that diagram and its
+Results are left out.` A file whose only drawing holds such a request
+loads the same way. A drawing whose file saves no input files of its own, as
+the command line and the Python API write it, had them named by its saved
+request alone: whether it is the open drawing or another one, Load leaves its
+input files out with that request, and its row says so and asks you to choose
+its input files again to draw it.
+
+A Session 51 drawing has a name of its own: the command line and the Python
+API refuse a file whose drawings repeat a name or have none. A name counts as
+none when it is empty or holds only spaces, including separators you cannot
+see such as U+0085, and two names are the same when they are equal after case
+folding, so "Straẞe" and "Strasse" are one name. The drawing bar's rename
+refuses such a name too, and Save then writes a Session that those read. The
+web app's Load keeps the first drawing's name, gives a later drawing of the
+same name, or a drawing with no name, a free name, and lists each one in the
+Load dialog, before the other rows of that drawing, with the row `Drawing
+"{label}": another drawing of this Session has the same name; it was loaded as
+"{used}".` or `A drawing of this Session has no name; it was loaded as
+"{used}".` The rows quote a drawing's name as the drawing bar shows it, so a
+drawing with a default name such as "Linear 3" is quoted in the language of
+the interface; a repeated name that differs from the kept one only in case is
+quoted as the Session spells it. The name the Session stores does not change.
+A file whose drawings repeat an ID is refused.
+
+Load checks each drawing's saved Results as the drawing shows them. A saved
+Result that its drawing cannot show, such as one without the layout data of
+its Legend and title, one that holds a Legend row twice, or one whose canvas
+cannot be fitted (no valid `viewBox` in a drawing with Canvas padding or a moved
+Legend or title), leaves out that drawing's saved Results, with a row that names the
+drawing: `Saved diagram of the drawing "{label}": its saved Results could not be
+read or shown and are left out; the drawing keeps its settings.` The same row
+lists a drawing's saved Results that Load could not read. The drawing keeps the
+settings of its saved diagram and the input files they name, whether it is the
+drawing Load shows or another one, so **Generate** in that drawing draws the
+diagram again. When the feature information of such a drawing cannot be read
+either, no `Features: ... the SVG preview stays ...` row is listed, because no
+preview stays; only the row of the left-out Results is. A Session 46 to 50 file has no drawings of its own; its saved
+Results that cannot be read are left out with the row `Session file: the saved
+Results could not be read and are left out.`, and the saved diagram of its other
+mode with the row `Session file: the saved diagram of the other mode could not
+be read and is left out.`
 
 The five comparison settings (unit, anchor, search scope, color and
 membership) read the same spellings in the web app and in Python in request

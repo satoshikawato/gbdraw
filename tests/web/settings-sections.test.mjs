@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import {
-  SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryIn, settingsEntryOf
+  SETTINGS_SECTIONS, settingsEntriesOf, settingsEntryIn, settingsEntryName, settingsEntryOf, settingsShortText
 } from '../../gbdraw/web/js/services/settings-sections.js';
+
 
 const html = readFileSync(join(process.cwd(), 'gbdraw', 'web', 'index.html'), 'utf8');
 const keys = SETTINGS_SECTIONS.map((section) => section.key);
@@ -187,11 +188,28 @@ test('the settings pane keeps no second copy of a section title beside its icon'
   assert.deepEqual(copies, []);
 });
 
-test('an index entry is named "Go to <title>" in one place, so it shares no name with the section it opens', () => {
+test('an index entry is named "Go to <what it shows>" by its owner, so it shares no name with the section it opens', () => {
   const template = html.slice(html.indexOf('id="settings-section-index-template"'));
   const index = template.slice(0, template.indexOf('</script>'));
-  assert.equal(index.split(':aria-label="t(\'Go to {section}\', { section: tm(section.title) })"').length - 1, 1, 'the entry name');
+  assert.equal(index.split(':aria-label="settingsEntryName(section, rail)"').length - 1, 1, 'the entry name');
+  assert.ok(!index.includes("t('Go to {section}'"), 'the template builds no entry name of its own');
   // The hover text of an entry stays the bare title; the rail shows the short name.
   assert.ok(index.includes('tipOn(tm(section.title))'));
   assert.ok(index.includes('{{ settingsShortText(section) }}'));
+});
+
+// WCAG 2.5.3 label in name (OV-4510): a speech-input user says the short name a rail entry shows, so the entry's
+// name holds it; the stacked row shows only icons, with the title as hover text, so its entries hold the title.
+test('a rail entry is named for the short name it shows, a stacked entry for its title (label in name)', () => {
+  const misses = [];
+  for (const mode of MODES) {
+    for (const display of ['rail', 'stacked']) {
+      for (const entry of settingsEntriesOf(mode, display)) {
+        const shown = display === 'rail' ? settingsShortText(entry) : entry.title;
+        const name = settingsEntryName(entry, display === 'rail');
+        if (!name.toLowerCase().includes(shown.toLowerCase()) || !name.startsWith('Go to ')) misses.push(`${mode} ${display} ${entry.key}: "${name}" lacks "${shown}"`);
+      }
+    }
+  }
+  assert.deepEqual(misses, []);
 });

@@ -457,12 +457,12 @@ def test_vibrio_previews_replay_each_generate_step() -> None:
 
     # File defaults are filled one File at a time; no step adds a slot during replay.
     assert [action["selector"] for action in steps[1]["replay"]] == [
-        "input[aria-label='Default definition for file 1']",
-        "input[aria-label='Default subtitle for file 1']",
+        "input[aria-label='Organism / strain for file 1']",
+        "input[aria-label='Subtitle / title for file 1']",
     ]
     assert [action["selector"] for action in steps[2]["replay"]] == [
-        "input[aria-label='Default definition for file 2']",
-        "input[aria-label='Default subtitle for file 2']",
+        "input[aria-label='Organism / strain for file 2']",
+        "input[aria-label='Subtitle / title for file 2']",
     ]
 
     for index in generate_steps:

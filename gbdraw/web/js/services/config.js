@@ -1,7 +1,7 @@
 // @ts-check
 import { diagnosticError, normalizeCaughtError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { describeLoadRepairs, distinctLoadRepairs, loadRepair } from '../utils/load-repairs.js';
-import { msg, t } from '../utils/i18n.js';
+import { msg, numberText, t } from '../utils/i18n.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
 import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
@@ -125,6 +125,8 @@ import {
   requestRunsProteinSearch,
   writtenTextResource
 } from './session-request.js';
+// The request mapping's reverse, a port the composition root passes to the Overview action (R13).
+export { draftSettingsForConfigValues } from './session-request.js';
 import {
   createDefaultLinearComparisonPlan,
   linearComparisonEdgeKey,
@@ -279,14 +281,18 @@ import {
   projectArtifactState,
   projectDocumentMetadata,
   projectWebOnlyEditorMetadata,
+  drawingRequestFault,
+  drawingSetIndex,
   drawingSetPath,
   openedDrawingOf,
   readDrawingResultSetParts,
+  readDrawingSetWithoutResults,
   readSessionAuthorityParts,
   readSessionDocument,
   readSessionInput,
   assertSessionFileVersion,
   restoresNothing,
+  requestDroppedRow,
   settingsOnlySessionCandidate,
   storedRequestSchemas,
   storedResultSets,
@@ -401,7 +407,7 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  *   SettingsOnlyProjectionInput } from './session-request.js' */
 /** @import { ImportedComparisonIntent } from './imported-comparison-intent.js' */
 /** @import { FeatureCatalog, FeatureCatalogFeatureState, FeatureCatalogResult } from './feature-catalog.js' */
-/** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
+/** @import { CurrentResultsPort, LegacyResultNormalization, SavedResultDisplayChecks, SavedResultEdits, SvgResultCandidate } from './svg-result-ingestion.js' */
 /** @import { PythonLegendKey } from './legend-svg.js' */
 /** @import { SessionResourceDrawing } from './session-resources.js' */
 /** @import { LoadedTrackSettings } from './track-legend-rows.js' */
@@ -479,10 +485,17 @@ export const buildLosatExecutionData = () => cloneJsonData(Object.fromEntries(
  * with metadata a legend side of its mode (OV-672). Returns whether the SVG
  * changed. `appliesToContent` tells from a Result's text whether it lacks
  * composition metadata (and `composes`, its set has a legacy composition) or
- * stores a side outside `mode`'s positions, so a Session 40+ Result is parsed
- * only when it does (OV-273).
+ * stores a side outside `mode`'s positions; it picks whether a Session 40+
+ * Result takes the transform and so the kind of its admission plan (OV-273),
+ * not whether Load parses it: Load parses each Result of a set it admits for
+ * the display's checks. `bindsComposition` is the display's read of a
+ * Result's composition where its mount reads it, with its canvas fit at the
+ * drawing's Canvas padding (it throws for a Result the drawing cannot compose
+ * or fit), which Load runs on every saved Result it admits (OV-4564).
  * @typedef {((svg: SVGSVGElement, data: LegacyResultSvgData) => boolean)
- *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean }} LegacyResultSvgTransform
+ *   & { appliesToContent: (content: unknown, mode: 'circular' | 'linear', composes: boolean) => boolean,
+ *     bindsComposition: (svg: SVGSVGElement, sourceClass: string, canvasPadding: Record<'top' | 'right' | 'bottom' | 'left', number>) => void
+ *   }} LegacyResultSvgTransform
  */
 export { SESSION_VERSION };
 const LEGACY_LINEAR_TRACK_SLOT_SESSION_VERSION = 32;
@@ -1737,6 +1750,20 @@ const applyModeSliceData = (drawing, mode, slice, {
   return draftAlignmentOf(mode, config);
 };
 
+/**
+ * The checks a loaded drawing's display runs on a saved Result (OV-4564): the composition root's composition binding
+ * and canvas fit (`LegacyResultSvgTransform.bindsComposition`), at the Canvas padding Load installs on the drawing from
+ * its slice (`applyModeSliceData`, `readCanvasPadding`); none without that port.
+ * @param {LegacyResultSvgTransform | null | undefined} transform
+ * @param {LoadedDraftPart['slice']} slice The drawing's draft part.
+ * @returns {SavedResultDisplayChecks}
+ */
+const loadedDisplayChecks = (transform, slice) => {
+  if (!transform) return { bindsComposition: null };
+  const { value: canvasPadding } = readCanvasPadding(isPlainObject(slice.ui) ? slice.ui.canvasPadding : undefined);
+  return { bindsComposition: (svg, sourceClass) => transform.bindsComposition(svg, sourceClass, canvasPadding) };
+};
+
 const SESSION_FIELDS_ERROR = () => diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 
 /**
@@ -2463,9 +2490,11 @@ const readEachResultSet = async (data, read) => {
  * Load: one committed Result set's feature catalog, checked with its Results
  * by the check Generate and admission refuse with (A9, OV-711). One that does
  * not describe its Results is dropped: the projected set's Results stay
- * without one (`feature-recovery-failed`); a stored set, which loads only
- * with its catalog, is left out whole (`session-part-dropped`). E1: each set
- * is validated with its own mode.
+ * without one (`feature-recovery-failed`); a stored set loads only with its
+ * catalog: another Session 51 drawing's loads without its Results
+ * (`readDrawingSetWithoutResults`), a Session 46-50's other mode's set is
+ * left out whole (`session-part-dropped`). E1: each set is validated with
+ * its own mode.
  * @param {StoredResultSet} stored
  * @param {LoadRepair[]} repairs
  * @returns {Promise<{ set: SessionInput | null, catalog: Awaited<ReturnType<typeof validateCurrentWriterFeatureCatalog>> }>}
@@ -2476,6 +2505,7 @@ const readResultSetFeatureCatalog = async ({ at, projected, set }, repairs) => {
   } catch (error) {
     if (normalizeCaughtError(error).code !== 'FEATURE_METADATA') throw error;
   }
+  if (!projected && drawingSetIndex(at) !== null) return { set: readDrawingSetWithoutResults(set, [], at, repairs), catalog: null };
   if (!projected) {
     repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
     return { set: null, catalog: null };
@@ -2526,7 +2556,8 @@ const readResultSetRequest = ({ at, set }, project, version) => {
   const classified = classifyImportedComparisonIntent(/** @type {Parameters<typeof classifyImportedComparisonIntent>[0]} */ ({
     renderRequest, resources: project.resources
   }));
-  const read = readStoredRenderRequest(renderRequest, {
+  // A Session 51 drawing's request of another mode is one Load cannot read (OV-4617).
+  const read = drawingRequestFault(set, at) ?? readStoredRenderRequest(renderRequest, {
     featureCatalog: /** @type {UnvalidatedFields<'featureCatalog'>} */ (set.editorState)?.featureCatalog ?? null,
     legacyOrthogroupState: project.orthogroupState ?? null,
     resourceIds: new Set(isPlainObject(project.resources) ? Object.keys(/** @type {object} */ (project.resources)) : []),
@@ -2588,11 +2619,8 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
     if (requestLess.length > 0) {
       let data = rawData;
       for (const { entry, index } of requestLess) {
-        repairs.push(loadRepair({
-          code: entry.id === openedId ? 'request-dropped' : 'other-result-set-dropped',
-          path: `${drawingSetPath(index)}renderRequest`, effect: 'dropped',
-          ...(entry.id === openedId ? { drawingStays: true } : { mode: entry.mode })
-        }));
+        repairs.push(requestDroppedRow(entry.id === openedId ? 'request-dropped' : 'other-result-set-dropped',
+          `${drawingSetPath(index)}renderRequest`, drawingSetPath(index), entry));
         data = withStoredResultSet(data, drawingSetPath(index), null);
       }
       return readSessionRequests(data, version, repairs, readings);
@@ -2624,9 +2652,7 @@ const readSessionRequests = (rawData, version, repairs, readings) => {
   if ('kind' in projectedRead) {
     const envelope = /** @type {SessionEnvelope} */ (rawData);
     // A Session 51 drawing (`at`, its place in the drawings) stays without its request (OV-3472).
-    repairs.push(loadRepair({
-      code: 'request-dropped', path: projectedRead.path, effect: 'dropped', ...(projected.at === '' ? {} : { drawingStays: true })
-    }));
+    repairs.push(requestDroppedRow('request-dropped', projectedRead.path, projected.at, projected.set));
     // A Session 51 drawing whose request cannot be read stays, without its
     // set, as a stored drawing's does (`readStoredSetRequests`).
     if (projected.at !== '') {
@@ -2672,11 +2698,7 @@ const readStoredSetRequests = (rawData, stored, project, repairs, version) => {
     if (!Object.hasOwn(entry.set, 'renderRequest')) continue;
     const { read } = readResultSetRequest(entry, project, version);
     if ('kind' in read) {
-      const mode = /** @type {UnvalidatedFields<'mode'>} */ (entry.set.renderRequest)?.mode;
-      repairs.push(loadRepair({
-        code: 'other-result-set-dropped', path: read.path, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {})
-      }));
+      repairs.push(requestDroppedRow('other-result-set-dropped', read.path, entry.at, entry.set));
       data = withStoredResultSet(data, entry.at, null);
     } else {
       repairs.push(...read.repairs);
@@ -3436,16 +3458,18 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
  * A Result that `legacy.applies` to (no composition metadata: a Session 40
  * Result of main 8228ffab or 7aad9e3e, OV-273) takes `legacy.transform`, the
  * transform of a pre-40 Result; every other Result is admitted as written.
+ * `displayChecks`: the checks the drawing's display runs on its Results; one
+ * that throws drops the set (A20, OV-4564); null for the stored figure.
  * @param {SvgResultCandidate[]} logicalResults
  * @param {{ featureCatalog: FeatureCatalog, mode: 'circular' | 'linear', selectedFeatureTypes: readonly string[] | null | undefined,
- *   savedEdits: SavedResultEdits | null, legacy?: LegacyResultNormalization | null }} set
+ *   savedEdits: SavedResultEdits | null, legacy?: LegacyResultNormalization | null, displayChecks: SavedResultDisplayChecks | null }} set
  */
-const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedFeatureTypes, savedEdits, legacy = null }) => {
+const admitLoadedSetResults = (logicalResults, { featureCatalog, mode, selectedFeatureTypes, savedEdits, legacy = null, displayChecks }) => {
   const catalogAdmission = admitFeatureCatalog(featureCatalog, logicalResults, { adopt: true, mode });
   const labelSources = labelSourceTextsByResult(savedEdits?.featureOverrides, (row) => featureRowTargets(catalogAdmission, row));
   return admitCurrentSessionResults(
     createCurrentSessionResultSource(logicalResults, catalogAdmission),
-    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy, labelSources), selectedFeatureTypes }
+    { mutationPlan: createSavedResultPlan(logicalResults, catalogAdmission, savedEdits, legacy, labelSources), selectedFeatureTypes, displayChecks }
   );
 };
 
@@ -6540,7 +6564,10 @@ export const applyResultsData = (resultsData = [], ui = {}) => {
     state.results.value = committedCount === logicalResults.length
       ? logicalResults
       : admitLegacyImportedResults(createLegacyImportResultSource(logicalResults), {
-          selectedFeatureTypes: committedCanonicalSession?.renderRequest?.diagramOptions?.selectedFeaturesSet
+          selectedFeatureTypes: committedCanonicalSession?.renderRequest?.diagramOptions?.selectedFeaturesSet,
+          // A History checkpoint's Results the display showed already, or the stored figure, which Load admits
+          // again as the committed set with the display's checks.
+          displayChecks: null
         });
   } else {
     state.results.value = [];
@@ -6962,7 +6989,7 @@ const downloadSessionFile = async (document, sessionFilename, { askChoice, isCur
   const largeMegabytes = largeSessionDownloadMegabytes(compressed);
   if (largeMegabytes !== null && !await askBeforeLargeDownload(askChoice, {
     title: t('Download a large Session?'),
-    description: t('The Session file is {size} MB.', { size: largeMegabytes.toFixed(1) })
+    description: t('The Session file is {size} MB.', { size: numberText(largeMegabytes, 1) })
   })) {
     recordSessionLifecycleEvent('session-save-download-canceled', {
       reason: 'large-download',
@@ -8239,10 +8266,22 @@ const importSessionDocument = async (e, options = {}) => {
       throw new UncomposedResultSet(at, error);
     }
   };
+  // The checks each drawing's display runs on a Result it shows, which Load
+  // runs on every saved Result it admits (OV-4564): the composition root's
+  // composition binding and canvas fit, where Load has that port
+  // (`loadedDisplayChecks`).
   // A drawing's saved Result set of a current Session, admitted with its
-  // catalog; one Load cannot admit drops the set where the file holds it (A20).
-  /** @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults @param {Parameters<typeof admitLoadedSetResults>[1]} set */
-  const admittedSetResults = (at, logicalResults, set) => admittedOrUncomposed(at, () => admitLoadedSetResults(logicalResults, set));
+  // catalog; one Load cannot admit or its drawing cannot show drops the set
+  // where the file holds it (A20).
+  /**
+   * @param {ResultSetPath} at @param {SvgResultCandidate[]} logicalResults
+   * @param {Omit<Parameters<typeof admitLoadedSetResults>[1], 'displayChecks'>} set
+   * @param {SavedResultDisplayChecks} displayChecks The checks of the set's drawing (`loadedDisplayChecks`).
+   */
+  const admittedSetResults = (at, logicalResults, set, displayChecks) => admittedOrUncomposed(
+    at,
+    () => admitLoadedSetResults(logicalResults, { ...set, displayChecks })
+  );
   const file = e.target.files[0];
   if (!file) return { status: 'skipped' };
   recordSessionLifecycleEvent('sessionSelection');
@@ -8330,7 +8369,10 @@ const importSessionDocument = async (e, options = {}) => {
               featureCatalog: storedCatalog,
               mode: storedRequest.mode === 'linear' ? 'linear' : 'circular',
               selectedFeatureTypes: storedRequest.diagramOptions?.selectedFeaturesSet,
-              savedEdits: null
+              savedEdits: null,
+              // The stored figure shows only while Python upgrades the file; Load admits its set again, as the
+              // committed set, with the display's checks.
+              displayChecks: null
             })
           : storedLogicalResults(storedResults), storedUi ?? {}));
         // It shows fitted from its first frame (OV-2703); a set Load cannot admit leaves the shown figure as it is.
@@ -8906,15 +8948,18 @@ const importSessionDocument = async (e, options = {}) => {
     // Where the file holds the committed set: a Session 51's opened drawing's own entry, a Session 46-50's top
     // level; a Session 27-44's maps through `legacyFileSets`.
     const committedSetAt = upgrade.setSources.get(committedSetDrawingId) ?? '';
+    const committedDisplayChecks = loadedDisplayChecks(options.transformLegacyResultSvg, draftPartOf(committedSetDrawingId).slice);
     const committedImportedResults = currentSchemaSession && validatedSessionCatalog
       ? admittedSetResults(committedSetAt, logicalImportedResults, {
           featureCatalog: validatedSessionCatalog, mode: committedMode, selectedFeatureTypes,
           savedEdits: committedSavedEdits,
           legacy: loadedResultNormalization(generatedMode, committedLegacyComposition, '')
-        })
-      : admittedOrUncomposed('', () => admitLegacyImportedResults(
+        }, committedDisplayChecks)
+      // A Session 27-39's set, or a Session 40+'s whose catalog Load cannot read: the same display checks; a
+      // set they refuse drops where the file holds it (the top level of a Session 27-39, `committedSetAt` else).
+      : admittedOrUncomposed(currentSchemaSession ? committedSetAt : '', () => admitLegacyImportedResults(
           createLegacyImportResultSource(logicalImportedResults),
-          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, ruleRowRekeys: ruleRowRekeysOf(committedSetDrawingId) }
+          { transformSvg: transformRestoredSessionSvg, selectedFeatureTypes, ruleRowRekeys: ruleRowRekeysOf(committedSetDrawingId), displayChecks: committedDisplayChecks }
         ));
     recordSessionLifecycleEvent('svg-admission-end');
     /** @type {DiagramMode} The mode of the drawing the Load opens. */
@@ -8974,7 +9019,7 @@ const importSessionDocument = async (e, options = {}) => {
         admittedResults: admittedSetResults(at, storedLogicalResults(set.results), {
           featureCatalog: catalog, mode, selectedFeatureTypes: set.renderRequest.diagramOptions?.selectedFeaturesSet,
           savedEdits, legacy: loadedResultNormalization(mode, null, at)
-        }),
+        }, loadedDisplayChecks(options.transformLegacyResultSvg, draftPartOf(drawing.id).slice)),
         repairs,
         retainedBytes: setCharactersOf(set) * 2,
         conservationPairs: loadedConservationPairsOf(drawing.id),

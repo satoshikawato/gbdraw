@@ -64,6 +64,25 @@ top-level `modes`, `otherModeResult`, `renderRequest`, `results`, `config`,
 `features`, `files`, and `ui.mode` are retired. There is no settings-only form: a
 drawing without a request has no Results.
 
+A drawing's `renderRequest` is null or a request of the drawing's own mode.
+Python already refused any other value (`_checked_drawing` in
+`gbdraw/session_drawings.py`: "has a request of another mode than"); the
+admission description (`drawing(mode)` in `gbdraw/session_contract.py`) now
+states it as `renderRequest`: null, or an object whose `mode` is the drawing's,
+so the generated Web description
+(`gbdraw/web/js/contracts/session-shape.generated.js`) and the published JSON
+schema carry it. No writer changes and the Session version stays 51: a Session
+that gbdraw writes meets the rule. The Web app's Load does not refuse such a
+file (PD-OI-099): it reads the request as one whose settings cannot be read,
+keeps the drawing with the settings and input files the file saves as its
+draft, leaves out its saved diagram, Results, feature list and run metadata,
+and lists it in the Load dialog; the other drawings load unchanged. A drawing
+without `webFiles.bindings` (as the command line and the Python API write it)
+had its input files named by the request alone, so they are left out with it
+and its row says so. The public description is the paragraph "A Session 51
+drawing holds no saved request or a request of its own mode." in the
+[session and request compatibility reference](../REFERENCE/session-and-request-compatibility.md).
+
 The owner of the layout is `gbdraw/session_drawings.py`
 (`read_session_drawings`, `write_session_drawings`); the admission band is
 `SessionChecked51` in `gbdraw/session_contract.py`. Python and the Web app read
@@ -195,11 +214,11 @@ Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSl
 row each with `xStartPx`, `xEndPx`, `yPx`, `bandTopPx`, `bandBottomPx`, `displayStart`, `displayEnd`) and which
 source base each drawn base shows (`source`: `anchorBase`, `recordBase`, `step`, `sourceLength`, `drawnLength`, and
 `isCircular`, whether a selected span may cross the record's origin: the record is circular and has no region
-applied, the annotation resolver's rule). A Circular `axis` may also hold `originJoins`, the sorted stable feature
-IDs of the features the record's drawing draws as one block over its origin, written only when there is one (OV-3865).
-Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection
-read them (`services/region-axis.js`). A saved Result without `originJoins` orders a range selection by the written
-parts until the next Generate. The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
+applied, the annotation resolver's rule). The `axis` of either mode may also hold `drawnMiddles`, a map from the
+stable feature ID of each drawn feature with more than one location part to the display position of the middle of its
+drawn extent (a whole or half base), written only when there is one (OV-3865, OV-4229, OV-4230). Python writes them
+(`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection read them
+(`services/region-axis.js`). The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
 the version does not change. A saved Result without them loads as before, and Select region stays off until the next
 Generate; no reader adds them. Fixture: `tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.*`.
 
@@ -633,6 +652,11 @@ Generate and Save write them again on each record of that card
 (`buildRecords` in `session-request.js`), so its next figure reads the same
 input as the command and a replay. A file the user adds or a file that
 replaces the stored one has none, and its records are read as its whole file.
+The records `gbdraw.read_genbank`, `read_gff` and `read_fasta` return keep the
+IDs of their file's records as an in-memory origin (`read_source_records` in
+`gbdraw/api/record_planning.py`, OV-4327): a Session stores each such record as
+read, not its file, and writes the key on it when its file holds other records,
+so its replay draws what the Python figure drew. The format is unchanged.
 Fixture:
 `tests/fixtures/sessions/three-records-last-two.v51-cli.gbdraw`.
 
@@ -778,7 +802,7 @@ run metadata are left out, and it keeps its settings and the input files they na
 saved by the Web or the CLI names its input files in its bindings and keeps them; a Gallery publication names them only
 in its request and keeps none. The dialog said "The file loads as settings only; the saved Results, the GenBank, GFF
 and FASTA inputs, the feature list and the caches are left out", which is true of a Session 27 to 50 only; a Session 51
-drawing's row now says what it keeps (`drawingStays` on the `request-dropped` row, OV-3472). On `dev`, a row of `0` or
+drawing's row now says what it keeps and names the drawing (the `label` of the `request-dropped` row, OV-3472, OV-4772). On `dev`, a row of `0` or
 `-1` read as row 1 with a row naming `config.adv.multi_record_positions[<i>].row` when the drawing held no Web draft,
 and was not read when it held one. `#1@+1`, `#1@01` and `#1@ 1 ` read as row 1, as before. No gbdraw writer writes
 another row; a file holds one only when it was edited by hand, and every stored token in the repository's fixtures,

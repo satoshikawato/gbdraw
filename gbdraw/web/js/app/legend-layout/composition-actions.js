@@ -10,6 +10,7 @@ import { normalizeCanvasPadding } from '../../services/canvas-padding.js';
 import { legendPositionOfMode, readLegendPositionOfMode } from '../../services/layout-preferences.js';
 import { LEGEND_POSITIONS } from '../../contracts/schema.generated.js';
 import { LEGEND_GROUP_SELECTOR, LENGTH_BAR_ID, PLOT_TITLE_ID } from '../../services/drawn-groups.js';
+import { COMPOSITION_FAILURE_CODE } from '../../utils/error-normalization.js';
 /** @import { LayoutBox, CompositionCanvasPaddingPx, CompositionSpacingPx, CompositionOverlayPolicy, RequestedCanvas } from '../../services/legend-layout.js' */
 /** @import { LoadRepair } from '../../utils/load-repairs.js' */
 /** @import { HistoryIntentChange } from '../../services/history.js' */
@@ -190,7 +191,7 @@ export class CompositionMetadataError extends Error {
    * @param {string} message
    * @param {string} [code]
    */
-  constructor(message, code = 'INVALID_COMPOSITION_METADATA') {
+  constructor(message, code = COMPOSITION_FAILURE_CODE.invalidMetadata) {
     super(message);
     this.name = 'CompositionMetadataError';
     this.code = code;
@@ -556,13 +557,13 @@ const validateLegendReflow = (value, { required }) => {
  * @returns {CompositionMetadata}
  */
 export const parseCompositionMetadata = (svg) => {
-  if (!svg?.getAttribute) fail('A root SVG element is required.', 'INVALID_SVG');
+  if (!svg?.getAttribute) fail('A root SVG element is required.', COMPOSITION_FAILURE_CODE.invalidSvg);
   const schema = svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE);
   const raw = svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE);
   if (schema === null && raw === null) {
     fail(
       'This SVG has no gbdraw composition metadata. Regenerate it, or import it through the legacy session adapter.',
-      'MISSING_COMPOSITION_METADATA'
+      COMPOSITION_FAILURE_CODE.missingMetadata
     );
   }
   if (schema === null || raw === null) {
@@ -1178,6 +1179,30 @@ const CANVAS_RECORD_ATTRIBUTES = ['data-original-view-box', 'data-original-width
  */
 
 /**
+ * The canvas fit's read of one SVG root, which writes nothing: its composition metadata, whether the drawing's padding
+ * adds to it, its moved items, and its automatic canvas (the recorded one, else its viewBox); null when the fit leaves
+ * the root as it is. It throws for a root the fit must size whose base viewBox is missing or invalid. The display runs
+ * it in `applyCanvasToSvg`, and Load on each saved Result it admits, with the drawing's padding (OV-4564).
+ * @param {Element} svg
+ * @param {Partial<Record<string, unknown>> | null | undefined} value The canvas padding.
+ * @param {CompositionBinding | null} binding The root's binding; null binds it here when it has composition metadata.
+ */
+export const readCanvasFit = (svg, value, binding) => {
+  const bound = binding
+    || (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) === String(COMPOSITION_SCHEMA_VERSION) ? bindCompositionMetadata(svg) : null);
+  const metadata = bound?.metadata ?? null;
+  const padded = Object.values(addedCanvasPadding(metadata, value)).some((number) => number !== 0);
+  const moved = movedDecorationBounds(bound);
+  const recordedBase = svg.getAttribute('data-original-view-box');
+  if (!recordedBase && !padded && !moved.length) return null;
+  // A missing viewBox gives NaN below and throws, so `base` is a string past that check.
+  const base = /** @type {string} */ (recordedBase || svg.getAttribute('viewBox'));
+  const automatic = viewBoxBounds(base);
+  if (!automatic) throw new Error('The SVG base viewBox is invalid. Regenerate the diagram.');
+  return { metadata, padded, moved, recordedBase, base, automatic };
+};
+
+/**
  * Size the canvas of one SVG root: the automatic canvas, grown so that each
  * moved Legend or plot title stays inside it with the edge padding (Owner,
  * 2026-10-23; never smaller than the automatic canvas), then the editor
@@ -1193,17 +1218,10 @@ const CANVAS_RECORD_ATTRIBUTES = ['data-original-view-box', 'data-original-width
  * @returns {boolean}
  */
 export const applyCanvasToSvg = (svg, value, { binding = null, refit = true } = {}) => {
-  const bound = binding
-    || (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) === String(COMPOSITION_SCHEMA_VERSION) ? bindCompositionMetadata(svg) : null);
-  const metadata = bound?.metadata ?? null;
-  const padded = Object.values(addedCanvasPadding(metadata, value)).some((number) => number !== 0);
-  let moved = movedDecorationBounds(bound);
-  const recordedBase = svg.getAttribute('data-original-view-box');
-  if (!recordedBase && !padded && !moved.length) return false;
-  // A missing viewBox gives NaN below and throws, so `base` is a string past that check.
-  const base = /** @type {string} */ (recordedBase || svg.getAttribute('viewBox'));
-  const automatic = viewBoxBounds(base);
-  if (!automatic) throw new Error('The SVG base viewBox is invalid. Regenerate the diagram.');
+  const fit = readCanvasFit(svg, value, binding);
+  if (!fit) return false;
+  const { metadata, padded, recordedBase, base, automatic } = fit;
+  let { moved } = fit;
   // Review M1: the canvas holds each moved item, then the padding (Owner, 2026-10-23). Moved items grow the
   // unpadded frame (the automatic canvas less the padding Python drew), and the whole drawing padding goes around it.
   const recorded = recordedCanvasPadding(metadata);
@@ -1648,7 +1666,7 @@ export const normalizeLegacyComposition = (
   svg,
   { legendSide = 'none', titleSide = 'none', userDeltas: savedUserDeltas = null } = {}
 ) => {
-  if (!svg?.getAttribute) fail('A root SVG element is required.', 'INVALID_SVG');
+  if (!svg?.getAttribute) fail('A root SVG element is required.', COMPOSITION_FAILURE_CODE.invalidSvg);
   if (svg.getAttribute(COMPOSITION_SCHEMA_ATTRIBUTE) !== null || svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE) !== null) {
     return bindCompositionMetadata(svg);
   }
@@ -1705,8 +1723,19 @@ export const normalizeLegacyComposition = (
   return bindCompositionMetadata(svg);
 };
 
+/**
+ * The composition of a Result as its display reads it, writing nothing: its binding and each target's user delta
+ * from its leading translate. It throws for a Result its drawing cannot compose. The mount's capture
+ * (`syncStateFromComposition`), the decoration continuity check, and Load's check of a saved Result (OV-4564) read it.
+ * @param {Element} svg
+ */
+export const readComposition = (svg) => {
+  const binding = bindCompositionMetadata(svg);
+  return { binding, deltas: userDeltas(binding) };
+};
+
 /** @param {Element} svg */
-export const compositionUserDeltas = (svg) => userDeltas(bindCompositionMetadata(svg));
+export const compositionUserDeltas = (svg) => readComposition(svg).deltas;
 
 /**
  * What a History step changed of the layout of the displayed figure (B17, OV-3709): the line keys of the Results

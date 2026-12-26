@@ -500,22 +500,46 @@ def _record_warnings(
     ])
 
 
-def _record_line(record: RecordInputSummary) -> str:
+def _record_head(record: RecordInputSummary) -> str:
     place = f"record {record.source_record_index + 1:,} of {record.source_record_count:,}"
     extent = (
         f"{_region_text(record.region)} of {record.source_length:,} bp"
         if record.region is not None
         else f"{record.drawn_length:,} bp"
     )
+    return f"{_record_label(record)}, {place}, {extent}"
+
+
+_NO_FEATURES_SLOT = "drew no features (no enabled features track slot)."
+
+
+def _draws_no_features(record: RecordInputSummary) -> bool:
+    """Whether the record is drawn on a track stack without an enabled ``features`` slot: a fact of the drawing, so
+    its records share one line (:func:`records_without_features_line`)."""
+
+    return not record.features_track and record.left_off_circle_under_bp is None
+
+
+def records_without_features_line(records: Sequence[RecordInputSummary]) -> str | None:
+    """The one line of the records drawn without a ``features`` slot: the record's own line for one record, their
+    count for several; ``None`` for none."""
+
+    if not records:
+        return None
+    if len(records) == 1:
+        return f"{_record_head(records[0])}: {_NO_FEATURES_SLOT}"
+    return f"{len(records):,} records: {_NO_FEATURES_SLOT}"
+
+
+def _record_line(record: RecordInputSummary) -> str:
+    head = _record_head(record)
     if record.left_off_circle_under_bp is not None:
         return (
-            f"{_record_label(record)}, {place}, {extent}: not drawn, shorter than "
+            f"{head}: not drawn, shorter than "
             f"{record.left_off_circle_under_bp:,} bp, the shortest record drawn on one circle."
         )
-    if not record.features_track:
-        return f"{_record_label(record)}, {place}, {extent}: drew no features (no enabled features track slot)."
     drawn = [(item.feature_type, item.drawn) for item in record.features if item.drawn]
-    line = f"{_record_label(record)}, {place}, {extent}: drew {_count(record.drawn_features, 'feature')}"
+    line = f"{head}: drew {_count(record.drawn_features, 'feature')}"
     if drawn:
         line += f" ({_type_counts(drawn)})"
     not_drawn = _types_not_drawn(record)
@@ -567,11 +591,22 @@ def _comparison_line(table: ComparisonTableTally, records: Sequence[RecordInputS
     return line + "."
 
 
-def input_summary_lines(summary: InputSummary) -> tuple[str, ...]:
-    """One line per drawn record and per comparison table (the CLI's INFO lines)."""
+def input_summary_lines(
+    summary: InputSummary, *, records_without_features: list[RecordInputSummary] | None = None
+) -> tuple[str, ...]:
+    """One line per drawn record and per comparison table (the CLI's INFO lines).
 
+    The records drawn without a ``features`` slot share one line. A caller that writes the lines of several Results
+    passes ``records_without_features``: those records join it instead, and the caller writes their one line
+    (:func:`records_without_features_line`) once for all the Results."""
+
+    without = [record for record in summary.records if _draws_no_features(record)]
+    if records_without_features is not None:
+        records_without_features.extend(without)
+    shared = records_without_features_line(without) if records_without_features is None else None
     return (
-        *(_record_line(record) for record in summary.records),
+        *(_record_line(record) for record in summary.records if not _draws_no_features(record)),
+        *(() if shared is None else (shared,)),
         *(_comparison_line(table, summary.records) for table in summary.comparisons),
     )
 
@@ -822,10 +857,16 @@ def log_input_warnings(summary: InputSummary, *, warned: set[InputWarning] | Non
             logger.warning("%s", warning.message)
 
 
-def log_input_summary(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
-    """Write the summary as CLI INFO lines and its warnings as WARNING lines, each of a batch once (``warned``)."""
+def log_input_summary(
+    summary: InputSummary,
+    *,
+    warned: set[InputWarning] | None = None,
+    records_without_features: list[RecordInputSummary] | None = None,
+) -> None:
+    """Write the summary as CLI INFO lines and its warnings as WARNING lines, each of a batch once (``warned``,
+    ``records_without_features``: see :func:`input_summary_lines`)."""
 
-    for line in input_summary_lines(summary):
+    for line in input_summary_lines(summary, records_without_features=records_without_features):
         logger.info("%s", line)
     log_input_warnings(summary, warned=warned)
 
@@ -894,6 +935,7 @@ __all__ = [
     "input_summary_payload",
     "input_warnings",
     "log_input_summary",
+    "records_without_features_line",
     "log_input_warnings",
     "log_one_circle_omissions",
     "source_record_subject",

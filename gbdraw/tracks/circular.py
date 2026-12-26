@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal, Mapping, Sequence, TypedDict
 
 from .parsing import (
     SHARED_SLOT_PARAM_KEYS,
     CircularTrackSlotParseError,
+    feature_density_slot_id,
     feature_density_slot_track_id,
     normalize_dinucleotide_params,
     normalize_dinucleotide_skew_color_params as _normalize_dinucleotide_skew_color_params,
@@ -120,7 +121,6 @@ _GENERIC_LAYOUT_KEYS = {
     "show",
     "visible",
 }
-_TICK_SIDE_VALUES = {"inside", "outside", "both", "none"}
 _TICK_LABEL_LAYOUT_VALUES = {
     "label_out_tick_in",
     "label_in_tick_out",
@@ -128,8 +128,29 @@ _TICK_LABEL_LAYOUT_VALUES = {
     "label_only",
 }
 DEFAULT_TICK_LABEL_LAYOUT = "label_out_tick_in"
-_FEATURE_LANE_VALUES = {"inside", "outside", "split"}
+
+
+class CircularTickLabelLayoutByFeaturePlace(TypedDict):
+    """The tick label layout of a ticks row that names none, by its place in the stack relative to the first
+    features row: ``before`` it (outside the features) the labels stand outside, next to their ticks and away from
+    the features; ``after`` it, the preset's own ticks row (labels inside, ticks outward); ``no_features``, in a
+    stack without a features row (Overview), the labels stand outside their ticks."""
+
+    before: str
+    after: str
+    no_features: str
+
+
+_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE: CircularTickLabelLayoutByFeaturePlace = {
+    "before": "label_out_tick_in",
+    "after": "label_in_tick_out",
+    "no_features": "label_out_tick_in",
+}
 _SIDE_VALUES = {"inside", "outside", "overlay"}
+# The side a features row draws on for each lane direction; a split row lies on the Axis.
+_FEATURE_SIDE_BY_LANE: Mapping[str, str] = MappingProxyType({"inside": "inside", "outside": "outside", "split": "overlay"})
+_FEATURE_LANE_BY_SIDE: Mapping[str, str] = MappingProxyType({side: lane for lane, side in _FEATURE_SIDE_BY_LANE.items()})
+_FEATURE_LANE_VALUES = set(_FEATURE_SIDE_BY_LANE)
 
 # The params keys each non-annotation Circular renderer reads (OV-477).
 _CIRCULAR_SLOT_READ_PARAM_KEYS: Mapping[str, frozenset[str]] = MappingProxyType({
@@ -266,13 +287,6 @@ def _normalize_side_value(raw: object, *, field_name: str = "side") -> str:
     return side
 
 
-def _normalize_tick_side(raw: object, *, field_name: str) -> str:
-    side = str(raw).strip().lower()
-    if side not in _TICK_SIDE_VALUES:
-        raise ValueError(f"{field_name} must be one of inside, outside, both, none")
-    return side
-
-
 def normalize_tick_label_layout(raw: object | None) -> str:
     layout = str(raw or DEFAULT_TICK_LABEL_LAYOUT).strip().lower()
     if layout not in _TICK_LABEL_LAYOUT_VALUES:
@@ -296,18 +310,13 @@ def tick_sides_for_tick_label_layout(layout: object | None, side: object | None 
     return single_side, "none"
 
 
-def tick_label_layout_from_sides(label_side: object, tick_side: object) -> str:
-    label = _normalize_tick_side(label_side, field_name="label_side")
-    tick = _normalize_tick_side(tick_side, field_name="tick_side")
-    if label == "outside" and tick == "inside":
-        return "label_out_tick_in"
-    if label == "inside" and tick == "outside":
-        return "label_in_tick_out"
-    if label == "none" and tick != "none":
-        return "tick_only"
-    if label != "none" and tick == "none":
-        return "label_only"
-    return DEFAULT_TICK_LABEL_LAYOUT
+def circular_tick_label_layout_for_place(slot_index: int, feature_index: int | None) -> str:
+    """The layout a ticks row that names none is drawn with, by its place before or after the features row, or in a
+    stack without one."""
+
+    if feature_index is None:
+        return _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["no_features"]
+    return _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["before" if slot_index < feature_index else "after"]
 
 
 def _normalize_feature_lane(raw: object) -> str:
@@ -315,6 +324,38 @@ def _normalize_feature_lane(raw: object) -> str:
     if lane not in _FEATURE_LANE_VALUES:
         raise ValueError("lane_direction must be one of inside, outside, split")
     return lane
+
+
+def circular_feature_side_for_lane(raw_lane: object) -> str | None:
+    """The side a features row with lane direction ``raw_lane`` draws on, or None for no or an unknown lane."""
+
+    if raw_lane is None:
+        return None
+    return _FEATURE_SIDE_BY_LANE.get(str(raw_lane).strip().lower())
+
+
+def _feature_placement_as_stated(
+    side: str | None,
+    params: Mapping[str, object],
+) -> tuple[str | None, dict[str, object]]:
+    """The side and params a features row is stored with: a row that states its lane or its side states both.
+
+    The lane is ``lane_direction`` (or its alias ``lanes``, stored as ``lane_direction``). The one not stated is
+    the one the stated one implies, as the row is drawn (``_normalized_feature_side_and_params``). A row that
+    states neither keeps neither, since the track type and the Axis index place it when it is drawn; an unknown
+    or conflicting value is kept for the drawing's check to refuse.
+    """
+
+    stored = dict(params)
+    raw_lane = stored.get("lane_direction", stored.get("lanes"))
+    lane = None if raw_lane is None else str(raw_lane).strip().lower()
+    if lane is not None and lane in _FEATURE_SIDE_BY_LANE:
+        stored.pop("lanes", None)
+        stored["lane_direction"] = lane
+        return (_FEATURE_SIDE_BY_LANE[lane] if side is None else side), stored
+    if raw_lane is None and side is not None and side in _FEATURE_LANE_BY_SIDE:
+        stored["lane_direction"] = _FEATURE_LANE_BY_SIDE[side]
+    return side, stored
 
 
 def _migrate_legacy_circular_track_slot_spec(spec: str) -> str:
@@ -554,42 +595,38 @@ def parse_circular_track_slots(
 def _normalized_feature_side_and_params(slot: CircularTrackSlot, params: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
     raw_lane = params.get("lane_direction", params.get("lanes"))
     raw_side = slot.side
-    reserve = False
 
     lane: str | None = _normalize_feature_lane(raw_lane) if raw_lane is not None else None
     side: str | None = _normalize_side_value(raw_side) if raw_side is not None else None
 
     if lane is None and side is None:
-        lane = "inside"
-        side = "inside"
+        side = circular_slot_default_side("features")
+        lane = _FEATURE_LANE_BY_SIDE[side]
     elif lane is None:
-        if side == "inside":
-            lane = "inside"
-        elif side == "outside":
-            lane = "outside"
-        else:
-            lane = "split"
-            reserve = True
+        lane = _FEATURE_LANE_BY_SIDE[str(side)]
     elif side is None:
-        if lane == "inside":
-            side = "inside"
-        elif lane == "outside":
-            side = "outside"
-        else:
-            side = "overlay"
-            reserve = True
-    else:
-        expected = "overlay" if lane == "split" else lane
-        if side != expected:
-            raise ValueError(
-                f"features slot '{slot.id}' has conflicting side={side!r} and lane_direction={lane!r}"
-            )
-        if side == "overlay":
-            reserve = True
+        side = _FEATURE_SIDE_BY_LANE[lane]
+    elif side != _FEATURE_SIDE_BY_LANE[lane]:
+        raise ValueError(
+            f"features slot '{slot.id}' has conflicting side={side!r} and lane_direction={lane!r}"
+        )
 
     params.pop("lanes", None)
     params["lane_direction"] = lane
-    return str(side), reserve, params
+    return str(side), side == "overlay", params
+
+
+def circular_slot_default_side(renderer: str) -> str:
+    """The side a row of ``renderer`` that states none is drawn at: inside, and for a set's annotations row the side
+    of the set's automatic row (the Web reads the same constant)."""
+
+    return AUTOMATIC_ANNOTATION_LANE_SIDES["circular"] if renderer == "annotations" else "inside"
+
+
+def circular_feature_default_lane() -> str:
+    """The lane a features row that states neither side nor lane is drawn in: the lane of its default side."""
+
+    return _FEATURE_LANE_BY_SIDE[circular_slot_default_side("features")]
 
 
 def _axis_derived_side(slot_index: int, axis_index: int) -> str:
@@ -617,7 +654,8 @@ def _slot_with_axis_derived_side(slot: CircularTrackSlot, slot_index: int, axis_
     if renderer == "features":
         raw_lane = params.get("lane_direction", params.get("lanes"))
         lane = _normalize_feature_lane(raw_lane) if raw_lane is not None else None
-        if lane == "split":
+        # A row on the Axis states the split lane, side=overlay, or both.
+        if lane == "split" or (lane is None and explicit_side == "overlay"):
             if explicit_side is not None and explicit_side != "overlay":
                 raise ValueError(
                     f"--circular_track_axis_index places split feature slot '{slot.id}' on the Axis, "
@@ -661,6 +699,40 @@ def circular_track_slots_with_axis_side(
         _slot_with_axis_derived_side(slot, slot_index, axis_index)
         for slot_index, slot in enumerate(slots)
     ]
+
+
+def circular_track_slots_as_written(
+    slots: Sequence[CircularTrackSlot],
+    axis_index: int | None,
+) -> list[CircularTrackSlot]:
+    """The slots a request is written with: each row states the placement it is drawn with, as the Web writes it.
+
+    With an Axis index every row states the side of its place (``circular_track_slots_with_axis_side``). Without
+    one, a features row that states its lane or its side states both, and the other rows keep their side: the request
+    writer has stated first the side the track type draws each row at (``circular_track_slots_with_drawn_sides``). A
+    ticks row that names no layout states the layout of its place by the features row.
+    """
+
+    rows = list(slots) if axis_index is None else circular_track_slots_with_axis_side(slots, axis_index)
+    feature_index = next(
+        (index for index, slot in enumerate(rows) if slot.enabled and _normalize_renderer(str(slot.renderer)) == "features"),
+        None,
+    )
+    written: list[CircularTrackSlot] = []
+    for index, slot in enumerate(rows):
+        renderer = _normalize_renderer(str(slot.renderer))
+        params = dict(slot.params or {})
+        if renderer == "features":
+            side, params = _feature_placement_as_stated(
+                None if slot.side is None else str(slot.side).strip().lower(), params
+            )
+            slot = replace(slot, side=side)
+        elif renderer == "ticks" and "tick_label_layout" not in params:
+            params["tick_label_layout"] = circular_tick_label_layout_for_place(
+                index, feature_index if slot.enabled else None
+            )
+        written.append(replace(slot, params=params))
+    return written
 
 
 def _reject_retired_tick_params(params: Mapping[str, object]) -> None:
@@ -724,22 +796,18 @@ def _normalize_circular_track_slots(
         if not slot.enabled:
             continue
         params = dict(raw_params)
-        side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
+        side = _normalize_side_value(slot.side) if slot.side is not None else circular_slot_default_side(renderer)
         reserve = side == "overlay"
         annotation_params: AnnotationTrackParams | None = None
 
         if renderer == "features":
             side, reserve, params = _normalized_feature_side_and_params(slot, params)
         elif renderer == "ticks":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
-            reserve = side == "overlay"
             params["tick_label_layout"] = normalize_tick_label_layout(params.get("tick_label_layout"))
         elif renderer == "sequence_conservation":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
             if side == "overlay":
                 raise ValueError("sequence_conservation slots cannot use side=overlay")
         elif renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS:
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
             if renderer in {"dinucleotide_content", "dinucleotide_skew"}:
                 params = normalize_dinucleotide_params(params)
             if renderer == "dinucleotide_skew":
@@ -757,13 +825,7 @@ def _normalize_circular_track_slots(
                     raise ValueError(
                         f"depth slot '{slot.id}' has invalid track_index={raw_track_index!r}"
                     ) from exc
-        elif renderer == "spacer":
-            side = _normalize_side_value(slot.side) if slot.side is not None else "inside"
         elif renderer == "annotations":
-            # A set's row without a side sits where the set's automatic row sits; the Web reads the same constant.
-            side = (
-                _normalize_side_value(slot.side) if slot.side is not None else AUTOMATIC_ANNOTATION_LANE_SIDES["circular"]
-            )
             annotation_params = annotation_track_params_from_mapping(params)
             reserve = side != "overlay"
             validate_annotation_slot_side(str(slot.id), side, annotation_params)
@@ -872,6 +934,12 @@ def normalize_circular_track_slots_with_axis(
     return normalize_circular_track_slots(circular_track_slots_with_axis_side(slots, axis_index))
 
 
+def circular_feature_density_slot(track_id: str) -> CircularTrackSlot:
+    """The slot that draws feature density track ``track_id`` in a Circular stack the reader did not write."""
+
+    return CircularTrackSlot(id=feature_density_slot_id(track_id), renderer="feature_density", params={"track": track_id})
+
+
 def default_circular_track_slots(
     *,
     show_features: bool = True,
@@ -881,8 +949,9 @@ def default_circular_track_slots(
     show_gc: bool = True,
     show_skew: bool = True,
     dinucleotide: str = "GC",
+    gc_width: ScalarSpec | None = None,
 ) -> list[CircularTrackSlot]:
-    """Return the default circular slot input list."""
+    """Return the default circular slot input list, the GC content slot ``gc_width`` wide when it is given."""
 
     slots: list[CircularTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -914,7 +983,9 @@ def default_circular_track_slots(
                     )
                 )
     if show_gc:
-        slots.append(CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", params={"nt": nt}))
+        slots.append(
+            CircularTrackSlot(id="gc_content", renderer="dinucleotide_content", width=gc_width, params={"nt": nt})
+        )
     if show_skew:
         slots.append(CircularTrackSlot(id="gc_skew", renderer="dinucleotide_skew", params={"nt": nt}))
     return slots
@@ -989,8 +1060,14 @@ __all__ = [
     "NormalizedCircularTrackSlot",
     "CONSERVATION_CIRCULAR_TRACK_RENDERERS",
     "SUPPORTED_CIRCULAR_TRACK_RENDERERS",
+    "circular_feature_default_lane",
+    "circular_feature_side_for_lane",
+    "circular_slot_default_side",
+    "circular_track_slots_as_written",
+    "circular_tick_label_layout_for_place",
     "circular_track_slots_with_axis_side",
     "circular_track_slots_from_order",
+    "circular_feature_density_slot",
     "default_circular_track_slots",
     "normalize_circular_track_slots",
     "normalize_circular_track_slots_with_axis",

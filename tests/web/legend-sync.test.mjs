@@ -910,6 +910,20 @@ const mockLegendEntry = (caption, color, x) => {
   }, ['CDS', '#111111'], ['tRNA', '#222222']);
   actions.extractLegendEntries();
   assert.deepEqual(named(), [['CDS', 'CDS'], ['tRNA', 'tRNA']]);
+  // OV-4816: a Generate under Legend position none draws no Legend; each rename waits in the drawing, as for a row
+  // the Result leaves out (OV-120), so the Generate that draws the Legend again names the rows so.
+  const gcRenamed = { caption: 'GC pct', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
+  redraw([cds, gcRenamed, skewRenamed], { inventory: ['CDS', 'GC content', 'GC skew (+)'] });
+  state.svgContainer.value = { querySelector: () => new MockElement('svg') };
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(state.dormantLegendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]),
+    [['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'Legend none keeps the renames');
+  state.svgContainer.value = { querySelector: () => svg };
+  featureLegend.children.forEach((entry) => { entry.parentElement = null; });
+  featureLegend.children = [];
+  [['CDS', '#111111'], ['GC content', '#a1a1a1'], ['GC skew (+)', '#6dded3']].forEach(([caption, color], index) => row(caption, color, index));
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(named(), [['CDS', 'CDS'], ['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'the Legend back names the rows');
 }
 
 {

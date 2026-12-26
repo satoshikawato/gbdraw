@@ -4,7 +4,7 @@ import { TYPE_COLOR_VALUE } from '../contracts/schema.generated.js';
 import { MODE_SLICE_DEFAULTS } from '../mode-slice-defaults.generated.js';
 import { markedRows, parseSpecificRules, readRuleCaption, withoutImportedRows } from './file-imports.js';
 import { legendColorIdentity as fillIdentity } from './legend-row-names.js';
-import { ruleMatcher } from './rule-matchers.js';
+import { ruleKey, ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
 /** @import { DrawnLegendRows, PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
@@ -484,6 +484,27 @@ export const drawsAsTypeColor = (rule) => {
   const normalized = normalizeSpecificRule(rule);
   return isTypeColorValue(normalized.color) && !normalized.cap;
 };
+// A normalized rule as the Legend reads a feature of `type` that takes it: its caption and the fill it draws the type
+// in, written as the rules are, with the id of the row it draws for the type (`ruleRowId`); null for an uncaptioned
+// rule of the type color value (Python's `rule_use`).
+/**
+ * @param {string} type
+ * @param {SpecificColorRule} rule
+ * @param {FeatureTypeColors} palette
+ * @returns {SpecificColorRule | null}
+ */
+const ruleUse = (type, rule, palette) => (drawsAsTypeColor(rule)
+  ? null : { ...normalizeSpecificRule(rule), cap: rule.cap, color: normalizeColor(ruleFill(rule.color, type, palette)), rowId: ruleRowId(rule, type) });
+// Whether, in the type colors `palette`, a feature of `type` that `winner` colors is drawn as `rule` would draw it
+// (OV-4609): the same `ruleUse`, so the same fill and Legend row (`legendGroupKey`), or both draw it as no rule does.
+/**
+ * @param {FeatureTypeColors} palette
+ * @returns {(type: string, winner: SpecificRuleInput, rule: SpecificRuleInput) => boolean}
+ */
+export const rulesDrawAlike = (palette) => (type, winner, rule) => {
+  const [one, other] = [winner, rule].map((row) => ruleUse(type, normalizeSpecificRule(row), palette));
+  return one === null || other === null ? one === other : legendGroupKey(one) === legendGroupKey(other);
+};
 
 // THE feature rows of a Legend and the row each drawn feature is in, the twin
 // of Python's `FeatureLegendRows` (gbdraw/legend/table.py), whose rows Generate
@@ -507,14 +528,8 @@ export const drawsAsTypeColor = (rule) => {
  */
 export const featureLegendRows = (rules, drawn, palette) => {
   const table = rules.map((rule) => normalizeSpecificRule(rule));
-  /** @param {string} type @param {SpecificColorRule} rule A rule resolved for the type (`useOf`), with its row id. */
+  /** @param {string} type @param {SpecificColorRule} rule A rule resolved for the type (`ruleUse`), with its row id. */
   const typeUse = (type, rule) => JSON.stringify([type, rule.rowId]);
-  // A rule as the Legend reads a feature of the type that takes it: its
-  // caption and the fill it draws the type in; null for an uncaptioned rule
-  // of the type color value (Python's `rule_use`).
-  /** @param {string} type @param {SpecificColorRule} rule @returns {SpecificColorRule | null} */
-  const useOf = (type, rule) => (drawsAsTypeColor(rule)
-    ? null : { ...normalizeSpecificRule(rule), cap: rule.cap, color: normalizeColor(ruleFill(rule.color, type, palette)), rowId: ruleRowId(rule, type) });
   /** @type {Set<string>} The captioned rules the drawn features take, by `typeUse`. */
   const used = new Set();
   /** @type {Set<string>} */
@@ -523,13 +538,13 @@ export const featureLegendRows = (rules, drawn, palette) => {
   const present = new Set();
   for (const { type, winner } of drawn) {
     present.add(type);
-    const rule = winner && useOf(type, normalizeSpecificRule(winner));
+    const rule = winner && ruleUse(type, normalizeSpecificRule(winner), palette);
     if (!rule) defaultTypes.add(type);
     else if (rule.cap) used.add(typeUse(type, rule));
   }
   /** @param {string} type The captioned rules of a type, its own and those for every type, in the fill each draws it in. */
   const typeRules = (type) => table.filter((rule) => (rule.feat === type || rule.feat === '*') && rule.cap)
-    .map((rule) => /** @type {SpecificColorRule} */ ({ ...rule, ...useOf(type, rule) }));
+    .map((rule) => /** @type {SpecificColorRule} */ ({ ...rule, ...ruleUse(type, rule, palette) }));
   /** @type {Map<string, boolean>} */
   const drawsByType = new Map();
   /** @param {string} type */
@@ -547,7 +562,7 @@ export const featureLegendRows = (rules, drawn, palette) => {
     rulesDraw,
     typeRow,
     rowOf: (type, winner) => {
-      const rule = winner && useOf(type, normalizeSpecificRule(winner));
+      const rule = winner && ruleUse(type, normalizeSpecificRule(winner), palette);
       if (rule?.cap) return rule;
       if (!rulesDraw(type)) return captionRowKey(type);
       return rule ? null : otherFeatureRowKey(type);
@@ -555,7 +570,7 @@ export const featureLegendRows = (rules, drawn, palette) => {
     drawsRow: (rule) => {
       const normalized = normalizeSpecificRule(rule);
       return Boolean(normalized.cap)
-        && [...present].some((type) => used.has(typeUse(type, /** @type {SpecificColorRule} */ (useOf(type, normalized)))));
+        && [...present].some((type) => used.has(typeUse(type, /** @type {SpecificColorRule} */ (ruleUse(type, normalized, palette)))));
     },
     otherRowType: (key) => [...present].find((type) => key !== type && typeRow(type) === key) ?? null,
     rows: () => {
@@ -981,7 +996,8 @@ export const ruleCommitLegendRows = (context, current, candidate) => {
  */
 
 // The rules of one caption and one fill draw one Legend row: that pair is the
-// identity of their Legend group, for the row allocation and for the groups below.
+// identity of their Legend group, for the row allocation, for the groups below and for two rules drawn alike
+// (`rulesDrawAlike`).
 // Captions drawn alike (`xmlSafeText`, as Python's Legend writes a caption, `xml_safe_text`) are one caption.
 /** @param {Pick<SpecificColorRule, 'cap' | 'color'>} rule */
 const legendGroupKey = (rule) => JSON.stringify([xmlSafeText(rule.cap), fillIdentity(rule.color)]);
@@ -1396,14 +1412,20 @@ export const diffLegendIntents = (currentEntries, desiredIntents) => {
  * @param {readonly SpecificRuleInput[]} [currentRules]
  */
 export const prepareSpecificColorImport = (text, currentRules = []) => {
-  const { rules } = parseSpecificRules(text);
+  const { rules, lines } = parseSpecificRules(text);
   // The file's rows replace the rows of the card's earlier file (OV-1280).
   const retainedRules = withoutImportedRows((Array.isArray(currentRules) ? currentRules : [])
     .map((rule) => normalizeSpecificRule(rule)), 't_color');
-  const nextRules = [...retainedRules, ...markedRows(savedSpecificRules(rules), 't_color').map((rule) => normalizeSpecificRule(rule))];
+  const imported = markedRows(savedSpecificRules(rules), 't_color').map((rule) => normalizeSpecificRule(rule));
+  // The first file line of each pattern the file brings, by rule key: the line
+  // Python names when it refuses that pattern (`RuleFileLines`, OV-4624).
+  /** @type {Map<string, number>} */
+  const fileLines = new Map();
+  imported.forEach((rule, index) => { if (!fileLines.has(ruleKey(rule))) fileLines.set(ruleKey(rule), lines[index]); });
   return {
-    nextRules,
-    importedCount: rules.length
+    nextRules: [...retainedRules, ...imported],
+    importedCount: rules.length,
+    fileLines
   };
 };
 

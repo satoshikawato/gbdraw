@@ -366,6 +366,9 @@ export const createDepthTrackPanels = ({ state, shownDrawingOfMode }) => {
     if (attachedCount === 0) return t('No depth track attached');
     return tn(attachedCount, '{count} depth track attached', '{count} depth tracks attached');
   };
+  // The summary's accessible name: its shown text first, so a speech-input user can say it, then the File (OV-4608).
+  /** @param {LinearSourceGroup} source @param {number} fileNumber */
+  const linearSourceDepthName = (source, fileNumber) => t('{summary} for file {n}', { summary: linearSourceDepthSummary(source), n: fileNumber });
   const depthTrackRows = computed(() => {
     const drawing = state.activeDrawing();
     return rowsForDepthTrackCount(drawing, activeDepthTrackCount(drawing));
@@ -415,7 +418,7 @@ export const createDepthTrackPanels = ({ state, shownDrawingOfMode }) => {
   const getCircularDepthFile = (index) => circularDepthRepresentatives(state.activeDrawing())[Number(index)] || null;
   return {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
-    linearSourceDepthSummary, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
+    linearSourceDepthSummary, linearSourceDepthName, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
     getDepthTrackLabel, depthSeriesDefaultName, depthSeriesName, getDepthTrackColor, getDepthTrackLegendLabelForSlot,
     getCircularDepthFile, depthSeriesChoices, depthSeriesMenuValue
   };

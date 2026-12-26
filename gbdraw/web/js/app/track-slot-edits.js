@@ -9,7 +9,7 @@
 /** @import { AnnotationSetRow } from '../services/drawing/annotation-sets.js' */
 /** @import { DrawingState } from '../state.js' */
 import { annotationRowSetId, annotationSetForNewRow, annotationSetIdsOf, overlayRowsReaching, trackStackPlacedByRowEdit } from '../services/track-slot-validation.js';
-import { joinSentences, listText, msg, t, tn } from '../utils/i18n.js';
+import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
 
 /**
  * The edited checkbox, select, or button, with the members the placement owner reads; it names the
@@ -39,14 +39,19 @@ import { joinSentences, listText, msg, t, tn } from '../utils/i18n.js';
  * inside the Reset's History step.
  * @param {ChangeTrackLayout} changeTrackLayout
  * @param {ChangeTrackVisibility} changeTrackVisibility
+ * @param {() => void} [restoreAsked] Puts back what `apply` wrote beyond the inputs the transition restores when it
+ *   asks (it returns `false`); it runs inside the Legend port, so the port compares the hidden rows of the drawing as
+ *   it was and an edit that asks changes no Legend row.
  * @returns {ChangeTrackLayout}
  */
-export const trackLayoutWithVisibility = (changeTrackLayout, changeTrackVisibility) => (apply, control) => {
+export const trackLayoutWithVisibility = (changeTrackLayout, changeTrackVisibility, restoreAsked = () => {}) => (apply, control) => {
   let inTransition = true;
   try {
-    return changeTrackVisibility(() => changeTrackLayout(
-      () => (inTransition ? apply() : changeTrackVisibility(apply)), control
-    ));
+    return changeTrackVisibility(() => {
+      const result = changeTrackLayout(() => (inTransition ? apply() : changeTrackVisibility(apply)), control);
+      if (result === false) restoreAsked();
+      return result;
+    });
   } finally {
     inTransition = false;
   }
@@ -158,8 +163,8 @@ export const stackRowEdits = (changeTrackLayout, shownDrawing, { key, readsAs, p
 };
 
 /**
- * A stack row as a hide reads and turns it off: its slot id and its switch.
- * @typedef {{ id?: unknown, enabled?: unknown }} SwitchedTrackRow
+ * A stack row as a hide reads and turns it off: its slot id (a normalized row's, always text) and its switch.
+ * @typedef {{ id: string, enabled?: unknown }} SwitchedTrackRow
  */
 /**
  * The texts of a question: its title and action, one whole sentence each, say
@@ -183,13 +188,14 @@ export const stackRowEdits = (changeTrackLayout, shownDrawing, { key, readsAs, p
 /** @param {number} index A row's index in its stack. */
 const trackRowName = (index) => t('Track row {row}', { row: index + 1 });
 /**
- * The rows a sentence acts on, by their numbers: one phrase, so that a language
- * gives it the article or case the sentence needs.
+ * The numbers of the rows a sentence acts on, as one list ("3 and 5"), each
+ * written by `numberText` as `{row}` is. Each
+ * sentence is one key that names the rows itself ("Turn off Track rows {rows}"),
+ * with a form per count, so that a language writes "Track row" in the case and
+ * number (the Polish few form, say) that sentence needs.
  * @param {readonly number[]} numbers
  */
-export const trackRowsText = (numbers) => tn(numbers.length, 'Track row {rows}', 'Track rows {rows}', {
-  rows: listText(numbers.map(String))
-});
+export const trackRowNumbers = (numbers) => listText(numbers.map((number) => numberText(number)));
 /**
  * Whether a stack still holds what a question was asked about, the same rows
  * (or set ids) in the same order: an answer to a stack that changed meanwhile
@@ -225,15 +231,15 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
   const stack = [...rows()];
   const reaching = overlayRowsReaching(stack, mode, hiding);
   if (!asksAlone && reaching.length === 0) return null;
-  const reachingIds = new Set(reaching.map((index) => String(stack[index].id)));
+  const reachingIds = new Set(reaching.map((index) => stack[index].id));
   const ids = new Set([...reachingIds, ...alsoOff]);
   const asked = () => {
     const now = rows();
     const reachingNow = overlayRowsReaching(now, mode, hiding);
     return sameEntries(stack, now)
-      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(String(now[index].id)));
+      && reachingNow.length === reachingIds.size && reachingNow.every((index) => reachingIds.has(now[index].id));
   };
-  const own = question(stack.flatMap((row, index) => (ids.has(String(row.id)) ? [index + 1] : [])), ids);
+  const own = question(stack.flatMap((row, index) => (ids.has(row.id) ? [index + 1] : [])), ids);
   const reach = reaching.length === 0 ? '' : reachingRowsText(reaching.length);
   return askChoice({
     title: own.title,
@@ -242,7 +248,7 @@ export const askTrackHide = ({ askChoice, runUndoable }, { rows, mode, hiding, a
     actions: [{ id: 'hide', label: own.action, tone: 'primary' }],
     cancelLabel: own.keep
   }).then((choice) => (choice === 'hide' && asked() && unchanged()
-    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(String(row.id))) row.enabled = false; })))
+    ? runUndoable(label, () => apply(() => rows().forEach((row) => { if (ids.has(row.id)) row.enabled = false; })))
     : false));
 };
 
@@ -297,7 +303,12 @@ export const askingTrackRowSwitch = ({ askChoice, runUndoable, busy, rows, mode 
     hiding: new Set([String(slot?.id)]),
     question: (numbers) => {
       const number = rows().indexOf(/** @type {Row} */ (slot)) + 1;
-      return { title: t('Turn off {row}?', { row: trackRowsText([number]) }), action: t('Turn off {rows}', { rows: trackRowsText([number, ...numbers]) }), keep: t('Cancel') };
+      const all = [number, ...numbers];
+      return {
+        title: t('Turn off Track row {row}?', { row: number }),
+        action: tn(all.length, 'Turn off Track row {rows}', 'Turn off Track rows {rows}', { rows: trackRowNumbers(all) }),
+        keep: t('Cancel')
+      };
     },
     label: msg('Turn off track rows'),
     unchanged: drawn,
@@ -325,10 +336,14 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   const asked = row && !busy() ? askTrackHide({ askChoice, runUndoable }, {
     rows,
     mode,
-    hiding: new Set([String(row.id)]),
+    hiding: new Set([row.id]),
     question: (numbers) => {
-      const texts = { row: trackRowsText([Number(index) + 1]), rows: trackRowsText(numbers) };
-      return { title: t('Remove {row} and turn off {rows}?', texts), action: t('Remove {row} and turn off {rows}', texts), keep: t('Cancel') };
+      const texts = { row: Number(index) + 1, rows: trackRowNumbers(numbers) };
+      return {
+        title: tn(numbers.length, 'Remove Track row {row} and turn off Track row {rows}?', 'Remove Track row {row} and turn off Track rows {rows}?', texts),
+        action: tn(numbers.length, 'Remove Track row {row} and turn off Track row {rows}', 'Remove Track row {row} and turn off Track rows {rows}', texts),
+        keep: t('Cancel')
+      };
     },
     label: msg('Remove track row'),
     unchanged: () => !busy(),
@@ -337,16 +352,16 @@ export const askingTrackRowRemoval = ({ askChoice, runUndoable, busy, rows, mode
   return asked ?? removeRow(index, event);
 };
 
-/** @param {number} index A row's index in its stack. @param {unknown} id Its slot id. */
-export const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id: String(id) });
+/** @param {number} index A row's index in its stack. @param {string} id Its slot id. */
+export const trackRowItem = (index, id) => t('{row} ({id})', { row: trackRowName(index), id });
 /**
  * A row as a question that names several drawings names it: `trackRowItem` in its drawing (D-39).
  * @param {string} drawing The drawing's name as its tab shows it.
- * @returns {(index: number, id: unknown) => string}
+ * @returns {(index: number, id: string) => string}
  */
 export const trackRowInDrawingItem = (drawing) => (index, id) => t('{row} in {drawing}', { row: trackRowItem(index, id), drawing });
 
-/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id?: unknown, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
+/** A stack row as Add track reads it: its slot id, switch, renderer and params. @typedef {{ id: string, enabled?: unknown, renderer?: unknown, params?: unknown }} AnnotationAddRow */
 /** The action id of the choice that adds a row drawing the set of this id again. */
 const AGAIN_PREFIX = 'again:';
 /**
@@ -438,7 +453,7 @@ export const emptyDepthSeriesText = (series) => tn(series.length,
  * (`askTrackSourceRemoval`) and a File card's Replace that removes Depth files
  * (`createCircularSourceReplacementQuestion`) read it; `depthLossSentences` says it.
  * @param {readonly SwitchedTrackRow[]} stack @param {'circular' | 'linear'} mode @param {DepthSourceLoss} loss
- * @param {(index: number, id: unknown) => string} [nameRow]
+ * @param {(index: number, id: string) => string} [nameRow]
  * @returns {{ alsoOff: Set<string>, reaching: number[], reachingItems: string[], turnedOff: Set<string>,
  *   emptySeries: readonly number[], staying: string[] }}
  */
@@ -452,6 +467,20 @@ export const depthLossOutcome = (stack, mode, loss, nameRow = trackRowItem) => {
     emptySeries: loss.emptySeries(turnedOff),
     staying: stack.flatMap((row, index) => (alsoOff.has(String(row.id)) ? [nameRow(index, row.id)] : []))
   };
+};
+/**
+ * The ordinal of a Depth series as the page shows it, its one owner: "#1,000" (numberText), or "#1,000 in Drawing 2"
+ * in a question that names several drawings. The Depth panels' series headings (index.html, beside the series' name,
+ * depth-tracks.js `depthSeriesName`), Remove Depth file (`askTrackSourceRemoval`) and a File card's Replace
+ * (`createCircularSourceReplacementQuestion`) show it. Generate's refusal of a series with no file
+ * (run-analysis.js) writes "#n" ungrouped on purpose: error-normalization.js reads that message as data and shows
+ * it as "Depth series {series}", a translated sentence that groups the number.
+ * @param {number} index The series' index. @param {string} [drawing] Its drawing's name as its tab shows it.
+ * @returns {string}
+ */
+export const depthSeriesOrdinal = (index, drawing) => {
+  const n = index + 1;
+  return drawing === undefined ? `#${numberText(n)}` : t('#{n} in {drawing}', { n, drawing });
 };
 /**
  * The sentences of a question whose answer removes Depth files (`depthLossOutcome`): the Depth series it leaves with
@@ -469,14 +498,38 @@ export const depthLossSentences = (emptySeries, staying) => [
 
 /**
  * The title and action of a removal's question.
- * @param {TrackSourceRemoval['kind']} kind @param {{ rows: string, series: number, id: string }} texts
+ * @param {TrackSourceRemoval['kind']} kind @param {number} count How many rows it turns off.
+ * @param {{ rows: string, series: number, id: string }} texts
  */
-const trackSourceRemovalTexts = (kind, texts) => {
-  if (kind === 'feature-density-track') return { title: t('Remove feature density track {id} and turn off {rows}?', texts), action: t('Remove feature density track {id} and turn off {rows}', texts) };
-  if (kind === 'depth-file') return { title: t('Remove the Depth file and turn off {rows}?', texts), action: t('Remove the Depth file and turn off {rows}', texts) };
-  if (kind === 'depth-series') return { title: t('Remove Depth series #{series} and turn off {rows}?', texts), action: t('Remove Depth series #{series} and turn off {rows}', texts) };
-  if (kind === 'linear-file') return { title: t('Remove the File and turn off {rows}?', texts), action: t('Remove the File and turn off {rows}', texts) };
-  return { title: t('Remove the comparison source and turn off {rows}?', texts), action: t('Remove the comparison source and turn off {rows}', texts) };
+const trackSourceRemovalTexts = (kind, count, texts) => {
+  if (kind === 'feature-density-track') {
+    return {
+      title: tn(count, 'Remove feature density track {id} and turn off Track row {rows}?', 'Remove feature density track {id} and turn off Track rows {rows}?', texts),
+      action: tn(count, 'Remove feature density track {id} and turn off Track row {rows}', 'Remove feature density track {id} and turn off Track rows {rows}', texts)
+    };
+  }
+  if (kind === 'depth-file') {
+    return {
+      title: tn(count, 'Remove the Depth file and turn off Track row {rows}?', 'Remove the Depth file and turn off Track rows {rows}?', texts),
+      action: tn(count, 'Remove the Depth file and turn off Track row {rows}', 'Remove the Depth file and turn off Track rows {rows}', texts)
+    };
+  }
+  if (kind === 'depth-series') {
+    return {
+      title: tn(count, 'Remove Depth series #{series} and turn off Track row {rows}?', 'Remove Depth series #{series} and turn off Track rows {rows}?', texts),
+      action: tn(count, 'Remove Depth series #{series} and turn off Track row {rows}', 'Remove Depth series #{series} and turn off Track rows {rows}', texts)
+    };
+  }
+  if (kind === 'linear-file') {
+    return {
+      title: tn(count, 'Remove the File and turn off Track row {rows}?', 'Remove the File and turn off Track rows {rows}?', texts),
+      action: tn(count, 'Remove the File and turn off Track row {rows}', 'Remove the File and turn off Track rows {rows}', texts)
+    };
+  }
+  return {
+    title: tn(count, 'Remove the comparison source and turn off Track row {rows}?', 'Remove the comparison source and turn off Track rows {rows}?', texts),
+    action: tn(count, 'Remove the comparison source and turn off Track row {rows}', 'Remove the comparison source and turn off Track rows {rows}', texts)
+  };
 };
 
 /**
@@ -500,8 +553,8 @@ export const askTrackSourceRemoval = ({ askChoice, runUndoable, busy, rows, mode
     hiding: new Set([...loss.leaving, ...alsoOff]),
     alsoOff,
     question: (numbers) => ({
-      ...trackSourceRemovalTexts(kind, { rows: trackRowsText(numbers), series: series + 1, id: track }),
-      description: joinSentences(...depthLossSentences(emptySeries.map((index) => `#${index + 1}`), staying)),
+      ...trackSourceRemovalTexts(kind, numbers.length, { rows: trackRowNumbers(numbers), series: series + 1, id: track }),
+      description: joinSentences(...depthLossSentences(emptySeries.map((index) => depthSeriesOrdinal(index)), staying)),
       keep: t('Cancel')
     }),
     label,

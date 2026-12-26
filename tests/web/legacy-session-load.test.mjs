@@ -62,7 +62,7 @@ const load = async (session) => importSession(await sessionLoadEvent(session), {
   confirmLoadRepairs: async () => true,
   storedFigurePreview,
   // The composition root's port; these Results need no change.
-  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
 });
 const drawingsShown = () => state.drawingList().map(({ id, mode }) => ({ id, mode }));
 
@@ -311,7 +311,7 @@ const loadCountingFeatureReads = async (session) => {
     const loaded = await importSession(await sessionLoadEvent(session), {
       confirmLoadRepairs: async ({ items }) => { repairs.push(...items); return true; },
       storedFigurePreview,
-      transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+      transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
     });
     return { loaded, featureReads, repairs };
   } finally {

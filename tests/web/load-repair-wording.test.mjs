@@ -50,6 +50,41 @@ test('a repair without a name is one whole sentence that names no place in the f
   ]);
 });
 
+test('a drawing left without its request is named, and the row says whether its input files go with it', () => {
+  const drawing = 'drawings[1].renderRequest';
+  assert.deepEqual([{}, { inputsLeftOut: true }].map((inputs) => items([
+    { code: 'request-dropped', path: drawing, effect: 'dropped', label: 'Plot', ...inputs }
+  ])), [
+    ['Saved diagram of the drawing "Plot": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.'],
+    ['Saved diagram of the drawing "Plot": the settings of the saved diagram could not be read. The saved diagram, its Results, the input files it names, the feature list and the run metadata are left out; the drawing keeps any settings saved for it. Choose its input files again to draw it.']
+  ]);
+  assert.deepEqual([{}, { inputsLeftOut: true }].map((inputs) => items([
+    { code: 'other-result-set-dropped', path: drawing, effect: 'dropped', label: 'Plot', ...inputs }
+  ])), [
+    ['Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.'],
+    ['Saved diagram of the drawing "Plot": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.']
+  ]);
+  // Two drawings give two rows, also when their sentences are equal (OV-4772).
+  assert.deepEqual(items(['drawings[1].renderRequest', 'drawings[2].renderRequest.mode'].map((path) => (
+    { code: 'other-result-set-dropped', path, effect: 'dropped', label: 'Plot' }))), [
+    'Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.',
+    'Saved diagram of the drawing "Plot": its settings could not be read; that diagram and its Results are left out.'
+  ]);
+});
+
+// A drawing's rename is listed before every row that uses its new name (OV-4772).
+test('a drawing rename is listed first', () => {
+  assert.deepEqual(items([
+    { code: 'session-part-dropped', path: 'drawings[1].results', effect: 'dropped', label: 'Plot copy' },
+    { code: 'request-part-dropped', path: PART, effect: 'defaulted' },
+    { code: 'drawing-name-replaced', path: 'drawings[1].name', effect: 'changed', label: 'Plot', used: 'Plot copy' }
+  ]), [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    'Saved diagram of the drawing "Plot copy": its saved Results could not be read or shown and are left out; the drawing keeps its settings.',
+    'Settings: a part of the saved settings could not be read; its default is used.'
+  ]);
+});
+
 test('in Japanese, a repair sentence is translated whole, with no English word or fragment inside', async () => {
   await inJapanese(() => {
     assert.deepEqual(items(repairsWithoutName()), [
@@ -99,18 +134,18 @@ test('the sentences that named only a place say what it was, in English and Japa
 test('a field that holds input files names them in its line; other fields are counted', async () => {
   const repairs = [
     { code: 'session-field-dropped', path: 'field1', effect: 'dropped' },
-    { code: 'session-field-dropped', path: 'files', effect: 'dropped', label: 'phage.gb, phage.gff' },
+    { code: 'session-field-dropped', path: 'files', effect: 'dropped', names: ['phage.gb', 'phage.gff'] },
     { code: 'session-field-dropped', path: 'field2', effect: 'dropped' }
   ];
   assert.deepEqual(items(repairs), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.',
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.',
     'Session file: 2 fields could not be read and were left out.'
   ]);
   assert.deepEqual(items([repairs[1]]), [
-    'Session file: a field that holds input files (phage.gb, phage.gff) could not be read and was left out with those files.'
+    'Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.'
   ]);
   await inJapanese(() => assert.deepEqual(items(repairs), [
-    'セッションファイル：入力ファイル（phage.gb, phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
+    'セッションファイル：入力ファイル（phage.gb、phage.gff）を持つ欄を読み取れなかったため、それらのファイルとともに除外されました。',
     'セッションファイル：2個の欄を読み取れなかったため、除外されました。'
   ]));
 });
@@ -142,8 +177,9 @@ test('the names in a repair sentence are a list: "a and b" in English, the local
 
 // Every code, with a place of its own: no list line shows it (OV-4501, design A).
 const EVERY_CODE = /** @type {LoadRepair[]} */ ([
-  ['request-dropped', {}], ['request-dropped', { drawingStays: true }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
-  ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['other-result-set-dropped', { mode: 'circular' }], ['request-part-dropped', {}],
+  ['request-dropped', {}], ['request-dropped', { label: 'P' }], ['session-part-dropped', {}], ['session-part-dropped', {}, 'results'],
+  ['session-field-dropped', {}], ['session-field-dropped', { label: 'a.gb' }], ['drawing-name-replaced', { label: 'P', used: 'P copy' }],
+  ['drawing-name-replaced', { used: 'Linear 2' }], ['other-result-set-dropped', { mode: 'circular' }], ['other-result-set-dropped', { label: 'P' }], ['request-part-dropped', {}],
   ['request-reference-dropped', {}], ['circular-linear-comparisons-dropped', {}], ['setting-replaced', { stored: 'x' }],
   ['setting-replaced', {}], ['setting-entries-dropped', {}], ['file-entry-dropped', {}], ['comparison-series-dropped', {}],
   ['comparison-series-dropped', { label: 'L' }], ['depth-row-disabled', { label: 'D' }],
@@ -354,4 +390,44 @@ test('Details lists one compact line per record: place, line, label, stored valu
   ]);
   assert.deepEqual(dialog.breakPaths, ['modes.linear.ui.canvasPadding', 'modes.linear.features.featureColorOverrides',
     'editorState.legend.entries', 'label-whitelist']);
+});
+
+// OV-4226: the inputs a dropped field held are one list of the UI language after the field, each name whole: the
+// first five, then how many more (`listWithMoreText`), never an English ', ' join cut at 60 characters.
+test('the inputs a dropped field held are listed whole, as the UI language lists items', async () => {
+  const long = `${'n'.repeat(70)}.gb`;
+  const names = ['phage.gb', long, 'c.gb', 'd.gb', 'e.gb', 'f.gb', 'g.gb'];
+  const held = (list) => [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names: list }];
+  assert.deepEqual(items(held(['phage.gb', 'phage.gff'])),
+    ['Session file: a field that holds input files (phage.gb and phage.gff) could not be read and was left out with those files.']);
+  assert.deepEqual(items(held(names)),
+    [`Session file: a field that holds input files (phage.gb, ${long}, c.gb, d.gb, e.gb, and 2 more) could not be read and was left out with those files.`]);
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      '{count} more': 'ほか{count}件',
+      'Session file: a field that holds input files ({label}) could not be read and was left out with those files.': 'Session ファイル: 入力ファイル（{label}）を持つ欄は読めませんでした。'
+    } }));
+    const [line] = items(held(names));
+    assert.ok(line.includes(`（phage.gb、${long}、c.gb、d.gb、e.gb、ほか2件）`), line);
+    assert.doesNotMatch(line, /, |…/);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// A Session is untrusted input, so each name is bounded at the path limit (200
+// characters, as `path`) like every text field of a record. A name is not a
+// place the dialog breaks (`breakPaths` holds only the paths, OV-3761): a name
+// that fits a line moves to the next line whole, never split at its dot; a name
+// wider than its line breaks as any long token does (`long-word-wrap`).
+test('each input name is bounded at the path limit, and the dialog breaks only the path, never a file name at its dot', () => {
+  const long = `${'n'.repeat(246)}.gb`;
+  const names = [long, 'plasmid.gb', 'b.gb', 'c.gb', 'd.gb', 'hidden.gb'];
+  const [repair] = [{ code: 'session-field-dropped', path: 'files', effect: 'dropped', names }].map(loadRepair);
+  assert.equal(long.length, 249);
+  assert.equal(repair.names[0], `${'n'.repeat(199)}…`);
+  assert.deepEqual(repair.names.slice(1), names.slice(1));
+  const dialog = describeLoadRepairs([repair]);
+  assert.deepEqual(dialog.breakPaths, ['files']);
+  assert.ok(dialog.items[0].includes('plasmid.gb'), dialog.items[0]);
 });

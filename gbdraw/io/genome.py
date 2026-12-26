@@ -128,10 +128,16 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
     return records
 
 
-def require_record_sequence(record: SeqRecord, source: str) -> None:
-    """Stop at a record that has no sequence to draw (a CONTIG line, or no ORIGIN sequence)."""
+def has_record_sequence(record: SeqRecord) -> bool:
+    """Whether ``record`` has a sequence to draw: a CONTIG line, or no ORIGIN sequence, gives none."""
 
-    if getattr(record.seq, "defined", True):
+    return bool(getattr(record.seq, "defined", True))
+
+
+def require_record_sequence(record: SeqRecord, source: str) -> None:
+    """Stop at a record that has no sequence to draw (:func:`has_record_sequence`)."""
+
+    if has_record_sequence(record):
         return
     raise ValidationError(
         f"Record {record.id} in {os.path.basename(source)} has no sequence: the file gives a CONTIG line "
@@ -666,10 +672,8 @@ def read_sequence_file_records(path: str, fmt: str) -> list[SeqRecord]:
 
 
 def record_sequence_text(record: SeqRecord) -> str | None:
-    """A record's sequence in upper case, or ``None`` when it has none (a CON record)."""
-    if not getattr(record.seq, "defined", True):
-        return None
-    return str(record.seq).upper()
+    """A record's sequence in upper case, or ``None`` when it has none (a CON record, :func:`has_record_sequence`)."""
+    return str(record.seq).upper() if has_record_sequence(record) else None
 
 
 def parse_gff_fasta(
@@ -806,6 +810,7 @@ __all__ = [
     "require_nucleotide_records",
     "SequenceMolecule",
     "read_flat_file_records",
+    "has_record_sequence",
     "require_record_sequence",
     "parse_gff_fasta",
     "read_sequence_file_records",

@@ -18,7 +18,8 @@ import { countGenBankRecords } from '../services/genbank-header.js';
 import { DEPTH_SERIES_DEFAULTS, SERIES_SETTINGS } from '../services/depth-track-state.js';
 import { committedResourceReadNames, givenResourceFileNames } from '../services/loaded-resource-names.js';
 import { identityScalePathForMode } from '../mode-profiles.js';
-import { msg, t } from '../utils/i18n.js';
+import { msg, numberText, t, tn } from '../utils/i18n.js';
+import { errorText, errorValueText } from '../utils/error-text.js';
 import { encodeAnnotationTable } from './annotations/table-codec.js';
 import { base64ToBytes } from '../services/byte-utils.js';
 import { recordKeyBelongsToRequest } from '../services/feature-placement.js';
@@ -53,7 +54,7 @@ import { LEGEND_EDIT_CONFIG_PATHS } from '../services/legend-draft-rows.js';
 /** @import { LinearUnitRecord, LinearUnitRecords } from '../services/linear-units.js' */
 /** @import { LosatCacheRuntime, RawLosatCacheEntry } from '../services/losat-cache.js' */
 /** @import { LosatCacheInfoEntry } from '../services/losat-cache.js' */
-/** @import { ErrorTextPart } from '../utils/error-normalization.js' */
+/** @import { ErrorTextList, ErrorTextPart } from '../utils/error-normalization.js' */
 /** @import { RecordPlace, RecordPlaceInput } from '../contracts/card-windows.generated.js' */
 /** @import { SessionCliInvocation } from '../contracts/session.generated.js' */
 
@@ -307,18 +308,24 @@ const allocateVisibleFilenames = ({ sourceMetadata, exactMetadata, sourceAvailab
 };
 
 /**
- * The helper files a note names: up to three file names, then how many more.
+ * The helper files a note names and how many they are: up to three file names,
+ * listed as the UI language lists items, then how many more (`listWithMoreText`
+ * through the list's `more`). Each file has a name: its own, else the last part
+ * of its path (`fallbackNameFromPath`). The count is the files the note names
+ * (one name each), which chooses its one or several wording.
+ * @typedef {{ files: ErrorTextList, count: number }} HelperFileList
+ */
+/** The file names a note lists before how many more. */
+const HELPER_FILE_NAMES_SHOWN = 3;
+/**
  * @param {readonly { name?: unknown, path?: unknown }[] | null | undefined} files
- * @returns {ErrorTextPart}
+ * @returns {HelperFileList}
  */
 const helperFileList = (files) => {
-  const names = Array.from(new Set((Array.isArray(files) ? files : [])
-    .map((file) => String(file?.name || fallbackNameFromPath(file?.path)).trim())
-    .filter(Boolean)));
-  if (names.length === 0) return { text: msg('generated helper files') };
-  if (names.length <= 3) return { text: names.join(', '), verbatim: true };
-  const rest = names.length - 3;
-  return { text: rest === 1 ? msg('{names}, and one more') : msg('{names}, and {count} more'), params: { names: names.slice(0, 3).join(', '), count: rest } };
+  const listed = Array.isArray(files) ? files : [];
+  const names = Array.from(new Set(listed.map((file) => String(file?.name ?? '').trim() || fallbackNameFromPath(file?.path))));
+  const more = names.length - HELPER_FILE_NAMES_SHOWN;
+  return { files: more > 0 ? { items: names.slice(0, HELPER_FILE_NAMES_SHOWN), more } : { items: names }, count: names.length };
 };
 
 /** @param {unknown} selector */
@@ -2628,10 +2635,10 @@ export const formatElapsedMs = (elapsedMs) => {
   const ms = Number(elapsedMs);
   if (!Number.isFinite(ms) || ms < 0) return t('n/a');
   if (ms < 1000) return t('{value} ms', { value: Math.round(ms) });
-  if (ms < 60_000) return t('{value} s', { value: (ms / 1000).toFixed(ms < 10_000 ? 2 : 1) });
+  if (ms < 60_000) return t('{value} s', { value: numberText(ms / 1000, ms < 10_000 ? 2 : 1) });
   const minutes = Math.floor(ms / 60_000);
   const seconds = (ms - minutes * 60_000) / 1000;
-  return t('{minutes} min {seconds} s', { minutes, seconds: seconds.toFixed(1) });
+  return t('{minutes} min {seconds} s', { minutes, seconds: numberText(seconds, 1) });
 };
 
 /** @param {unknown} level */
@@ -2751,22 +2758,26 @@ export const LOSAT_RING_EVALUE_SCALE_NOTE = msg('LOSATN and TLOSATX similarity r
 const SOURCE_HELPER_FILE_NOTE = msg('The Source recipe references a browser-generated file: {files}. Use "Download reproducibility files" to save it next to the uploaded inputs before running the command in a terminal.');
 const SOURCE_HELPER_FILES_NOTE = msg('The Source recipe references browser-generated files: {files}. Use "Download reproducibility files" to save them next to the uploaded inputs before running the command in a terminal.');
 const UNMAPPED_PATHS_NOTE = msg('Some browser virtual paths could not be mapped to visible file names, so this command is only an approximation.');
-const NEEDS_HELPER_FILES = msg('Needs {files} from "Download reproducibility files"');
 
 /**
- * The notes the Run info tab shows: the one owner of that choice. The stored Run info keeps every note
- * (`reproducibility.notes` and `noteParts`, unchanged); the tab shows only the notes a reader acts on, and
- * says what a Source recipe helper needs in one line. A note is known by its message key, the identity
- * its part carries.
+ * The notes the Run info tab shows, as shown texts: the one owner of that choice. The stored Run info keeps every
+ * note (`reproducibility.notes` and `noteParts`, unchanged); the tab shows only the notes a reader acts on, and
+ * says what a Source recipe helper needs in one line, one counted sentence (`tn`) whose count the stored note
+ * carries, so a language words one, two or more files its own way. A note is known by its message key, the
+ * identity its part carries.
  * @param {readonly ErrorTextPart[]} noteParts the stored `reproducibility.noteParts`
- * @returns {ErrorTextPart[]}
+ * @returns {string[]}
  */
-export const shownRunInfoNoteParts = (noteParts) => noteParts.flatMap((part) => {
+export const shownRunInfoNotes = (noteParts) => noteParts.flatMap((part) => {
   if (part.text === SOURCE_HELPER_FILE_NOTE || part.text === SOURCE_HELPER_FILES_NOTE) {
-    return [{ text: NEEDS_HELPER_FILES, params: part.params }];
+    // `buildRunInfo` is the one writer of these two notes, and it gives each the `HelperFileList` of its files; Run info
+    // lives only in this page's memory, so no other note carries these keys.
+    const { files, count } = /** @type {HelperFileList} */ (part.params);
+    return [tn(count, 'Needs the file {files} from "Download reproducibility files"', 'Needs the files {files} from "Download reproducibility files"',
+      { files: errorValueText(files) })];
   }
   return [UNMAPPED_PATHS_NOTE, LOSAT_EVALUE_SCALE_NOTE, LOSAT_RING_EVALUE_SCALE_NOTE, LOSAT_DATABASE_SCOPE_NOTE].includes(part.text)
-    ? [part] : [];
+    ? [errorText([part])] : [];
 });
 
 /** @type {Readonly<Record<string, string>>} */
@@ -2781,10 +2792,11 @@ const LOSAT_RUNTIME_NAMES = Object.freeze({ losat: 'LOSAT', 'ncbi-blast': 'NCBI 
 const losatRuntimeParts = ({ program, kind, version, source, path }) => {
   if (!kind) return [{ text: msg('{program}: runtime not recorded'), params: { program } }];
   const name = LOSAT_RUNTIME_NAMES[kind] || kind;
-  const origin = [source, path].filter(Boolean).join(', ');
+  const origins = [source, path ?? ''].filter(Boolean);
+  const origin = origins.join(', ');
   if (version) return [{ text: `${program}: ${name} ${version}${origin ? ` (${origin})` : ''}`, verbatim: true }];
   return [origin
-    ? { text: msg('{program}: {name}, version not recorded ({origin})'), params: { program, name, origin } }
+    ? { text: msg('{program}: {name}, version not recorded ({origin})'), params: { program, name, origin: { items: origins } } }
     : { text: msg('{program}: {name}, version not recorded'), params: { program, name } }];
 };
 
@@ -2976,6 +2988,8 @@ export const buildRunInfo = ({
   const hasLosatHelpers = sourceHelpers.some(
     (helper) => /losat|blast/i.test(`${helper.slot} ${helper.name}`)
   );
+  const sourceHelperList = helperFileList(sourceHelpers);
+  const exactHelperList = helperFileList(exact?.helperFiles);
   // Each note is one part (one or two sentences of one key).
   /** @type {ErrorTextPart[]} */
   const noteParts = [];
@@ -2986,10 +3000,8 @@ export const buildRunInfo = ({
     if (exact) noteParts.push({ text: msg('Exact replay remains available from the committed canonical session.') });
   } else if (sourceHelpers.length > 0) {
     level = hasLosatHelpers ? 'session-recommended' : 'requires-helper-files';
-    noteParts.push({
-      text: sourceHelpers.length === 1 ? SOURCE_HELPER_FILE_NOTE : SOURCE_HELPER_FILES_NOTE,
-      params: { files: helperFileList(sourceHelpers) }
-    });
+    // The count goes with the note, so the tab's one line words the file or files in every language (`shownRunInfoNotes`).
+    noteParts.push({ text: sourceHelperList.count === 1 ? SOURCE_HELPER_FILE_NOTE : SOURCE_HELPER_FILES_NOTE, params: sourceHelperList });
     noteParts.push({
       text: msg('To get the uploaded inputs, results, and LOSAT cache back in the web app, save the Session (a .gbdraw file) and load it again; you do not need to keep these TSV files for that.')
     });
@@ -3006,10 +3018,10 @@ export const buildRunInfo = ({
   }
   if (exact && exact.helperFiles.length > 0) {
     noteParts.push({
-      text: exact.helperFiles.length === 1
+      text: exactHelperList.count === 1
         ? msg('Exact replay references {files}, which is included in "Download reproducibility files".')
         : msg('Exact replay references {files}, which are included in "Download reproducibility files".'),
-      params: { files: helperFileList(exact.helperFiles) }
+      params: { files: exactHelperList.files }
     });
   }
   /** @type {ErrorTextPart[]} */
@@ -3017,14 +3029,14 @@ export const buildRunInfo = ({
     sourceAvailable
       ? (
           sourceHelpers.length > 0
-            ? { text: sourceHelpers.length === 1 ? msg('Source recipe helper file: {files}.') : msg('Source recipe helper files: {files}.'),
-              params: { files: helperFileList(sourceHelpers) } }
+            ? { text: sourceHelperList.count === 1 ? msg('Source recipe helper file: {files}.') : msg('Source recipe helper files: {files}.'),
+              params: { files: sourceHelperList.files } }
             : { text: msg('The Source recipe uses only the original source files.') }
         )
       : { text: msg('The Source recipe is unavailable.') },
     exact && exact.helperFiles.length > 0
-      ? { text: exact.helperFiles.length === 1 ? msg('Exact replay file: {files}.') : msg('Exact replay files: {files}.'),
-        params: { files: helperFileList(exact.helperFiles) } }
+      ? { text: exactHelperList.count === 1 ? msg('Exact replay file: {files}.') : msg('Exact replay files: {files}.'),
+        params: { files: exactHelperList.files } }
       : { text: msg('No Exact replay file is available.') }
   ];
 

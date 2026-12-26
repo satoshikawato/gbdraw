@@ -3,7 +3,7 @@
 
 import json
 import re
-from typing import Iterable, Mapping, NamedTuple, Optional, Tuple, cast
+from typing import Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple, cast
 
 from pandas import DataFrame
 from Bio.SeqFeature import SeqFeature
@@ -13,6 +13,7 @@ from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json, xml_safe_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import browser_color_spelling
+from gbdraw.io.table_text import invalid_table_regex, numbered_rows
 
 from .ids import compute_feature_hash as compute_feature_hash
 from .selector_values import (
@@ -30,7 +31,9 @@ from .selector_values import (
 SpecificColorRules = Mapping[str, Mapping[str, ColorRuleList]]
 
 
-def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, dict[str, ColorRuleList]]:
+def build_specific_color_rules(
+    color_table: Optional[DataFrame], lines: Optional[Sequence[Optional[int]]] = None
+) -> dict[str, dict[str, ColorRuleList]]:
     """Compile the rows of a color table into feature_type -> qualifier -> rules.
 
     Each rule is ``(pattern, color, caption, selector id)``; patterns match case-insensitively. The selector id
@@ -39,12 +42,20 @@ def build_specific_color_rules(color_table: Optional[DataFrame]) -> dict[str, di
     (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it; the table, and the
     selector id, keep the key as written. A color only CairoSVG reads as written gets a spelling a browser draws too
     (``browser_color_spelling``).
+
+    A pattern Python cannot compile is refused with the 1-based line of its row:
+    ``lines`` gives each row's (None for a row without one, which the refusal
+    names no line for), else ``numbered_rows`` reads it from the table.
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str, str]]]] = {}
     if isinstance(color_table, DataFrame) and not color_table.empty:
-        for row in color_table.itertuples(index=False):
-            pattern = re.compile(row.value, re.IGNORECASE)
+        numbered = numbered_rows(color_table) if lines is None else zip(lines, color_table.itertuples(index=False))
+        for line, row in numbered:
+            try:
+                pattern = re.compile(row.value, re.IGNORECASE)
+            except re.error as e:
+                raise invalid_table_regex("specific color", line, row.value, e) from e
             qualifier_rules = rows.setdefault(row.feature_type, {})
             rule_list = qualifier_rules.setdefault(fold_qualifier_key(row.qualifier_key), [])
             # Include caption for legend tracking

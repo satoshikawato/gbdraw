@@ -279,7 +279,8 @@ const committedResults = (content) => admitLegacyImportedResults(
   createLegacyImportResultSource([{ name: 'preview.svg', content }]),
   {
     sanitizer: { sanitize: (value) => value },
-    parser: IngressDomParser
+    parser: IngressDomParser,
+    displayChecks: null
   }
 );
 

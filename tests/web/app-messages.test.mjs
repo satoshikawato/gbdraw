@@ -58,7 +58,8 @@ test('the choice prompt resolves to the chosen action, and a new question cancel
 });
 
 // OV-3761: a dotted path in a listed item (a Load repair's place in the file) may break after each `.` and `[`, so a
-// long path does not widen the dialog past a phone screen; the rest of the item breaks only between words.
+// long path does not widen the dialog past a phone screen; the rest of the item gets no `<wbr>`: it breaks between
+// words, and inside a word only when the word is wider than its line (`long-word-wrap`).
 test('the choice prompt breaks a listed item only inside the paths the question names', async () => {
   const { prompt, ask, itemParts } = createChoicePrompt({ reactive });
   const path = 'drawings[0].renderRequest.layout.multiRecordPositions[0]';
@@ -74,6 +75,11 @@ test('the choice prompt breaks a listed item only inside the paths the question 
   const body = html.slice(html.indexOf('<choice-dialog v-if="choicePrompt.show"'));
   assert.match(body.slice(0, body.indexOf('</choice-dialog>')),
     /<li v-for="\(item, index\) in choicePrompt\.items" :key="index"><template v-for="\(part, at\) in choicePromptItemParts\(item\)" :key="at"><wbr v-if="at">\{\{ part \}\}<\/template><\/li>/);
+  // A name with no `.` or `[` (a file name, a drawing name) breaks anywhere only when it is wider than its line, in
+  // the title and in every text under it, through the class long-word-wrap (css/tailwind.input.css);
+  // tests/web/ui-language.playwright.spec.js checks this at a phone width.
+  assert.match(body, /<h2 id="choice-prompt-title"[^>]* class="[^"]*\blong-word-wrap\b[^"]*">\{\{ choicePrompt\.title \}\}<\/h2>/);
+  assert.match(body, /<div id="choice-prompt-description" class="[^"]*\blong-word-wrap\b[^"]*">/);
 });
 
 // OV-4501: a Load repair's places are under a closed Details disclosure; every other question has none.

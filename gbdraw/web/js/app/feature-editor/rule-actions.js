@@ -2,10 +2,11 @@
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRow } from '../../services/drawing/paint.js' */
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
-/** @import { RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
+/** @import { FeatureTypeColors, RuleLegendIntent, RuleRowColor, SpecificColorRule, SpecificRuleBuild } from '../../services/specific-color-rules.js' */
 /** @import { AskChoice, ChoiceRequest, NoticeRequest, ShowNotice } from '../app-messages.js' */
 /** @import { UnseenRule } from '../../services/rule-matchers.js' */
 /** @import { FeatureDrawnContext } from '../../services/feature-visibility.js' */
+/** @import { RuleFileLines } from '../rule-matching.js' */
 /** @import { Wording } from '../../utils/i18n.js' */
 import { createSpecificRulePatternDrafts } from './pattern-drafts.js';
 import { untilIdle } from './label-actions.js';
@@ -15,13 +16,14 @@ import { joinedLegendRow, runWhenPrepared, synthesizedRuleTable } from '../rule-
 import { settleCommittedField } from '../committed-value.js';
 import { editLegendRow } from '../candidate-render.js';
 import { isHashSpecificRule, ruleMatcher, ruleMatchesFeature, unseenRule } from '../../services/rule-matchers.js';
-import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex } from '../../utils/color-utils.js';
-import { isCardRow, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
-import { formatFeatureRange, getFeatureColorRuleHash } from '../../services/feature-utils.js';
+import { appliedFeatureColorOf, appliedFeatureColors, isTypeColorValue, resolveColorToHex, ruleFill } from '../../utils/color-utils.js';
+import { legendColorIdentity } from '../../services/legend-row-names.js';
+import { isCardRow, serializeLabelWhitelistRules, serializeSpecificRules, withoutImportedRows } from '../../services/file-imports.js';
+import { getFeatureColorRuleHash, unnamedFeatureCaption } from '../../services/feature-utils.js';
 import {
   drawnFeatureRowKeys, drawnRuleMatches, legendColorCopies, legendRowRules,
   retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleRowColors,
-  ruleRowFills, ruleRowId, ruleSelectorRowId, specificRuleHasQualifier, writtenLegendCaption
+  ruleRowFills, ruleRowId, ruleSelectorRowId, rulesDrawAlike, specificRuleHasQualifier, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -143,6 +145,8 @@ import {
  *   The rule preparation's preparation of the candidate rules a commit admits.
  * @property {import('../rule-matching.js').RulePreparation['synthesizeGroup']} synthesizeGroupRules
  *   Python's rules for coloring a group edit's features as one group.
+ * @property {import('../rule-matching.js').RulePreparation['checkWhitelist']} checkWhitelist
+ *   Python's check of the Label whitelist (R7): an edit of the table asks it to read the table.
  * @property {RuleWriteStep} runUndoable History's undoable step.
  * @property {RuleWriteStep} runUndoableCheckpoint
  *   History's undoable step that stores a checkpoint of the Result.
@@ -203,20 +207,68 @@ const buildOnPreparedMatches = async (prepared, build, drawnFeatures, legendRows
 const UNSEEN_RULE_ANYWAY = Object.freeze({
   add: msg('Add the rule anyway'), edit: msg('Apply the edit anyway'), move: msg('Move the rule anyway')
 });
-/** @param {Partial<SpecificColorRule>} rule A rule's name: its Legend name, else its pattern. */
-const ruleName = (rule) => String(rule.cap || rule.val || '');
-// Color Rule Not Shown (OV-4245, Owner D-429 2026-12-14): why the rule colors no drawn feature, one line per reason.
+/** @param {Partial<SpecificColorRule>} rule A rule's name: its Legend name as the Result writes it, else its pattern. */
+const ruleName = (rule) => writtenLegendCaption(rule.cap) || String(rule.val || '');
 /**
- * @param {UnseenRule<Partial<SpecificColorRule>>} unseen
+ * A rule of the next table that colors no drawn feature, why, the table as the commit prepares it, and the type
+ * colors the rules table's swatches fill a Palette color rule in (the drawing's colors).
+ * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[], palette: FeatureTypeColors }} UnseenRow
+ */
+/** The fields of a rule row in the rules table's order, by which a rule is told from another of its name. */
+const RULE_ROW_FIELDS = /** @type {const} */ (['feat', 'qual', 'val', 'color']);
+/**
+ * What tells a rule from the other rows of its name: the values of the fields in which it differs from them, or,
+ * when one of them differs in none, its row number in the rules table.
+ * @typedef {{ values: string } | { row: number }} RuleDetail
+ */
+// A rule's name as a question, a notice line or a reason line reads it (OV-4609): its name and, when another row of
+// the table `rules` has that name, what tells it from those rows (`detail`; null when no other row has it). `leftOut`
+// are rows it need not be told from: the rows the same notice line counts with it. A field reads
+// as the rules table shows it: the color as the row's swatch fills (`ruleFill`, in the type colors `palette`), compared
+// as the Legend compares swatches (`legendColorIdentity`). The rows are found by identity; the number is only shown.
+/**
+ * @param {Partial<SpecificColorRule>} rule
+ * @param {Pick<UnseenRow, 'rules' | 'palette'>} table
+ * @param {ReadonlySet<Partial<SpecificColorRule>>} [leftOut]
+ * @returns {{ name: string, detail: RuleDetail | null }}
+ */
+const ruleNaming = (rule, { rules, palette }, leftOut = new Set()) => {
+  const name = ruleName(rule);
+  /** @param {Partial<SpecificColorRule>} row @param {typeof RULE_ROW_FIELDS[number]} field */
+  const shown = (row, field) => (field === 'color' ? ruleFill(row.color, String(row.feat ?? ''), palette) : String(row[field] ?? ''));
+  /** @param {Partial<SpecificColorRule>} row @param {typeof RULE_ROW_FIELDS[number]} field */
+  const compared = (row, field) => (field === 'color' ? legendColorIdentity(shown(row, field)) : shown(row, field));
+  const differing = rules.filter((row) => row !== rule && !leftOut.has(row) && ruleName(row) === name)
+    .map((row) => RULE_ROW_FIELDS.filter((field) => compared(rule, field) !== compared(row, field)));
+  if (!differing.length) return { name, detail: null };
+  if (differing.some((fields) => !fields.length)) return { name, detail: { row: rules.indexOf(rule) + 1 } };
+  const values = RULE_ROW_FIELDS.filter((field) => differing.some((fields) => fields.includes(field)))
+    .map((field) => shown(rule, field)).join(', ');
+  return { name, detail: { values } };
+};
+// Color Rule Not Shown (OV-4245, Owner D-429 2026-12-14): why the rule colors no drawn feature, one line per reason.
+// The one rule that colors its features first is named apart from the rows of its name (`ruleNaming`).
+/**
+ * @param {UnseenRow} found
  * @returns {Wording[]}
  */
-const unseenRuleReasons = ({ ownColored, otherRules, noMatch }) => {
+const unseenRuleReasons = (found) => {
+  const { ownColored, otherRules, noMatch } = found.unseen;
   const colored = otherRules.reduce((sum, { count }) => sum + count, 0);
   /** @type {Wording} */
-  const otherLine = () => (otherRules.length === 1
-    ? tn(colored, '{count} feature is colored first by the rule "{other}".', '{count} features are colored first by the rule "{other}".',
-      { other: ruleName(otherRules[0].rule) })
-    : t('{count} features are colored first by other rules.', { count: colored }));
+  const otherLine = () => {
+    if (otherRules.length !== 1) return t('{count} features are colored first by other rules.', { count: colored });
+    const { name: other, detail } = ruleNaming(otherRules[0].rule, found);
+    if (!detail) {
+      return tn(colored, '{count} feature is colored first by the rule "{other}".', '{count} features are colored first by the rule "{other}".',
+        { other });
+    }
+    return 'row' in detail
+      ? tn(colored, '{count} feature is colored first by the rule "{other}" (row {n}).',
+        '{count} features are colored first by the rule "{other}" (row {n}).', { other, n: detail.row })
+      : tn(colored, '{count} feature is colored first by the rule "{other}" ({detail}).',
+        '{count} features are colored first by the rule "{other}" ({detail}).', { other, detail: detail.values });
+  };
   return [
     ...(ownColored ? [() => tn(ownColored, '{count} feature has its own color, which wins over every color rule.',
       '{count} features have their own colors, which win over every color rule.')] : []),
@@ -227,21 +279,23 @@ const unseenRuleReasons = ({ ownColored, otherRules, noMatch }) => {
 // The question of a write whose rule colors no drawn feature: its reasons, and the choices. Reset is offered for
 // the features whose own color wins over the rule.
 /**
- * @param {UnseenRule<Partial<SpecificColorRule>>} unseen
- * @param {Partial<SpecificColorRule>} rule
+ * @param {UnseenRow} found
  * @param {UnseenRuleWrite} write
  * @returns {ChoiceRequest}
  */
-const unseenRuleQuestion = (unseen, rule, write) => {
-  const { ownColored } = unseen;
+const unseenRuleQuestion = (found, write) => {
+  const { ownColored } = found.unseen;
+  const { name, detail } = ruleNaming(found.rule, found);
   return {
     title: t('Color Rule Not Shown'),
-    description: t('The rule "{name}" colors no drawn feature:', { name: ruleName(rule) }),
-    items: unseenRuleReasons(unseen).map((reason) => reason()),
+    description: !detail ? t('The rule "{name}" colors no drawn feature:', { name })
+      : 'row' in detail ? t('The rule "{name}" (row {n}) colors no drawn feature:', { name, n: detail.row })
+        : t('The rule "{name}" ({detail}) colors no drawn feature:', { name, detail: detail.values }),
+    items: unseenRuleReasons(found).map((reason) => reason()),
     actions: [
       ...(ownColored ? [{ id: 'reset', tone: /** @type {const} */ ('primary'),
         label: tn(ownColored, 'Reset its own color ({count})', 'Reset their own colors ({count})'),
-        detail: tn(ownColored, 'This rule then colors it.', 'This rule then colors them.') }] : []),
+        detail: tn(ownColored, 'It is then drawn as this rule draws it.', 'They are then drawn as this rule draws them.') }] : []),
       { id: 'anyway', label: tm(UNSEEN_RULE_ANYWAY[write]), detail: t('Nothing changes now.') }
     ]
   };
@@ -249,44 +303,59 @@ const unseenRuleQuestion = (unseen, rule, write) => {
 // The notice after a rules TSV import or a preset (Owner D-429 Q1 = C): each rule it brought that colors no drawn
 // feature, with its reasons. Rules whose lines would read the same, one name and the same reasons, are one line with
 // their count (OV-4421: COG writes a db_xref, a Dbxref and a note row per category), as the Legend draws one row per
-// name; the heading counts every rule.
+// name; the heading counts every rule. A line's rules are told from every row of their name that is not on the line
+// (`ruleNaming`, OV-4609); rows of one name and reasons that those rows tell apart differently are told from each
+// other too, each then on a line of its own.
 /**
- * @param {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule> }[]} found
+ * @param {readonly UnseenRow[]} found
  * @returns {NoticeRequest}
  */
 const unseenRulesNotice = (found) => {
-  /** @type {Map<string, { name: string, reasons: Wording, count: number }>} The lines by what they read, in order. */
-  const lines = new Map();
-  for (const { unseen, rule } of found) {
-    const name = ruleName(rule);
+  /** @type {Map<string, { name: string, reasons: Wording, rows: UnseenRow[] }>} The rows by name and reasons, in order. */
+  const groups = new Map();
+  for (const row of found) {
+    const name = ruleName(row.rule);
     /** @type {Wording} */
-    const reasons = () => joinSentences(...unseenRuleReasons(unseen).map((reason) => reason()));
-    const key = `${name}\u0000${reasons()}`;
-    const line = lines.get(key);
-    if (line) line.count += 1;
-    else lines.set(key, { name, reasons, count: 1 });
+    const reasons = () => joinSentences(...unseenRuleReasons(row).map((reason) => reason()));
+    const key = JSON.stringify([name, reasons()]);
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { name, reasons, rows: [row] });
   }
+  const lines = [...groups.values()].flatMap(({ name, reasons, rows }) => {
+    /** @param {ReadonlySet<Partial<SpecificColorRule>>} [leftOut] */
+    const details = (leftOut) => rows.map((row) => ruleNaming(row.rule, row, leftOut).detail);
+    const shared = details(new Set(rows.map(({ rule }) => rule)));
+    if (new Set(shared.map((detail) => JSON.stringify(detail))).size === 1) return [{ name, reasons, detail: shared[0], count: rows.length }];
+    return details().map((detail) => ({ name, reasons, detail, count: 1 }));
+  });
   return {
     text: () => tn(found.length, '{count} new color rule colors no drawn feature:', '{count} new color rules color no drawn feature:'),
-    items: [...lines.values()].map(({ name, reasons, count }) => () => tn(count, 'The rule "{name}": {reasons}',
-      'Each of the {count} rules "{name}": {reasons}', { name, reasons: reasons() })),
+    items: lines.map(({ name, detail, reasons, count }) => () => {
+      if (!detail) return tn(count, 'The rule "{name}": {reasons}', 'Each of the {count} rules "{name}": {reasons}', { name, reasons: reasons() });
+      // A row number names one row, so its line is never one of several rows.
+      return 'row' in detail ? t('The rule "{name}" (row {n}): {reasons}', { name, n: detail.row, reasons: reasons() })
+        : tn(count, 'The rule "{name}" ({detail}): {reasons}', 'Each of the {count} rules "{name}" ({detail}): {reasons}',
+          { name, detail: detail.values, reasons: reasons() });
+    }),
     tone: 'warning'
   };
 };
-
 /**
  * What a write that asks or tells when its rule is not shown reads (`unseenRowReader`).
  * @typedef {object} UnseenRulePorts
  * @property {AskChoice} askChoice The root's choice dialog.
- * @property {(rules: readonly Partial<SpecificColorRule>[], options: { alsoMatch: readonly Partial<SpecificColorRule>[] }) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
+ * @property {(rules: readonly Partial<SpecificColorRule>[], options: { alsoMatch: readonly Partial<SpecificColorRule>[] } & RuleFileLines) => Promise<import('../rule-matching.js').RuleCandidate | null>} prepareRules
  *   The rule table as the commit prepares it: its rows as `normalizeSpecificRule` writes them, with their matches;
- *   `options.alsoMatch` (the shown rows) are matched in the same request but are not rows of the candidate.
+ *   `options.alsoMatch` (the shown rows) are matched in the same request but are not rows of the candidate;
+ *   `options.lines`, the file lines of the rows a file brings.
  * @property {() => number} shownResults How many Results the drawing shows.
  * @property {() => Iterable<import('../../services/feature-visibility.js').VisibilityFeature>} catalogFeatures
  *   The catalog features, drawn or not (the biological features), which a rule may make drawn.
- * @property {(drawing: DrawingState, rules: readonly Partial<SpecificColorRule>[]) => FeatureDrawnContext} drawnContext
+ * @property {(drawing: DrawingState, rules: readonly Partial<SpecificColorRule>[]) => FeatureDrawnContext & { palette: FeatureTypeColors }} drawnContext
  *   What decides whether the drawing's features are drawn under `rules`: its edits, and the feature types of the
- *   committed request, which the shown Result and its rerender are drawn with (`legendSourceContext`).
+ *   committed request, which the shown Result and its rerender are drawn with (`legendSourceContext`); and the applied
+ *   type colors they are drawn in, in which two rules draw a feature alike or not.
  */
 // The drawn features, or null while the rule matches of the table they depend on are not prepared (a Session just
 // loaded, a row the write replaces that Python never accepted): reading them would prepare the table the write replaces, a second
@@ -301,10 +370,6 @@ const drawnIfKnown = (drawnFeatures) => {
     throw error;
   }
 };
-/**
- * A rule of the next table that colors no drawn feature, why, and the table as the commit prepares it.
- * @typedef {{ unseen: UnseenRule<Partial<SpecificColorRule>>, rule: Partial<SpecificColorRule>, rules: readonly Partial<SpecificColorRule>[] }} UnseenRow
- */
 // The one reader of both the question and the notice: the next table prepared (the request its commit sends anyway,
 // so the commit finds it prepared), then the drawn features, which that request has prepared: it matches the shown rows
 // with the next table's, those the next table keeps (an Add, a Move, an import; OV-4248) and those Python has accepted
@@ -317,20 +382,23 @@ const drawnIfKnown = (drawnFeatures) => {
 /**
  * The reader `unseenRowReader` makes.
  * @typedef {(drawing: DrawingState, current: readonly SpecificColorRule[], next: readonly Partial<SpecificColorRule>[],
- *   drawnFeatures: Parameters<SpecificRuleBuild>[2]) => Promise<((at: number, before: SpecificColorRule | null) => UnseenRow | null) | null>} UnseenRowRead
+ *   drawnFeatures: Parameters<SpecificRuleBuild>[2], lines?: RuleFileLines['lines']) => Promise<((at: number, before: SpecificColorRule | null) => UnseenRow | null) | null>} UnseenRowRead
  */
 /** @param {UnseenRulePorts} ports @returns {UnseenRowRead} */
-const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnContext }) => async (drawing, current, next, drawnFeatures) => {
+const unseenRowReader = ({ prepareRules, shownResults, catalogFeatures, drawnContext }) => async (drawing, current, next, drawnFeatures, lines) => {
   if (shownResults() !== 1) return null;
-  const candidate = await prepareRules(next, { alsoMatch: current });
+  const candidate = await prepareRules(next, { alsoMatch: current, lines });
   const drawn = candidate && drawnIfKnown(drawnFeatures);
   if (!candidate || !drawn) return null;
   const { rules } = candidate;
   const contexts = { now: drawnContext(drawing, current), next: drawnContext(drawing, rules) };
   return (at, before) => {
     const rule = rules[at];
-    const unseen = unseenRule({ rules, rule }, before ? { rules: current, rule: before } : null, drawn);
-    return unseen && ruleWriteDrawsFeature({ ...contexts, rule }, catalogFeatures()) === false ? { unseen, rule, rules } : null;
+    // Two palettes: whether another rule draws the features alike is read in the applied type colors, which the
+    // figure is drawn in (`contexts.next.palette`); a row's color in the question and the notice reads as its swatch in
+    // the rules table fills, in the drawing's colors (`drawing.currentColors`).
+    const unseen = unseenRule({ rules, rule }, before ? { rules: current, rule: before } : null, drawn, rulesDrawAlike(contexts.next.palette));
+    return unseen && ruleWriteDrawsFeature({ ...contexts, rule }, catalogFeatures()) === false ? { unseen, rule, rules, palette: drawing.currentColors.value } : null;
   };
 };
 // OV-4245 (Owner D-429, 2026-12-14): a rule write's `build`, asking first when the rule it names (`row`: added or
@@ -353,7 +421,7 @@ const askingWhenUnseen = (readUnseen, askChoice) => (
       const read = await readUnseen(drawing, current, next, drawnFeatures);
       const found = read && read(next.includes(row) ? next.indexOf(row) : current.indexOf(row), current.includes(row) ? row : null);
       if (!found) return next;
-      answer ??= await askChoice(unseenRuleQuestion(found.unseen, found.rule, write));
+      answer ??= await askChoice(unseenRuleQuestion(found, write));
       const reset = new Set(answer === 'reset' ? found.unseen.ownColorRows.map((own) => found.rules.indexOf(own)) : []);
       if (answer !== 'cancel') return next.filter((_, index) => !reset.has(index));
       onCancel();
@@ -371,16 +439,17 @@ const noticingUnseen = (readUnseen, showNotice) => (
    * @param {SpecificRuleBuild} build
    * @param {'t_color' | null} card
    * @param {(build: SpecificRuleBuild) => Promise<T>} write
+   * @param {RuleFileLines['lines']} [lines] The file lines of the rows the file brings.
    * @returns {Promise<T>} What `write` returns.
    */
-  async (drawing, build, card, write) => {
+  async (drawing, build, card, write, lines) => {
     /** @type {NoticeRequest | null} */
     let notice = null;
     const applied = await write(async (current, revise, drawnFeatures, legendRows) => {
       notice = null;
       const next = await build(current, revise, drawnFeatures, legendRows);
       if (!Array.isArray(next)) return next;
-      const read = await readUnseen(drawing, current, next, () => [...drawnFeatures()]);
+      const read = await readUnseen(drawing, current, next, () => [...drawnFeatures()], lines);
       const found = read ? next.flatMap((row, at) => (!card || isCardRow(row, card) ? [read(at, null)] : [])).filter((row) => row !== null) : [];
       notice = found.length ? unseenRulesNotice(found) : null;
       return next;
@@ -554,8 +623,55 @@ const otherLegendRowTypeOf = (state) => (/** @type {PythonLegendKey} */ key) => 
   drawnRuleMatches(displayedLegendRowContext(state, state.activeDrawing())).rows.otherRowType(key)
 );
 
+// OV-4622: Python reads the keyword regexes of the Label whitelist as Generate
+// compiles them. An edit sends the table as Generate's writer writes it, whose
+// file line N is table row N (OV-4645);
+// a refusal shows Python's error and the row stays (Generate refuses it too); a
+// table Python takes clears that refusal. The editor's actions ask, not a
+// watcher, so a Session Load sends no request (D-97).
+/**
+ * @param {FeatureRuleActionsOptions['state']} state
+ * @param {FeatureRuleActionsOptions['checkWhitelist']} checkWhitelist
+ */
+const createWhitelistEdit = (state, checkWhitelist) => {
+  let run = 0;
+  /** @type {unknown} */
+  let shownRefusal = null;
+  /** @param {DrawingState} drawing */
+  const check = async (drawing) => {
+    const turn = ++run;
+    const text = serializeLabelWhitelistRules(drawing.manualWhitelist);
+    /** @type {{ cause: unknown } | null} */
+    let refusal = null;
+    try {
+      await checkWhitelist(text);
+    } catch (cause) {
+      refusal = { cause };
+    }
+    if (turn !== run || state.activeDrawing() !== drawing) return;
+    if (refusal) {
+      // The error log holds a reactive copy; the check compares with it.
+      state.errorLog.value = normalizeUserFacingError(/** @type {Error} */ (refusal.cause), { operation: 'evaluateRules', stage: 'rule-validation' });
+      shownRefusal = state.errorLog.value;
+    } else {
+      if (shownRefusal && state.errorLog.value === shownRefusal) state.errorLog.value = null;
+      shownRefusal = null;
+    }
+  };
+  // An edit of the active drawing's whitelist through its slice writer; a
+  // Session operation in progress blocks it (its notice is returned).
+  /** @param {(tables: DrawingState['slices']['labelTables']) => void} write */
+  return (write) => {
+    const drawing = state.activeDrawing();
+    const busy = state.sessionOperationAvailability();
+    if (busy) return busy;
+    write(drawing.slices.labelTables);
+    return check(drawing);
+  };
+};
+
 /** @param {FeatureRuleActionsOptions} options */
-export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
+export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, moveLegendRecords, isRuleInputCurrent, snapshotRuleInputs, isRulePrepared, prepareRuleCandidate, synthesizeGroupRules, checkWhitelist, runUndoable, runUndoableCheckpoint, projectPaletteAndRules, ports, editDefaultColors, getCommittedRequest = () => null, ref, computed, watch, isPatternEditAvailable = () => true, askChoice = async () => 'cancel', showNotice = () => {}, revealSetting = (setting) => setting.focus() }) => {
   const {
     newColorFeat,
     newColorVal,
@@ -828,10 +944,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
   /**
    * `drawing` is the drawing of the action (default: the shown mode's at the
    * call); `isCurrent` is read from the write's turn on. `joinsOpenStep`: the
-   * write is part of its caller's open History step and keeps that step's name.
+   * write is part of its caller's open History step and keeps that step's name. `lines`: the file lines of the rows a
+   * file brings, which a refusal of their patterns names.
    * `joinedRow`: the key of the Legend row a join the user chose joins (D-105, D-110); each row the write writes
    * takes that row's Legend-only records (`joinedRowRecords`).
-   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean, joinedRow?: PythonLegendKey }} CommitSpecificRulesOptions
+   * @typedef {{ drawing?: DrawingState, isCurrent?: () => boolean, afterCommit?: (intents: RuleLegendIntent[]) => void, previousLegendIntents?: Parameters<typeof candidateLegendIntents>[2], legendPlacement?: LegendPlacement | null, joinsOpenStep?: boolean, joinedRow?: PythonLegendKey } & RuleFileLines} CommitSpecificRulesOptions
    */
   /**
    * The write port of the rule table (R13): other owners pass how the next
@@ -949,8 +1066,8 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @param {import('../../services/specific-color-rules.js').AnsweredRuleTable['legend']} [legendOrder] Python's
    *   Legend order of `rules` on the displayed Result.
    */
-  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false, joinedRow } = {}, legendOrder = null) => {
-    const candidate = await prepareRules(rules);
+  const commitOnce = async (drawing, rules, sourceRows, label, { isCurrent = () => true, afterCommit = () => {}, previousLegendIntents = [], legendPlacement = null, joinsOpenStep = false, joinedRow, lines } = {}, legendOrder = null) => {
+    const candidate = await prepareRules(rules, { lines });
     if (!candidate) return false;
     const current = () => !state.sessionOperationAvailability() && isCurrent()
       && isRuleInputCurrent(candidate.snapshot);
@@ -1155,7 +1272,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
 
   /** @param {ColorFeature} feat */
   const getIndividualFeatureLabel = (feat) => {
-    return feat.product || feat.gene || feat.locus_tag || `${feat.type} at ${formatFeatureRange(feat)}`;
+    return feat.product || feat.gene || feat.locus_tag || unnamedFeatureCaption(feat);
   };
 
   // First entry per normalized feature ID (the first-match rule of a linear scan).
@@ -1244,25 +1361,15 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     if (busy) return busy;
     addWhitelistRules(drawing.slices.labelTables, [{ feat: 'CDS', qual: 'product', key: '' }]);
   };
+  const editWhitelist = createWhitelistEdit(state, checkWhitelist);
   /**
    * @param {Readonly<StoredWhitelistRule>} rule A row of the drawing's whitelist.
    * @param {'feat' | 'qual' | 'key'} field
    * @param {string} value
    */
-  const setWhitelistRuleField = (rule, field, value) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    setDrawingWhitelistRuleField(drawing.slices.labelTables, rule, field, value);
-    return undefined;
-  };
+  const setWhitelistRuleField = (rule, field, value) => editWhitelist((tables) => setDrawingWhitelistRuleField(tables, rule, field, value));
   /** @param {number} index */
-  const removeWhitelistRule = (index) => {
-    const drawing = state.activeDrawing();
-    const busy = state.sessionOperationAvailability();
-    if (busy) return busy;
-    removeDrawingWhitelistRule(drawing.slices.labelTables, index);
-  };
+  const removeWhitelistRule = (index) => editWhitelist((tables) => removeDrawingWhitelistRule(tables, index));
   /** @param {number} index */
   const removePriorityRule = (index) => {
     const drawing = state.activeDrawing();
@@ -1291,7 +1398,7 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
     const risks = [
       pattern.length > 50 ? t('It is longer than 50 characters.') : '',
       /\(.+[\+\*]\)[\+\*]/.test(pattern) || /\(.*\)\+/.test(pattern)
-        ? t('It repeats a group, as in (a+)+, which can make the page stop responding.')
+        ? t('It repeats a group, as in {example}, which can make the page stop responding.', { example: '(a+)+' })
         : ''
     ].filter(Boolean);
     if (risks.length > 0) {
@@ -1327,10 +1434,11 @@ export const createFeatureRuleActions = ({ state, prepareFileLegendEntries, move
    * @returns {Promise<number | false>} The count of imported rules, or false.
    */
   const importSpecificRules = async (text, { drawing = state.activeDrawing(), isCurrent = () => true } = {}) => {
-    const { importedCount } = prepareSpecificColorImport(text);
-    // The rows the file brought are those it marks, never the rows the table kept.
+    const { importedCount, fileLines: lines } = prepareSpecificColorImport(text);
+    // The rows the file brought are those it marks, never the rows the table kept. Their
+    // file lines go with them, so Python names the line of a pattern it refuses (OV-4624).
     return await noticeWhenUnseen(drawing, (current) => prepareSpecificColorImport(text, [...current]).nextRules, 't_color',
-      (build) => commitSpecificRules(build, msg('Import specific color rules'), { drawing, isCurrent })) === true ? importedCount : false;
+      (build) => commitSpecificRules(build, msg('Import specific color rules'), { drawing, isCurrent, lines }), lines) === true ? importedCount : false;
   };
   // OV-1280 (D-19), R16-4: Remove on the Specific rules card takes back the
   // rows its file added to the shown drawing (`fromFile`, D-ORIGIN-1), which

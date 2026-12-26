@@ -142,12 +142,14 @@ const refusalWithNextStep = (drawing, kind, next) => {
 };
 /**
  * Why an add of an input of `kind` is off (a button, a file choice, Run LOSAT): `oneCircleRefusal` worded, with how
- * to add one; '' when the drawing takes the input.
+ * to add one; '' when the drawing takes the input. The regions refusal turns off every add of the region track: a
+ * set (Add annotation set, Import TSV, Duplicate set, a sequence search) and an annotation of a set (Coordinates,
+ * Selected features, Select region's Add to annotation set), so its next step names both.
  * @param {CircularLayoutDraft & { mode: string }} drawing
  * @param {OneCircleRefusedInput} kind
  */
 export const oneCircleRefusalText = (drawing, kind) => refusalWithNextStep(drawing, kind, () => (
-  kind === 'regions' ? t('Turn off One circle to add a set.')
+  kind === 'regions' ? t('Turn off One circle to add annotation sets or annotations.')
     : kind === 'depth' ? t('Turn off One circle to add a numeric series.') : t('Turn off One circle to add comparisons.')
 ));
 /**
@@ -209,6 +211,17 @@ export const chooseRecordLayout = (drawing, choice) => {
   drawing.adv.gc_content_mode = left.gc_content_mode;
   return left.suppress_skew;
 };
+
+/**
+ * What leaving one circle puts back after a preset wrote `written` while one circle is drawn (the Overview button,
+ * app/overview-preset.js): the preset's GC content mode and Hide GC Skew, so leaving one circle keeps them. Null for a
+ * drawing not on one circle.
+ * @param {OneCircleLeft | null} left The drawing's `one_circle_left`.
+ * @param {{ gc_content_mode: string, suppress_skew: boolean }} written
+ * @returns {OneCircleLeft | null}
+ */
+export const oneCircleLeftAfter = (left, written) => (left
+  ? { ...left, gc_content_mode: readGcContentMode(written.gc_content_mode).value, suppress_skew: written.suppress_skew } : null);
 
 /**
  * What a one-circle request's Load reads one circle as having left: the fresh layout and, for the GC content

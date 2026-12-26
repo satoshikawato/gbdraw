@@ -6933,6 +6933,17 @@ force.
   documentation, and changelog that implement it are in the same pull
   request, and the Review is `REQUIRED`.
 
+#### Revision #2272
+
+`PD-OI-2272` (concern `diagram-generation.overview-preset`) narrows one
+sentence of this record's scenario revision `2` Choice: 「One circle を外すと、
+選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC
+Skew と GC content の描き方に戻る。」 When the Overview button was pressed while
+One circle was chosen, leaving One circle returns Hide GC Skew and the GC
+content mode to Overview's values (GC skew hidden, percent); the layout still
+returns as this record says. Every other term of this record stays. The
+approval is quoted in the Revision #2272 entry of `PD-OI-2272`.
+
 ### PD-OI-020: LOSAT total-thread allocation and control agreement
 
 - Concern key: `diagram-generation.losat-total-thread-allocation`
@@ -16335,27 +16346,28 @@ Decision Owner `satoshikawato`'s reply:
 ### PD-OI-2266: Leave out the Legend rows of a GC content or GC skew track that draws nothing
 
 - Concern key: `diagram-generation.gc-flat-track-legend`
-- Scenario revision: `1`
+- Scenario revision: `2`
 - Supersedes: none. Its receipt keeps the GC track switches and track stack
   rules of `PD-OI-104` and the empty=omit rule of `PD-OI-2194` as they are.
 - Status: `ACCEPTED`
 - Selected outcome: `B / FLAT-OMIT-LEGEND`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #2266 entry below. The receipt and JSON below
-  reproduce all nine fields of the approved receipt without translation or
-  additional terms. The runtime that implements it merges with it (static
+- Decision source: its Revision #2266 entry below (scenario revision `1`)
+  and its Revision #2309 entry below (scenario revision `2`). The receipt
+  and JSON below reproduce all nine fields of the approved receipt without
+  translation or additional terms. The runtime that implements it merges with it (static
   Product Contract co-change); this record supplies no runtime acceptance
   evidence.
 - Receipt SHA-256 (UTF-8, excluding the final newline):
-  `37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`.
+  `b9c5f7afd97bffb4924017c7e5cd97536b15974c1be844cf0a36204d55e88ee1`.
 
 ```text
 PRODUCT_DECISION
 Concern: diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）
-Scenario revision: 1
+Scenario revision: 2
 Choice: B / FLAT-OMIT-LEGEND
-  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。
+  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。
   - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。
   - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く："GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing."（GC skew は "GC skew track ..."、ほかの dinucleotide はその名前で始まる）
   - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。
@@ -16366,20 +16378,20 @@ Must preserve: GC content と GC skew が描かれる図（reference outputs、e
 May retire: なし
 Accepted residual risk: 何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。
 Owner: satoshikawato
-Decision date: 2026-12-15
+Decision date: 2026-12-24
 ```
 
 ```json
 {
   "concern": "diagram-generation.gc-flat-track-legend（何も描かない GC content と GC skew のトラックの Legend の行を描かないこと）",
-  "scenarioRevision": 1,
-  "choice": "B / FLAT-OMIT-LEGEND\n  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。\n  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く：\"GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing.\"（GC skew は \"GC skew track ...\"、ほかの dinucleotide はその名前で始まる）\n  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。\n  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。\n  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。",
+  "scenarioRevision": 2,
+  "choice": "B / FLAT-OMIT-LEGEND\n  - GC content と GC skew のトラックが、1 つの図が描くどの record でも何も描かないとき、その図の Legend にそのトラックの行（GC content、GC skew (+)、GC skew (-)。track stack の行に Legend label があればその名前の行）を描かない。何も描かないとは、record ごとに窓が 1 つしかない（Window が record の長さ以上）か、すべての窓の値が同じで、平均からのずれがない（D-13、D-107）ことをいう。One circle では、GC skew と、平均からのずれで描く GC content の基線と目盛りを円に描くすべての record の窓から 1 つ決める（OV-4408）ので、record の窓の値がすべてその円全体の平均と同じときだけ、その record では何も描かない。GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。ただし、線（stroke）の色と幅を設定して線が見えるトラックは、平らでもその線を描くので行を残す。GC content を割合で描くとき（--gc_content_mode percent）は、値のある窓が 1 つもない（N などの不明な塩基だけの）record でだけ何も描かない。窓が 1 つでも、すべての窓の値が同じでも、割合の帯を描くので行を残す。GC 以外の dinucleotide のトラック（AT skew など）も、その dinucleotide の値で同じ規則で決める。\n  - 1 つの図に複数の record を描くとき（One circle、Multi-Record Canvas、Linear の図）は、どれか 1 つの record でトラックが描かれれば行を残す。record ごとに別の図を描くときは図ごとに決める。入力の差し替え、record の選択、region の切り出し、別の入力での Session の描き直しのあとも、描くときの record で同じように決める。\n  - Legend を描く図では、行を描かなかったトラックごとに、コマンドラインと Python は INFO を 1 行書く：\"GC content track is left out of the Legend: in each drawn record its windows have one value (or none), so it draws nothing.\"（GC skew は \"GC skew track ...\"、ほかの dinucleotide はその名前で始まる）\n  - 輪そのものは今のまま残す。トラックの場所（半径方向の幅と track stack の行）は変えず、ほかの輪、feature、目盛り、円の大きさと位置は今と同じ。輪は今と同じく基線だけで、線（stroke）が見えないときは何も描かない。Legend が短く、または狭くなるので、canvas の幅や高さは小さくなることがある（酵母のミトコンドリア 85,779 bp を -w 100000 -s 8000 で描いた図では 2993 px から 2872 px）。\n  - Web は今と同じく Python が描いた行を Legend の編集画面に並べるので、描かなかった行は編集画面にも並ばない。その行の名前や色の編集は消さずに残し、トラックが描かれる図ではその行に戻る（Hide GC Content などで隠したトラックの行と同じ）。\n  - 設定は加えない。描くかどうかは図を描くときに Python が 1 か所で決め、コマンドライン、Python、Web は同じ図を描く。",
   "rationale": "D-112（2026-12-14）で B（行を描かない）を選んだ。酵母のミトコンドリアを 1 つの窓で描くと（OV-4259 の画像 mt_w100k_s8k_fix_small.png）、GC content と GC skew の輪は平らで何も描かないのに、Legend には GC content、GC skew (+)、GC skew (-) の 3 行が残り、図にない色を示していた。図にないものを Legend に示さないことは、当てはまる feature のないフィーチャー密度トラックを描かない PD-OI-2194 と同じ考え方である。輪の場所を残すのは、何も描かない図のほかの部分と、ほかのすべての図を今と同じにするためである。輪の場所を詰めると、同じ設定でも入力によって輪と feature の位置が変わり、配置を決める前に GC の値を読む 2 つめの経路が要る。",
   "mustPreserve": "GC content と GC skew が描かれる図（reference outputs、examples、Gallery の図、One circle と Multi-Record Canvas でどれか 1 つの record が描く図）が今と同じであること。何も描かない輪の場所と、ほかの輪、feature、目盛りの位置。Legend の行の名前や色の編集を消さないこと。Hide GC Content、Hide GC Skew、Show GC Content、Show GC Skew と track stack の規則（PD-OI-104）。フィーチャー密度トラックの empty=omit（PD-OI-2194）。",
   "mayRetire": "なし",
   "acceptedResidualRisk": "何も描かない輪の場所は空いたまま残るので、図の中に輪 1 つ分の空白が残る。record ごとの別の図を並べると、Legend の行の数と canvas の大きさが図によって違うことがある。窓が 2 つ以上でもすべての窓の値が同じ入力（同じ並びを繰り返す人工の配列など）も何も描かないので、その行は描かない。",
   "owner": "satoshikawato",
-  "decisionDate": "2026-12-15"
+  "decisionDate": "2026-12-24"
 }
 ```
 
@@ -16413,6 +16425,43 @@ Product Decision Owner `satoshikawato`:
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
+
+#### Revision #2309
+
+`PD-OI-2266` gains scenario revision `2`. Its definition of a track that
+draws nothing named only the mean, the one baseline of a GC skew track and of
+a GC content track drawn as a deviation when the receipt was approved. #2261
+added a set baseline for both (`--gc_skew_baseline`, `--gc_content_baseline`):
+a record with one window, or with windows of one value, drawn about a set
+number different from that value draws a band. One sentence pair is added
+after the One circle sentence of the first item of the Choice:
+「GC skew と、平均からのずれで描く GC content の基線を数値で設定したとき（--gc_skew_baseline、--gc_content_baseline）は、その数値からのずれで描くので、窓が 1 つでも、すべての窓の値が同じでも、値がその数値と違えば帯を描き、行を残す。値がその数値と同じときだけ何も描かない。」
+Every other field of the scenario revision `1` receipt is unchanged, with
+Scenario revision `2` and Decision date `2026-12-24`. It comes from a reply of
+the Product Decision Owner `satoshikawato`:
+
+- Receipt (`2026-12-24`). A Claude Code session (`b62026f8`) asked, under
+  「Owner へ」 in its report,
+  「Q1. 受領書 PD-OI-2266（2026-12-15 承認「何も描かない GC トラックの Legend 行を描かない」）の改訂」,
+  with two options: recommended,
+  「A（推奨）： 下の改訂文を承認する。定義に 1 文を足し、Scenario revision を 2 にするだけです。#2261 の動きと受領書が一致し、図に帯があれば Legend にも行があります。承認をいただいたら、Contract だけを変える PR を出します。」
+  and 「B： 受領書の文を今のまま守る。#2261 のあとで、設定した基線で帯を描いても行を消すように直します。図に色の帯があるのに、Legend にその行がない図になります。」
+  Its answer template was 「Q1=A」. It showed the complete receipt after
+  「承認していただく改訂文の全文です。変わるのは Scenario revision（1→2）、One circle の文の後ろに足した 1 文（2 文）、それに承認日だけです。」,
+  with 「Decision date: （承認日）」. The Owner answered 「推奨通り」 (Claude Code
+  session `b62026f8`, 2026-12-24 09:41 JST), which approved the receipt.
+- The shown text's SHA-256 (excluding the final newline) is
+  `e78e6bd61072a407f9b2ff71233198364750b5f040427de157d9a48267a8aca4`;
+  the recorded text, with the approval date `2026-12-24` filled in, has
+  `b9c5f7afd97bffb4924017c7e5cd97536b15974c1be844cf0a36204d55e88ee1`.
+  The scenario revision `1` receipt
+  (`37faf6c57cee5311b3d22af56a687bb4991129e5b157f1470bd637eabba17f1b`)
+  is not kept in the record; Git history retains it. No other record is
+  amended or retired.
+- This is a Contract-only change on the authority-only route: the runtime that
+  draws the band and keeps its rows merged in #2261, no runtime, test, or
+  documentation changes with it, the Review is `REQUIRED`, and the Owner merges
+  it.
 
 ### PD-OI-2285: Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP)
 
@@ -16509,6 +16558,109 @@ Decision Owner `satoshikawato`'s replies in the Claude Code session `dbe8133a`
 - It amends no record: `PD-OI-002`, `PD-OI-003`, `PD-OI-073`, `PD-OI-076`, and
   `PD-OI-090`, which the receipt names, keep their terms. No other record is
   amended or retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2272: The Overview preset for chromosome-scale figures
+
+- Concern key: `diagram-generation.overview-preset`
+- Scenario revision: `1`
+- Supersedes: none. It narrows one sentence of the scenario revision `2`
+  Choice of `PD-OI-019` (what leaving One circle returns to) as its receipt's
+  May retire says; the Revision #2272 entry of `PD-OI-019` records this. It
+  uses the `empty` field that `PD-OI-2194` decides and changes no term of
+  that record.
+- Status: `ACCEPTED`
+- Selected outcome: `A / OVERVIEW-EXPANDED-PRESET`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2272 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `fb0ce19cef4a0bb0df1373570c0b512c8d9081e3dce29e2ad8b488bd667b3d35`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.overview-preset（染色体規模の概観の図を 1 回の指定で描くプリセット "Overview"）
+Scenario revision: 1
+Choice: A / OVERVIEW-EXPANDED-PRESET
+  - 名前付きのプリセット Overview を、コマンドライン（gbdraw circular と gbdraw linear の --preset overview）、Python（gbdraw.api.overview_options(options) と、入門用の CircularOptions(preset="overview") と LinearOptions(preset="overview")）、Web（Tracks の節のボタン "Overview"）に加える。選んだときだけ使い、入力の大きさで自動に切り替わることはない。--preset を書かない図は今と同じ。
+  - Circular の図は、外から順に、座標の目盛り、遺伝子（feature の種類 gene）のフィーチャー密度トラック（id genes、Heatmap、Count、Window と Step と色は Auto）、repeat_region の被覆率のフィーチャー密度トラック（id repeats、Heatmap、Coverage (%)、色 #d8903f、empty=omit）、GC content（percent、幅は Auto の半分。既定の設定では軸の半径の 9.5%）を描く。feature、ラベル、GC skew は描かない。
+  - Linear の図は、各 record の軸の下に、遺伝子と repeat_region のフィーチャー密度トラック（Circular と同じ 2 つ）と GC content（percent、高さは既定の半分の 10 px）を描き、目盛りは各 record の軸に定規として描く（scale は ruler、ruler on axis、track layout は below）。feature、ラベル、GC skew は描かない。
+  - repeat_region のトラックは empty=omit なので、描く record に repeat_region が 1 つもない図には描かず、1 つでもあれば描く（diagram-generation.feature-density-empty-track の規則）。遺伝子のトラックはいつも描き、gene の feature がない図では空になる。Legend は GC content と、描いたトラックのグラデーションを示す。
+  - Overview は、ほかの設定と同じ欄（track stack、フィーチャー密度トラック、ラベル、GC content の描き方、GC skew、Linear の目盛りの 3 つの設定）に値を書くだけで、Overview という名前はどこにも保存しない。Save Session と Run info はその値を書き、Session は --preset なしで同じ図を描き直す。Run info のコマンドは --preset overview ではなく、その値を並べる。
+  - コマンドラインでは、利用者が書いたオプションの値が Overview の値より優先する（--labels、--show_labels、--gc_content_mode、--scale_style、--ruler_on_axis、--track_layout など）。--feature_density_track と --feature_density_table で id が genes か repeats のトラックは Overview のトラックと置き換わり、ほかの id のトラックは Overview の 2 つの行の後に行が加わる。Depth の入力は GC content の前に行が加わる。--no-gc は GC content を、--hide_scale は目盛り（Linear では定規）を描かず、--skew は GC content の後に GC skew を加える。--config を書けば、GC content の幅はその設定から決める。--track_type と --one_circle とは組み合わせられ、One circle でも GC content の幅は同じ半分になる。
+  - track stack を書くオプション（--circular_track_slot、--circular_track_table、--circular_track_order、--linear_track_slot、--linear_track_table、--linear_track_order、--linear_track_axis_index）と、Circular の幅と半径のオプション（--feature_width、--depth_width、--gc_content_width、--gc_content_radius、--gc_skew_width、--gc_skew_radius）は、--preset overview と一緒には断る："--preset overview writes the track stack; leave out <そのオプション>, or write the whole stack without --preset." --session も断る："--preset applies to a new drawing; a Session already holds its tracks." --preset のほかの値は、コマンドラインも Python も、選べる値（overview）を示して断る。
+  - Python の overview_options(options) は、コマンドラインと同じ規則で track stack、フィーチャー密度トラック、設定を書いた options を返し、呼び出し側が書いた config_overrides が優先する。track stack か順序をすでに持つ options はコマンドラインと同じ文で断る。入門用の preset="overview" は同じものを使う。
+  - Web のボタン "Overview" は、Circular では Track Preset の横に置き、Use custom stack が On でも見える。Linear では Track Layout の横に置く。押すと、表示している drawing だけに、Overview の track stack（Use custom stack を On にする。Reset to preset と同じく、Region Annotation の行、Depth の行、ほかのフィーチャー密度トラックの行、類似度の輪は残す）、genes と repeats のトラック（同じ id のトラックは置き換え、ほかのトラックは残す）、ラベル、GC content の描き方、GC skew（Linear では目盛りの 3 つの設定も）を書く。これは 1 回の Undo で戻る 1 つの操作で、何を変えたかを通知に示し、変えた値は Generate で図に描かれる（ボタンの横にそう示す）。どの値も、押した後はそれぞれの欄で変えられる。ボタンは切り替えではなく、Overview の状態は残さない。すべての値がすでに Overview の値なら何も変えず、Undo の操作も増やさない。
+  - Web で、track stack に利用者が変えた行があるとき（Session か利用者が track stack を保存したとき）は、先に確認の画面を出す："Overview replaces the track stack. Rows you changed are replaced; Region Annotation rows, Depth, similarity rings and other feature density tracks stay." と "Apply Overview"、"Cancel"。lane に置いた Feature placement が描けなくなるときは、track stack を変えるときと同じ確認を出す。どちらの Cancel でも何も変えない。
+  - One circle の間に Overview を押すと、One circle を外したときに戻す GC skew と GC content の描き方も Overview の値（GC skew を描かない、percent）にする。Overview を押した後に One circle を選んで外したときも、その値に戻る。
+  - features の行のない track stack の図では、"The annotation indicates that record ... is linear. Are you sure you want to visualize it as circular?" の警告を出さない（Overview に限らず、Session の描き直しでも同じ）。features の行がないときの "drew no features (no enabled features track slot)" の INFO は、record ごとではなく 1 回の実行で 1 行にする。
+  - 後で Generate の確認の画面（D-36）が Overview を選べるようにするときも、このボタンと同じ操作をする。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: #199、#200（真核生物のゲノムと、すべての染色体を 1 つの円に描く図）に向けて、D-33（2026-11-09、Q7=A）は、目盛り、GC content を percent で半分の幅、遺伝子のフィーチャー密度の heatmap、あるときの repeat_region の被覆率、feature とラベルなし、の名前付きのプリセット "Overview" をコマンドラインと Web に置き、入力の大きさでは切り替えないと決めた（D-08、D-12）。今の既定の図は染色体規模の入力では feature が重なって読めず、描くのも遅い（ヒト 21 番染色体の Linear で、既定は 14.4 秒、SVG 14 MB、Overview は 4.7 秒、70 KB）。値を既存の欄に展開すれば、Session は名前を知らずに同じ図を描き直し、コマンドライン、Python、Web が同じ規則で同じ図を描き、押した後もすべての値を変えられる。
+Must preserve: --preset を書かない図が今と同じであること（reference outputs、examples、Gallery の図）。利用者が書いた値の優先。Track Preset、Reset to preset、Use custom stack の今の動き。lane に置いた Feature placement が描けなくなる前の確認。One circle を選んだときの値と、One circle で Depth、conservation ring、region のトラックを断ること（PD-OI-019）。Feature density の節（PD-OI-126）と、当てはまる feature のないトラックを描かない規則（diagram-generation.feature-density-empty-track）。Hide GC Skew などの欄を手で変えたときの反映（PD-OI-104）。drawing ごとの設定（PD-OI-090）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。
+May retire: PD-OI-019 scenario revision 2 の Choice の「One circle を外すと、選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC Skew と GC content の描き方に戻る。」は、One circle の間に Overview を押したときは、Hide GC Skew と GC content の描き方について Overview の値に戻ると読み、この範囲でこの決定に従う。features の行のない track stack の図で、linear の record を Circular に描くときの警告。features の行がないときの record ごとの INFO の行。
+Accepted residual risk: GC content は 0〜100% の決まった軸を半分の幅で描くので、GC 含量が 35〜45% ほどの真核生物の染色体ではほぼ平らな帯に見える（D-08、D-12）。feature とラベルを描かないので、遺伝子の名前は図に出ない。Run info のコマンドは展開した値を並べるので長くなる。Web の Overview は押したときの値を書くだけなので、後で変えた値は、もう一度押すまで Overview の値に戻らない。repeat_region を 1 つだけ持つ図（例：RefSeq のヒト 21 番染色体）は、1 区間だけ色の付いた repeat_region の行を描く。Linear で定規を各 record の軸に置くので図は高くなり（酵母の 17 本で約 3 割）、定規の間隔より短い record（例：酵母のミトコンドリア 85 kbp と 0.2 Mbp の間隔）には目盛りの数字がない。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.overview-preset（染色体規模の概観の図を 1 回の指定で描くプリセット \"Overview\"）",
+  "scenarioRevision": 1,
+  "choice": "A / OVERVIEW-EXPANDED-PRESET\n  - 名前付きのプリセット Overview を、コマンドライン（gbdraw circular と gbdraw linear の --preset overview）、Python（gbdraw.api.overview_options(options) と、入門用の CircularOptions(preset=\"overview\") と LinearOptions(preset=\"overview\")）、Web（Tracks の節のボタン \"Overview\"）に加える。選んだときだけ使い、入力の大きさで自動に切り替わることはない。--preset を書かない図は今と同じ。\n  - Circular の図は、外から順に、座標の目盛り、遺伝子（feature の種類 gene）のフィーチャー密度トラック（id genes、Heatmap、Count、Window と Step と色は Auto）、repeat_region の被覆率のフィーチャー密度トラック（id repeats、Heatmap、Coverage (%)、色 #d8903f、empty=omit）、GC content（percent、幅は Auto の半分。既定の設定では軸の半径の 9.5%）を描く。feature、ラベル、GC skew は描かない。\n  - Linear の図は、各 record の軸の下に、遺伝子と repeat_region のフィーチャー密度トラック（Circular と同じ 2 つ）と GC content（percent、高さは既定の半分の 10 px）を描き、目盛りは各 record の軸に定規として描く（scale は ruler、ruler on axis、track layout は below）。feature、ラベル、GC skew は描かない。\n  - repeat_region のトラックは empty=omit なので、描く record に repeat_region が 1 つもない図には描かず、1 つでもあれば描く（diagram-generation.feature-density-empty-track の規則）。遺伝子のトラックはいつも描き、gene の feature がない図では空になる。Legend は GC content と、描いたトラックのグラデーションを示す。\n  - Overview は、ほかの設定と同じ欄（track stack、フィーチャー密度トラック、ラベル、GC content の描き方、GC skew、Linear の目盛りの 3 つの設定）に値を書くだけで、Overview という名前はどこにも保存しない。Save Session と Run info はその値を書き、Session は --preset なしで同じ図を描き直す。Run info のコマンドは --preset overview ではなく、その値を並べる。\n  - コマンドラインでは、利用者が書いたオプションの値が Overview の値より優先する（--labels、--show_labels、--gc_content_mode、--scale_style、--ruler_on_axis、--track_layout など）。--feature_density_track と --feature_density_table で id が genes か repeats のトラックは Overview のトラックと置き換わり、ほかの id のトラックは Overview の 2 つの行の後に行が加わる。Depth の入力は GC content の前に行が加わる。--no-gc は GC content を、--hide_scale は目盛り（Linear では定規）を描かず、--skew は GC content の後に GC skew を加える。--config を書けば、GC content の幅はその設定から決める。--track_type と --one_circle とは組み合わせられ、One circle でも GC content の幅は同じ半分になる。\n  - track stack を書くオプション（--circular_track_slot、--circular_track_table、--circular_track_order、--linear_track_slot、--linear_track_table、--linear_track_order、--linear_track_axis_index）と、Circular の幅と半径のオプション（--feature_width、--depth_width、--gc_content_width、--gc_content_radius、--gc_skew_width、--gc_skew_radius）は、--preset overview と一緒には断る：\"--preset overview writes the track stack; leave out <そのオプション>, or write the whole stack without --preset.\" --session も断る：\"--preset applies to a new drawing; a Session already holds its tracks.\" --preset のほかの値は、コマンドラインも Python も、選べる値（overview）を示して断る。\n  - Python の overview_options(options) は、コマンドラインと同じ規則で track stack、フィーチャー密度トラック、設定を書いた options を返し、呼び出し側が書いた config_overrides が優先する。track stack か順序をすでに持つ options はコマンドラインと同じ文で断る。入門用の preset=\"overview\" は同じものを使う。\n  - Web のボタン \"Overview\" は、Circular では Track Preset の横に置き、Use custom stack が On でも見える。Linear では Track Layout の横に置く。押すと、表示している drawing だけに、Overview の track stack（Use custom stack を On にする。Reset to preset と同じく、Region Annotation の行、Depth の行、ほかのフィーチャー密度トラックの行、類似度の輪は残す）、genes と repeats のトラック（同じ id のトラックは置き換え、ほかのトラックは残す）、ラベル、GC content の描き方、GC skew（Linear では目盛りの 3 つの設定も）を書く。これは 1 回の Undo で戻る 1 つの操作で、何を変えたかを通知に示し、変えた値は Generate で図に描かれる（ボタンの横にそう示す）。どの値も、押した後はそれぞれの欄で変えられる。ボタンは切り替えではなく、Overview の状態は残さない。すべての値がすでに Overview の値なら何も変えず、Undo の操作も増やさない。\n  - Web で、track stack に利用者が変えた行があるとき（Session か利用者が track stack を保存したとき）は、先に確認の画面を出す：\"Overview replaces the track stack. Rows you changed are replaced; Region Annotation rows, Depth, similarity rings and other feature density tracks stay.\" と \"Apply Overview\"、\"Cancel\"。lane に置いた Feature placement が描けなくなるときは、track stack を変えるときと同じ確認を出す。どちらの Cancel でも何も変えない。\n  - One circle の間に Overview を押すと、One circle を外したときに戻す GC skew と GC content の描き方も Overview の値（GC skew を描かない、percent）にする。Overview を押した後に One circle を選んで外したときも、その値に戻る。\n  - features の行のない track stack の図では、\"The annotation indicates that record ... is linear. Are you sure you want to visualize it as circular?\" の警告を出さない（Overview に限らず、Session の描き直しでも同じ）。features の行がないときの \"drew no features (no enabled features track slot)\" の INFO は、record ごとではなく 1 回の実行で 1 行にする。\n  - 後で Generate の確認の画面（D-36）が Overview を選べるようにするときも、このボタンと同じ操作をする。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "#199、#200（真核生物のゲノムと、すべての染色体を 1 つの円に描く図）に向けて、D-33（2026-11-09、Q7=A）は、目盛り、GC content を percent で半分の幅、遺伝子のフィーチャー密度の heatmap、あるときの repeat_region の被覆率、feature とラベルなし、の名前付きのプリセット \"Overview\" をコマンドラインと Web に置き、入力の大きさでは切り替えないと決めた（D-08、D-12）。今の既定の図は染色体規模の入力では feature が重なって読めず、描くのも遅い（ヒト 21 番染色体の Linear で、既定は 14.4 秒、SVG 14 MB、Overview は 4.7 秒、70 KB）。値を既存の欄に展開すれば、Session は名前を知らずに同じ図を描き直し、コマンドライン、Python、Web が同じ規則で同じ図を描き、押した後もすべての値を変えられる。",
+  "mustPreserve": "--preset を書かない図が今と同じであること（reference outputs、examples、Gallery の図）。利用者が書いた値の優先。Track Preset、Reset to preset、Use custom stack の今の動き。lane に置いた Feature placement が描けなくなる前の確認。One circle を選んだときの値と、One circle で Depth、conservation ring、region のトラックを断ること（PD-OI-019）。Feature density の節（PD-OI-126）と、当てはまる feature のないトラックを描かない規則（diagram-generation.feature-density-empty-track）。Hide GC Skew などの欄を手で変えたときの反映（PD-OI-104）。drawing ごとの設定（PD-OI-090）。Generate が断られても直前の Result、request、draft、History が残ること（PD-OI-016）。",
+  "mayRetire": "PD-OI-019 scenario revision 2 の Choice の「One circle を外すと、選ぶ前の配置（Multi-Record Canvas か record ごとの別の図）と、そのときの Hide GC Skew と GC content の描き方に戻る。」は、One circle の間に Overview を押したときは、Hide GC Skew と GC content の描き方について Overview の値に戻ると読み、この範囲でこの決定に従う。features の行のない track stack の図で、linear の record を Circular に描くときの警告。features の行がないときの record ごとの INFO の行。",
+  "acceptedResidualRisk": "GC content は 0〜100% の決まった軸を半分の幅で描くので、GC 含量が 35〜45% ほどの真核生物の染色体ではほぼ平らな帯に見える（D-08、D-12）。feature とラベルを描かないので、遺伝子の名前は図に出ない。Run info のコマンドは展開した値を並べるので長くなる。Web の Overview は押したときの値を書くだけなので、後で変えた値は、もう一度押すまで Overview の値に戻らない。repeat_region を 1 つだけ持つ図（例：RefSeq のヒト 21 番染色体）は、1 区間だけ色の付いた repeat_region の行を描く。Linear で定規を各 record の軸に置くので図は高くなり（酵母の 17 本で約 3 割）、定規の間隔より短い record（例：酵母のミトコンドリア 85 kbp と 0.2 Mbp の間隔）には目盛りの数字がない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2272
+
+`PD-OI-2272` is added (`A / OVERVIEW-EXPANDED-PRESET`, concern
+`diagram-generation.overview-preset`). It comes from the Product Decision
+Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
+(`DECISIONS.md` `D-08`, `D-12`, `D-33` and `D-89`).
+
+- Chromosome-scale GC content (`2026-11-08`). The Owner wrote
+  「GC skewも基本ないほうがいいかな？GC percentはdiffじゃなくてPercentageがいいかもね」 (about 20:55 JST) and answered
+  「Q1 #200 の既定の形: A. GCはトラックの幅を半分に。」 (about 21:20 JST), which set GC content in
+  percent at half width and no GC skew for figures of many chromosomes.
+- Q7 (`2026-11-09`). The Claude Code session `eb452fb5` asked, on a page of
+  questions, 「Q7 染色体規模の図の頼み方」 and recommended A: a named preset
+  with ticks, GC content in percent at half width, a density heatmap that
+  counts genes, the coverage of repeat_region when there is one, and no
+  features or labels, chosen on the command line and in the Web and never
+  switched by the size of the input. The Owner answered 「すべて推奨通り」
+  (15:55 JST on 2026-11-09), which chose A, and corrected
+  「遺伝子密度っていうかフィーチャー密度じゃない？」 (21:17 JST), so the gene track is a feature
+  density track whose query is genes.
+- Q-a and Q-b (`2026-12-11`). The Claude Code session `13196519` asked, on a
+  page of questions, 「Q2 新しいプリセット「Overview」の Linear 図で、位置の目盛りをどう描くか（E5）」 and recommended
+  「A: 各染色体の行の軸に定規を描く。行ごとに 0.2 Mbp などの位置の数字が付きます。図が高くなります（酵母 17 本、幅 1,400 px で 706 → 931 px、32 % 増）。目盛りの間隔より短い染色体（酵母のミトコンドリア 85 kbp）には数字が付かず、軸だけになります。描く時間が少し延びます（21 番染色体で 4.7 → 7.0 秒、共有機で 1 回の計測）。」,
+  and asked 「Q3 Overview の「repeat_region があるときだけ描く」を、どの仕組みで決めるか（E5）」 with the recommended B quoted in the Revision
+  #2194 entry of `PD-OI-2194`. The Owner answered 「すべて推奨通り」 in that
+  session (by 22:37 JST), to the page's answer template
+  「Q1=B2 Q2=A Q3=B 受領文1=承認 受領文2=承認 Q4=A Q5=A Q6=A 受領文3=承認」,
+  which chose a ruler on each record's axis (Q-a A) and the `empty=omit`
+  field (Q-b B).
+- Receipt (`2026-12-11`). The same session showed, on the same page, the
+  complete text of the receipt above, with `Decision date: <approval date>`,
+  as 「受領文 2：Overview プリセットの中身（Q2=A、Q3=B が前提）」 with the recommended answer 「承認」
+  (「承認していただくと 1 文字も変えずに Contract に載せます（Decision date だけ承認の日付に置き換え）。」). The same answer, 「すべて推奨通り」, approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `fb0ce19cef4a0bb0df1373570c0b512c8d9081e3dce29e2ad8b488bd667b3d35`. It narrows one sentence of the scenario
+  revision `2` Choice of `PD-OI-019`, as the Revision #2272 entry of that
+  record says. No other record is amended or retired.
 - This change is a static Product Contract co-change: the runtime and tests
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
