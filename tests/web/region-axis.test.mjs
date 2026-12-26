@@ -8,7 +8,7 @@ import test from 'node:test';
 
 import {
   axisPosition, circularDragSpan, displayIndexOfRecordOffset, featureMidpoint, featureParts, linearDragSpan,
-  linearRowPosition, onTheWay, partsInsideSpan, partsMidpoint, readRegionAxisRecords, regionBandPath, sourceBaseAt,
+  linearRowPosition, onTheWay, partsInsideSpan, readRegionAxisRecords, regionBandPath, sourceBaseAt,
   sourceSpanOf
 } from '../../gbdraw/web/js/services/region-axis.js';
 
@@ -18,6 +18,8 @@ const geometryOf = (name, resultIndex = 0) => ({
   schema: 1, mode: caseRecords(name)[0].axis.kind, source: 'resolved',
   records: caseRecords(name).map((record) => ({ ...record, resultIndex, recordId: `id-${record.recordKey}`, slots: [] }))
 });
+/** The axes of a vector case as the range selection reads them, by record key. */
+const readAxes = (name) => new Map(readRegionAxisRecords(geometryOf(name), 0).map((record) => [record.recordKey, record.axis]));
 
 test('a point Python names shows the display index and source base Python names', () => {
   for (const { name, records } of VECTORS) {
@@ -180,7 +182,7 @@ test('a feature of a cropped, reverse-complemented record counts where its sourc
   assert.ok(partsInsideSpan(source, { start: 0, length: 100 }, [{ start: 8_900, end: 9_000 }]));
   assert.ok(!partsInsideSpan(source, { start: 0, length: 100 }, [{ start: 8_899, end: 9_000 }]));
   assert.ok(partsInsideSpan(source, { start: 7_900, length: 100 }, [{ start: 1_000, end: 1_100 }]));
-  assert.equal(partsMidpoint(source, [{ start: 8_900, end: 9_000 }]), 50);
+  assert.equal(featureMidpoint(readAxes('linear-two-records-crop-reverse').get(crop.recordKey), { start: 8_900, end: 9_000 }), 50);
 });
 
 test('the band covers the span on the feature tracks', () => {
@@ -196,9 +198,8 @@ test('the band covers the span on the feature tracks', () => {
 });
 
 test('a Shift+click range runs clockwise on a Circular record that may cross its origin and between the two features elsewhere (OV-2481, OV-4228)', () => {
-  const [mito] = caseRecords('circular-display-start');
-  const { axis } = mito;
-  const middle = (feature) => partsMidpoint(axis.source, featureParts(feature));
+  const [axis] = readAxes('circular-display-start').values();
+  const middle = (feature) => featureMidpoint(axis, feature);
   // Four features on one arc, the second on the other strand: the range from the first to the third holds the second.
   const [f1, f2, f3, f4] = [[100, 300], [400, 600], [700, 900], [1_000, 1_200]].map(([start, end]) => middle({ start, end }));
   assert.deepEqual([f1, f2, f3, f4].map((position) => onTheWay(axis, f1, f3, position)), [true, true, true, false]);
@@ -208,8 +209,6 @@ test('a Shift+click range runs clockwise on a Circular record that may cross its
   assert.equal(onTheWay(axis, late, f2, f4), false);
   assert.equal(onTheWay(axis, f2, late, f4), true);
   assert.equal(onTheWay(axis, f2, late, f1), false);
-  // A joined feature's middle lies between its first and its last part along the axis.
-  assert.equal(middle({ location_parts: [{ start: 16_560, end: 16_569 }, { start: 0, end: 9 }] }), mod(displayIndexOfRecordOffset(axis.source, 16_560) + 9, 16_569));
   const [lambda] = caseRecords('linear-single');
   assert.deepEqual([10, 50, 90].map((position) => onTheWay(lambda.axis, 80, 20, position)), [false, true, false]);
   // On a Circular record whose spans may not cross its origin, the range runs between the two features, as a drag
@@ -222,72 +221,126 @@ test('a Shift+click range runs clockwise on a Circular record that may cross its
   }
 });
 
-/** @param {number} value @param {number} modulus */
-const mod = (value, modulus) => ((value % modulus) + modulus) % modulus;
+// OV-4229, OV-4230: Python owns where a drawing draws a feature of several parts (its blocks and connector lines),
+// and writes the middle into the axis of each drawn unit (`drawnMiddles`, by stable feature id). The shared vectors
+// give every feature of a 3,000 bp circular record in whole, reverse-complemented, started, windowed and cropped
+// views of both modes, with the middle Python draws it at (`expectedMidpoint`).
+const FEATURE_CASES = VECTORS.filter(({ records }) => records.some((record) => Array.isArray(record.features)));
 
-// OV-3865: a join Python draws as one block over a circular record's origin (`origin_join_order`, decided per drawn
-// unit) is listed by its stable feature id in the unit's axis (`originJoins`); the range order measures that block,
-// not the way round the record from its first written part. A 3,000 bp circular record, drawn on its own circle.
+test('every feature of the shared vectors has its middle where Python draws it (OV-4229, OV-4230)', () => {
+  assert.ok(FEATURE_CASES.length >= 14);
+  for (const { name, records } of FEATURE_CASES) {
+    const axes = readAxes(name);
+    for (const record of records.filter(({ features }) => Array.isArray(features))) {
+      const axis = axes.get(record.recordKey);
+      assert.ok(axis, `${name}: the reader reads the axis`);
+      for (const feature of record.features) {
+        assert.equal(featureMidpoint(axis, feature), feature.expectedMidpoint, `${name} ${feature.tag}`);
+      }
+    }
+  }
+});
+
 /**
- * The axis Python writes for the record, read by the reader the range selection uses.
- * @param {{ anchorBase?: number, recordBase?: number, step?: 1 | -1, originJoins?: unknown }} [options]
+ * The tags of the features a Shift+click range from `from` to `to` selects, as the range selection orders them
+ * (`gbdraw/web/js/app/feature-selection.js`: each feature at its middle, those on the way between the two).
+ * @param {string} name
+ * @param {string} from
+ * @param {string} to
  */
-const joinAxis = ({ anchorBase = 1, recordBase = 1, step = 1, originJoins } = {}) => {
-  const axis = {
-    kind: 'circular', radiusPx: 100, bandInnerPx: 90, bandOuterPx: 110, startAngleDeg: -90, degreesPerBp: 0.12,
-    source: { anchorBase, recordBase, step, sourceLength: 3_000, drawnLength: 3_000, isCircular: true },
-    ...(originJoins === undefined ? {} : { originJoins })
-  };
+const rangeTags = (name, from, to) => {
+  const [record] = caseRecords(name);
+  const axis = readAxes(name).get(record.recordKey);
+  const placed = record.features.flatMap((feature) => {
+    const position = featureMidpoint(axis, feature);
+    return position === null ? [] : [{ tag: feature.tag, position }];
+  });
+  const at = (tag) => placed.find((entry) => entry.tag === tag)?.position;
+  return placed.filter(({ position }) => onTheWay(axis, at(from), at(to), position)).map(({ tag }) => tag).sort();
+};
+
+test('a Shift+click range on a reverse-complemented window over the origin holds the features drawn between (OV-4229)', () => {
+  // rec:2601-400:origin:rc draws base 400 first: early (201..300) at display 150, the joins over the source origin at
+  // 400 (Python draws join(2901..3000,1..100) as one block there), late (2701..2800) at 650.
+  const between = ['early', 'ends', 'late', 'overOrigin', 'overOriginMinus'];
+  for (const name of ['features-circular-window-rc', 'features-linear-window-rc']) {
+    assert.deepEqual(rangeTags(name, 'early', 'late'), between, `${name} early to late`);
+    assert.deepEqual(rangeTags(name, 'late', 'early'), between, `${name} late to early`);
+  }
+});
+
+test('a Shift+click range on a whole circular record holds a minus-strand spliced feature where a drag over it does (OV-4230)', () => {
+  // complement(join(1501..1600,1701..1800)) draws 1,501..1,800 with its line: middle 1,650, between splicedPlus
+  // (1,001..1,300) and threePartMinus (1,851..1,980), not round the record from its first written part.
+  const name = 'features-circular-whole';
+  const [record] = caseRecords(name);
+  const axis = readAxes(name).get(record.recordKey);
+  const row = (tag) => record.features.find((feature) => feature.tag === tag);
+  const from = featureMidpoint(axis, row('splicedPlus'));
+  const to = featureMidpoint(axis, row('threePartMinus'));
+  assert.ok(partsInsideSpan(axis.source, { start: from, length: to - from }, featureParts(row('splicedMinus'))));
+  assert.ok(rangeTags(name, 'splicedPlus', 'threePartMinus').includes('splicedMinus'));
+  // Clockwise the other way round, from 1,915 past the origin to 1,150, the range leaves it out, as a drag does.
+  assert.ok(!partsInsideSpan(axis.source, { start: to, length: 3_000 - (to - from) }, featureParts(row('splicedMinus'))));
+  assert.ok(!rangeTags(name, 'threePartMinus', 'splicedPlus').includes('splicedMinus'));
+});
+
+// A 3,000 bp circular record drawn on its own circle, its axis read by the reader the range selection uses.
+/**
+ * @param {{ anchorBase?: number, recordBase?: number, step?: 1 | -1, drawnMiddles?: unknown, kind?: 'circular' | 'linear' }} [options]
+ */
+const joinAxis = ({ anchorBase = 1, recordBase = 1, step = 1, drawnMiddles, kind = 'circular' } = {}) => {
+  const source = { anchorBase, recordBase, step, sourceLength: 3_000, drawnLength: 3_000, isCircular: true };
+  const drawn = kind === 'circular'
+    ? { kind, radiusPx: 100, bandInnerPx: 90, bandOuterPx: 110, startAngleDeg: -90, degreesPerBp: 0.12, source }
+    : { kind, rows: [{ xStartPx: 0, xEndPx: 300, yPx: 0, bandTopPx: -10, bandBottomPx: 10, displayStart: 0, displayEnd: 3_000 }], source };
+  const axis = { ...drawn, ...(drawnMiddles === undefined ? {} : { drawnMiddles }) };
   const records = readRegionAxisRecords({ records: [{ resultIndex: 0, recordIndex: 0, recordKey: 'rec', axis }] }, 0);
   return records.length ? records[0].axis : null;
 };
 /** @param {string} id @param {[number, number][]} parts */
 const joinRow = (id, parts) => ({ stable_feature_id: id, location_parts: parts.map(([start, end]) => ({ start, end })) });
-const IN_ORDER = joinRow('ends', [[0, 300], [2_700, 3_000]]);
-const OVER = joinRow('over', [[2_700, 3_000], [0, 300]]);
-// GenBank lists the parts of a minus-strand join from its 5' end: complement(join(2701..3000,1..300)) reads 1..300 first.
-const MINUS = joinRow('minus', [[0, 300], [2_700, 3_000]]);
+const ENDS = joinRow('ends', [[0, 300], [2_700, 3_000]]);
 
-test('a join Python draws as one block over the origin has its middle at the middle of that block (OV-3865)', () => {
-  const listed = joinAxis({ originJoins: ['ends', 'over', 'minus'] });
-  // Bases 2,701..3,000 and 1..300 are display 2,700..3,299: the block's middle is display 0 (base 1), not 1,500.
-  for (const row of [IN_ORDER, OVER, MINUS]) assert.equal(featureMidpoint(listed, row), 0, row.stable_feature_id);
-  // A reverse-complemented record draws base 3,000 first: the block is display 2,700..3,299 again, from base 300.
-  const reverse = joinAxis({ anchorBase: 3_000, recordBase: 3_000, step: -1, originJoins: ['ends', 'over', 'minus'] });
-  for (const row of [IN_ORDER, OVER, MINUS]) assert.equal(featureMidpoint(reverse, row), 0, `${row.stable_feature_id} reversed`);
-  // From display start 1,001 base 1 is display 2,000: the block is display 1,700..2,299.
-  const started = joinAxis({ anchorBase: 1_001, recordBase: 1, originJoins: ['ends', 'over'] });
-  for (const row of [IN_ORDER, OVER]) assert.equal(featureMidpoint(started, row), 2_000, `${row.stable_feature_id} from 1,001`);
+test('a feature of several parts has the middle its drawn unit lists, in either mode (OV-3865, OV-4230)', () => {
+  for (const kind of /** @type {const} */ (['circular', 'linear'])) {
+    const axis = joinAxis({ kind, drawnMiddles: { ends: 0, spliced: 1_650.5 } });
+    assert.equal(featureMidpoint(axis, ENDS), 0, kind);
+    assert.equal(featureMidpoint(axis, joinRow('spliced', [[1_700, 1_800], [1_500, 1_600]])), 1_650.5, kind);
+    // The identity is the stable feature id: a row of several parts without one, or one the unit does not list (a
+    // Result a development build wrote before Python wrote the middles), has no middle and no place in a range.
+    assert.equal(featureMidpoint(axis, { location_parts: ENDS.location_parts }), null, kind);
+    assert.equal(featureMidpoint(axis, joinRow('other', [[0, 10], [100, 110]])), null, kind);
+    // A feature of one part has its middle at the middle of that part, listed or not.
+    assert.equal(featureMidpoint(axis, joinRow('one', [[1_400, 1_600]])), 1_500, kind);
+    assert.equal(featureMidpoint(axis, { start: 2_950, end: 3_050 }), 0, kind);
+  }
+  // A unit with no feature of several parts writes no middles.
+  const none = joinAxis();
+  assert.deepEqual(none?.drawnMiddles, new Map());
+  assert.equal(featureMidpoint(none, ENDS), null);
 });
 
-test('a join Python does not list keeps the middle of its parts as written (OV-3865)', () => {
-  // A join in order on a circle shared without a display start is drawn as written, its line round the record arc.
-  const unlisted = joinAxis({ originJoins: ['over'] });
-  assert.equal(featureMidpoint(unlisted, IN_ORDER), 1_500);
-  // A Result saved before Python listed the joins reads every join so until its next Generate.
-  const saved = joinAxis();
-  assert.deepEqual(saved?.kind === 'circular' && saved.originJoins, []);
-  assert.equal(featureMidpoint(saved, IN_ORDER), 1_500);
-  assert.equal(featureMidpoint(saved, OVER), 0);
-  // The identity is the stable feature id: a row without one is never listed.
-  assert.equal(featureMidpoint(joinAxis({ originJoins: ['ends'] }), { location_parts: IN_ORDER.location_parts }), 1_500);
-  // A list that is not one of ids is no axis Python wrote.
-  assert.equal(joinAxis({ originJoins: 'ends' }), null);
-  assert.equal(joinAxis({ originJoins: [''] }), null);
-  // A Linear axis has no list: a Linear drawing draws the join with its line.
-  const [lambda] = caseRecords('linear-single');
-  assert.equal(featureMidpoint(lambda.axis, joinRow('x', [[0, 10], [100, 110]])), partsMidpoint(lambda.axis.source, [{ start: 0, end: 10 }, { start: 100, end: 110 }]));
+test('middles that are not stable feature ids at positions on the record are no axis Python wrote (OV-4230)', () => {
+  for (const drawnMiddles of [[0], 'ends', null, { '': 0 }, { ends: '0' }, { ends: Number.NaN }, { ends: -0.5 }, { ends: 3_000 }]) {
+    assert.equal(joinAxis({ drawnMiddles }), null, JSON.stringify(drawnMiddles));
+    assert.equal(joinAxis({ drawnMiddles, kind: 'linear' }), null, `linear ${JSON.stringify(drawnMiddles)}`);
+  }
+  assert.ok(joinAxis({ drawnMiddles: { ends: 2_999.5 } }));
 });
 
 test('a Shift+click range across the origin holds a join drawn there and leaves one drawn round the record (OV-3865)', () => {
-  const axis = joinAxis({ originJoins: ['ends'] });
+  const axis = joinAxis({ drawnMiddles: { ends: 0 } });
   const before = featureMidpoint(axis, { start: 2_500, end: 2_600 });
   const after = featureMidpoint(axis, { start: 400, end: 500 });
   const middle = featureMidpoint(axis, { start: 1_400, end: 1_600 });
   // From base 2,501 clockwise to base 401: the join over the origin lies on the way, the feature at 1,401 does not.
-  assert.equal(onTheWay(axis, before, after, featureMidpoint(axis, IN_ORDER)), true);
+  assert.equal(onTheWay(axis, before, after, featureMidpoint(axis, ENDS)), true);
   assert.equal(onTheWay(axis, before, after, middle), false);
   // The other way round, from base 401 to base 2,501, holds the middle feature and not the join.
-  assert.equal(onTheWay(axis, after, before, featureMidpoint(axis, IN_ORDER)), false);
+  assert.equal(onTheWay(axis, after, before, featureMidpoint(axis, ENDS)), false);
   assert.equal(onTheWay(axis, after, before, middle), true);
+  // A join drawn round the record (on a circle it shares, its line along the whole arc) lies at its line's middle.
+  const round = joinAxis({ drawnMiddles: { ends: 1_500 } });
+  assert.equal(onTheWay(round, before, after, featureMidpoint(round, ENDS)), false);
 });

@@ -67,7 +67,8 @@ from gbdraw.labels.label_style import (
     LabelStyleMode,
 )
 from gbdraw.labels.policy import LabelRenderingPolicy
-from gbdraw.mode_profiles import CIRCULAR_MODE_PROFILE, DEFAULT_FEATURE_TYPES, ComparisonThresholds
+from gbdraw.api.overview import overview_stack_refusal
+from gbdraw.mode_profiles import CIRCULAR_MODE_PROFILE, DEFAULT_FEATURE_TYPES, OVERVIEW_PRESET_NAMES, ComparisonThresholds
 from gbdraw.render.export import require_cairosvg
 from gbdraw.io.colors import (
     BUILTIN_COLOR_TABLE_PREFIX,
@@ -1358,6 +1359,29 @@ def add_feature_density_args(parser: argparse.ArgumentParser) -> None:
         default='')
 
 
+def add_preset_arg(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        '--preset',
+        choices=OVERVIEW_PRESET_NAMES,
+        default=None,
+        help='overview: a whole-genome overview of each record: the scale, a gene density track, a repeat_region '
+        'coverage track (left out of a figure whose records have no repeat_region), and GC content in percent at '
+        'half width; no features, no labels, no GC skew. An option you give wins over the value the preset sets. '
+        'The preset writes the track stack, so it cannot be combined with the options that list or size its tracks '
+        '(optional)')
+
+
+def refuse_preset_stack_options(args: argparse.Namespace, options: Sequence[str]) -> None:
+    """Refuse the first of ``options`` (flags) the command was given with ``--preset``: the preset writes the
+    track stack they would write or size."""
+
+    if args.preset is None:
+        return
+    for option in options:
+        if getattr(args, option.lstrip("-")) not in (None, "", []):
+            raise overview_stack_refusal(option)
+
+
 def feature_density_tracks_from_args(args: argparse.Namespace) -> tuple[FeatureDensityTrack, ...] | None:
     """The tracks of ``--feature_density_table`` and then of each ``--feature_density_track``, or None."""
 
@@ -1473,6 +1497,8 @@ def handle_output_formats(out_formats: list[str]) -> list[str]:
 __all__ = [
     "add_analysis_args",
     "add_feature_density_args",
+    "add_preset_arg",
+    "refuse_preset_stack_options",
     "depth_track_inputs_from_args",
     "feature_density_tracks_from_args",
     "COLOR_TABLE_HELP",

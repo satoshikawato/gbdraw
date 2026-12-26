@@ -329,6 +329,44 @@ both; with `--session`, `--font_file` supplies the font the Session names.
 the font name, not the file; `--save_session` logs that for a custom font. See
 [Fonts](output-formats-and-export.md#fonts).
 
+### Chromosome-scale overview
+
+`--preset overview` draws each record as a chromosome-scale overview in
+either mode: coordinate ticks (Linear: a ruler on each record's axis), a
+feature density track `genes` (genes per window, as a heatmap), a feature
+density track `repeats` (the percentage of each window that `repeat_region`
+features cover), and GC content in percent at half its usual width (Linear:
+height). It draws no features one by one, no labels, and no GC skew. The
+`repeats` track has `empty=omit`, so a figure whose records have no
+`repeat_region` feature leaves it out (see
+[`--feature_density_table`](../CLI_Reference.md#--feature_density_table)).
+
+```bash
+gbdraw circular --gbk genome.gb --preset overview -o overview
+gbdraw linear --gbk genome.gb --preset overview -o overview
+```
+
+The preset writes the track stack: the mode's default stack without the
+features track, with the feature density tracks after the ticks (Circular) or
+at the top (Linear), then the depth tracks when depth input is given, then GC
+content. Other options combine with it:
+
+| Given with `--preset overview` | Result |
+| --- | --- |
+| `--circular_track_slot`, `--circular_track_order`, `--circular_track_table`, `--feature_width`, `--depth_width`, `--gc_content_width`, `--gc_content_radius`, `--gc_skew_width`, `--gc_skew_radius`; `--linear_track_slot`, `--linear_track_order`, `--linear_track_axis_index` | Refused: the preset writes the stack. Write the whole stack without `--preset` instead. |
+| `--session` | Refused: a Session already holds its tracks. |
+| `--feature_density_track`, `--feature_density_table` | A track with the id `genes` or `repeats` replaces the preset's track in its row; a track with another id gets a row after the preset's tracks. |
+| `--gc`/`--no-gc`, `--skew`/`--no-skew`, `--hide_scale`, `--labels`, `--show_labels`, `--gc_content_mode`, `--scale_style`, `--ruler_on_axis`, `--track_layout`, `--gc_height`, other config options | The value you give wins over the preset's. `--no-gc` leaves out the GC content row, `--skew` adds a GC skew row after it, `--hide_scale` leaves out the ticks (Circular) or the ruler (Linear), and `--gc_height` (Linear) is the GC content row's height. |
+| `--one_circle` | Combines: the records share one circle, with the same half-width GC content track. |
+| `--track_type` | Applies as usual. The packaged config decides the Circular GC content width: half of the Auto width it gives long records. |
+
+`--save_session` stores the tracks, rows, and settings the preset wrote, not the
+preset's name, so the Session replays without `--preset`. A figure drawn
+without a features track prints no warning that a linear record is drawn as
+circular, and the records drawn without a features track share one `INFO:` line
+for the run. Each figure that leaves out a feature density track
+(`empty=omit`) names it in one `INFO:` line.
+
 ## Comparison boundary
 
 `gbdraw linear --losat losatn|tlosatx|losatp` runs the search itself with native

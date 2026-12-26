@@ -51,12 +51,20 @@
  * @property {string} val
  */
 /**
+ * @typedef {object} ColorRuleInput
+ * @property {string} feat
+ * @property {string} qual
+ * @property {string} val
+ * @property {number} [line]
+ */
+/**
  * @typedef {object} VisibilityRuleRow
  * @property {string} recordId
  * @property {string} featureType
  * @property {string} qualifier
  * @property {string} value
  * @property {string} action
+ * @property {number} line
  */
 /**
  * @typedef {object} LabelRuleRow
@@ -64,6 +72,7 @@
  * @property {string} featureType
  * @property {string} qualifier
  * @property {string} valueRegex
+ * @property {number} line
  */
 /**
  * @typedef {object} CatalogRuleMatches

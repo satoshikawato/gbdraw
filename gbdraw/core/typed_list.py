@@ -41,12 +41,26 @@ _TRIMMED_ITEM = re.compile(
 _SEPARATOR_RUN = re.compile("(?:" + "|".join(re.escape(separator) for separator in TYPED_LIST_SEPARATORS) + ")+")
 
 
+def trim_typed_list_item(text: str) -> str:
+    """``text`` without the ``TYPED_LIST_TRIMMED_PATTERN`` characters at its ends, read in time proportional to its
+    length (the Web's ``trimTypedListItem``). A key cell and a line of a text table lose the same characters
+    (:func:`gbdraw.io.table_text.strip_table_cell`)."""
+
+    return _TRIMMED_ITEM.sub(r"\1", text, count=1)
+
+
 def split_typed_list(text: str) -> list[str]:
     """The items of a typed list: ``text`` cut at each run of separators, the ``TYPED_LIST_TRIMMED_PATTERN``
     characters taken from each item's ends, blank items dropped."""
 
-    items = (_TRIMMED_ITEM.sub(r"\1", item, count=1) for item in _SEPARATOR_RUN.split(text))
+    items = (trim_typed_list_item(item) for item in _SEPARATOR_RUN.split(text))
     return [item for item in items if item]
 
 
-__all__ = ["PYTHON_SPACE_PATTERN", "TYPED_LIST_SEPARATORS", "TYPED_LIST_TRIMMED_PATTERN", "split_typed_list"]
+__all__ = [
+    "PYTHON_SPACE_PATTERN",
+    "TYPED_LIST_SEPARATORS",
+    "TYPED_LIST_TRIMMED_PATTERN",
+    "split_typed_list",
+    "trim_typed_list_item",
+]

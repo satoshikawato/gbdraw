@@ -124,3 +124,35 @@ def test_mode_profiles_carry_each_modes_track_renderers_in_python_order() -> Non
     assert modes["linear"]["trackRenderers"] == list(get_args(LinearTrackRendererName))
     assert set(modes["circular"]["trackRenderers"]) == SUPPORTED_CIRCULAR_TRACK_RENDERERS
     assert set(modes["linear"]["trackRenderers"]) == SUPPORTED_LINEAR_TRACK_RENDERERS
+
+
+def test_mode_profiles_carry_the_overview_preset_of_each_mode() -> None:
+    """The Web's Overview action reads the preset from here: its config values, its feature density tracks as a
+    Session writes them (the codec's encoder, keys as the payload's TypedDicts name them), and the GC content
+    track's usual size and share, so the Web writes the size Python's Overview request draws."""
+
+    from gbdraw.config.models import GbdrawConfig
+    from gbdraw.config.toml import load_config_toml
+    from gbdraw.api.overview import usual_gc_size
+    from gbdraw.mode_profiles import ONE_CIRCLE_GC_WIDTH_SHARE, OVERVIEW_PRESETS
+    from gbdraw.web_support.mode_profile_data import (
+        EncodedFeatureDensityTrack,
+        EncodedFeatureQuery,
+        mode_profiles_payload,
+    )
+
+    packaged = GbdrawConfig.from_dict(load_config_toml("gbdraw.data", "config.toml"))
+    presets = mode_profiles_payload()["overviewPresets"]  # type: ignore[index]
+    assert set(presets) == set(OVERVIEW_PRESETS)
+    for mode, preset in OVERVIEW_PRESETS.items():
+        data = presets[mode]
+        assert data["configOverrides"] == dict(preset.config_overrides)
+        assert [track["id"] for track in data["featureDensityTracks"]] == [
+            fields["id"] for fields in preset.feature_density_tracks
+        ]
+        for track in data["featureDensityTracks"]:
+            assert set(track) == set(EncodedFeatureDensityTrack.__annotations__)
+            assert set(track["query"]) == set(EncodedFeatureQuery.__annotations__)
+        usual = usual_gc_size(mode, packaged)
+        assert data["usualGcSize"] == {"value": usual.value, "unit": usual.unit}
+        assert data["gcSizeShare"] == ONE_CIRCLE_GC_WIDTH_SHARE

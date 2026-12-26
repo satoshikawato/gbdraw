@@ -3262,7 +3262,7 @@
                             <details data-setting="depth-sources" class="mt-2 min-w-0 rounded border border-slate-200 bg-white/70 p-2" :data-linear-source-depth="source.uid">
                                 <summary
                                     role="button"
-                                    :aria-label="t('Depth tracks for file {n}', { n: sourceIndex + 1 })"
+                                    :aria-label="linearSourceDepthName(source, sourceIndex + 1)"
                                     class="min-w-0 text-[10px]"
                                 >
                                     <span class="min-w-0">{{ linearSourceDepthSummary(source) }}</span>
@@ -4177,10 +4177,10 @@
                                     :data-linear-unplaced-draft="unplaced.draft.id"
                                     class="min-w-0 rounded border border-amber-200 bg-amber-50 p-1.5 space-y-1.5"
                                 >
-                                    <legend class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
+                                    <legend :id="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)}`" class="px-1 text-[9px] font-semibold text-amber-800">{{ t('Unplaced draft') }}</legend>
                                     <div class="grid min-w-0 grid-cols-1 gap-1 sm:grid-cols-2" data-comparison-focus="pair-row">
-                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :aria-label="t('From record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
-                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :aria-label="t('To record for unplaced comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.queryUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'queryUid', $event.target.value)" :id="`linear-unplaced-draft-from-${encodeURIComponent(unplaced.draft.id)}`" :aria-labelledby="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)} linear-unplaced-draft-from-${encodeURIComponent(unplaced.draft.id)}`" :aria-label="t('From record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`q-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('From #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
+                                        <select :value="unplaced.draft.subjectUid" @change="setLinearComparisonEndpoint(unplaced.draft.id, 'subjectUid', $event.target.value)" :id="`linear-unplaced-draft-to-${encodeURIComponent(unplaced.draft.id)}`" :aria-labelledby="`linear-unplaced-draft-legend-${encodeURIComponent(unplaced.draft.id)} linear-unplaced-draft-to-${encodeURIComponent(unplaced.draft.id)}`" :aria-label="t('To record for comparison {id}', { id: unplaced.draft.id })" class="form-input form-input-compact min-w-0" :disabled="!semanticMutationAvailable"><template v-for="(seq, idx) in linearSeqs" :key="`s-${unplaced.draft.id}-${seq.uid}`"><option v-if="recordSelection.isDrawn('linear', seq.uid)" :value="seq.uid">{{ t('To #{n}', { n: linearRecordNumber(idx) }) }}</option></template></select>
                                     </div>
                                     <ul class="space-y-0.5 text-[9px] leading-snug text-amber-800">
                                         <li v-for="issue in unplaced.issues" :key="`${unplaced.draft.id}-${issue.code}`">{{ tm(issue.message) }}</li>
@@ -4343,54 +4343,59 @@
                             <p v-if="annotationAddRefusal()" class="ui-hint" data-annotation-add-reason>{{ annotationAddRefusal() }}</p>
                             <p v-if="oneCircleOmitted('regions')" class="ui-hint" data-one-circle-omitted="regions">{{ oneCircleOmitted('regions') }}</p>
                             <p role="status" aria-live="polite" aria-atomic="true" class="text-[10px] text-slate-600 break-words">{{ annotationImportNotice }}</p>
-                            <div v-for="(set, setIndex) in annotationSets" :key="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
-                                <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1">
-                                    <input v-committed-value="set.id" @change="renameAnnotationSet(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :aria-label="t('Annotation set id')" :disabled="!semanticMutationAvailable">
+                            <div v-for="(set, setIndex) in annotationSets" :key="set.id" :data-annotation-set="set.id" class="rounded border border-slate-200 bg-white p-2 space-y-2">
+                                <div class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-1">
+                                    <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Annotation set id') }} <input v-committed-value="set.id" data-annotation-field="set-id" @change="renameAnnotationSet(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
                                     <button :aria-label="t('Duplicate set')" type="button" class="btn btn-secondary h-6 w-6 p-0 text-[10px]" @click="duplicateAnnotationSet(set)" :title="t('Duplicate set')" :disabled="!semanticMutationAvailable || Boolean(annotationAddRefusal())"><i class="ph ph-copy" aria-hidden="true"></i></button>
                                     <button :aria-label="t('Delete set')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotationSet(set)" :title="t('Delete set')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                 </div>
-                                <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" :aria-label="t('Set legend label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('legend label')" :disabled="!semanticMutationAvailable">
+                                <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Legend label') }} <input v-committed-value="set.legendLabel" @input="setAnnotationSetLegendLabel(set, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
                                 <div v-for="(item, itemIndex) in set.annotations" :key="item.id" data-annotation-row class="rounded border p-1.5 space-y-1" :class="selectedAnnotation?.setId === set.id && selectedAnnotation?.id === item.id ? 'border-blue-400 bg-blue-50 ring-1 ring-blue-200' : 'border-slate-200 bg-slate-50'">
-                                    <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.15fr)_auto_1.5rem] items-center gap-1" :class="{ '!grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_1.5rem]': item.target.kind === 'featureIdentity' }">
-                                        <input v-committed-value="item.id" @change="renameAnnotation(set, item, $event.target.value)" :aria-label="t('Name (annotation id)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Name')" :disabled="!semanticMutationAvailable">
-                                        <template v-if="item.target.kind === 'coordinateSpan'">
-                                            <input type="number" min="1" v-committed-value="item.target.start" @input="setAnnotationField(set, item, 'start', $event.target.value)" :aria-label="t('Annotation start (1-based)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Start')" :disabled="!semanticMutationAvailable">
-                                            <input type="number" min="1" v-committed-value="item.target.end" @input="setAnnotationField(set, item, 'end', $event.target.value)" :aria-label="t('Annotation end (inclusive)')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('End')" :disabled="!semanticMutationAvailable">
-                                        </template>
-                                        <template v-else-if="item.target.kind === 'featureSpan'">
-                                            <input v-committed-value="item.target.selectors[0].key" @input="setAnnotationField(set, item, 'selectorKey', $event.target.value)" :aria-label="t('Annotation qualifier')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Qualifier')" :disabled="!semanticMutationAvailable">
-                                            <input v-committed-value="item.target.selectors[0].value" @input="setAnnotationField(set, item, 'selectorValue', $event.target.value)" :aria-label="t('Annotation qualifier value')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Value')" :disabled="!semanticMutationAvailable">
-                                        </template>
-                                        <p v-else :id="`cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}`" class="min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity data-cut-text>{{ annotationFeatureCaption(item) }}</p>
-                                        <div data-setting="annotation-style" class="flex items-center gap-0.5">
-                                        <template v-if="(item.style || set.defaultStyle).gradient">
-                                        <input type="color" data-annotation-gradient="start" v-committed-value="(item.style || set.defaultStyle).gradient.startColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, startColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient start color')" :aria-label="t('Annotation gradient start color')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
-                                        <input type="color" data-annotation-gradient="end" v-committed-value="(item.style || set.defaultStyle).gradient.endColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, endColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient end color')" :aria-label="t('Annotation gradient end color')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
-                                        </template>
-                                        <input v-else type="color" v-committed-value="(item.style || set.defaultStyle).fill || '#94a3b8'" @input="setAnnotationStyle(set, item, 'fill', $event.target.value)" class="form-input h-6 w-6 p-0" :title="t('Fill color')" :aria-label="t('Annotation fill color')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
-                                        <setting-note :id="`annotation-fill-timing-${setIndex}-${itemIndex}`" setting="annotation-style" :item="{ setId: set.id, itemId: item.id }"></setting-note>
+                                    <div class="grid grid-cols-[minmax(0,1fr)_auto_1.5rem] gap-1">
+                                        <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Name') }} <input v-committed-value="item.id" data-annotation-field="name" @change="renameAnnotation(set, item, $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
+                                        <div data-setting="annotation-style" class="flex flex-col gap-0.5 text-[9px] text-slate-500">
+                                            <span :id="`annotation-color-caption-${setIndex}-${itemIndex}`">{{ t('Color') }}</span>
+                                            <div class="flex flex-1 items-center gap-0.5">
+                                                <template v-if="(item.style || set.defaultStyle).gradient">
+                                                    <input type="color" data-annotation-gradient="start" :id="`annotation-gradient-start-${setIndex}-${itemIndex}`" v-committed-value="(item.style || set.defaultStyle).gradient.startColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, startColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient start color')" :aria-labelledby="`annotation-color-caption-${setIndex}-${itemIndex} annotation-gradient-start-${setIndex}-${itemIndex}`" :aria-label="t('Start')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
+                                                    <input type="color" data-annotation-gradient="end" :id="`annotation-gradient-end-${setIndex}-${itemIndex}`" v-committed-value="(item.style || set.defaultStyle).gradient.endColor" @input="setAnnotationStyle(set, item, 'gradient', { ...(item.style || set.defaultStyle).gradient, endColor: $event.target.value })" class="form-input h-6 w-6 p-0" :title="t('Gradient end color')" :aria-labelledby="`annotation-color-caption-${setIndex}-${itemIndex} annotation-gradient-end-${setIndex}-${itemIndex}`" :aria-label="t('End')" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
+                                                </template>
+                                                <input v-else type="color" v-committed-value="(item.style || set.defaultStyle).fill || '#94a3b8'" @input="setAnnotationStyle(set, item, 'fill', $event.target.value)" class="form-input h-6 w-6 p-0" :title="t('Fill color')" :aria-labelledby="`annotation-color-caption-${setIndex}-${itemIndex}`" :aria-describedby="`annotation-fill-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable">
+                                                <setting-note :id="`annotation-fill-timing-${setIndex}-${itemIndex}`" setting="annotation-style" :item="{ setId: set.id, itemId: item.id }"></setting-note>
+                                            </div>
                                         </div>
-                                        <button :aria-label="t('Delete annotation')" type="button" class="btn btn-danger h-6 w-6 p-0 text-[10px]" @click="removeAnnotation(set, item)" :title="t('Delete annotation')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
+                                        <button :aria-label="t('Delete annotation')" type="button" class="btn btn-danger h-6 w-6 self-end p-0 text-[10px]" @click="removeAnnotation(set, item)" :title="t('Delete annotation')" :disabled="!semanticMutationAvailable"><i class="ph ph-trash" aria-hidden="true"></i></button>
                                     </div>
                                     <div class="flex min-w-0 items-center gap-2">
-                                        <select :value="item.target.kind" @change="setAnnotationTargetKind(set, item, $event.target.value)" :aria-describedby="item.target.kind === 'featureIdentity' || annotationRecordCaption(item) ? `cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}` : null" :aria-label="t('Annotation target kind')" class="form-input w-auto shrink-0 px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable">
+                                        <label class="flex shrink-0 items-center gap-1 text-[10px] text-slate-600">{{ t('Kind') }} <select :value="item.target.kind" @change="setAnnotationTargetKind(set, item, $event.target.value)" :aria-describedby="item.target.kind === 'featureIdentity' || annotationRecordCaption(item) ? `cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}` : null" class="form-input w-auto shrink-0 px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable">
                                             <option value="coordinateSpan">{{ t('Coordinates') }}</option><option value="featureSpan">{{ t('Feature') }}</option>
                                             <option v-if="item.target.kind === 'featureIdentity'" value="featureIdentity" disabled>{{ t('Selected feature') }}</option>
-                                        </select>
+                                        </select></label>
                                         <p v-if="item.target.kind !== 'featureIdentity' && annotationRecordCaption(item)" :id="`cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}`" data-annotation-record-caption class="min-w-0 truncate text-[9px] text-slate-500" data-cut-text><i class="ph ph-file-text" aria-hidden="true"></i> {{ annotationRecordCaption(item) }}</p>
                                     </div>
+                                    <div class="grid grid-cols-2 gap-1">
+                                        <template v-if="item.target.kind === 'coordinateSpan'">
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Start') }} <input type="number" min="1" v-committed-value="item.target.start" @input="setAnnotationField(set, item, 'start', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('End') }} <input type="number" min="1" v-committed-value="item.target.end" @input="setAnnotationField(set, item, 'end', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
+                                        </template>
+                                        <template v-else-if="item.target.kind === 'featureSpan'">
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Qualifier') }} <input v-committed-value="item.target.selectors[0].key" @input="setAnnotationField(set, item, 'selectorKey', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Value') }} <input v-committed-value="item.target.selectors[0].value" @input="setAnnotationField(set, item, 'selectorValue', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
+                                        </template>
+                                        <p v-else :id="`cut-annotation-target-${encodeURIComponent(set.id)}:${encodeURIComponent(item.id)}`" class="col-span-2 min-w-0 truncate text-[10px] text-slate-600" data-annotation-feature-identity data-cut-text>{{ annotationFeatureCaption(item) }}</p>
+                                    </div>
                                     <div v-if="item.target.kind !== 'featureIdentity' && annotationRecordShowsSelect(item)">
-                                        <label class="mb-0.5 flex items-center gap-1 text-[9px] text-slate-500">
+                                        <label :for="`annotation-record-${setIndex}-${itemIndex}`" class="mb-0.5 flex items-center gap-1 text-[9px] text-slate-500">
                                             {{ t('Target record') }}
                                             <span v-if="annotationRecordRequired()" class="font-semibold text-red-600">{{ t('Required') }}</span>
                                         </label>
                                         <select
+                                            :id="`annotation-record-${setIndex}-${itemIndex}`"
                                             :value="annotationRecordValue(item)"
                                             @change="setAnnotationRecord(item, $event.target.value)"
                                             :disabled="!semanticMutationAvailable"
                                             :class="annotationRecordMissing(item) ? 'border-red-400 bg-red-50' : ''"
                                             class="form-input px-1 py-0.5 text-[10px] disabled:bg-slate-100 disabled:text-slate-500"
-                                            :aria-label="t('Annotation target record')"
                                         >
                                             <option
                                                 v-for="option in annotationRecordOptions(item)"
@@ -4403,13 +4408,11 @@
                                     <details class="text-[10px]" data-annotation-style>
                                         <summary class="cursor-pointer text-[10px] text-slate-500"><span><i class="ph ph-paint-brush" aria-hidden="true"></i> <span>{{ annotationMarkName(item.mark) }}</span><template v-if="item.label"> · {{ item.label }}</template></span></summary>
                                         <div class="mt-1 space-y-1">
-                                            <div class="grid grid-cols-2 gap-1">
-                                                <select :value="item.mark" @change="setAnnotationField(set, item, 'mark', $event.target.value)" :aria-label="t('Annotation mark')" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"><option v-for="mark in annotationTrackMarkOptions" :key="mark" :value="mark">{{ annotationMarkChoice(mark) }}</option></select>
-                                                <input v-committed-value="item.label" @input="setAnnotationField(set, item, 'label', $event.target.value)" :aria-label="t('Annotation label')" class="form-input px-1 py-0.5 text-[10px]" :placeholder="t('Label')" :disabled="!semanticMutationAvailable">
-                                            </div>
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Annotation mark') }} <select :value="item.mark" @change="setAnnotationField(set, item, 'mark', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"><option v-for="mark in annotationTrackMarkOptions" :key="mark" :value="mark">{{ annotationMarkChoice(mark) }}</option></select></label>
+                                            <label class="flex min-w-0 flex-col gap-0.5 text-[9px] text-slate-500">{{ t('Label') }} <input v-committed-value="item.label" @input="setAnnotationField(set, item, 'label', $event.target.value)" class="form-input px-1 py-0.5 text-[10px]" :disabled="!semanticMutationAvailable"></label>
                                             <div class="flex flex-wrap items-center gap-2">
                                                 <div class="flex items-center gap-0.5">
-                                                    <label class="flex items-center gap-1 text-[10px] text-slate-600">{{ t('Annotation lane') }} <input type="number" min="0" v-committed-value="item.lane" @input="setAnnotationField(set, item, 'lane', $event.target.value)" :disabled="!semanticMutationAvailable || (item.mark === 'highlight')" class="form-input w-14 px-1 py-0.5 text-[10px] disabled:bg-slate-100 disabled:text-slate-400" :placeholder="t('Auto')" :aria-describedby="`help-annotation-lane-${item.id}`"></label>
+                                                    <label class="flex items-center gap-1 text-[10px] text-slate-600">{{ t('Annotation lane') }} <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="0" v-committed-value="item.lane" @input="setAnnotationField(set, item, 'lane', $event.target.value)" :disabled="!semanticMutationAvailable || (item.mark === 'highlight')" class="form-input px-1 py-0.5 text-[10px] disabled:bg-slate-100 disabled:text-slate-400" :placeholder="t('Auto')" :aria-describedby="`help-annotation-lane-${item.id}`"></span></label>
                                                     <help-tip :id="`help-annotation-lane-${item.id}`" :label="t('Help: Annotation lane')" :text="t('Collision-avoidance row for Line, Bracket, and Band. Leave blank for Auto; use 0 for the first row, 1 for the second, and so on. Highlight always covers the full feature band.')"></help-tip>
                                                 </div>
                                                 <div data-setting="annotation-style" class="flex items-center gap-1"><label class="flex items-center gap-1 text-[10px] text-slate-600">{{ t('Line color') }} <input type="color" v-committed-value="(item.style || set.defaultStyle).stroke" @input="setAnnotationStyle(set, item, 'stroke', $event.target.value)" class="form-input h-6 w-8 p-0" :aria-describedby="`annotation-line-timing-${setIndex}-${itemIndex}`" :disabled="!semanticMutationAvailable"></label><setting-note :id="`annotation-line-timing-${setIndex}-${itemIndex}`" setting="annotation-style" :item="{ setId: set.id, itemId: item.id }"></setting-note></div>
@@ -4889,6 +4892,10 @@
                                     </select>
                                     <p v-if="linearWrapOn" id="linear-wrap-fixed-track-layout" class="ui-hint">{{ t('{option} is unavailable while Wrap Rows is on.', { option: t('Features on axis') }) }}</p>
                                 </div>
+                                <div data-overview-preset>
+                                    <button type="button" data-history-managed class="btn btn-secondary text-[10px] py-1 px-2" @click="applyOverviewPreset($event)" :disabled="!semanticMutationAvailable" aria-describedby="linear-overview-preset-hint">{{ t('Overview') }}</button>
+                                    <p id="linear-overview-preset-hint" class="ui-hint">{{ t('Writes Overview\'s tracks and settings into this drawing. Generate draws them.') }}</p>
+                                </div>
                                 <div class="grid grid-cols-1 gap-y-1 p-1.5 bg-slate-50 rounded-lg" data-layout-options>
                                     <div class="flex items-center text-xs">
                                         <label class="option-label flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
@@ -5308,6 +5315,10 @@
                                         <option value="middle">Middle</option>
                                         <option value="spreadout">Spreadout</option>
                                     </select>
+                                </div>
+                                <div data-overview-preset>
+                                    <button type="button" data-history-managed class="btn btn-secondary text-[10px] py-1 px-2" @click="applyOverviewPreset($event)" :disabled="!semanticMutationAvailable" aria-describedby="circular-overview-preset-hint">{{ t('Overview') }}</button>
+                                    <p id="circular-overview-preset-hint" class="ui-hint">{{ t('Writes Overview\'s tracks and settings into this drawing. Generate draws them.') }}</p>
                                 </div>
                                 <div class="grid grid-cols-1 gap-y-1 p-1.5 bg-slate-50 rounded-lg" data-layout-options>
                                     <label
@@ -7710,13 +7721,15 @@
                         </div>
                             </div>
                             <fieldset class="mt-3 min-w-0" data-feature-popup-label>
-                                <legend class="text-xs font-medium text-slate-500 mb-1">{{ t('Label') }}</legend>
+                                <legend id="feature-popup-label-legend" class="text-xs font-medium text-slate-500 mb-1">{{ t('Label') }}</legend>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input type="text"
+                                           id="feature-popup-label-text"
                                            v-model="clickedFeature.labelText"
                                            @keydown.enter.prevent="updateClickedFeatureLabelText"
                                            data-history-managed
-                                           :aria-label="t('Label text')"
+                                           aria-labelledby="feature-popup-label-legend feature-popup-label-text"
+                                           :aria-label="t('Text')"
                                            :disabled="!semanticMutationAvailable || (!clickedFeature.hasEditableLabel)"
                                            :placeholder="clickedFeature.hasEditableLabel ? t('Edit label text') : t('No editable label')"
                                            :class="[
@@ -7726,7 +7739,9 @@
                                                : 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed'
                                            ]">
                                     <select v-model="clickedFeature.labelVisibility"
-                                            :aria-label="t('Label visibility')"
+                                            id="feature-popup-label-visibility"
+                                            aria-labelledby="feature-popup-label-legend feature-popup-label-visibility"
+                                            :aria-label="t('Visibility')"
                                             :title="t('Label visibility: Default follows Show Labels and the label filters')"
                                             class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100" :disabled="!semanticMutationAvailable">
                                         <option value="default">{{ t('Default (Show Labels)') }}</option>
@@ -10233,14 +10248,14 @@
                 <p v-if="regionDrawings.dialog.status === 'deriving'">{{ t('Preparing the drawing…') }}</p>
                 <!-- Where the copy goes and what it brings: the choices are the owner's (setChoice), each derives again. -->
                 <fieldset data-region-drawing-target class="mt-2">
-                    <legend class="font-semibold text-slate-700">{{ t('Copy to') }}</legend>
+                    <legend id="region-drawing-target-legend" class="font-semibold text-slate-700">{{ t('Copy to') }}</legend>
                     <div class="mt-1 flex flex-wrap items-center gap-2">
                         <label class="flex items-center gap-2">
                             <input type="radio" name="region-drawing-target" value="new" data-history-ignore data-region-drawing-target-new class="form-radio shrink-0"
                                    :checked="regionDrawings.dialog.target === 'new'" @change="regionDrawings.setChoice({ target: 'new' })">
                             <span>{{ t('A new drawing') }}</span>
                         </label>
-                        <select data-history-ignore data-region-drawing-mode class="rounded border p-1 text-xs" :aria-label="t('Mode of the new drawing')"
+                        <select id="region-drawing-mode" data-history-ignore data-region-drawing-mode class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-mode" :aria-label="t('Mode of the new drawing')"
                                 :disabled="regionDrawings.dialog.target !== 'new'"
                                 :value="regionDrawings.dialog.newMode ?? regionDrawings.dialog.mode ?? ''"
                                 @change="regionDrawings.setChoice({ newMode: $event.target.value })">
@@ -10257,7 +10272,7 @@
                                    @change="regionDrawings.setChoice({ target: regionDrawings.dialog.targets[0].id })">
                             <span :class="regionDrawings.dialog.targets.length ? '' : 'text-slate-400'">{{ t('An existing drawing') }}</span>
                         </label>
-                        <select data-history-ignore data-region-drawing-existing class="rounded border p-1 text-xs" :aria-label="t('Existing drawing to copy to')"
+                        <select id="region-drawing-existing" data-history-ignore data-region-drawing-existing class="rounded border p-1 text-xs" aria-labelledby="region-drawing-target-legend region-drawing-existing" :aria-label="t('Existing drawing')"
                                 :disabled="regionDrawings.dialog.target === 'new'"
                                 :value="regionDrawings.dialog.target === 'new' ? (regionDrawings.dialog.targets[0]?.id ?? '') : regionDrawings.dialog.target"
                                 @change="regionDrawings.setChoice({ target: $event.target.value })">

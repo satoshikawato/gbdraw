@@ -6,6 +6,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from .parsing import (
     SHARED_SLOT_PARAM_KEYS,
+    feature_density_slot_id,
     feature_density_slot_track_id,
     normalize_dinucleotide_params,
     normalize_dinucleotide_skew_color_params as _normalize_dinucleotide_skew_color_params,
@@ -489,6 +490,15 @@ def _feature_side_for_track_layout(track_layout: str) -> str:
     return "overlay"
 
 
+def linear_feature_density_slot(track_id: str) -> LinearTrackSlot:
+    """The slot that draws feature density track ``track_id`` in a Linear stack the reader did not write: below
+    the Axis."""
+
+    return LinearTrackSlot(
+        id=feature_density_slot_id(track_id), renderer="feature_density", side="below", params={"track": track_id}
+    )
+
+
 def default_linear_track_slots(
     *,
     show_features: bool = True,
@@ -498,8 +508,9 @@ def default_linear_track_slots(
     show_skew: bool = True,
     dinucleotide: str = "GC",
     track_layout: str = "middle",
+    gc_height: ScalarSpec | None = None,
 ) -> list[LinearTrackSlot]:
-    """Return the default linear slot input list."""
+    """Return the default linear slot input list, the GC content slot ``gc_height`` high when it is given."""
 
     slots: list[LinearTrackSlot] = []
     nt = str(dinucleotide or "GC").upper()
@@ -531,6 +542,7 @@ def default_linear_track_slots(
                 id="gc_content",
                 renderer="dinucleotide_content",
                 side="below",
+                height=gc_height,
                 params={"nt": nt},
             )
         )
@@ -622,6 +634,7 @@ __all__ = [
     "NUMERIC_LINEAR_TRACK_RENDERERS",
     "SUPPORTED_LINEAR_TRACK_RENDERERS",
     "default_linear_track_slots",
+    "linear_feature_density_slot",
     "linear_track_slots_from_order",
     "linear_track_slots_with_axis_side",
     "normalize_linear_track_slots",

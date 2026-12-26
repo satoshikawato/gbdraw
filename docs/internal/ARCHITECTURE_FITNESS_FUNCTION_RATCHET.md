@@ -661,6 +661,32 @@ This is the rule `SEQUENCE-COPIES` of `tools/web-design-rule-guards.json`.
   Owner's approval. Lowering or removing one is optional, and is done in the
   pull request that reads that sequence in pieces.
 
+## Feature objects outside the feature table
+
+This is the rule `FEATURE-OBJECTS` of `tools/web-design-rule-guards.json`.
+
+- `gbdraw/io/feature_table.py` is the one module that reads the features of
+  a GenBank or EMBL file, into a table, and builds the Biopython `SeqFeature`
+  of a row. A `SeqFeature` costs far more memory than its row, so code that
+  builds feature objects or reads them from a record does not spread.
+- `tests/test_feature_objects.py` reads `gbdraw/` except `gbdraw/web/` and
+  that module, and finds `SeqIO.parse` or `SeqIO.read` of a format other than
+  a literal `"fasta"`; `parse`, `parse_records` or `feed` of a Biopython
+  flat-file scanner (`Bio.GenBank.Scanner`); `_flip` or `_shift` called on a
+  name ending in `feature` or `features`; `GFF.parse`; `SeqFeature(`
+  construction; every use of `.sub_features`; and reads of `.features` on a
+  record (a parameter annotated with `SeqRecord`, or a name `rec`, `crop`,
+  `recut`, `source`, or one ending in `record` or `records`, unless it is a
+  parameter annotated with another type), including
+  `getattr(<record>, "features", ...)`. The test's docstring gives the exact
+  forms.
+- `SITES` in the same test holds, per file, function and kind, the number of
+  such sites today. The test fails on a site without an entry or beyond its
+  count, and on an entry whose sites are gone.
+- Adding or raising an entry is an authority-only change that needs the
+  Owner's approval. Lowering or removing one is optional, and is done in the
+  pull request that reads those features from the table.
+
 ## Evidence examples
 
 These examples use changed-scope sets. They do not assert repository-wide

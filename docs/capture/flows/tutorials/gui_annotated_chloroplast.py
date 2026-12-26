@@ -439,12 +439,12 @@ def _configure_region_tint_slot(page: Page) -> tuple[dict[str, Any], ...]:
 
 
 # The rows of the plastid preset that color no feature of this record, each told from the preset's other row of its
-# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; the
-# transfer RNAs /gene row colors the tRNAs first, before the /product row; and the rRNA features carry no /gene, so the
-# ribosomal RNAs /gene row matches none.
+# name by what differs (OV-4609): no gene of this record is named orf<number>, so the ORFs /gene row matches none; and
+# the rRNA features carry no /gene, so the ribosomal RNAs /gene row matches none. The transfer RNAs /gene row colors the
+# tRNAs first, before the /product row, in its color and Legend name, so they look as the /product row draws them and
+# the notice leaves that row out.
 UNSEEN_PRESET_RULES = (
     'The rule "ORFs" (gene, ^orf[0-9]+): No drawn feature matches it.',
-    'The rule "transfer RNAs" (product): 37 features are colored first by the rule "transfer RNAs" (gene).',
     'The rule "ribosomal RNAs" (gene): No drawn feature matches it.',
 )
 
@@ -530,7 +530,7 @@ def capture_gui_annotated_chloroplast(
         with page.expect_file_chooser() as chooser:
             page.get_by_role("button", name="Import TSV", exact=True).click()
         chooser.value.set_files(SPAN_TABLE_PATH)
-        set_ids = page.get_by_label("Annotation set id", exact=True)
+        set_ids = page.get_by_role("textbox", name="Annotation set id", exact=True)
         expect(set_ids).to_have_count(2)
         expect(set_ids.first).to_have_value("plastome_regions")
         expect(set_ids.last).to_have_value("plastome_tint")
@@ -539,7 +539,9 @@ def capture_gui_annotated_chloroplast(
             "`${set.id}:${set.annotations.map((entry) => entry.id).join(',')}`).join(' ') === "
             "'plastome_regions:lsc,irb,ssc,ira plastome_tint:lsc_tint,irb_tint,ssc_tint,ira_tint'"
         )
-        annotations.scroll_into_view_if_needed()
+        # Start the view at the section, so its first lines show whole under
+        # their captions instead of ending at the bottom of the panel.
+        annotations.evaluate("(section) => section.scrollIntoView({ block: 'start' })")
         expect(page.get_by_role("button", name="Download TSV", exact=True)).to_be_enabled()
         screenshot_bytes[SCREENSHOT_NAMES[2]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[2]]

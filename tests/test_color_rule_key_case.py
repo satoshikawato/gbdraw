@@ -1,5 +1,5 @@
 """A color rule's qualifier key matches in any letter case and with spaces around it, as the visibility, label and
-whitelist tables read their keys (OV-4470). The key is folded for matching only: the rows keep the text as written."""
+whitelist tables read their keys (OV-4470). The key is folded for matching only: the rows keep its letter case as written."""
 from __future__ import annotations
 
 import json
@@ -53,9 +53,10 @@ def test_a_color_table_key_in_another_letter_case_colors_the_feature_and_adds_it
     # COX1 and its Legend swatch, and the Legend row with the caption as written.
     assert len(re.findall(f'fill="{FILL}"', svg)) == 2
     assert f'data-legend-key="{caption}"' in svg
-    # The table keeps the key as written; only the match folds it.
+    # The table keeps the key's letter case as written, without the spaces around the cell (D-96); only the match
+    # folds the case.
     color_table = read_color_table(str(table))
-    assert color_table is not None and list(color_table["qualifier_key"]) == [key]
+    assert color_table is not None and list(color_table["qualifier_key"]) == [key.strip()]
 
 
 def _cox1(qualifiers: dict[str, list[str]] | None = None) -> dict[str, object]:

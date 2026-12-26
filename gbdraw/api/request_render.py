@@ -1901,15 +1901,18 @@ def _resolve_first_record_output(
     )
 
 
-def _warn_circular_topologies(collection: ResolvedRecordCollection) -> None:
+def _warn_circular_topologies(collection: ResolvedRecordCollection, *, draws_features: bool) -> None:
     """Warn about each source record whose annotation does not say it is circular, once per source record (its
-    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052)."""
+    ``source_record_subject``, the key of the warning that it leaves features out), not once per window (OV-4052).
+
+    A drawing whose track stack has no enabled ``features`` slot draws no feature that wraps the origin, so a linear
+    record needs no warning there; a record without topology information is still named."""
 
     warned: set[tuple[bool, tuple[str, ...]]] = set()
     digests: dict[int, str] = {}
     for record, item in zip(collection.records, collection.provenance, strict=True):
         topology = getattr(record, "annotations", {}).get("topology")
-        if topology is None or topology == "circular":
+        if topology is None or topology == "circular" or (topology == "linear" and not draws_features):
             continue
         key = (topology == "linear", source_record_subject(record, item, digests))
         if key in warned:
@@ -2325,7 +2328,9 @@ def plan_circular_request(
             materialized_request = replace(materialized_request, options=ring_options)
         # Records on one circle are drawn as arcs of it: a linear record is what that layout is for.
         if not one_circle:
-            _warn_circular_topologies(collection)
+            _warn_circular_topologies(
+                collection, draws_features=slots_draw_features(_circular_track_slots(materialized_request.options))
+            )
     return CircularRequestPlan(
         request=materialized_request,
         records=records,
@@ -2398,7 +2403,9 @@ def plan_circular_batch_request(
         )
         if ring_options is not materialized_request.options:
             materialized_request = replace(materialized_request, options=ring_options)
-        _warn_circular_topologies(collection)
+        _warn_circular_topologies(
+            collection, draws_features=slots_draw_features(_circular_track_slots(materialized_request.options))
+        )
     return CircularBatchRequestPlan(
         request=materialized_request,
         records=records,
@@ -3894,13 +3901,19 @@ def _plan_track_slots(
     """The plan's explicit track stack, parsed as the drawing parses it; ``None`` without one."""
 
     if isinstance(plan, CircularRequestPlan):
-        circular = plan.request.options.tracks
-        if circular is not None and circular.circular_track_slots is not None:
-            return parse_circular_track_slots(list(circular.circular_track_slots))
-        return None
+        return _circular_track_slots(plan.request.options)
     linear = plan.request.options.tracks
     if linear is not None and linear.linear_track_slots is not None:
         return parse_linear_track_slots(list(linear.linear_track_slots))
+    return None
+
+
+def _circular_track_slots(options: CircularDiagramOptions) -> list[CircularTrackSlot] | None:
+    """The explicit Circular track stack of ``options``, parsed as the drawing parses it; ``None`` without one."""
+
+    circular = options.tracks
+    if circular is not None and circular.circular_track_slots is not None:
+        return parse_circular_track_slots(list(circular.circular_track_slots))
     return None
 
 

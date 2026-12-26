@@ -239,11 +239,28 @@ const text = (value) => String(value ?? '').trim();
  * }} CurrentGeneratedAdmissionOptions
  */
 
-/** @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan }} CurrentSessionAdmissionOptions */
+/**
+ * The checks a drawing's display runs on a saved Result it shows (OV-4564): Load runs them on each Result
+ * it admits, after the plan's transforms (`runDisplayChecks`), so a set its drawing cannot show is dropped and listed
+ * before the dialog (A20) instead of failing once the drawing is opened. The display reads the Result's Legend rows
+ * by key (the mutation index's `legends()`, which `reconcileMountedResult` reads) and reads its composition
+ * (`bindsComposition`: the binding and each target's leading translate, `readComposition`, where
+ * `mountBindsComposition` says the mount of a Result of `sourceClass` binds it; null where Load has no composition
+ * root port).
+ * @typedef {{ bindsComposition: ((svg: SvgResultRoot, sourceClass: string) => void) | null }} SavedResultDisplayChecks
+ */
 
 /**
+ * `displayChecks` null: a Result Load shows only until it admits its set again (the stored figure).
+ * @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan, displayChecks: SavedResultDisplayChecks | null }} CurrentSessionAdmissionOptions
+ */
+
+/**
+ * `displayChecks` null: a Result whose display Load does not check (a History checkpoint's, which the display showed
+ * already; the stored figure's, which Load admits again with the checks).
  * @typedef {SvgAdmissionRuntime & {
- *   transformSvg?: SvgResultTransform | null
+ *   transformSvg?: SvgResultTransform | null,
+ *   displayChecks: SavedResultDisplayChecks | null
  * }} LegacyImportAdmissionOptions
  */
 
@@ -2014,10 +2031,27 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
 };
 
 /**
+ * Runs a saved Result's display checks (`SavedResultDisplayChecks`) on its root, after the plan's transforms. It
+ * throws for a Result its drawing cannot show. Checks that are missing (an omitted option, read as `undefined`) fail
+ * with a TypeError at the first read, and so does a `bindsComposition` that is neither a function nor null, at its
+ * call.
+ * @param {SvgResultRoot} svg
+ * @param {SavedResultDisplayChecks} displayChecks
+ * @param {string} sourceClass The source class the display mounts the Result with.
+ * @param {SvgAdmissionSite} site
+ */
+const runDisplayChecks = (svg, { bindsComposition }, sourceClass, site) => {
+  // The Result as the display reads it: an index of its rows, read once, as the display's is.
+  createLazyMutationIndex(svg, site).legends();
+  if (bindsComposition !== null) bindsComposition(svg, sourceClass);
+};
+
+/**
  * @param {SvgResultCandidate} result
  * @param {CommittedSvgResultMetadata} metadata
  * @param {SvgMutationOperations | null} operations
- * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, resultIndex: number, sourceClass: string, legendRows?: readonly SvgLegendRowFacts[] | null, replaced: SvgResultEntry | null }} options
+ * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, resultIndex: number, sourceClass: string, legendRows?: readonly SvgLegendRowFacts[] | null,
+ *   replaced: SvgResultEntry | null, displayChecks: SavedResultDisplayChecks | null }} options `displayChecks`: a saved Result's (none for Generate's).
  */
 const admitCurrentResult = (
   result,
@@ -2029,7 +2063,8 @@ const admitCurrentResult = (
     resultIndex,
     sourceClass,
     legendRows,
-    replaced
+    replaced,
+    displayChecks
   }
 ) => {
   const phase = sourceClass;
@@ -2041,22 +2076,28 @@ const admitCurrentResult = (
   // Label DOM identity is reconstructed by the one mounted-preview Label binder.
   // Keep its intent in the plan, but do not require transient mounted hooks on a
   // detached Worker SVG before PreviewRuntime has installed the candidate.
-  if (!hasDetachedOperations(operations)) {
+  const edited = hasDetachedOperations(operations) ? operations : null;
+  if (!edited && displayChecks === null) {
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
 
   const svg = parseSanitizedSvg(sanitized, parser);
   recordStructuralMetric('applicationSvgParseCount', 1, { phase, resultIndex });
-  const index = createLazyMutationIndex(svg, { phase, resultIndex });
-  applyFeatureOperations(index, operations);
-  const rowsChanged = [applyLegendOperations(index, operations, {
-    mayBeAbsent: (caption) => legendRowMayBeAbsent(legendRows, resultIndex, caption)
-  }), nameLegendRows(svg)].includes(true);
-  // Every transform runs; one that returns false changed nothing.
-  const transformed = operations.callerTransforms
-    .map((transform) => transform(svg, { result: admitted, resultIndex }) !== false).includes(true);
+  let changed = false;
+  if (edited) {
+    const index = createLazyMutationIndex(svg, { phase, resultIndex });
+    applyFeatureOperations(index, edited);
+    const rowsChanged = [applyLegendOperations(index, edited, {
+      mayBeAbsent: (caption) => legendRowMayBeAbsent(legendRows, resultIndex, caption)
+    }), nameLegendRows(svg)].includes(true);
+    // Every transform runs; one that returns false changed nothing.
+    const transformed = edited.callerTransforms
+      .map((transform) => transform(svg, { result: admitted, resultIndex }) !== false).includes(true);
+    changed = index.changed || rowsChanged || transformed;
+  }
+  if (displayChecks !== null) runDisplayChecks(svg, displayChecks, sourceClass, { phase, resultIndex });
   // A Result the plan leaves as it is keeps its bytes (OV-345).
-  if (!index.changed && !rowsChanged && !transformed) {
+  if (!changed) {
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
   const content = serializeAdmittedSvg(svg, { phase, resultIndex });
@@ -2068,7 +2109,8 @@ const admitCurrentResult = (
 /**
  * @param {SvgResultSource} source
  * @param {SvgMutationPlan | undefined} mutationPlan `requireCurrentMutationPlan` throws when it is missing.
- * @param {SvgAdmissionRuntime & { replacedResults?: readonly SvgResultEntry[] | null }} [options]
+ * @param {SvgAdmissionRuntime & { replacedResults?: readonly SvgResultEntry[] | null, displayChecks: SavedResultDisplayChecks | null }} options
+ *   `displayChecks`: a saved Result's (`SavedResultDisplayChecks`); none for a Result Generate drew.
  */
 const admitCatalogBackedResults = (
   source,
@@ -2077,8 +2119,9 @@ const admitCatalogBackedResults = (
     sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
     parser = globalThis.DOMParser || globalThis.window?.DOMParser,
     selectedFeatureTypes = null,
-    replacedResults = null
-  } = {}
+    replacedResults = null,
+    displayChecks
+  }
 ) => {
   const { results, catalogAdmission, sourceClass, legendRows } = source;
   requireAlignedCatalogAdmission(catalogAdmission, results);
@@ -2097,7 +2140,7 @@ const admitCatalogBackedResults = (
     // `requireAlignedCatalogAdmission` above throws for a null admission.
     metadataFromCatalogAdmission(/** @type {FeatureCatalogAdmission} */ (catalogAdmission), resultIndex, sourceClass, featureTypes, legendRows),
     currentResultOperations(plan, resultIndex),
-    { sanitizer, parser, resultIndex, sourceClass, legendRows, replaced: replacedResults?.[resultIndex] ?? null }
+    { sanitizer, parser, resultIndex, sourceClass, legendRows, replaced: replacedResults?.[resultIndex] ?? null, displayChecks }
   ));
   recordSessionLifecycleEvent('svg.admission-completed', {
     phase: sourceClass,
@@ -2144,12 +2187,14 @@ export const admitCurrentGeneratedResults = (
     requireAlignedCatalogAdmission(catalogAdmission, generationResponse.results),
     normalizeLegendRowFacts(generationResponse.metadata?.legendRows, generationResponse.results)
   );
-  return admitCatalogBackedResults(source, mutationPlan, { sanitizer, parser, selectedFeatureTypes, replacedResults });
+  return admitCatalogBackedResults(source, mutationPlan, { sanitizer, parser, selectedFeatureTypes, replacedResults, displayChecks: null });
 };
 
 /**
  * @param {SvgResultSource} source
- * @param {Partial<CurrentSessionAdmissionOptions>} [options] Admission throws when the plan is missing.
+ * @param {CurrentSessionAdmissionOptions} options Admission throws when the plan is missing. `displayChecks` is
+ *   required (`null`: none) and is compared with null only, so a Result admitted without it fails with a TypeError at
+ *   the first read instead of skipping the checks.
  */
 export const admitCurrentSessionResults = (
   source,
@@ -2157,17 +2202,21 @@ export const admitCurrentSessionResults = (
     mutationPlan,
     sanitizer,
     parser,
-    selectedFeatureTypes
-  } = {}
-) => admitCatalogBackedResults(
-  requireSource(source, SVG_RESULT_SOURCE_CLASSES.CURRENT_SESSION),
-  mutationPlan,
-  { sanitizer, parser, selectedFeatureTypes }
-);
+    selectedFeatureTypes,
+    displayChecks
+  }
+) => {
+  return admitCatalogBackedResults(
+    requireSource(source, SVG_RESULT_SOURCE_CLASSES.CURRENT_SESSION),
+    mutationPlan,
+    { sanitizer, parser, selectedFeatureTypes, displayChecks }
+  );
+};
 
 /**
  * @param {SvgResultCandidate} result
- * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number, selectedFeatureTypes: readonly string[] | null }} options
+ * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number,
+ *   selectedFeatureTypes: readonly string[] | null, displayChecks: SavedResultDisplayChecks | null }} options
  */
 const ingestSvgResult = (
   result,
@@ -2177,7 +2226,8 @@ const ingestSvgResult = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes
+    selectedFeatureTypes,
+    displayChecks
   }
 ) => {
   if (isCommittedSvgResult(result)) return result;
@@ -2193,6 +2243,8 @@ const ingestSvgResult = (
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
   respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
+  // The root as its committed text reads: the display's checks run on what it will mount.
+  if (displayChecks !== null) runDisplayChecks(svg, displayChecks, sourceClass, { phase: sourceClass, resultIndex });
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });
   const serialized = serializeAdmittedSvg(svg, { phase: sourceClass, resultIndex });
@@ -2208,21 +2260,21 @@ const ingestSvgResult = (
  */
 /**
  * @param {SvgResultSource} source
- * @param {LegacyImportAdmissionOptions} [options]
+ * @param {LegacyImportAdmissionOptions} options `displayChecks` is required (`null`: none) and is compared with null
+ *   only, so a Result admitted without it fails with a TypeError at the first read instead of skipping the checks.
  */
-export const admitLegacyImportedResults = (
-  source,
-  {
-    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
-    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
-    transformSvg = null,
-    selectedFeatureTypes = null
-  } = {}
-) => {
+export const admitLegacyImportedResults = (source, options) => {
   const { results, sourceClass } = requireSource(
     source,
     SVG_RESULT_SOURCE_CLASSES.LEGACY_IMPORT
   );
+  const {
+    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
+    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
+    transformSvg = null,
+    selectedFeatureTypes = null,
+    displayChecks
+  } = options;
   const featureTypes = resultFeatureTypes(selectedFeatureTypes);
   recordSessionLifecycleEvent('svg.admission-started', {
     phase: sourceClass,
@@ -2234,7 +2286,8 @@ export const admitLegacyImportedResults = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes: featureTypes
+    selectedFeatureTypes: featureTypes,
+    displayChecks
   }));
   recordSessionLifecycleEvent('svg.admission-completed', {
     phase: sourceClass,

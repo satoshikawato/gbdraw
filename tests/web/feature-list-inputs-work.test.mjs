@@ -43,7 +43,8 @@ const resultsNamed = (...names) => {
   const results = names.map((name) => ({ name, content: '<svg />' }));
   const admission = admitFeatureCatalog(catalog(), results, { mode: 'circular' });
   return admitCurrentSessionResults(createCurrentSessionResultSource(results, admission), {
-    mutationPlan: createEmptySvgMutationPlan(results.length), sanitizer: { sanitize: (value) => value }
+    mutationPlan: createEmptySvgMutationPlan(results.length), sanitizer: { sanitize: (value) => value },
+    displayChecks: null
   });
 };
 
@@ -131,7 +132,8 @@ const generate = ({ catalogObject = toRaw(state.featureCatalog.value), selectedF
   // The same catalog object is an admission hit, as Generate's reuse is.
   const admission = admitFeatureCatalog(catalogObject, results, { mode: 'circular' });
   return admitCurrentSessionResults(createCurrentSessionResultSource(results, admission), {
-    mutationPlan: createEmptySvgMutationPlan(results.length), sanitizer: { sanitize: (value) => value }, selectedFeatureTypes
+    mutationPlan: createEmptySvgMutationPlan(results.length), sanitizer: { sanitize: (value) => value }, selectedFeatureTypes,
+    displayChecks: null
   });
 };
 

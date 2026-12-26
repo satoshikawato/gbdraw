@@ -25,14 +25,9 @@ from ...tracks.circular import (
     circular_slot_default_side,
     circular_tick_label_layout_for_place,
     circular_track_slots_with_axis_side,
-    tick_label_layout_from_sides,
-    tick_sides_for_tick_label_layout,
 )
 from ...tracks.scalars import ScalarSpec
-from ...svg.circular_ticks import (
-    get_circular_tick_label_radius_bounds,
-    get_circular_tick_path_ratio_bounds,
-)
+from ...svg.circular_ticks import get_circular_tick_path_ratio_bounds
 
 
 CircularTrackPreset = Literal["tuckin", "middle", "spreadout"]
@@ -236,32 +231,10 @@ def _tick_slot_for_preset(
     )
     tick_inner_ratio, tick_outer_ratio = sorted((float(tick_inner_ratio), float(tick_outer_ratio)))
     placement_side = "inside" if tick_outer_ratio <= 1.0 else "outside"
-    tick_side = placement_side
-    label_side = "outside"
-    if context.show_features and placement_side == "inside":
-        # The preset's ticks row stands after its features row.
-        label_side, tick_side = tick_sides_for_tick_label_layout(_TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["after"])
-    anchor_ratio = tick_outer_ratio if tick_side == "inside" else tick_inner_ratio
+    # The preset's ticks row stands after its features row, or alone without one (OV-4392: the Web writes the same
+    # layout from this table).
+    tick_label_layout = _TICK_LABEL_LAYOUT_BY_FEATURE_PLACE["after" if context.show_features else "no_features"]
     tick_width_px = max(0.0, (tick_outer_ratio - tick_inner_ratio) * base_radius)
-
-    if not (context.show_features and placement_side == "inside"):
-        label_bounds = get_circular_tick_label_radius_bounds(
-            center_radius_px=anchor_ratio * base_radius,
-            total_len=int(context.total_length),
-            track_type=preset,
-            strandedness=bool(context.strandedness),
-            font_size=float(context.cfg.objects.ticks.tick_labels.font_size),
-            font_family=str(context.cfg.objects.text.font_family),
-            manual_interval=context.cfg.objects.scale.interval,
-            tick_width=float(context.cfg.objects.ticks.tick_width),
-            tick_side=tick_side,
-            tick_length_px=tick_width_px,
-            length_reference_radius_px=base_radius,
-            length_threshold=int(context.cfg.labels.length_threshold.circular),
-        )
-        if label_bounds is not None:
-            label_center = (float(label_bounds[0]) + float(label_bounds[1])) / 2.0
-            label_side = "inside" if label_center < (anchor_ratio * base_radius) else "outside"
 
     return CircularTrackSlot(
         id="ticks",
@@ -272,7 +245,7 @@ def _tick_slot_for_preset(
         inner_gap_px=max(1.0, 0.01 * base_radius),
         outer_gap_px=max(1.0, 0.01 * base_radius),
         params={
-            "tick_label_layout": tick_label_layout_from_sides(label_side, tick_side),
+            "tick_label_layout": tick_label_layout,
             "preset": preset,
         },
     )

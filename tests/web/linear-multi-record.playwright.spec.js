@@ -672,7 +672,7 @@ test('Pairwise pointer feedback commits selection and preserves keyboard focus',
           data-orthogroup-id="og-1"
           fill="#94a3b8" d="M 82 20 L 95 20 L 95 60 L 82 60 Z" />
       </svg>`
-    }]));
+    }]), { displayChecks: null });
     app.results.splice(0, app.results.length, committed[0]);
     app.selectedResultIndex = 0;
   });
@@ -1124,8 +1124,9 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
   await page.evaluate(({ queryUid, subjectUid }) => {
     const app = window.__GBDRAW_APP__;
     app.linearComparisonPlan.mode = 'selected';
+    // A Session may hold a draft id with spaces (it is only trimmed): the ids its name references stay one token each.
     app.linearComparisonPlan.edges.splice(0, app.linearComparisonPlan.edges.length, {
-      id: 'non-adjacent-browser-draft',
+      id: 'non-adjacent browser draft',
       queryUid,
       subjectUid,
       included: true,
@@ -1139,12 +1140,13 @@ test('Selected pairs focuses Add and repairs an unplaced draft in its boundary',
 
   await expect(linearComparisonPair(page, `${uidA}->${uidC}`)).toHaveCount(0);
   const unplacedDraft = page.locator(
-    '[data-linear-unplaced-draft="non-adjacent-browser-draft"]'
+    '[data-linear-unplaced-draft="non-adjacent browser draft"]'
   );
   await expect(unplacedDraft).toBeVisible();
   await expect(unplacedDraft).toContainText(/adjacent (display )?rows/i);
   await unplacedDraft.getByRole('combobox', {
-    name: 'To record for unplaced comparison non-adjacent-browser-draft'
+    name: 'Unplaced draft To record for comparison non-adjacent browser draft',
+    exact: true
   }).selectOption(uidB);
 
   await expect(unplacedDraft).toHaveCount(0);
@@ -2868,7 +2870,7 @@ ORIGIN
   }, genbank);
 
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  const selector = page.getByLabel('Annotation target record');
+  const selector = page.locator('[data-setting="region-annotations"]').getByRole('combobox', { name: /^Target record/ });
   await expect(selector).toHaveCount(1);
   await expect(selector).toHaveValue('');
   await expect(selector.locator('option')).toHaveText([
@@ -2909,7 +2911,7 @@ const openRegionAnnotationId = async (page) => {
     app.addCoordinateAnnotation(app.addAnnotationSet('review'));
   });
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  return page.getByLabel('Name (annotation id)', { exact: true });
+  return page.locator('[data-annotation-row]').getByLabel('Name', { exact: true });
 };
 /** Tab out of the field; its value in the first frame after it lost focus. */
 const tabAndReadFirstFrame = async (locator) => {
@@ -3317,7 +3319,7 @@ AAAAAAAAAA
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(1);
   await expect(page.locator('[data-linear-source-card]').getByRole('button', { name: /^Choose (GenBank \/ DDBJ File|GFF3|FASTA)$/ })).toHaveCount(2);
   await page.locator('summary[aria-label="Region Annotations"]').press('Enter');
-  await expect(page.getByLabel('Annotation target record').locator('option')).toHaveText([
+  await expect(page.locator('[data-setting="region-annotations"]').getByRole('combobox', { name: /^Target record/ }).locator('option')).toHaveText([
     'Select target record',
     '#1 · RecB · 12 bp',
     '#2 · RecA · 10 bp'

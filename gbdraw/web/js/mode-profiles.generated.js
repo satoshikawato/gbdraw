@@ -363,7 +363,8 @@ export const MODE_PROFILE_DATA = deepFreeze({
     ],
     "tickLabelLayoutByFeaturePlace": {
       "after": "label_in_tick_out",
-      "before": "label_out_tick_in"
+      "before": "label_out_tick_in",
+      "no_features": "label_out_tick_in"
     }
   },
   "comparisonDomains": {
@@ -531,6 +532,109 @@ export const MODE_PROFILE_DATA = deepFreeze({
     "conservation": "Conservation rings are not drawn when several records share one circle.",
     "depth": "Depth tracks are not drawn when several records share one circle.",
     "regions": "Region tracks are not drawn when several records share one circle."
+  },
+  "overviewPresets": {
+    "circular": {
+      "configOverrides": {
+        "canvas.show_gc": true,
+        "canvas.show_skew": false,
+        "labels.circular.scope": "none",
+        "objects.gc_content.mode": "percent"
+      },
+      "featureDensityTracks": [
+        {
+          "caption": null,
+          "color": null,
+          "empty": "draw",
+          "id": "genes",
+          "metric": "count",
+          "query": {
+            "featureType": "gene",
+            "maxLength": null,
+            "minLength": null,
+            "qualifier": null,
+            "value": null
+          },
+          "step": null,
+          "style": "heatmap",
+          "window": null
+        },
+        {
+          "caption": null,
+          "color": "#d8903f",
+          "empty": "omit",
+          "id": "repeats",
+          "metric": "coverage",
+          "query": {
+            "featureType": "repeat_region",
+            "maxLength": null,
+            "minLength": null,
+            "qualifier": null,
+            "value": null
+          },
+          "step": null,
+          "style": "heatmap",
+          "window": null
+        }
+      ],
+      "gcSizeShare": 0.5,
+      "usualGcSize": {
+        "unit": "factor",
+        "value": 0.19
+      }
+    },
+    "linear": {
+      "configOverrides": {
+        "canvas.linear.ruler_on_axis": true,
+        "canvas.linear.track_layout": "below",
+        "canvas.show_gc": true,
+        "canvas.show_skew": false,
+        "labels.linear.scope": "none",
+        "objects.gc_content.mode": "percent",
+        "objects.scale.style": "ruler"
+      },
+      "featureDensityTracks": [
+        {
+          "caption": null,
+          "color": null,
+          "empty": "draw",
+          "id": "genes",
+          "metric": "count",
+          "query": {
+            "featureType": "gene",
+            "maxLength": null,
+            "minLength": null,
+            "qualifier": null,
+            "value": null
+          },
+          "step": null,
+          "style": "heatmap",
+          "window": null
+        },
+        {
+          "caption": null,
+          "color": "#d8903f",
+          "empty": "omit",
+          "id": "repeats",
+          "metric": "coverage",
+          "query": {
+            "featureType": "repeat_region",
+            "maxLength": null,
+            "minLength": null,
+            "qualifier": null,
+            "value": null
+          },
+          "step": null,
+          "style": "heatmap",
+          "window": null
+        }
+      ],
+      "gcSizeShare": 0.5,
+      "usualGcSize": {
+        "unit": "px",
+        "value": 20.0
+      }
+    }
   },
   "regionDrawing": {
     "copyRefusalReasons": [

@@ -39,14 +39,19 @@ import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.j
  * inside the Reset's History step.
  * @param {ChangeTrackLayout} changeTrackLayout
  * @param {ChangeTrackVisibility} changeTrackVisibility
+ * @param {() => void} [restoreAsked] Puts back what `apply` wrote beyond the inputs the transition restores when it
+ *   asks (it returns `false`); it runs inside the Legend port, so the port compares the hidden rows of the drawing as
+ *   it was and an edit that asks changes no Legend row.
  * @returns {ChangeTrackLayout}
  */
-export const trackLayoutWithVisibility = (changeTrackLayout, changeTrackVisibility) => (apply, control) => {
+export const trackLayoutWithVisibility = (changeTrackLayout, changeTrackVisibility, restoreAsked = () => {}) => (apply, control) => {
   let inTransition = true;
   try {
-    return changeTrackVisibility(() => changeTrackLayout(
-      () => (inTransition ? apply() : changeTrackVisibility(apply)), control
-    ));
+    return changeTrackVisibility(() => {
+      const result = changeTrackLayout(() => (inTransition ? apply() : changeTrackVisibility(apply)), control);
+      if (result === false) restoreAsked();
+      return result;
+    });
   } finally {
     inTransition = false;
   }

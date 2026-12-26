@@ -40,7 +40,7 @@ setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
 // `dialogs` collects each Load repair dialog the Load shows.
 const load = async (session, dialogs = []) => importSession(await sessionLoadEvent(session), {
   confirmLoadRepairs: async (dialog) => { dialogs.push(dialog); return true; },
-  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
 });
 const comparisonKinds = (request) => request.comparisons.map(({ kind, mode }) => [kind, mode ?? null]);
 

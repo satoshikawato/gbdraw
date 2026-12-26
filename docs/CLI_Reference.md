@@ -146,7 +146,7 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--depth_track_tick_font_size VALUE [VALUE ...]]
               [--feature_density_track KEY=VALUE [KEY=VALUE ...]]
               [--feature_density_table FEATURE_DENSITY_TABLE]
-              [--conservation_blast BLAST [BLAST ...]]
+              [--preset {overview}] [--conservation_blast BLAST [BLAST ...]]
               [--conservation_table TSV]
               [--conservation_sequence FILE [FILE ...]]
               [--conservation_genome FILE [FILE ...]]
@@ -471,6 +471,15 @@ options:
                         line naming the columns (id, type, qualifier, value,
                         min_length, max_length, metric, style, window, step,
                         color, caption, empty) and one track per line
+                        (optional)
+  --preset {overview}   overview: a whole-genome overview of each record: the
+                        scale, a gene density track, a repeat_region coverage
+                        track (left out of a figure whose records have no
+                        repeat_region), and GC content in percent at half
+                        width; no features, no labels, no GC skew. An option
+                        you give wins over the value the preset sets. The
+                        preset writes the track stack, so it cannot be
+                        combined with the options that list or size its tracks
                         (optional)
   --conservation_blast BLAST [BLAST ...]
                         Precomputed BLAST outfmt 6/7 file(s) for circular
@@ -1493,12 +1502,12 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--depth_track_tick_font_size VALUE [VALUE ...]]
               [--feature_density_track KEY=VALUE [KEY=VALUE ...]]
               [--feature_density_table FEATURE_DENSITY_TABLE]
-              [--depth_color DEPTH_COLOR] [--depth_height DEPTH_HEIGHT]
-              [--depth_window DEPTH_WINDOW] [--depth_step DEPTH_STEP]
-              [--share_depth_axis] [--depth_min DEPTH_MIN]
-              [--depth_max DEPTH_MAX] [--depth_log_scale]
-              [--no_depth_log_scale] [--show_depth_axis] [--hide_depth_axis]
-              [--show_depth_ticks] [--hide_depth_ticks]
+              [--preset {overview}] [--depth_color DEPTH_COLOR]
+              [--depth_height DEPTH_HEIGHT] [--depth_window DEPTH_WINDOW]
+              [--depth_step DEPTH_STEP] [--share_depth_axis]
+              [--depth_min DEPTH_MIN] [--depth_max DEPTH_MAX]
+              [--depth_log_scale] [--no_depth_log_scale] [--show_depth_axis]
+              [--hide_depth_axis] [--show_depth_ticks] [--hide_depth_ticks]
               [--depth_axis_labels {range,numbered}]
               [--depth_large_tick_interval DEPTH_LARGE_TICK_INTERVAL]
               [--depth_small_tick_interval DEPTH_SMALL_TICK_INTERVAL]
@@ -1904,6 +1913,15 @@ options:
                         line naming the columns (id, type, qualifier, value,
                         min_length, max_length, metric, style, window, step,
                         color, caption, empty) and one track per line
+                        (optional)
+  --preset {overview}   overview: a whole-genome overview of each record: the
+                        scale, a gene density track, a repeat_region coverage
+                        track (left out of a figure whose records have no
+                        repeat_region), and GC content in percent at half
+                        width; no features, no labels, no GC skew. An option
+                        you give wins over the value the preset sets. The
+                        preset writes the track stack, so it cannot be
+                        combined with the options that list or size its tracks
                         (optional)
   --depth_color DEPTH_COLOR
                         Depth track fill color (optional; default: #4A90E2).
