@@ -935,7 +935,7 @@ def test_no_clean_look_draws_the_placement_with_the_fewest_defects(
         (),
         pack=pack,
         place=lambda sides: placements[str(sides[0][0]["text"])],
-        packer=True,
+        label_pass="packed",
     )
     assert placed.labels is placements[drawn] and not placed.packer_skipped
 
