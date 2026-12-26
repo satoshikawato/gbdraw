@@ -527,13 +527,22 @@ const SECTION_NAMED = Object.freeze({
 // No settings-pane control writes these.
 const NO_PANE_CONTROL = Object.freeze(['canvas.linear.arrow_length_parameter']);
 
-/** The label keys of the pane controls that write `field` (v-model, :value, or v-committed-value). */
+/**
+ * The label keys of the pane controls that write `field` (v-model, :value, or v-committed-value): the first t('...')
+ * key of the control's own :aria-label, or, when it has none, of the <label for> that names its static id.
+ */
 const paneLabelKeys = async (field) => {
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tag = new RegExp(`<(?:input|select)\\b(?:[^>"]|"[^"]*")*?(?:v-model(?:\\.number)?="${escaped}"|(?::value|v-committed-value)="[^"]*\\b${escaped}\\b[^"]*")(?:[^>"]|"[^"]*")*>`, 'g');
-  return [...html.matchAll(tag)].map((match) => /:aria-label="[^"]*?t\('([^']*)'/.exec(match[0])?.[1] ?? null);
+  /** @param {string} control */
+  const linkedLabelKey = (control) => {
+    const id = /\sid="([^"]+)"/.exec(control)?.[1];
+    const label = id === undefined ? null : new RegExp(`<label\\b[^>]*\\sfor="${id}"[^>]*>([\\s\\S]*?)</label>`).exec(html);
+    return label ? /t\('([^']*)'/.exec(label[1])?.[1] ?? null : null;
+  };
+  return [...html.matchAll(tag)].map((match) => /:aria-label="[^"]*?t\('([^']*)'/.exec(match[0])?.[1] ?? linkedLabelKey(match[0]));
 };
 
 test('each setting is named by the label of the pane control that writes it', async () => {

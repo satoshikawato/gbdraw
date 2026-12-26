@@ -4,7 +4,11 @@
   record name for its row), Default font size, the Accession and Length / Coordinates visibility of Linear record
   labels, the Color value of each Linear record label line, the Features card fields (Head Length Ratio, Shaft
   Width Ratio, Feature Height, Axis Gap, Feature Track Width, and each feature type's Rendering select from its
-  name), Block and Line Stroke Width, the Linear and Circular Axis & Scale fields, and the Dinucleotide fields
-  (Window, Step, Dinucleotide, the GC Content and GC Skew settings, the axis range and ticks, and the track sizes).
+  name), Block and Line Stroke Width, the Linear Axis & Scale fields Axis Stroke Width, Scale Style, Line Width,
+  Scale Font Size, Ruler Label Font Size and Interval, the Circular Axis & Scale fields Axis Stroke Width, Scale
+  Interval and Tick Label Font Size, and the Dinucleotide fields Window, Step, Dinucleotide, GC Content Mode, GC
+  Content Style, GC Content Baseline (its menu), GC Content Negative Color, GC Skew Style, GC Skew Baseline (its
+  menu), GC Min %, GC Max %, Large Tick, Small Tick, Tick Font Size, GC Height, GC Content Width, GC Content Radius,
+  GC Skew Width and GC Skew Radius.
 - Fixed: In the Web app's One circle layout, the Record band checkbox is named Record band; its help tip's name
   ("Help: Record band") is no longer read as part of the checkbox's name.

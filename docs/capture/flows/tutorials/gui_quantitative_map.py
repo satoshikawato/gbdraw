@@ -97,9 +97,7 @@ def _assert_quantitative_map(report: Mapping[str, Any]) -> None:
 
 
 def _number_control(section: Any, label: str) -> Any:
-    return section.get_by_text(label, exact=True).locator("xpath=..").locator(
-        'input[type="number"]'
-    )
+    return section.get_by_label(label, exact=True)
 
 
 def _ensure_side(slot: Any, title: str) -> None:

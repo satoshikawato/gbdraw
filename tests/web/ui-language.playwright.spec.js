@@ -1190,7 +1190,7 @@ test('a cut record order label, History value and drawing name show whole on poi
   await page.getByRole('button', { name: 'Show Multi-Record Canvas setting', exact: true }).click();
   const order = page.locator('[data-capture="multi-record-order"]');
   await expect(order.locator('select')).toHaveCount(2);
-  const label = order.locator('select').first().locator('xpath=preceding-sibling::span[1]');
+  const label = order.locator('[id^="cut-record-order-"]').first();
   await expect(label).toContainText(ids[0]);
   expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth), 'the record label is cut').toBe(true);
   await expect.soft(label, 'the cut record label has no title').not.toHaveAttribute('title');

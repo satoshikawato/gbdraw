@@ -4884,7 +4884,7 @@
                                 <div class="text-[11px] text-slate-600 space-y-1" data-linear-label-auto-layout>
                                     <p role="status" aria-live="polite" aria-atomic="true">{{ linearLabelAutoDisclosure }}</p>
                                     <div v-if="linearLabelAutoFields.length" class="flex flex-wrap gap-2">
-                                        <button v-for="row in linearLabelAutoFields" :key="row.key" type="button" class="text-blue-600 underline" :aria-controls="row.visibilityControlId" @click="focusLinearLabelVisibility(row.key)">{{ t('Record Labels: {label}', { label: row.label }) }}</button>
+                                        <button v-for="row in linearLabelAutoFields" :key="row.key" type="button" class="text-blue-600 underline" :aria-controls="row.visibilityControlId" @click="focusLinearLabelVisibility(row.visibilityControlId)">{{ t('Record Labels: {label}', { label: row.label }) }}</button>
                                     </div>
                                 </div>
                                 <div>
@@ -5099,14 +5099,14 @@
                                                     </div>
                                                     <div class="field-pairs track-slot-field-pairs">
                                                         <div class="track-slot-field" data-setting="track-geometry">
-                                                            <span class="track-slot-field-label"><label :for="`linear-slot-height-field-${encodeURIComponent(entry.slot.id)}`">h</label> <setting-note :id="`linear-slot-height-timing-${entry.slot.id}`" setting="track-geometry" :item="{ slotId: entry.slot.id }"></setting-note> <help-tip :id="`help-linear-slot-height-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Minimum reserved height for the measured feature band, in pixels (px optional; positive). The actual reservation is max(measured, configured); this does not change feature glyph thickness, which is controlled by Feature Height (--feature_height). Auto values vary by record.') : t('Linear track height in pixels (px optional; positive). Leave blank for the automatic height.')"></help-tip></span>
+                                                            <span class="track-slot-field-label"><label :for="`${linearTrackSlotEditorKey(entry.slot)}-height`">h</label> <setting-note :id="`${linearTrackSlotEditorKey(entry.slot)}-height-timing`" setting="track-geometry" :item="{ slotId: entry.slot.id }"></setting-note> <help-tip :id="`help-linear-slot-height-${entry.index}`" :text="entry.slot.renderer === 'features' ? t('Minimum reserved height for the measured feature band, in pixels (px optional; positive). The actual reservation is max(measured, configured); this does not change feature glyph thickness, which is controlled by Feature Height (--feature_height). Auto values vary by record.') : t('Linear track height in pixels (px optional; positive). Leave blank for the automatic height.')"></help-tip></span>
                                                             <div class="track-slot-value-field track-slot-pixel-field hint-width-field">
                                                                 <span data-hint-width aria-hidden="true"></span>
                                                                 <span v-if="!linearTrackSlotGeometryHasManual(entry.slot, 'height')" :id="`linear-slot-height-auto-${entry.index}`" class="track-slot-auto-placeholder truncate" data-cut-text>{{ linearTrackSlotGeometryAutoText(entry.slot, entry.index, 'height') }}</span>
                                                                 <input
-                                                                    :id="`linear-slot-height-field-${encodeURIComponent(entry.slot.id)}`"
+                                                                    :id="`${linearTrackSlotEditorKey(entry.slot)}-height`"
                                                                     :aria-label="t('Linear track slot {id} Height', { id: entry.slot.id })"
-                                                                    :aria-describedby="`help-linear-slot-height-${entry.index} linear-slot-height-timing-${entry.slot.id} linear-slot-height-auto-${entry.index}`"
+                                                                    :aria-describedby="`help-linear-slot-height-${entry.index} ${linearTrackSlotEditorKey(entry.slot)}-height-timing linear-slot-height-auto-${entry.index}`"
                                                                     v-committed-value="linearTrackSlotHeightValue(entry.slot)"
                                                                     v-hint-width="linearTrackSlotGeometryValueText(entry.slot, entry.index, 'height')"
                                                                     @input="setLinearTrackSlotHeight(entry.slot, $event.target.value)"
@@ -6886,7 +6886,7 @@
                                 <div class="min-w-0 col-span-2">
                                     <span class="input-label text-[10px]"><label :for="gcContentNegativeColorValue ? 'gc-content-negative-color' : null">{{ t('GC Content Negative Color') }}</label> <help-tip id="help-gc-content-negative-color" :text="t('Color of the GC content track below its baseline. Default: the track color.')"></help-tip></span>
                                     <div class="flex items-center gap-1">
-                                        <input v-if="gcContentNegativeColorValue" id="gc-content-negative-color" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
+                                        <input v-if="gcContentNegativeColorValue" :id="gcContentNegativeColorValue ? 'gc-content-negative-color' : null" type="color" v-committed-value="gcContentNegativeColorValue" @input="adv.gc_content_negative_color = $event.target.value" aria-describedby="help-gc-content-negative-color" class="h-6 w-8 shrink-0 p-0 border rounded" :disabled="!semanticMutationAvailable">
                                         <span v-else class="h-6 w-8 shrink-0 border rounded" aria-hidden="true"></span>
                                         <span class="flex-1 text-[9px] text-slate-500">{{ adv.gc_content_negative_color ? t('Custom') : t('Default') }}</span>
                                         <button type="button" @click="adv.gc_content_negative_color = null" :aria-label="t('Use the track color below the GC content baseline')" :title="t('Use the track color')" class="btn btn-secondary h-6 w-6 shrink-0 p-0 text-[10px]" :disabled="!semanticMutationAvailable || !adv.gc_content_negative_color"><i class="ph ph-x" aria-hidden="true"></i></button>
