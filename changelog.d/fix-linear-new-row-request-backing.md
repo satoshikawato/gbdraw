@@ -25,3 +25,8 @@
   underline without a warning; it moves to another row instead. Each such
   move is also checked against the layout drawn next, so fewer region
   annotation labels are left over feature labels with a warning.
+- Fixed: In Linear diagrams, the white backing of a region annotation label
+  no longer covers the white halo or underline edge of a feature label: where
+  the label's letters meet only those, that feature label moves to another
+  row once every label is placed, unless a move made for another label
+  already cleared it.
