@@ -73,7 +73,7 @@ def _slot_reading(slot: Any) -> Any:
             ("outer_gap_px", slot.outer_gap_px if slot.outer_gap_px is not None else fill),
         )
     }
-    if spacing is None and not getattr(slot, "auto_compress", False) and getattr(slot, "preferred_anchor_radius", None) is None:
+    if spacing is None and getattr(slot, "preferred_anchor_radius", None) is None:
         return CircularTrackSlot(**{item.name: getattr(slot, item.name) for item in fields(CircularTrackSlot)} | gaps)
     return replace(slot, legacy_spacing=spacing, **gaps) if hasattr(slot, "legacy_spacing") else replace(slot, **gaps)
 

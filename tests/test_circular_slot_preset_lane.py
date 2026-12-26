@@ -461,3 +461,47 @@ def test_a_dense_default_stack_keeps_its_rings_clear_of_the_definition(
     assert returncode == 0, output
     assert "definition lines do not fit" not in output
     assert _innermost_ring_radius(svg_path) > 100.0
+
+
+MJE = Path(__file__).resolve().parent / "test_inputs" / "MjeNMV.gbk"
+RADIAL_LABELS = ("--labels", "both", "--label_placement", "radial", "--label_rendering", "external_only", "--legend", "none")
+# The default stack as the Web writes it: placeCircularTrackStack states each row's side and lane.
+WEB_DEFAULT_STACK = (
+    "features:features@side=inside,lane_direction=inside",
+    "ticks:ticks@side=inside,tick_label_layout=label_in_tick_out",
+    "gc_content:gc_content@side=inside,nt=GC",
+    "gc_skew:gc_skew@side=inside,nt=GC",
+)
+
+
+def _draw_svg(gbdraw_runner, tmp_path: Path, name: str, extra: list[str]) -> str:
+    returncode, output, svg_path = gbdraw_runner.run("circular", [MJE], name, tmp_path, extra_args=extra)
+    assert returncode == 0, output
+    return svg_path.read_text(encoding="utf-8").replace(name, "OUT")
+
+
+def _slot_args(stack: tuple[str, ...]) -> list[str]:
+    return [arg for row in stack for arg in ("--circular_track_slot", row)]
+
+
+@pytest.mark.circular
+def test_the_default_stack_draws_what_its_web_form_draws_when_radial_labels_grow_the_axis(
+    tmp_path: Path, gbdraw_runner
+) -> None:
+    # Radial labels grow the axis after the preset rows are planned; the numeric rows' width is the layout's Auto
+    # width at the drawn axis, as for the rows the Web states, not a number taken at the axis before it grew.
+    default = _draw_svg(gbdraw_runner, tmp_path, "default", list(RADIAL_LABELS))
+    web = _draw_svg(gbdraw_runner, tmp_path, "web", [*RADIAL_LABELS, *_slot_args(WEB_DEFAULT_STACK)])
+    assert default == web
+
+
+@pytest.mark.circular
+def test_a_features_row_with_no_side_draws_as_the_row_stated_inside_when_radial_labels_grow_the_axis(
+    tmp_path: Path, gbdraw_runner
+) -> None:
+    rows = ("ticks:ticks@side=inside", "gc_content:gc_content@side=inside", "gc_skew:gc_skew@side=inside")
+    unstated = _draw_svg(gbdraw_runner, tmp_path, "unstated", [*RADIAL_LABELS, *_slot_args(("features:features", *rows))])
+    stated = _draw_svg(
+        gbdraw_runner, tmp_path, "stated", [*RADIAL_LABELS, *_slot_args(("features:features@side=inside", *rows))]
+    )
+    assert unstated == stated

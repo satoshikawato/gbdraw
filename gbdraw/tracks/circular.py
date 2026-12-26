@@ -194,7 +194,6 @@ class _InternalCircularTrackSlot(CircularTrackSlot):
     """Reader/planner-only state that must never be accepted as public params."""
 
     legacy_spacing: ScalarSpec | None = None
-    auto_compress: bool = False
     preferred_anchor_radius: ScalarSpec | None = None
     # Turned off because the record has no data for it (a Depth slot without depth data): a to_slot may name it.
     absent_for_want_of_data: bool = False
@@ -204,7 +203,6 @@ def _internal_circular_track_slot(
     slot: CircularTrackSlot,
     *,
     legacy_spacing: ScalarSpec | None = None,
-    auto_compress: bool = False,
     preferred_anchor_radius: ScalarSpec | None = None,
     absent_for_want_of_data: bool = False,
 ) -> _InternalCircularTrackSlot:
@@ -230,10 +228,6 @@ def _internal_circular_track_slot(
             legacy_spacing
             if legacy_spacing is not None
             else (existing.legacy_spacing if existing is not None else None)
-        ),
-        auto_compress=(
-            auto_compress
-            or (existing.auto_compress if existing is not None else False)
         ),
         preferred_anchor_radius=(
             preferred_anchor_radius
@@ -847,11 +841,6 @@ def _normalize_circular_track_slots(
             reserve = side != "overlay"
             validate_annotation_slot_side(str(slot.id), side, annotation_params)
 
-        auto_compress = (
-            internal_slot.auto_compress
-            if internal_slot is not None
-            else False
-        )
         inner_gap_px = (
             parse_optional_pixel(
                 slot.inner_gap_px, field_name="inner_gap_px", allow_zero=True
@@ -866,11 +855,11 @@ def _normalize_circular_track_slots(
             if slot.outer_gap_px is not None
             else None
         )
-        # An Auto width compresses like Auto, also on a row with a radius (GX-17).
+        # An Auto width (no width stated) compresses like Auto, also on a row with a radius (GX-17).
         compress = (
             renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
             and side == "inside"
-            and (slot.width is None or auto_compress)
+            and slot.width is None
         )
 
         normalized.append(

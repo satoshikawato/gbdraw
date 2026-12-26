@@ -33,10 +33,11 @@ from gbdraw.auto_sizes import (
     sliding_window,
     tick_and_window_tiers,
 )
-from gbdraw.canvas import CircularCanvasConfigurator, LinearCanvasConfigurator
+from gbdraw.canvas import CircularCanvasConfigurator, CircularCanvasGeometry, LinearCanvasConfigurator
 from gbdraw.config.models import CircularRenderProfile, GbdrawConfig, LinearRenderProfile
 from gbdraw.config.models.labels import LinearLabelScope
 from gbdraw.diagrams.circular.presets import CircularPresetContext, circular_track_slots_for_preset
+from gbdraw.tracks.circular import CircularTrackSlot
 from gbdraw.diagrams.linear.precalc import _resolve_linear_diagram_label_font_size
 from gbdraw.layout.circular_depth_axis import CircularScalarAxes, DepthSlotWidth
 from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
@@ -297,6 +298,18 @@ _LENGTHS = (3_000, 30_000, 200_000, 5_000_000)
 _PRESET_SLOT_RENDERERS = {"features": "features", "gc_content": "gc_content", "gc_skew": "gc_skew", "depth": "depth"}
 
 
+def _drawn_widths(slots: list[CircularTrackSlot], geometry: CircularCanvasGeometry, cfg: GbdrawConfig) -> dict[str, float]:
+    """Each preset row's width as the layout reads it: its stated width, else the layout's Auto width."""
+    from gbdraw.diagrams.circular.radial_layout import _default_width_px
+
+    return {
+        slot.id: slot.width.value
+        if slot.width is not None
+        else _default_width_px(slot.renderer, geometry=geometry, cfg=cfg)
+        for slot in slots
+    }
+
+
 @pytest.mark.parametrize("length", _LENGTHS)
 def test_circular_auto_values_equal_render_time_resolution(cfg: GbdrawConfig, length: int) -> None:
     values = auto_setting_values(DrawnExtent("circular", (length,)), cfg)
@@ -328,7 +341,7 @@ def test_circular_auto_values_equal_render_time_resolution(cfg: GbdrawConfig, le
             track_ids=tuple(canvas.track_ids.items()),
         ),
     )
-    widths = {slot.id: slot.width.value for slot in slots if slot.width is not None}
+    widths = _drawn_widths(slots, canvas.geometry(), cfg)
     for slot_id in _PRESET_SLOT_RENDERERS:
         assert values[f"circularSlot.{slot_id}.width"] == widths[slot_id], slot_id
     window_step = diagram_api._resolve_circular_window_step(record, cfg, window=None, step=None)
@@ -408,9 +421,8 @@ def test_mixed_circular_canvas_reports_the_harmonized_long_styles(cfg: GbdrawCon
                 track_ids=tuple(canvas.track_ids.items()),
             ),
         )
-        for slot in slots:
-            assert slot.width is not None
-            assert values[f"circularSlot.{slot.id}.width"] == slot.width.value, (length, slot.id)
+        for slot_id, width in _drawn_widths(slots, canvas.geometry(), harmonized).items():
+            assert values[f"circularSlot.{slot_id}.width"] == width, (length, slot_id)
 
 
 def _short_long_paths(node: object, path: tuple[str, ...] = ()) -> list[tuple[str, ...]]:

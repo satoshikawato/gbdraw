@@ -3611,11 +3611,17 @@ def circular_labels(
                                 ),
                             )
                         )
-                    elif str(slot.renderer) == "features" and slot.radius is None and slot.side == "inside":
+                    elif (
+                        str(slot.renderer) == "features"
+                        and slot.radius is None
+                        and resolved_slot is not None
+                        and resolved_slot.side == "inside"
+                    ):
                         # Radial inner labels need a real arena between features and
                         # the frozen inner tracks. Move the automatic tuck-in feature
                         # slot to the outside of the enlarged axis while preserving
-                        # the remaining slot parameters.
+                        # the remaining slot parameters. The side is the drawn one
+                        # (a row that states none is drawn at its default side).
                         feature_params = dict(slot.params)
                         feature_params["lane_direction"] = "outside"
                         frozen_slots.append(

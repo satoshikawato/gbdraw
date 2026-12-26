@@ -203,7 +203,8 @@ def _numeric_slot(
         renderer=renderer,
         side="inside",
         radius=radius,
-        width=_scalar_px(_default_width_px(renderer, context)),
+        # No width: the layout's Auto width at the drawn axis is the row's width (it narrows with the stack).
+        width=None,
         params=dict(params or {}),
     )
 
@@ -337,10 +338,10 @@ def circular_radial_plan_for_preset(
 ) -> CircularPresetRadialPlan:
     """The default stack: the preset's rows, its numeric rows on their preset lanes with an Auto width.
 
-    The preset's width of a numeric row on a preset lane is an Auto width (``auto_compress``), as on a blank
-    built-in slot of a user stack (``_overlay_slot_on_preset_lane``), so the layout tells a width the user typed
-    (``compress`` off) from the preset's (OV-1853). The row keeps the lane as its radius, so it never reflows with
-    the Auto rows (GX-19).
+    A numeric row on a preset lane states no width, as a blank built-in slot of a user stack
+    (``_overlay_slot_on_preset_lane``), so the layout gives it its Auto width at the drawn axis and narrows it like
+    Auto, unlike a width the user typed (``compress`` off, OV-1853). The row keeps the lane as its radius, so it
+    never reflows with the Auto rows (GX-19).
     """
 
     preset_slots = tuple(circular_track_slots_for_preset(preset, context))
@@ -351,12 +352,8 @@ def circular_radial_plan_for_preset(
         and slot.side == "inside"
         and slot.radius is not None
     )
-    slots = tuple(
-        _internal_circular_track_slot(slot, auto_compress=True) if slot.id in preferred_ids else slot
-        for slot in preset_slots
-    )
     return CircularPresetRadialPlan(
-        slots=slots,
+        slots=preset_slots,
         preferred_anchor_slot_ids=preferred_ids,
     )
 
@@ -479,8 +476,7 @@ def _inherited_width_for_renderer(
 ) -> ScalarSpec | None:
     if renderer == "features":
         return _scalar_px(_default_width_px("features", context))
-    if renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS:
-        return None
+    # A numeric row inherits no width: the preset's numeric rows state none, so the layout's Auto width is its width.
     if params_slot is not None:
         return params_slot.width
     return None
@@ -509,30 +505,14 @@ def _overlay_slot_on_preset_lane(
         width=slot.width if slot.width is not None else _inherited_width_for_renderer(renderer, params_slot, context),
         params=params,
     )
-    drawn_inside = _drawn_side(overlaid, renderer) == "inside"
-    auto_compress = (
-        renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
-        and slot.radius is None
-        and slot.width is None
-        and drawn_inside
-    )
-    preferred_anchor_radius = (
-        geometry_slot.radius
-        if (
+    if (
         renderer in NUMERIC_CIRCULAR_TRACK_RENDERERS
         and slot.radius is None
         and geometry_slot is not None
         and geometry_slot.radius is not None
-        and drawn_inside
-        )
-        else None
-    )
-    if auto_compress or preferred_anchor_radius is not None:
-        return _internal_circular_track_slot(
-            overlaid,
-            auto_compress=auto_compress,
-            preferred_anchor_radius=preferred_anchor_radius,
-        )
+        and _drawn_side(overlaid, renderer) == "inside"
+    ):
+        return _internal_circular_track_slot(overlaid, preferred_anchor_radius=geometry_slot.radius)
     return overlaid
 
 

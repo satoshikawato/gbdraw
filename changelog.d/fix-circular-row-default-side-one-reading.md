@@ -11,5 +11,12 @@
   `--circular_track_axis_index`, an annotations track without `side=` is drawn
   as with `side=outside`. With a second GC content, GC skew or depth track, the
   tracks inside the features track can move or change width, more in a stack
-  of many tracks. `draw_circular` in Python, and a Session that
+  of many tracks. With radial labels on both sides, which enlarge the
+  circle, `gbdraw circular` with no `--circular_track_slot` now draws the
+  GC content and GC skew tracks as wide as the Web app draws them for the
+  larger circle, so the tracks inside the features track can shift by a
+  pixel or two. With radial labels on both sides, a features track given
+  without `side=` is now moved outside the circle as `side=inside` is,
+  instead of staying inside a larger circle.
+  `draw_circular` in Python, and a Session that
   `gbdraw circular` saved before this fix, draw the new figure too.
