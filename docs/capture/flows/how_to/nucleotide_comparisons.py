@@ -525,9 +525,9 @@ def capture_gui_tlosatx(
         expect(raw_filename).to_have_value(EXPECTED_TLOSATX_TSV)
         _set_linear_comparison_filter(page, TLOSATX_TUTORIAL_MINIMUM_LENGTH)
 
-        settings.get_by_role(
-            "group", name="LOSAT Mode", exact=True
-        ).scroll_into_view_if_needed()
+        scroll_settings_pane_to(
+            page.locator("#linear-comparison-title")
+        )
         screenshot_bytes["tlosatx-settings.png"] = capture_screenshot(
             page, output_paths["tlosatx-settings.png"]
         )
@@ -964,16 +964,16 @@ def capture_gui_circular_rings(
         page.get_by_label("Legend position", exact=True).select_option("right")
 
         scroll_settings_pane_to(
-            page.get_by_label("Circular comparison minimum bitscore", exact=True),
+            page.get_by_label(
+                "Circular comparison minimum bitscore", exact=True
+            ).locator("xpath=preceding-sibling::label"),
             last_control=page.get_by_label("Circular comparison ring gap", exact=True),
         )
         screenshot_bytes["ring-settings.png"] = capture_screenshot(
             page, output_paths["ring-settings.png"]
         )
         scroll_settings_pane_to(
-            page.get_by_label("Comparison ring label 1", exact=True),
-            lead_px=40,
-            last_control=page.get_by_label("Comparison gencode 3", exact=True),
+            page.locator(".input-label").filter(has_text="Comparison sequence files")
         )
         screenshot_bytes["ring-sources.png"] = capture_screenshot(
             page, output_paths["ring-sources.png"]
@@ -986,6 +986,7 @@ def capture_gui_circular_rings(
         )
         _assert_gene_labels_only(final_report)
         _fit_circular_ring_preview(page)
+        scroll_settings_pane_to(page.locator(".input-label").filter(has_text="Comparison sequence files"))
         screenshot_bytes["ring-result.png"] = capture_screenshot(
             page, output_paths["ring-result.png"]
         )

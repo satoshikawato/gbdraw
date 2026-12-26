@@ -275,7 +275,6 @@ def capture_gui_precomputed_circular_rings(
         )
         scroll_settings_pane_to(
             page.get_by_label("Circular comparison ring width", exact=True),
-            lead_px=60,
         )
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[2]] = (
             capture_screenshot(

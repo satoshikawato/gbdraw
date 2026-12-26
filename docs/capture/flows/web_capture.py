@@ -814,47 +814,93 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
     )
 
 
-def scroll_settings_pane_to(
-    control: Locator, *, lead_px: int = 50, last_control: Locator | None = None
-) -> None:
-    """Scroll the settings pane holding ``control`` until it sits ``lead_px`` below the pane top.
+_SETTINGS_PANE_JS = """
+(first, last) => {
+  let pane = first.parentElement;
+  while (pane && !(pane.scrollHeight > pane.clientHeight
+      && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) {
+    pane = pane.parentElement;
+  }
+  if (!pane) throw new Error('No scrollable settings pane around the control');
+  const formControls = 'button, input, select, textarea';
+  const hasOwnText = (el) => [...el.childNodes].some(
+    (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+  const controls = [...pane.querySelectorAll('*')].filter((el) => {
+    const box = el.getBoundingClientRect();
+    return box.width >= 4 && box.height >= 4
+      && getComputedStyle(el).visibility !== 'hidden'
+      && (el.matches(formControls) || hasOwnText(el));
+  });
+  const bar = document.querySelector('.generate-bar');
+  const visibleTop = pane.getBoundingClientRect().top;
+  const visibleBottom = Math.min(
+    pane.getBoundingClientRect().bottom, bar ? bar.getBoundingClientRect().top : Infinity);
+  const measure = () => controls.map((el) => {
+    const box = el.getBoundingClientRect();
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.tagName)
+      .trim().slice(0, 40);
+    return { top: box.top, bottom: box.bottom, text };
+  });
+  let boxes = measure();
+  const cutsAt = (shift) => {
+    const cut = [];
+    for (const box of boxes) {
+      const top = box.top - shift;
+      const bottom = box.bottom - shift;
+      if (top < visibleTop - 1 && bottom > visibleTop + 1) cut.push(`top: ${box.text}`);
+      if (top < visibleBottom - 1 && bottom > visibleBottom + 1) cut.push(`bottom: ${box.text}`);
+    }
+    return cut;
+  };
+  const firstBox = first.getBoundingClientRect();
+  const lastBox = (last || first).getBoundingClientRect();
+  const maxShift = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
+  const startShift = Math.floor(Math.min(firstBox.top - visibleTop, maxShift));
+  let best = null;
+  let fewest = null;
+  let scanned = 0;
+  for (let shift = startShift; shift >= -pane.scrollTop; shift -= 1) {
+    if (lastBox.bottom - shift > visibleBottom + 1) break;
+    scanned += 1;
+    const cut = cutsAt(shift);
+    if (!cut.length) { best = shift; break; }
+    if (!fewest || cut.length < fewest.cut.length) fewest = { shift, cut };
+  }
+  if (best === null) {
+    return [`no framing without a cut control (scanned ${scanned} of start ${startShift},`
+      + ` first at ${firstBox.top - visibleTop}, last bottom at ${lastBox.bottom - visibleBottom}`
+      + ` vs bottom): ${fewest ? fewest.cut.join(' | ') : 'none scanned'}`];
+  }
+  pane.scrollTop += best;
+  boxes = measure();
+  return cutsAt(0);
+}
+"""
 
-    The lead keeps the control's label and section heading in the screenshot.
-    The header must be done applying edits before and after the scroll. After
-    the scroll, ``control`` must not sit above the pane top and, when given,
-    ``last_control`` must end above ``.generate-bar``: a sidebar change that
-    would ship a cut image fails the capture instead.
+
+def scroll_settings_pane_to(
+    first_control: Locator, *, last_control: Locator | None = None
+) -> None:
+    """Scroll the settings pane to the first framing that cuts no control.
+
+    The framing keeps ``first_control`` (and ``last_control`` when given) whole
+    and puts ``first_control`` as near the pane top as it can, so the pane's
+    top and bottom edges both fall in gaps between controls and the control
+    above ``first_control`` is wholly hidden. No control of the pane (a button,
+    input, select, textarea or any element holding text) may be cut by the
+    visible top edge or by the visible bottom edge (the lower of the pane's own
+    bottom and the Generate bar's top); when no such framing exists the capture
+    fails instead of shipping a cut image. The header must be done applying
+    edits before and after the scroll.
     """
 
-    busy = control.page.locator("[data-session-busy-reason]")
+    busy = first_control.page.locator("[data-session-busy-reason]")
     expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
-    pane_top = control.evaluate(
-        """
-        (element, leadPx) => {
-          let pane = element.parentElement;
-          while (pane && !(pane.scrollHeight > pane.clientHeight
-              && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) {
-            pane = pane.parentElement;
-          }
-          if (!pane) throw new Error('No scrollable settings pane around the control');
-          const offset = element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
-          pane.scrollTop += offset - leadPx;
-          return pane.getBoundingClientRect().top;
-        }
-        """,
-        lead_px,
-    )
+    last_handle = last_control.element_handle() if last_control is not None else None
+    cut = first_control.evaluate(_SETTINGS_PANE_JS, last_handle)
     expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
-    first_box = control.bounding_box()
-    if first_box is None or first_box["y"] < pane_top:
-        raise AssertionError("The first control of the shot is above the settings pane top")
-    if last_control is not None:
-        last_box = last_control.bounding_box()
-        generate_box = control.page.locator(".generate-bar").bounding_box()
-        if last_box is None or generate_box is None:
-            raise AssertionError("The last control or the Generate bar is not drawn")
-        if last_box["y"] + last_box["height"] > generate_box["y"]:
-            raise AssertionError("The last control of the shot is under the Generate bar")
+    if cut:
+        raise AssertionError(f"Settings pane controls cut at an edge: {cut}")
 
 
 def capture_screenshot(page: Page, path: Path) -> int:
