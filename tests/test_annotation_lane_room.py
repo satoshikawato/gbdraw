@@ -470,10 +470,10 @@ def test_the_definition_scan_packs_and_places_each_slot_once_for_the_same_inputs
         finally:
             placing.pop()
 
-    def counting_index(self: object, obstacles: object) -> None:
+    def counting_index(self: object, obstacles: object, *, outward: bool) -> None:
         if placing:
             indexes.append(1)
-        index_init(self, obstacles)
+        index_init(self, obstacles, outward=outward)
 
     monkeypatch.setattr(assemble_module, "layout_annotation_track", counting_pack)
     monkeypatch.setattr(assemble_module, "circular_annotation_labels", counting_place)
