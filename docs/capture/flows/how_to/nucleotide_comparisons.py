@@ -964,13 +964,16 @@ def capture_gui_circular_rings(
         page.get_by_label("Legend position", exact=True).select_option("right")
 
         scroll_settings_pane_to(
-            page.get_by_label("Circular comparison minimum bitscore", exact=True)
+            page.get_by_label("Circular comparison minimum bitscore", exact=True),
+            last_control=page.get_by_label("Circular comparison ring gap", exact=True),
         )
         screenshot_bytes["ring-settings.png"] = capture_screenshot(
             page, output_paths["ring-settings.png"]
         )
         scroll_settings_pane_to(
-            page.get_by_label("Comparison ring label 1", exact=True), lead_px=40
+            page.get_by_label("Comparison ring label 1", exact=True),
+            lead_px=40,
+            last_control=page.get_by_label("Comparison gencode 3", exact=True),
         )
         screenshot_bytes["ring-sources.png"] = capture_screenshot(
             page, output_paths["ring-sources.png"]

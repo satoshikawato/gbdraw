@@ -20,6 +20,7 @@ from config import (
     GENERATION_TIMEOUT_MS,
     LOCALE,
     NAVIGATION_TIMEOUT_MS,
+    PYTHON_OPERATION_TIMEOUT_MS,
     PYTHON_PLAYWRIGHT_VERSION,
     REDUCED_MOTION,
     SCREENSHOT_MAX_BYTES,
@@ -813,13 +814,21 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
     )
 
 
-def scroll_settings_pane_to(control: Locator, *, lead_px: int = 50) -> None:
+def scroll_settings_pane_to(
+    control: Locator, *, lead_px: int = 50, last_control: Locator | None = None
+) -> None:
     """Scroll the settings pane holding ``control`` until it sits ``lead_px`` below the pane top.
 
     The lead keeps the control's label and section heading in the screenshot.
+    The header must be done applying edits before and after the scroll. After
+    the scroll, ``control`` must not sit above the pane top and, when given,
+    ``last_control`` must end above ``.generate-bar``: a sidebar change that
+    would ship a cut image fails the capture instead.
     """
 
-    control.evaluate(
+    busy = control.page.locator("[data-session-busy-reason]")
+    expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
+    pane_top = control.evaluate(
         """
         (element, leadPx) => {
           let pane = element.parentElement;
@@ -830,10 +839,22 @@ def scroll_settings_pane_to(control: Locator, *, lead_px: int = 50) -> None:
           if (!pane) throw new Error('No scrollable settings pane around the control');
           const offset = element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
           pane.scrollTop += offset - leadPx;
+          return pane.getBoundingClientRect().top;
         }
         """,
         lead_px,
     )
+    expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
+    first_box = control.bounding_box()
+    if first_box is None or first_box["y"] < pane_top:
+        raise AssertionError("The first control of the shot is above the settings pane top")
+    if last_control is not None:
+        last_box = last_control.bounding_box()
+        generate_box = control.page.locator(".generate-bar").bounding_box()
+        if last_box is None or generate_box is None:
+            raise AssertionError("The last control or the Generate bar is not drawn")
+        if last_box["y"] + last_box["height"] > generate_box["y"]:
+            raise AssertionError("The last control of the shot is under the Generate bar")
 
 
 def capture_screenshot(page: Page, path: Path) -> int:
