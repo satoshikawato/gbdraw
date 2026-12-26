@@ -490,15 +490,15 @@ def test_t5_at_12pt_needs_more_room_than_its_ellipse_so_the_packer_is_not_tried(
 
 
 @pytest.mark.circular
-def test_a_record_no_look_fits_draws_the_look_without_overlapping_labels(
+def test_a_record_the_packer_cannot_fit_keeps_todays_placement_and_stop(
     tmp_path: Path, looks: list[tuple[PackerLook, bool]]
 ) -> None:
-    """P1 15 px on one strand: "half" has no placement, and "pole"'s placement keeps defects after the clearance
-    chain and the repair. Today's placement has overlapping labels (15 pairs, and 12 crossing pairs), which stop the
-    figure; "pole"'s has none, only crossing leaders, so it is drawn with its warning (CP-D48)."""
+    """P1 15 px on one strand: "half" has no placement, and "pole"'s placement keeps more defects (69 crossing pairs)
+    than today's (15 overlapping pairs, 12 crossing pairs) after the clearance chain and the repair, so the record keeps
+    today's placement and stops with today's counts (CP-D48: the fewest defects)."""
 
     args = ["--gbk", str(TEST_INPUTS / "NC_005856.1.gb"), *DENSE[1:], "--label_font_size", "15"]
-    with pytest.raises(LabelLeadersCrossWarning, match=r"0 label pairs overlap, 69 leader pairs cross\). The figure is drawn"):
+    with pytest.raises(LabelsDoNotFitError, match=r"15 label pairs overlap, 12 leader pairs cross"):
         _draw(tmp_path, args)
     assert looks == [("half", False), ("pole", True)]
 
@@ -888,9 +888,10 @@ def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_l
 @pytest.mark.parametrize(
     ("todays", "looks", "drawn"),
     [
-        # A placement with overlapping labels stops the figure: one without overlaps comes first, whatever its total.
+        # A placement with overlapping labels stops the figure: it never replaces one without, whatever its total.
         ((0, 5), {"half": (1, 2), "pole": (0, 4)}, "pole"),
-        ((1, 2), {"half": (0, 9), "pole": (1, 1)}, "half"),
+        ((1, 2), {"half": (0, 9), "pole": (1, 1)}, "pole"),
+        ((1, 9), {"half": (0, 8), "pole": (1, 1)}, "half"),
         # Among placements alike in overlaps, the fewest defects; a tie keeps today's placement, then the earlier look.
         ((0, 5), {"half": (0, 4), "pole": (0, 4)}, "half"),
         ((0, 3), {"half": (0, 3), "pole": (0, 3)}, "todays"),

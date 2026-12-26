@@ -6299,13 +6299,13 @@ def _drawn_placement(
     packer look in turn (CP-D05: "half" first) packs the sides (``pack``) and the placement places them (``place``); a
     look's placement is drawn when the fit check then finds no movable defect, or the repair clears them; both count a
     packed pair on one text line closer than its line gap as a defect (`defect_count`, OV-2037). When no look is clean,
-    the placement with the fewest defects is drawn, with its warning (CP-D48): one without overlapping labels before
-    one with them (overlaps stop the figure, the other defects warn), then the fewest in all; a tie keeps ``labels``
-    or the earlier look. The repair, all or nothing, was tried on each of them already. Defects among embedded labels
-    count alike in every placement (each places the same embedded labels), so they do not change the order. A record
-    whose defects include one among embedded labels stops whatever the packer does, so only "packed" packs it, for
-    what its refusal names; "packed_to_fit" packs only the others, "todays" none (CP-D11). A record the label pass
-    does not pack says which skip it was (`PackerSkip`).
+    the placement with the fewest defects is drawn, with its warning (CP-D48), except that a placement with
+    overlapping labels never replaces one without (overlaps stop the figure, the other defects warn); a tie keeps
+    ``labels`` or the earlier look. The repair, all or nothing, was tried on each of them already. Defects among
+    embedded labels count alike in every placement (each places the same embedded labels), so they do not change the
+    order. A record whose defects include one among embedded labels stops whatever the packer does, so only "packed"
+    packs it, for what its refusal names; "packed_to_fit" packs only the others, "todays" none (CP-D11). A record the
+    label pass does not pack says which skip it was (`PackerSkip`).
     """
     from .circular_repair import MAX_DEFECTS, RecordDefects, record_defects, repair_circular_labels
 
@@ -6317,10 +6317,10 @@ def _drawn_placement(
     if skipped not in PACKED_SKIPS[label_pass]:
         return PlacedCircularLabels(labels, packer_skipped=skipped)
 
-    def rank(found: RecordDefects) -> tuple[bool, int]:
-        return found.overlaps > 0, found.total
+    def fewer(found: RecordDefects, than: RecordDefects) -> bool:
+        return found.total < than.total and (not found.overlaps or bool(than.overlaps))
 
-    least, least_rank = labels, rank(defects)
+    least, least_defects = labels, defects
     for look in PACKER_LOOKS:
         packed_sides = pack(look, MAX_DEFECTS)
         if packed_sides is None:
@@ -6334,8 +6334,8 @@ def _drawn_placement(
         )
         if packed_repaired is not None:
             return PlacedCircularLabels(packed_repaired)
-        if rank(packed_defects) < least_rank:
-            least, least_rank = packed, rank(packed_defects)
+        if fewer(packed_defects, least_defects):
+            least, least_defects = packed, packed_defects
     return PlacedCircularLabels(least)
 
 
