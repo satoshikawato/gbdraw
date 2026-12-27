@@ -13,7 +13,7 @@ await cp(join(repoRoot, 'gbdraw', 'web', 'js'), tempRoot, { recursive: true });
 await writeFile(join(tempRoot, 'package.json'), '{"type":"module"}\n', 'utf8');
 
 const {
-  buildLegendIntents,
+  captionedRuleRows,
   diffLegendIntents
 } = await import(pathToFileURL(join(tempRoot, 'services', 'specific-color-rules.js')));
 const {
@@ -148,14 +148,16 @@ const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },
   { feat: 'CDS', qual: 'product', val: 'b', color: '#112233', cap: 'Shared' }
 ];
+const ruleRows = (table) => captionedRuleRows({ rules: table, pythonRows: new Map(), features: [], palette: {}, originalLegendOrder: [] });
 // Two rules of one caption and color draw two rows, each keyed by its own selector (`rule:` + [type, qualifier, pattern]).
-const desired = buildLegendIntents(rules, { palette: {}, types: [] }).intents;
 const keyA = 'rule:["CDS","gene","a"]';
 const keyB = 'rule:["CDS","product","b"]';
-assert.deepEqual(desired, [
+assert.deepEqual(ruleRows(rules), [{ key: keyA, name: 'Shared' }, { key: keyB, name: 'Shared' }]);
+// Their rows as a rule commit lists them (`ruleCommitLegendRows`), diffed with the rows the Legend holds.
+const desired = [
   { caption: keyA, color: '#112233', name: 'Shared' },
   { caption: keyB, color: '#112233', name: 'Shared' }
-]);
+];
 
 const first = diffLegendIntents([], desired);
 assert.deepEqual(first, {
@@ -172,12 +174,13 @@ assert.deepEqual(second, {
   unchanged: [{ caption: keyA, color: '#112233' }, { caption: keyB, color: '#112233' }]
 });
 
-assert.deepEqual(buildLegendIntents([
+// A caption written as an old color key is the row's name, never its key.
+assert.deepEqual(ruleRows([
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Historical [#112233]' },
   { feat: 'CDS', qual: 'gene', val: 'b', color: '#445566', cap: 'Historical [#445566]' }
-], { palette: {}, types: [] }).intents, [
-  { caption: 'rule:["CDS","gene","a"]', color: '#112233', name: 'Historical [#112233]' },
-  { caption: 'rule:["CDS","gene","b"]', color: '#445566', name: 'Historical [#445566]' }
+]), [
+  { key: 'rule:["CDS","gene","a"]', name: 'Historical [#112233]' },
+  { key: 'rule:["CDS","gene","b"]', name: 'Historical [#445566]' }
 ]);
 
 class MockElement {

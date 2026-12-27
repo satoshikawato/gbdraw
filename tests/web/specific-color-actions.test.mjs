@@ -11,7 +11,7 @@ import {
   colorRuleJoinableGroups, colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedFeatureColorEdits, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
-  resultLegendRowContexts, resultsRuleRowKeys, buildLegendIntents
+  resultLegendRowContexts, resultsRuleRowKeys
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
 import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -2277,7 +2277,6 @@ test('a rule row is named by its caption as the Result writes it (OV-4561)', () 
   const one = { rules: [live], features: [feature], palette: {}, pythonRows: new Map(), originalLegendOrder: [] };
   assert.deepEqual(captionedRuleRows(one), [{ key: ruleRowId(live), name: 'Ribo somal' }]);
   assert.deepEqual(ruleCommitLegendRows(one, [], [live]).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
-  assert.deepEqual(buildLegendIntents([live], { palette: {}, types: [] }).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
 });
 // OV-4616: the editors read a caption as the Legend does (`writtenLegendCaption`): a color edit named only with a
 // character XML forbids (U+0001) or one that draws nothing (U+200B) names no row, as no caption, and a name with

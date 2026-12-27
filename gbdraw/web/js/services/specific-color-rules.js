@@ -1268,28 +1268,6 @@ export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts
  * @typedef {{ caption: PythonLegendKey, name?: string, color: string }} RuleLegendIntent
  */
 
-// The Legend rows of a rule table: one per row id (`ruleRowId`) of each rule that names its selector's row
-// (`rowNamingRules`).
-/**
- * @param {readonly Partial<SpecificColorRule>[] | null | undefined} rules
- * @param {RuleFills} fills The type colors and drawn types the rows are drawn with (`ruleRowFills`).
- */
-export const buildLegendIntents = (rules, fills) => {
-  // An intent is a rule's Legend row: its key (`caption`), its color, and its
-  // name (the rule's caption) where that is not the key, as `data-legend-name`.
-  /** @type {Map<PythonLegendKey, RuleLegendIntent>} */
-  const byCaption = new Map();
-  for (const rule of rowNamingRules(rules || [])) {
-    for (const normalized of ruleRowFills(rule, fills)) {
-      const caption = ruleRowId(normalized);
-      if (caption && !byCaption.has(caption)) {
-        byCaption.set(caption, { caption, color: normalized.color, ...ruleRowName(normalized.cap, caption) });
-      }
-    }
-  }
-  return { intents: [...byCaption.values()] };
-};
-
 // The rules each Legend row of the Legend state `context` draws, by the row's
 // key, in table order: editing a row edits its rules. A rule's row is its
 // selector's row id (`ruleRowId`), never a caption, so a rule's color or name
