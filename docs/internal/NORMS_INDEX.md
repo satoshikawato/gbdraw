@@ -1015,6 +1015,7 @@ under "Cited ids without a record".
   - `tests/test_circular_label_placement.py`
   - `tests/test_circular_multi_canvas.py`
   - `tests/test_composition_layout.py`
+  - `tests/web/composition-layout-real.playwright.spec.js`
   - `tests/web/composition-layout.test.mjs`
   - `tests/web/composition-python-oracle.py`
   - `tests/web/composition-runtime-parity.test.mjs`

@@ -806,23 +806,32 @@ test('real Circular render without a legend serializes diagram/title drags and R
   expect(externalRequests).toEqual([]);
 });
 
-// OV-1605 (R3): a row rename that widens an Upper Left Legend makes the
-// planner grow the canvas above the record, onto the top title's side. The
-// live replan keeps the title outside the Legend, and Generate draws the same
-// composition.
-test('real Circular render keeps a top title outside an Upper Left Legend a renamed row moves above the record', async ({ page, baseURL }) => {
+// OV-1605 (R3) under PD-OI-2224: a row rename widens an Upper Left Legend past
+// its corner. The live replan keeps the Legend at its corner's height, moves it
+// out sideways beside the record and grows the canvas sideways, never above
+// the record onto the top title's side; the title stays outside the Legend, and
+// Generate draws the same composition.
+test('real Circular render keeps a top title outside an Upper Left Legend that a renamed row widens past its corner', async ({ page, baseURL }) => {
   test.setTimeout(600000);
   const externalRequests = await blockExternalHttpRequests(page, baseURL);
   await openApp(page);
   await renderRealDiagram(page, 'circular', readFileSync(genbankPath, 'utf8'), { legendSide: 'upper_left' });
-  const { renamed: live } = await loadAndRenameLegendEntry(page);
+  const viewBox = () => page.evaluate(() => (
+    window.__GBDRAW_APP__.svgContainer.querySelector('svg').getAttribute('viewBox').split(' ').map(Number)
+  ));
+  const [, , cornerWidth, cornerHeight] = await viewBox();
+  const { added, renamed: live } = await loadAndRenameLegendEntry(page);
   expectValidComposition(live, { legendSide: 'upper_left' });
   const overlaps = (first, second) => (
     first.x < second.x + second.width && second.x < first.x + first.width &&
     first.y < second.y + second.height && second.y < first.y + first.height
   );
   const { primary, legend, title } = live.automaticBounds;
-  expect(legend.y + legend.height, 'the Legend grew the canvas above the record').toBeLessThanOrEqual(primary.y);
+  expect(legend.y, 'the Legend keeps its corner\'s height').toBeCloseTo(added.automaticBounds.legend.y, 2);
+  expect(legend.x + legend.width, 'the Legend moved out beside the record').toBeLessThanOrEqual(primary.x);
+  const [, , grownWidth, grownHeight] = await viewBox();
+  expect(grownWidth, 'the canvas grew sideways').toBeGreaterThan(cornerWidth);
+  expect(grownHeight, 'the canvas did not grow above the record').toBeCloseTo(cornerHeight, 2);
   expect(overlaps(title, legend), 'the live title clears the Legend').toBe(false);
   expect(title.y + title.height).toBeLessThanOrEqual(legend.y);
 
