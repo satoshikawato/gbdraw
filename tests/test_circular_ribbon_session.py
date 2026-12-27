@@ -197,7 +197,7 @@ def test_a_bad_stored_ribbon_value_is_refused_with_its_path(case: dict[str, Any]
         assert caught.value.diagnostic["code"] == case["code"]
 
 
-def test_a_session_file_keeps_ribbons_and_the_gzip_table_they_were_read_from(tmp_path: Path) -> None:
+def test_a_session_file_keeps_the_drawn_ribbons_and_the_names_of_their_tables(tmp_path: Path) -> None:
     # The container's own names of the tables differ from the names given; the reader must return the given ones.
     from gbdraw.session import load_session_document, materialize_session, save_session_document, session_to_request
     from tests.utils.session_files import read_session_payload
@@ -219,7 +219,7 @@ def test_a_session_file_keeps_ribbons_and_the_gzip_table_they_were_read_from(tmp
         assert [(item.query_record_index, item.subject_record_index, item.source_name) for item in comparisons] == [
             (0, 1, "a vs b.tsv.gz"), (1, 0, "hits.tsv"), (1, 1, "hits.tsv")
         ]
-        assert comparisons[0].search_frame_gzip == compressed
+        # The Session stores the rows the figure draws, as the planner selected them, not the bytes of the table read.
         assert comparisons[0].matches["qend"].tolist() == [2_000]
         save_session_document(again, request)
 
