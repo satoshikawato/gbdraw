@@ -28,6 +28,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _keeps_record_ends(transform: RecordDisplayTransform) -> bool:
+    """Whether a comparison end on this record stays in record-local coordinates: it has neither a display start
+    nor a place on a shared circle. Wrapped Linear rows keep them too, so this is not ``transform.projects``."""
+    return transform.start_coordinate is None and transform.circle is None
+
+
 def project_match_endpoints(
     endpoints: tuple[int, int, int, int],
     transforms: tuple[RecordDisplayTransform, RecordDisplayTransform],
@@ -36,9 +42,11 @@ def project_match_endpoints(
 
     The source HSP remains untouched. Fractional opposite-side endpoints describe
     endpoint-linear geometry, including gapped hits, and are never sequence data.
-    Both unset transforms retain the historical endpoint geometry exactly.
+    Both unset transforms retain the historical endpoint geometry exactly: the
+    1-based inclusive bases as given. Otherwise the ends are display boundaries
+    (0-based), counted round the whole circle for a record placed on one.
     """
-    if all(transform.start_coordinate is None for transform in transforms):
+    if all(map(_keeps_record_ends, transforms)):
         return (endpoints,)
     projected: list[tuple[tuple[float, float, int, int], ...]] = []
     source_spans = []
@@ -46,15 +54,15 @@ def project_match_endpoints(
         if any(isinstance(value, bool) or int(value) != value for value in (start, end)):
             raise ValidationError("Comparison endpoints must be integer bases.")
         start, end = int(start), int(end)
-        if not 1 <= min(start, end) <= max(start, end) <= transform.length:
+        if not 1 <= min(start, end) <= max(start, end) <= transform.drawn_length:
             raise ValidationError("Comparison endpoints must lie within their record.")
         strand: Literal[-1, 1] = 1 if start <= end else -1
         span = SourceInterval(min(start, end) - 1, max(start, end), strand)
-        if transform.start_coordinate is None:
+        if _keeps_record_ends(transform):
             directed = (span.start, span.end) if strand == 1 else (span.end, span.start)
             projected.append(((0.0, 1.0, *directed),))
             continue
-        # A transform with a start coordinate always returns display fragments.
+        # A transform with a start coordinate or a circle always returns display fragments.
         fragments = cast("tuple[DisplayFragment, ...]", transform.project_local_parts((span,)))
         source_span = SourceInterval(
             min(part.source_start for part in fragments),
@@ -88,6 +96,9 @@ def project_match_endpoints(
 @dataclass(frozen=True)
 class LinearComparison:
     """A comparison result with explicit input-record endpoints.
+
+    Both endpoints may be one record; which pairs a Linear diagram draws is
+    :func:`validate_linear_comparison_topology`'s to decide.
 
     ``search_frame_text`` is the raw BLAST outfmt 6 text in the search frame
     when the planner produced ``matches`` from a LOSAT search or the Session
@@ -127,8 +138,6 @@ class LinearComparison:
             value = getattr(self, name)
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ValidationError(f"{name} must be a non-negative integer.")
-        if self.query_record_index == self.subject_record_index:
-            raise ValidationError("A Linear comparison must connect two different records.")
         if not isinstance(self.matches, DataFrame):
             raise ValidationError("LinearComparison.matches must be a pandas DataFrame.")
 
@@ -192,6 +201,11 @@ def validate_linear_comparison_topology(
                 "Linear comparison endpoint is outside the loaded records: "
                 f"query=#{query_index + 1}, subject=#{subject_index + 1}, "
                 f"record_count={record_count}.",
+                diagnostic={"code": "COMPARISON_INPUT"},
+            )
+        if query_index == subject_index:
+            raise ValidationError(
+                "A Linear comparison must connect two different records.",
                 diagnostic={"code": "COMPARISON_INPUT"},
             )
         query_row = int(rows_by_record[query_index])
