@@ -41,9 +41,9 @@
       "sha256": "a3b7ef2176f4f9a9fcef0732674fc2fc831b26e05d86c450369e982ae838e827"
     },
     "gallery/examples/bacillus_velezensis_fengycin.svg": {
-      "asset": "9258817f135b-bacillus_velezensis_fengycin.svg",
-      "bytes": 1525485,
-      "sha256": "9258817f135b8d00b72490aa1cb39af6e235084ec4b0d631759edd316d8adfec"
+      "asset": "cd0f34f11757-bacillus_velezensis_fengycin.svg",
+      "bytes": 1525462,
+      "sha256": "cd0f34f11757eb08ca039eb1b390187f5b74d165d439c789c860759597bc961e"
     },
     "gallery/examples/ecoli_o157_sakai_rings.svg": {
       "asset": "8057ac0e2164-ecoli_o157_sakai_rings.svg",
@@ -86,9 +86,9 @@
       "sha256": "8e4e0cf32e5076fa7488c30c9a342d7b7772c6879e8378b3f851f770ccf8870a"
     },
     "gallery/examples/vibrio_parahaemolyticus_pva1.svg": {
-      "asset": "17c71d2d5e72-vibrio_parahaemolyticus_pva1.svg",
-      "bytes": 1890107,
-      "sha256": "17c71d2d5e722a816cbaec001ec15994fae93c13f4e672ca6060bd9652262450"
+      "asset": "47e04b2e666b-vibrio_parahaemolyticus_pva1.svg",
+      "bytes": 1890085,
+      "sha256": "47e04b2e666bfee6f006029e7795e3f4a8a22f3761576b92dc81698db83fcda0"
     },
     "gallery/media/BGC0000708-BGC0000713/manual-01-01-linear-mode.webp": {
       "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
@@ -986,9 +986,9 @@
       "sha256": "e75638f1267081f83fdd8c745ea09c27e32bcbe1213291432c86294a57c25216"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
-      "asset": "6baaf0717bf0-bacillus_velezensis_fengycin.gbdraw",
-      "bytes": 8737583,
-      "sha256": "6baaf0717bf0611d2b0af0b4afc3b12d9865e5d4e17cc764371947337e4ccb9d"
+      "asset": "b7fa7d77946f-bacillus_velezensis_fengycin.gbdraw",
+      "bytes": 8737574,
+      "sha256": "b7fa7d77946f0386a3a62e277c07a854bdf63c0d377e928ad1636a8a2a75b204"
     },
     "gallery/sessions/ecoli_o157_sakai_rings.gbdraw": {
       "asset": "db2c4376497b-ecoli_o157_sakai_rings.gbdraw",
@@ -1031,9 +1031,9 @@
       "sha256": "efed48df625a915cb1e2f3f689b39c3d09098ec5ddcf46de6d7c28b377c8f458"
     },
     "gallery/sessions/vibrio_parahaemolyticus_pva1.gbdraw": {
-      "asset": "eba75cfa5910-vibrio_parahaemolyticus_pva1.gbdraw",
-      "bytes": 4486024,
-      "sha256": "eba75cfa5910fcc0a6ddbb6981f4285fc89a5e14ad0edae131c6f2659be41e60"
+      "asset": "8714f4d31c3f-vibrio_parahaemolyticus_pva1.gbdraw",
+      "bytes": 4486009,
+      "sha256": "8714f4d31c3f04de55ea8e4428e2a3666511c2dd36b87477116791a75e4b9c27"
     },
     "gallery/sources/BGC0000708-BGC0000713.svg": {
       "asset": "8d5bfd2bd8e8-BGC0000708-BGC0000713.svg",
@@ -1056,9 +1056,9 @@
       "sha256": "ea657c8df5a3d6eb96488091bfc797d62821f651e5cc5dec5150b9ce062736b4"
     },
     "gallery/sources/bacillus_velezensis_fengycin.svg": {
-      "asset": "5149e8c6a4f5-bacillus_velezensis_fengycin.svg",
-      "bytes": 228184,
-      "sha256": "5149e8c6a4f567d023bbaea74e6a633b046e056ce86cd119ace06cfbd9b0bb12"
+      "asset": "9668b838e1dc-bacillus_velezensis_fengycin.svg",
+      "bytes": 228161,
+      "sha256": "9668b838e1dc7f4ebb4daef238ccb390184da8ef332d468ad0c67b1362aa63be"
     },
     "gallery/sources/ecoli_o157_sakai_rings.svg": {
       "asset": "e03cc0df3b41-ecoli_o157_sakai_rings.svg",
@@ -1101,9 +1101,9 @@
       "sha256": "eba50195ce28bc8027d1d6c58b46b39d3abfad09c878352cb7d44f0e9a198f1a"
     },
     "gallery/sources/vibrio_parahaemolyticus_pva1.svg": {
-      "asset": "9c813bbc49da-vibrio_parahaemolyticus_pva1.svg",
-      "bytes": 379047,
-      "sha256": "9c813bbc49dad7038a5a0ce52bfbb98712a46b09204e74ce2286fca566e33e63"
+      "asset": "05de9d37ffd2-vibrio_parahaemolyticus_pva1.svg",
+      "bytes": 379025,
+      "sha256": "05de9d37ffd2a6ec720b7ca4e5ec6cefcc10128d9c1d9d8dfaed8807cfacafc2"
     },
     "gallery/thumbnails/BGC0000708-BGC0000713.webp": {
       "bytes": 18666,
