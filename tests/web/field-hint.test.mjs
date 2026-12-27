@@ -879,7 +879,7 @@ test("no media, container or supports query sets a font family, or a field's fon
   // root element's font attributes; a query that set a font family, or a field's weight or
   // style, would change it with neither. (A query sets the weight of a phone's tabs, no field.)
   const { readFileSync } = await import('node:fs');
-  const field = /(^|[^\w-])(input|select|textarea)(?![\w-])|\.(form-input|hint-width-field)(?![\w-])/;
+  const field = /(^|[^\w-])(input|select|textarea)(?![\w-])|\.(form-input|hint-width-field)(?!\w)/;
   const queried = cssRules(pageStyles(readFileSync))
     .filter(({ atRules, selector, body }) => atRules.some((head) => /^@(media|container|supports)\b/.test(head))
       && (/(^|[\s;{])font(-family)?\s*:/.test(body)

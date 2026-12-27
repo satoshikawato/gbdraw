@@ -46,9 +46,10 @@
 //   font (css/tailwind.input.css), so the font read on a signal is the
 //   field's final one. An inherited font weight or style, and a font family
 //   set by a rule on an ancestor other than the root element, have no
-//   signal: no rule of the page sets one that reaches a hint field, and no
-//   media, container or supports query sets a font family, weight or style
-//   (tests/web/field-hint.test.mjs).
+//   signal: nothing on the page changes one while a hint field is mounted
+//   (one field inherits its label's weight, which is fixed), and no media,
+//   container or supports query sets a font family, or a weight or style on
+//   a field (tests/web/field-hint.test.mjs).
 // - `textFit` is the one judge of a cut text: the tooltip uses
 //   it, and a browser check can import this module from the page to read the
 //   same judgement.
@@ -300,7 +301,8 @@ const fieldOfProbe = new WeakMap();
  * (`:root:lang(…)` sets a font family, `:root[data-ui-text-style]` the
  * smallest font size and the letter spacing); a change of one drops every
  * kept font. A class of the root element, and a font set on another
- * ancestor, are not watched (no font rule keys on one).
+ * ancestor, are not watched: no font rule keys on such a class, and no such
+ * font changes but in size, which the probe carries.
  */
 export const ROOT_FONT_ATTRIBUTES = Object.freeze(['lang', 'data-ui-text-style']);
 
