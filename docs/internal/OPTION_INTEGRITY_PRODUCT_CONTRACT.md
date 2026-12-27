@@ -8072,6 +8072,27 @@ Decision date: 2026-11-10
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows three terms of this
+record, as its receipt's May retire says:
+
+- The Must preserve term
+  「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」
+  and the Accepted residual risk term
+  「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」
+  now read, in their part on starting no Python, as: the stored figure does
+  not wait for the Worker boot and the input preparation. Their exception for
+  Sessions 46 and 47 that hold protein comparison results stored on a
+  reversed record is unchanged.
+- The Rationale term 「保存済みプレビューの軽い閲覧」 now reads as: the stored
+  figure can be seen at once.
+- The May retire term 「実行中でない deferred discovery を loading と表す UI」
+  does not cover an input waiting for its preparation: that input is part of
+  a preparation that has started.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-045: Exclusive semantic Session operations with responsive browsing
 
 - Concern key: `web.session-operation-consistency`
@@ -11329,6 +11350,18 @@ Decision date: 2026-11-14
   `d09f505fae49174263fd90e142b86ccf746bec468cea335dfadb3f40f206a72a`.
 - No other record is amended or retired. The runtime that implements it merges with it (static Product Contract
   co-change); this entry supplies no runtime acceptance evidence.
+
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows two terms of this
+record, as its receipt's May retire says:
+
+- 「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」
+  now reads as: the stored figure is shown without waiting for the Worker
+  boot and the input preparation, which the Load starts.
+- 「Python を起動せずに移し」 now reads as: the conversion uses no Python.
+
+`OIC-030`, which states this record's obligations, says the same. The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
 
 ### PD-OI-091: Per-record draw ON/OFF
 
@@ -14619,6 +14652,16 @@ Decision date: 2026-11-14
 - No other record is amended or retired. The runtime that implements it merges with it (static Product Contract
   co-change); this entry supplies no runtime acceptance evidence.
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says: 「Load starts no Python.」 now reads as: the
+input preparation that a Load starts does not make Select region available.
+A saved Result without axis positions still shows "Generate to enable region
+selection" after that preparation ends; a Generate enables it.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-116: gzip input expansion cap
 
 - Concern key: `input.gzip-expansion-cap`
@@ -15303,6 +15346,22 @@ Decision date: 2026-11-09
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows or reads three terms of
+this record:
+
+- 「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」
+  now reads, as its receipt's May retire says, as: when that card's set is
+  complete.
+- In 「ファイル名と 512 MiB を示して断り」, 512 MiB reads, as its receipt's
+  Choice says, as the cap `PD-OI-116` sets (now 2 GiB expanded, shown as
+  2048 MiB).
+- 「そのファイルを初めて読むとき」 is, for a Session input, the input
+  preparation that the Load starts, as its receipt's Choice says.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-122: Windows in a Linear row
 
 - Concern key: `diagram-generation.linear-row-windows`
@@ -15610,6 +15669,19 @@ Decision date: 2026-11-09
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says. In the Accepted residual risk term
+「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」,
+the part on input preparation is replaced: the file whose preparation ran
+out of memory shows this record's reason, and the other files then being
+prepared or waiting show "Preparation stopped",
+"The engine was restarted. Retry to prepare this file again." and Retry.
+Other work waiting on the replaced engine is unchanged.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-126: Feature density track editor
 
 - Concern key: `web.feature-density.track-editor`
@@ -15752,6 +15824,15 @@ Decision date: 2026-11-08
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says: 「保存済みの図を見るだけの Load が Python を起動しないこと」
+(in both places) now reads as: the stored figure is shown without waiting
+for the Worker boot and the input preparation, which the Load starts.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-128: Feature sequences read from Python on demand
 
 - Concern key: `web.feature-sequence.on-demand`
@@ -15812,6 +15893,29 @@ Decision date: 2026-11-08
   "decisionDate": "2026-11-08"
 }
 ```
+
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows four groups of terms of
+this record, as its receipt's May retire says:
+
+- 「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」
+  and 「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」
+  now read as: wait for the end of the input preparation that the Load
+  started.
+- 「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」
+  and the Must preserve term
+  「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」
+  are narrowed in their Load part only: opening a popup still starts no
+  Python.
+- 「Generate した後は待たない（Worker が入力を持っている）」 and
+  「2 回目以降は、同じ Result の間、待たない」 no longer hold while another
+  file's preparation is being stopped, or after the preparation's result was
+  dropped at its memory limit (and, as that receipt's Choice says, after the
+  Worker was recreated).
+
+The values of the sequences and the five places that need them are
+unchanged. The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
 
 ### PD-OI-2108: Reset fill color dialog asks by the feature's Legend row
 
@@ -16900,6 +17004,109 @@ Product Decision Owner `satoshikawato` to the campaign
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+### PD-OI-2356: Prepare the inputs for Generate when a file is chosen and when a Session loads
+
+- Concern key: `web.input-preparation.at-choice`
+- Scenario revision: `1`
+- Supersedes: none. It narrows terms of `PD-OI-044`, `PD-OI-090`,
+  `PD-OI-115`, `PD-OI-121`, `PD-OI-125`, `PD-OI-127` and `PD-OI-128`, as its
+  receipt's May retire (and, for `PD-OI-121`, its Choice) says; the
+  Revision #2356 entries of those records record this. Their receipts keep
+  their text and their SHA-256.
+- Status: `ACCEPTED`
+- Selected outcome: `A PREPARE-AT-CHOICE-AND-LOAD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2356 entry below. The receipt below
+  reproduces the approved text byte for byte, and the JSON below reproduces
+  all nine fields of it without translation or additional terms. This record
+  merges as an authority-only change: the runtime that implements it follows
+  in later pull requests that cite `PD-OI-2356`, and this record supplies no
+  runtime acceptance evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.input-preparation.at-choice（ファイルを選んだときと Session を Load したときに、Generate の準備を始める）
+Scenario revision: 1
+Choice: A PREPARE-AT-CHOICE-AND-LOAD
+  - 始めるとき。配列の入力ファイル（GenBank・DDBJ・EMBL、FASTA、GFF3 と FASTA の組。gzip のものを含む）を選ぶと（ドロップと置き換えを含む）、そのファイルの準備を始める。対象は、図に描く record のファイル（Circular と Linear の File カード）で、比較リングの比較配列のファイルは含まない。準備とは、Generate に要る仕事を前もって進めることで、描画用の Worker と Python の起動、入力の読み込み、record の解析と、塩基を数えることを含む。GFF3 と FASTA の組は、両方を選んだときに 1 つの準備として始める。Session を Load したときは、保存された図があれば、それを示した後で、Session のすべての drawing の配列の入力の準備を始める。今の drawing の入力をカードの順に先にし、ほかの drawing の入力はその後にする。配列の入力のない Session では何も始めない。Load の前の確認の dialog（PD-OI-098 の font、PD-OI-099）に答えるまでは始めず、Cancel では何も始めない。準備を止めておくボタンや設定はなく、ブラウザのデータ節約の設定（Save-Data）のときも準備する。表のファイル（注釈、色、ラベル、Depth、BLAST など）の読み方は変えない。
+  - 1 つずつ。Worker での準備は 1 ファイルずつ進め、待っているファイルの行は "Waiting to prepare"（準備待ち）を示す。drawing を切り替えるか、"Inspect source records" または "Inspect again" を押すと、その drawing の入力を先にする。ファイルの中身を一時ファイル（PD-OI-121）に書くことと、GenBank と GFF3 の record の一覧を出すことは、今までどおり、すべてのファイルで選んですぐに進む。準備の間に、Generate のほかに描画用の Worker を使う操作（PNG と PDF の書き出し、配列の読み出し、すぐ反映される設定による再描画、ラベルの再配置など）をしたときは、その準備を途中で止めて先に行い、その後で準備し直す。その操作が準備中か準備待ちのファイルを読むときは、そのファイルの準備を先にし、その終わりを待つ。
+  - ファイルの行。ファイルの行（Circular と Linear の File カードの見出し。カードを畳んでも見える）は、ファイル名の下の 1 行に準備の状態を示す。状態は "Waiting to prepare"（準備待ち）、"Preparing 45%"（準備中45%）、"Ready"（準備完了）、"Preparation failed"（準備に失敗）、"Preparation stopped"（準備を中断）。行の印は、準備待ちと準備中の間は灰色で読み込み中の印、準備完了で今の緑のチェック、失敗と中断で今の赤の印になる。百分率は、準備の段階（読み込み、起動、解析）ごとの見込みの時間で重みをつけた進み具合で、1 回の準備の中では減らない。スクリーンリーダーには状態が変わったときだけ知らせ、百分率が進むたびには知らせない。行の見た目（文字だけか、文字と細い棒か）はこの受領書では決めない。Owner が、マージの前に実際の画面の Before/After の画像で決める。
+  - record の一覧。Circular の Source records の行と、Linear の Record の select と、カードの record の数は、GenBank と GFF3 では今までどおりの速さで出る（準備の終わりを待たない）。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は "Inspecting source records…" と "Loading records..." を示す。Session を Load した後も同じで、GenBank と GFF3 の一覧と record の数は、保存された図を示した後、準備の終わりを待たずに出る。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は "Inspecting source records…" と "Loading records..." を示す。準備待ちの入力は始まった準備の一部で、diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の May retire の「実行中でない deferred discovery を loading と表す UI」の deferred discovery には当たらない。一覧が出ても、保存された選択（record の選択と ON/OFF、並び順、crop、表示開始位置、向き、一件・grid・batch）は変えず、History の step にもならず、Load した Session は変更のない状態のままである（PD-OI-099）。
+  - Generate。準備中に Generate を押すと、その準備の続きを使い、最初からやり直さない。処理中の表示の状態の行は "Waiting for <ファイル名> to finish preparing: 45%" を示し、その後は今と同じ描画の段階を示す。Cancel は Generate だけを止め、ファイルの準備は続く。その Generate が読まないファイルの準備は、Generate が終わるまで止めて "Waiting to prepare" を示し、その後で準備し直す。準備が終わったファイルでは、Generate は、Worker の起動と、図を描くためのそのファイルの読み込みと解析を待たない。ただし、準備の結果をメモリの上限で捨てた後と、Worker を作り直した後は、行が "Ready" でも、次の Generate で起動か解析をやり直す。LOSAT の比較に使う配列と表のファイルは、今までどおり Generate のときに読む。
+  - 外すとき。ファイルを外すか置き換えると、そのファイルの準備を止める。Undo で戻せる間も止める。ほかの drawing かカードが同じ中身のファイルを使っているときは止めない。外したファイルを Undo で戻したとき、準備が終わっていたファイルはすぐに "Ready" を示し、途中で止めたファイルは準備を始め直す。
+  - 失敗。準備に失敗したファイルは、行に "Preparation failed" を示し、カードの下に、読んだ処理が示す理由（たとえば gzip のファイルが途中で終わっている）と、Retry、Details と Copy diagnostics（PD-OI-046）を出す。Source records の行は "Source inspection failed. Retry or replace the input." を示し、理由は繰り返さない。Linear の Record の select は "Records could not be loaded" を示す。失敗は覚えておかず、自動ではやり直さないが、そのファイルを読む Generate は準備からやり直し、また失敗したら同じ理由で止まる（直前の Result、draft、History は変わらない。PD-OI-016）。ファイルを選ぶ欄で選んだ gzip の入力で、展開後が上限（PD-OI-116）を超えるものは、今までどおり選んだ直後に断り、Circular でファイルカードが複数あるときも、そのカードの組がそろったときに断る。Session の入力で上限を超えるものは、Load で始まる準備で断り、その行に理由を示す（PD-OI-121 の「そのファイルを初めて読むとき」が、この準備になる）。メモリが足りずに描画用の Worker を作り直したとき（PD-OI-125）、その準備のファイルは PD-OI-125 の理由を示し、そのとき準備中か準備待ちだったほかのファイルの行は "Preparation stopped" と "The engine was restarted. Retry to prepare this file again." と Retry を示す。Worker が異常終了したときは、準備中と準備待ちのすべてのファイルの行がそれを示す。中断したファイルでは、まだ出ていない一覧は、Source records の行が "Records not inspected" と "Inspect source records"（押すと Retry と同じく準備をやり直す）に、Linear の Record の select が "Not inspected" に戻り、すでに出ていた一覧はそのまま残る。中断も自動ではやり直さないが、そのファイルを読む Generate は準備からやり直す。
+  - Session の Load。保存された図は、Worker の起動と入力の準備を待たずにすぐに示す。準備の間も、図、popup、設定の編集、Save Session は今までどおり使える（PD-OI-045）。ただし、version 27〜44 の Session と、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものは、今までどおり、読み込み時の変換の間（約 8 秒）は編集を待つ（PD-OI-044）。popup を開くことは Python を起動しない（PD-OI-128）。準備が終わる前に配列が要ったとき（PD-OI-128 の 5 か所）は、その準備の終わりを待ち、配列の場所に "Reading the sequence…" を示す。そのファイルの準備が終わった後は待たない（ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後か Worker を作り直した後を除く）。軸の位置を持たない保存済みの Result では、準備が終わっても Select region は使えず、今までどおり "Generate to enable region selection" を示す（PD-OI-115）。
+  - 変えないもの。図と Generate の結果（同じ入力と設定なら、準備の後の Generate と準備なしの Generate の図はバイトまで同じ）、Session の中身と形式（版 51）、gzip の展開の上限（PD-OI-116）、一時ファイル（PD-OI-121）、入力ファイルをアップロードしないこと、CLI と Python の図と出力。準備はファイルの中身で見分け、ファイル名やカードの位置では見分けない。
+  - 記録の直し。input.file-changed-after-choosing の receipt（PD-OI-121）の「ファイル名と 512 MiB を示して断り」の 512 MiB は、PD-OI-116 が定める上限の値（今は展開後 2 GiB で、示す値は 2048 MiB）と読む。
+Rationale: Owner は 2026-11-10 に、Generate の前にデータの読み込みなどを前もって進めることを選んだ（「A」）。止めるボタンと設定はなく、ファイルを選ぶか Session を Load すると準備を始め、ファイルの行に進み具合を示し、準備中に押した Generate は同じ仕事を続け、ファイルを外すと準備を止める。いまは最初の Generate を押してから描画を始めるまでに、負荷のある PC で 32〜78 秒（Session を Load した後は 58〜76 秒。ほとんどが Worker の起動）、続いて GenBank の解析に（酵母で 11〜24 秒、シロイヌナズナの第 1 染色体で 32〜46 秒）かかる。準備をファイルを選んだときに始めると、これらは、ファイルを選んでから Generate を押すまでの間に進む。GenBank と GFF3 の record の一覧は今の速さ（測った GenBank で 0.8〜3.7 秒、78 MiB の gzip で 14.6 秒。GFF3 は測っていない）のままにする。Python だけで一覧を作ると、最初の一覧に 33〜73 秒かかる（今の FASTA の計測）。解析は Python の 1 か所で行い、その結果を Generate と配列の読み出しが使う。FASTA では、最初の Generate までに同じファイルを丸ごと 4 回読み、1 回文字に直していたが、ページで 1 回と Worker で 1 回読むだけになる。Worker は入力を一時ファイルから読み、メモリに丸ごとの写しを持たない。ヒトの第 1 染色体の FASTA では、今は、待っている間に約 250 MiB の写しを持ち、最初の Generate の最大でさらに 405〜487 MiB 増える。これらはなくなる見込みだが、新しい形では測っていない（計測用の版では、準備の解析の間に一時的に 212〜309 MiB 増えた）。保存された図をすぐに示すことは、図が Worker の起動と準備を待たないことで保つ。
+Must preserve: 保存された図を、Worker の起動と入力の準備を待たずにすぐに示すこと（PD-OI-044、PD-OI-090、PD-OI-127）。valid な入力の自動 record discovery と Generate 前の rotation controls、保存された選択（PD-OI-044）。GenBank と GFF3 の record の一覧の速さ。図と Generate の結果、CLI の図が今と同じこと。失敗しても直前の Result、draft、History を保つこと（PD-OI-016）。Details と Copy diagnostics（PD-OI-046）。Save と Load が整合した 1 つの操作であること（PD-OI-045）。popup を開くことが Python を起動しないこと（PD-OI-128）。配列の値と、配列が要る 5 か所（PD-OI-128）。Select region を使える条件（PD-OI-115）。gzip の展開の上限とその断り方（PD-OI-116）。一時ファイルと、選んだ時点の中身で描くこと（PD-OI-121）。Session の器と版 51（PD-OI-127）。ファイルを中身で見分けること。入力ファイルをアップロードしないこと。keyboard と 390 px での操作。
+May retire: diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の Must preserve の「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」と、Accepted residual risk の「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」のうち、Python を起動しないことの部分（どちらも、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものを除く、という部分は変えない）。これらは、保存された図が Worker の起動と準備を待たないことと読む。同じ receipt の Rationale の「保存済みプレビューの軽い閲覧」も、保存された図をすぐに見られることと読む。session.project-drawings の receipt（PD-OI-090）の「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」。同じ receipt の「Python を起動せずに移し」は、移すのに Python を使わないことと読む。web.result.region-select の receipt（PD-OI-115）の "Load starts no Python."。session.file-container の receipt（PD-OI-127）の「保存済みの図を見るだけの Load が Python を起動しないこと」（2 か所）。受け入れの条件 OIC-030 の "a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker"。Web の設計規則（gbdraw/web/CLAUDE.md）の "Loading a saved preview that needs no Python must leave the Worker unconstructed."。Product Impact の対応表の EFF-REGEN-SAVED-PREVIEW-LAZY "The saved preview becomes interactive without constructing the diagram Worker." のうち、Worker を起動しないことの部分。PD-OI-090、PD-OI-127、OIC-030、この設計規則と対応表の上の項は、保存された図を、Worker の起動と入力の準備を待たずに示すこと、に替わる。PD-OI-115 の項は、Load で始まる準備では Select region を使えるようにしないこと、に替わる。web.feature-sequence.on-demand の receipt（PD-OI-128）の「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」と、「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」（どちらも、Load で始まった準備の終わりを待つことに替わる）。同じ receipt の「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」と、Must preserve の「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」は、どちらも Load の部分だけ（popup を開くことの部分は残る）。同じ receipt の「Generate した後は待たない（Worker が入力を持っている）」と「2 回目以降は、同じ Result の間、待たない」のうち、ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後（下の Accepted residual risk）。diagram-generation.engine-out-of-memory の receipt（PD-OI-125）の Accepted residual risk の「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」のうち、入力の準備の部分（"Preparation stopped" に替わる）。input.file-changed-after-choosing の receipt（PD-OI-121）の「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」（そのカードの組がそろったときに断ることに替わる）。ファイルを選んだ直後に行の印が緑のチェックになること。Session を Load した後、Generate まで Source records の行が "Records not inspected" を示し、Linear の Record の select とカードの record の数が "Not inspected" を示すこと。読み込みに失敗した理由を Source records の行に示すこと（カードの下に移る）。Worker の起動と、入力の読み込みと解析を、最初の Generate まで始めないこと。ファイルを選んだときと Load の後に起動のファイルを先読みすることと、ブラウザのデータ節約の設定（Save-Data）のときに先読みしないこと。
+Accepted residual risk: Gallery の例を開くことや、図を見るだけの Load でも、Worker の起動と、Session のすべての drawing の配列の入力の準備を始める。初めてのときは起動のためのファイル（約 33 MiB。今も Load の後に先読みしている）を読み込む。ページのメモリは、起動と小さな入力の準備で約 225〜300 MiB 増え、大きな GenBank では解析の結果のぶんも増える（95 MiB の GenBank で、Python のメモリが 103 MiB から 852 MiB になった）。負荷のある PC で、起動に 26〜75 秒（load 143 のときは 134 秒）、その後の解析に酵母の GenBank で 11〜24 秒、78 MiB の gzip の GenBank で 132 秒かかり、その間 CPU を使う。図はその間も見られる。ブラウザのデータ節約の設定（Save-Data）でも読み込む。ファイルを選んですぐに Generate を押すと、起動と解析には同じだけかかるので、図が出るまでの時間は今と同じくらいである。準備は 1 ファイルずつなので、多くのファイルを選ぶと、後のファイルは前のファイルの準備を待つ（FASTA の record の一覧も、その分遅く出る）。準備を止めて先に行う操作（ほかのファイルを読む Generate、書き出し、配列の読み出しなど）は、準備が止まるまで待つ（見積もりで、FASTA では 0.25 秒まで、gzip の GenBank では約 1〜3 秒）。3 秒たっても止まらないとき（準備中のファイルを外したときも同じ）は、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。準備した解析の結果をメモリに置く量には上限（見積もりで約 1 GiB）があり、それを超えると、今の図とその入力で使っていない古いものから捨てる。捨てたファイルの行は "Ready" のままで、次にそのファイルを読む Generate か配列の読み出しで、もう一度解析する（その分遅い）。CLI で作った Session に Web で扱えない大きさの入力が入っていると、Load で始まる準備で失敗し、その行に理由が出る（保存された図は見える）。メモリが足りなくなると Worker を作り直し、ほかのファイルの行は "Preparation stopped" になる。百分率は見込みの時間で重みをつけた値で、残り時間のとおりには進まない（速い段階では先に進み、遅い段階では止まって見える）。COOP/COEP の header を送らないサーバー（静的なホストなど）では、準備中のファイルを外すか、準備を止めて先に行う操作をすると、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。新しい文言は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。時間とメモリは、今の版を Chromium で、負荷のある共用の PC（load 26〜143）で測った値で、静かな PC、Firefox、390 px の端末では測っていない。この変更は、Chromium と Firefox では PR で確かめる予定で、まだ動かしていない。Safari は確かめていない。
+Owner: satoshikawato
+Decision date: 2026-12-28
+```
+
+```json
+{
+  "concern": "web.input-preparation.at-choice（ファイルを選んだときと Session を Load したときに、Generate の準備を始める）",
+  "scenarioRevision": 1,
+  "choice": "A PREPARE-AT-CHOICE-AND-LOAD\n  - 始めるとき。配列の入力ファイル（GenBank・DDBJ・EMBL、FASTA、GFF3 と FASTA の組。gzip のものを含む）を選ぶと（ドロップと置き換えを含む）、そのファイルの準備を始める。対象は、図に描く record のファイル（Circular と Linear の File カード）で、比較リングの比較配列のファイルは含まない。準備とは、Generate に要る仕事を前もって進めることで、描画用の Worker と Python の起動、入力の読み込み、record の解析と、塩基を数えることを含む。GFF3 と FASTA の組は、両方を選んだときに 1 つの準備として始める。Session を Load したときは、保存された図があれば、それを示した後で、Session のすべての drawing の配列の入力の準備を始める。今の drawing の入力をカードの順に先にし、ほかの drawing の入力はその後にする。配列の入力のない Session では何も始めない。Load の前の確認の dialog（PD-OI-098 の font、PD-OI-099）に答えるまでは始めず、Cancel では何も始めない。準備を止めておくボタンや設定はなく、ブラウザのデータ節約の設定（Save-Data）のときも準備する。表のファイル（注釈、色、ラベル、Depth、BLAST など）の読み方は変えない。\n  - 1 つずつ。Worker での準備は 1 ファイルずつ進め、待っているファイルの行は \"Waiting to prepare\"（準備待ち）を示す。drawing を切り替えるか、\"Inspect source records\" または \"Inspect again\" を押すと、その drawing の入力を先にする。ファイルの中身を一時ファイル（PD-OI-121）に書くことと、GenBank と GFF3 の record の一覧を出すことは、今までどおり、すべてのファイルで選んですぐに進む。準備の間に、Generate のほかに描画用の Worker を使う操作（PNG と PDF の書き出し、配列の読み出し、すぐ反映される設定による再描画、ラベルの再配置など）をしたときは、その準備を途中で止めて先に行い、その後で準備し直す。その操作が準備中か準備待ちのファイルを読むときは、そのファイルの準備を先にし、その終わりを待つ。\n  - ファイルの行。ファイルの行（Circular と Linear の File カードの見出し。カードを畳んでも見える）は、ファイル名の下の 1 行に準備の状態を示す。状態は \"Waiting to prepare\"（準備待ち）、\"Preparing 45%\"（準備中45%）、\"Ready\"（準備完了）、\"Preparation failed\"（準備に失敗）、\"Preparation stopped\"（準備を中断）。行の印は、準備待ちと準備中の間は灰色で読み込み中の印、準備完了で今の緑のチェック、失敗と中断で今の赤の印になる。百分率は、準備の段階（読み込み、起動、解析）ごとの見込みの時間で重みをつけた進み具合で、1 回の準備の中では減らない。スクリーンリーダーには状態が変わったときだけ知らせ、百分率が進むたびには知らせない。行の見た目（文字だけか、文字と細い棒か）はこの受領書では決めない。Owner が、マージの前に実際の画面の Before/After の画像で決める。\n  - record の一覧。Circular の Source records の行と、Linear の Record の select と、カードの record の数は、GenBank と GFF3 では今までどおりの速さで出る（準備の終わりを待たない）。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は \"Inspecting source records…\" と \"Loading records...\" を示す。Session を Load した後も同じで、GenBank と GFF3 の一覧と record の数は、保存された図を示した後、準備の終わりを待たずに出る。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は \"Inspecting source records…\" と \"Loading records...\" を示す。準備待ちの入力は始まった準備の一部で、diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の May retire の「実行中でない deferred discovery を loading と表す UI」の deferred discovery には当たらない。一覧が出ても、保存された選択（record の選択と ON/OFF、並び順、crop、表示開始位置、向き、一件・grid・batch）は変えず、History の step にもならず、Load した Session は変更のない状態のままである（PD-OI-099）。\n  - Generate。準備中に Generate を押すと、その準備の続きを使い、最初からやり直さない。処理中の表示の状態の行は \"Waiting for <ファイル名> to finish preparing: 45%\" を示し、その後は今と同じ描画の段階を示す。Cancel は Generate だけを止め、ファイルの準備は続く。その Generate が読まないファイルの準備は、Generate が終わるまで止めて \"Waiting to prepare\" を示し、その後で準備し直す。準備が終わったファイルでは、Generate は、Worker の起動と、図を描くためのそのファイルの読み込みと解析を待たない。ただし、準備の結果をメモリの上限で捨てた後と、Worker を作り直した後は、行が \"Ready\" でも、次の Generate で起動か解析をやり直す。LOSAT の比較に使う配列と表のファイルは、今までどおり Generate のときに読む。\n  - 外すとき。ファイルを外すか置き換えると、そのファイルの準備を止める。Undo で戻せる間も止める。ほかの drawing かカードが同じ中身のファイルを使っているときは止めない。外したファイルを Undo で戻したとき、準備が終わっていたファイルはすぐに \"Ready\" を示し、途中で止めたファイルは準備を始め直す。\n  - 失敗。準備に失敗したファイルは、行に \"Preparation failed\" を示し、カードの下に、読んだ処理が示す理由（たとえば gzip のファイルが途中で終わっている）と、Retry、Details と Copy diagnostics（PD-OI-046）を出す。Source records の行は \"Source inspection failed. Retry or replace the input.\" を示し、理由は繰り返さない。Linear の Record の select は \"Records could not be loaded\" を示す。失敗は覚えておかず、自動ではやり直さないが、そのファイルを読む Generate は準備からやり直し、また失敗したら同じ理由で止まる（直前の Result、draft、History は変わらない。PD-OI-016）。ファイルを選ぶ欄で選んだ gzip の入力で、展開後が上限（PD-OI-116）を超えるものは、今までどおり選んだ直後に断り、Circular でファイルカードが複数あるときも、そのカードの組がそろったときに断る。Session の入力で上限を超えるものは、Load で始まる準備で断り、その行に理由を示す（PD-OI-121 の「そのファイルを初めて読むとき」が、この準備になる）。メモリが足りずに描画用の Worker を作り直したとき（PD-OI-125）、その準備のファイルは PD-OI-125 の理由を示し、そのとき準備中か準備待ちだったほかのファイルの行は \"Preparation stopped\" と \"The engine was restarted. Retry to prepare this file again.\" と Retry を示す。Worker が異常終了したときは、準備中と準備待ちのすべてのファイルの行がそれを示す。中断したファイルでは、まだ出ていない一覧は、Source records の行が \"Records not inspected\" と \"Inspect source records\"（押すと Retry と同じく準備をやり直す）に、Linear の Record の select が \"Not inspected\" に戻り、すでに出ていた一覧はそのまま残る。中断も自動ではやり直さないが、そのファイルを読む Generate は準備からやり直す。\n  - Session の Load。保存された図は、Worker の起動と入力の準備を待たずにすぐに示す。準備の間も、図、popup、設定の編集、Save Session は今までどおり使える（PD-OI-045）。ただし、version 27〜44 の Session と、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものは、今までどおり、読み込み時の変換の間（約 8 秒）は編集を待つ（PD-OI-044）。popup を開くことは Python を起動しない（PD-OI-128）。準備が終わる前に配列が要ったとき（PD-OI-128 の 5 か所）は、その準備の終わりを待ち、配列の場所に \"Reading the sequence…\" を示す。そのファイルの準備が終わった後は待たない（ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後か Worker を作り直した後を除く）。軸の位置を持たない保存済みの Result では、準備が終わっても Select region は使えず、今までどおり \"Generate to enable region selection\" を示す（PD-OI-115）。\n  - 変えないもの。図と Generate の結果（同じ入力と設定なら、準備の後の Generate と準備なしの Generate の図はバイトまで同じ）、Session の中身と形式（版 51）、gzip の展開の上限（PD-OI-116）、一時ファイル（PD-OI-121）、入力ファイルをアップロードしないこと、CLI と Python の図と出力。準備はファイルの中身で見分け、ファイル名やカードの位置では見分けない。\n  - 記録の直し。input.file-changed-after-choosing の receipt（PD-OI-121）の「ファイル名と 512 MiB を示して断り」の 512 MiB は、PD-OI-116 が定める上限の値（今は展開後 2 GiB で、示す値は 2048 MiB）と読む。",
+  "rationale": "Owner は 2026-11-10 に、Generate の前にデータの読み込みなどを前もって進めることを選んだ（「A」）。止めるボタンと設定はなく、ファイルを選ぶか Session を Load すると準備を始め、ファイルの行に進み具合を示し、準備中に押した Generate は同じ仕事を続け、ファイルを外すと準備を止める。いまは最初の Generate を押してから描画を始めるまでに、負荷のある PC で 32〜78 秒（Session を Load した後は 58〜76 秒。ほとんどが Worker の起動）、続いて GenBank の解析に（酵母で 11〜24 秒、シロイヌナズナの第 1 染色体で 32〜46 秒）かかる。準備をファイルを選んだときに始めると、これらは、ファイルを選んでから Generate を押すまでの間に進む。GenBank と GFF3 の record の一覧は今の速さ（測った GenBank で 0.8〜3.7 秒、78 MiB の gzip で 14.6 秒。GFF3 は測っていない）のままにする。Python だけで一覧を作ると、最初の一覧に 33〜73 秒かかる（今の FASTA の計測）。解析は Python の 1 か所で行い、その結果を Generate と配列の読み出しが使う。FASTA では、最初の Generate までに同じファイルを丸ごと 4 回読み、1 回文字に直していたが、ページで 1 回と Worker で 1 回読むだけになる。Worker は入力を一時ファイルから読み、メモリに丸ごとの写しを持たない。ヒトの第 1 染色体の FASTA では、今は、待っている間に約 250 MiB の写しを持ち、最初の Generate の最大でさらに 405〜487 MiB 増える。これらはなくなる見込みだが、新しい形では測っていない（計測用の版では、準備の解析の間に一時的に 212〜309 MiB 増えた）。保存された図をすぐに示すことは、図が Worker の起動と準備を待たないことで保つ。",
+  "mustPreserve": "保存された図を、Worker の起動と入力の準備を待たずにすぐに示すこと（PD-OI-044、PD-OI-090、PD-OI-127）。valid な入力の自動 record discovery と Generate 前の rotation controls、保存された選択（PD-OI-044）。GenBank と GFF3 の record の一覧の速さ。図と Generate の結果、CLI の図が今と同じこと。失敗しても直前の Result、draft、History を保つこと（PD-OI-016）。Details と Copy diagnostics（PD-OI-046）。Save と Load が整合した 1 つの操作であること（PD-OI-045）。popup を開くことが Python を起動しないこと（PD-OI-128）。配列の値と、配列が要る 5 か所（PD-OI-128）。Select region を使える条件（PD-OI-115）。gzip の展開の上限とその断り方（PD-OI-116）。一時ファイルと、選んだ時点の中身で描くこと（PD-OI-121）。Session の器と版 51（PD-OI-127）。ファイルを中身で見分けること。入力ファイルをアップロードしないこと。keyboard と 390 px での操作。",
+  "mayRetire": "diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の Must preserve の「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」と、Accepted residual risk の「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」のうち、Python を起動しないことの部分（どちらも、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものを除く、という部分は変えない）。これらは、保存された図が Worker の起動と準備を待たないことと読む。同じ receipt の Rationale の「保存済みプレビューの軽い閲覧」も、保存された図をすぐに見られることと読む。session.project-drawings の receipt（PD-OI-090）の「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」。同じ receipt の「Python を起動せずに移し」は、移すのに Python を使わないことと読む。web.result.region-select の receipt（PD-OI-115）の \"Load starts no Python.\"。session.file-container の receipt（PD-OI-127）の「保存済みの図を見るだけの Load が Python を起動しないこと」（2 か所）。受け入れの条件 OIC-030 の \"a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker\"。Web の設計規則（gbdraw/web/CLAUDE.md）の \"Loading a saved preview that needs no Python must leave the Worker unconstructed.\"。Product Impact の対応表の EFF-REGEN-SAVED-PREVIEW-LAZY \"The saved preview becomes interactive without constructing the diagram Worker.\" のうち、Worker を起動しないことの部分。PD-OI-090、PD-OI-127、OIC-030、この設計規則と対応表の上の項は、保存された図を、Worker の起動と入力の準備を待たずに示すこと、に替わる。PD-OI-115 の項は、Load で始まる準備では Select region を使えるようにしないこと、に替わる。web.feature-sequence.on-demand の receipt（PD-OI-128）の「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」と、「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」（どちらも、Load で始まった準備の終わりを待つことに替わる）。同じ receipt の「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」と、Must preserve の「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」は、どちらも Load の部分だけ（popup を開くことの部分は残る）。同じ receipt の「Generate した後は待たない（Worker が入力を持っている）」と「2 回目以降は、同じ Result の間、待たない」のうち、ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後（下の Accepted residual risk）。diagram-generation.engine-out-of-memory の receipt（PD-OI-125）の Accepted residual risk の「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」のうち、入力の準備の部分（\"Preparation stopped\" に替わる）。input.file-changed-after-choosing の receipt（PD-OI-121）の「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」（そのカードの組がそろったときに断ることに替わる）。ファイルを選んだ直後に行の印が緑のチェックになること。Session を Load した後、Generate まで Source records の行が \"Records not inspected\" を示し、Linear の Record の select とカードの record の数が \"Not inspected\" を示すこと。読み込みに失敗した理由を Source records の行に示すこと（カードの下に移る）。Worker の起動と、入力の読み込みと解析を、最初の Generate まで始めないこと。ファイルを選んだときと Load の後に起動のファイルを先読みすることと、ブラウザのデータ節約の設定（Save-Data）のときに先読みしないこと。",
+  "acceptedResidualRisk": "Gallery の例を開くことや、図を見るだけの Load でも、Worker の起動と、Session のすべての drawing の配列の入力の準備を始める。初めてのときは起動のためのファイル（約 33 MiB。今も Load の後に先読みしている）を読み込む。ページのメモリは、起動と小さな入力の準備で約 225〜300 MiB 増え、大きな GenBank では解析の結果のぶんも増える（95 MiB の GenBank で、Python のメモリが 103 MiB から 852 MiB になった）。負荷のある PC で、起動に 26〜75 秒（load 143 のときは 134 秒）、その後の解析に酵母の GenBank で 11〜24 秒、78 MiB の gzip の GenBank で 132 秒かかり、その間 CPU を使う。図はその間も見られる。ブラウザのデータ節約の設定（Save-Data）でも読み込む。ファイルを選んですぐに Generate を押すと、起動と解析には同じだけかかるので、図が出るまでの時間は今と同じくらいである。準備は 1 ファイルずつなので、多くのファイルを選ぶと、後のファイルは前のファイルの準備を待つ（FASTA の record の一覧も、その分遅く出る）。準備を止めて先に行う操作（ほかのファイルを読む Generate、書き出し、配列の読み出しなど）は、準備が止まるまで待つ（見積もりで、FASTA では 0.25 秒まで、gzip の GenBank では約 1〜3 秒）。3 秒たっても止まらないとき（準備中のファイルを外したときも同じ）は、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。準備した解析の結果をメモリに置く量には上限（見積もりで約 1 GiB）があり、それを超えると、今の図とその入力で使っていない古いものから捨てる。捨てたファイルの行は \"Ready\" のままで、次にそのファイルを読む Generate か配列の読み出しで、もう一度解析する（その分遅い）。CLI で作った Session に Web で扱えない大きさの入力が入っていると、Load で始まる準備で失敗し、その行に理由が出る（保存された図は見える）。メモリが足りなくなると Worker を作り直し、ほかのファイルの行は \"Preparation stopped\" になる。百分率は見込みの時間で重みをつけた値で、残り時間のとおりには進まない（速い段階では先に進み、遅い段階では止まって見える）。COOP/COEP の header を送らないサーバー（静的なホストなど）では、準備中のファイルを外すか、準備を止めて先に行う操作をすると、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。新しい文言は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。時間とメモリは、今の版を Chromium で、負荷のある共用の PC（load 26〜143）で測った値で、静かな PC、Firefox、390 px の端末では測っていない。この変更は、Chromium と Firefox では PR で確かめる予定で、まだ動かしていない。Safari は確かめていない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-28"
+}
+```
+
+#### Revision #2356
+
+`PD-OI-2356` is added (`A PREPARE-AT-CHOICE-AND-LOAD`, concern
+`web.input-preparation.at-choice`). It comes from two replies of the Product Decision
+Owner `satoshikawato`:
+
+- Choice (`2026-11-10`). The Claude Code session `gbdraw-work-af` asked, as
+  its Q1 on the Web speed target
+  (「Generate前にデータの読み込みとかを事前に進めるべき」), with option A: no
+  button and no setting to turn it off; choosing a file, or loading a
+  Session, starts the preparation work Generate needs; the file row shows its
+  progress; a Generate pressed meanwhile continues the same job; removing the
+  file stops its preparation; the look of the file row is shown to the Owner
+  as real-app Before/After images before merge. The Owner answered 「A」
+  (21:58 JST), which chose A and did not approve a receipt text.
+- Receipt (`2026-12-28`). The Claude Code session `1de7d57c` showed the
+  complete text of the receipt above in its report and asked, on the Owner's
+  session board (03:20 JST):
+  「前の報告の 2 問に、まだお答えをいただいていません。 / Q1：ファイルの行の見た目。推奨は A（文字だけ）です。比較画像は …/mock/index.html にあります。 / Q2：受領書の全文の承認。全文は …/RECEIPT-G3-shown.txt にあり、SHA-256 は 229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9 です。 / 回答の書き方：「Q1=A Q2=承認」、または「すべて推奨通り」。」
+  (two local paths shortened to `…`). The Owner answered 「推奨通り」 from the
+  session board (08:01 JST, board record
+  `ec86a90a-55c8-4269-ac46-559813bb8487`), which approved the receipt
+  (Q2 = 承認). The same answer chose A (text only) for the file row's look
+  from mock images; as the receipt says, the Owner still decides that look on
+  real-app Before/After images before the runtime that draws the row merges.
+- The receipt's SHA-256 is `229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9`. It
+  narrows terms of `PD-OI-044`, `PD-OI-090`, `PD-OI-115`, `PD-OI-121`,
+  `PD-OI-125`, `PD-OI-127` and `PD-OI-128`, as the Revision #2356 entry of each
+  of those records says. No other record is amended or retired: the records
+  the receipt only cites (`PD-OI-016`, `PD-OI-045`, `PD-OI-046`,
+  `PD-OI-098`, `PD-OI-099`, `PD-OI-105`, `PD-OI-116`) keep their terms.
+  `PD-OI-098`'s 「この確認では描画用の Worker を起動しない」 stays true: the
+  preparation starts only after the dialogs before Load are answered.
+- This change is an authority-only Product Contract change: this pull request
+  adds this record, the Revision #2356 entries and the matching text of
+  `OIC-030`, and changes no runtime. The matching texts of
+  `gbdraw/web/CLAUDE.md` and of the Product Impact map's
+  `EFF-REGEN-SAVED-PREVIEW-LAZY`, and the policy row that lets
+  `js/services/input-preparation.js` import `services/diagram-generation.js`,
+  follow in their own authority pull requests, since a Product Contract change
+  merges apart from other guard and authority files. The runtime and tests
+  that implement it follow in later pull requests that cite `PD-OI-2356`; until
+  they merge, the Web still behaves as the narrowed terms said.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |
@@ -16933,7 +17140,7 @@ Product Decision Owner `satoshikawato` to the campaign
 | `OIC-027` | `PD-OI-066` scenario revision `2`: a live-edited Result, including after Session load and export, agrees with a Result freshly generated from the same draft in the meaning (position, color, text, and visibility) of every edited element when no pending Applies on Generate value changes those elements; otherwise it agrees with a Generate of the committed Session plus the applied live values. Settings shown as Applies on Generate do not change the Result before Generate. A live edit that the Generate compiler cannot reproduce is shown as Applies on Generate instead. |
 | `OIC-028` | `PD-OI-088`: the color scope, Legend name, and Reset fill color dialogs, whether opened from the feature popup's fill color, the Features drawer color input, a popup stroke edit, or a Legend panel rename (`Merge into "<name>"` or `Keep both: name it "<name 2>"`), open from the saved rules before the rules a choice may add are prepared. A choice is one History step and Cancel records none. From a choice until its step ends, the dialog stays open, its choices and Cancel are disabled, it states that the edit is applying, and no second choice, Cancel, Escape, or backdrop click starts or closes anything; the dialog closes when the step ends. |
 | `OIC-029` | `PD-OI-089`: a user default color is a Default colors value that differs from the selected palette's color (case, named colors, and `#rgb` compared as one color; Auto is none). A palette switch with user colors opens one dialog: Keep my N colors (the new palette plus the user colors), Use the palette's colors, or Cancel (no change, no History step, the select shows the old palette); without user colors it switches as one step. Switching back to the applied palette while another is queued asks the same when user colors exist; the queued palette is dropped and the kept colors apply now. Default colors Reset with user colors asks first. Dialog bodies name up to three keys. `Legend item "<legend name>" (N)` on a Legend row that no Specific color rule draws sets that feature type's default color as one History step and writes no Specific color rule; the scope dialog shows under it "Sets the <type> default color (<type> features without their own color or rule, also hidden ones)." or, when the type has a user color, "Replaces your <type> default color ■ #hex." While a palette is queued, that choice sets the color in the queued palette's colors and in the shown Result now. A rename, in the Legend tab or the popup's Legend name, of a Legend row that no Specific color rule draws (a feature type's default row) changes only the row's name and writes no Specific color rule: Python draws the name on the type's row, or, while a rule with a Legend name draws some of the type's features in another row, on the row of the rest (such as `other proteins`); typing the default name gives the default name back. Under the same condition as the color above, the rename of a row that a per-feature color edit draws writes rules. Generate and the Source recipe write `-p` and only the user colors as `-d`. |
-| `OIC-030` | `PD-OI-090`: an edit, Generate, failure, cancel, or Undo/Redo of a step in one drawing leaves every other drawing's settings, Legend edits, History, and Result unchanged, and Reset all drawings is the only action that resets more than the shown drawing; Reset this drawing keeps the values that are one per Session (LOSAT execution and threads, Rich Feature Popup, Auto Reflow, PNG DPI, Instant Preview), and Reset all drawings resets them as 0.14.0 Reset Settings did; Undo/Redo in any drawing walks the shown drawing's steps and the project steps (drawing add, duplicate, rename, reorder, delete, Reset all drawings, replacing an input file for every drawing that uses it, and edits that change only the Session title, Auto Reflow, PNG DPI, palette Instant Preview, LOSAT execution and threads, or input drafts) newest first, one step per operation; the Undo of a drawing add, duplicate, or delete shows the drawing that was shown before it, and its Redo the drawing shown after it; deleting the shown drawing shows the next tab's drawing, else the previous tab's; the Undo of a delete restores that drawing with its settings, edits, Result, and History; the Default colors, Specific rules, Blacklist, Whitelist, and Priority files change only the shown drawing; an operation that also changes a drawing value is one step of that drawing; turning Instant Preview on applies every drawing's queued palette in that one step; a drawing switch writes no setting and is not an Undo step; a drawing switch is refused while a color rule table edit is being matched, and that edit becomes one History step of its drawing; Save and a fresh Load restore every saved drawing, its Result, and the drawing that was shown, or, when the shown drawing had no file, changed setting, edit, or Result and was not saved, the saved drawing of the next tab, else of the previous tab; when no drawing qualifies, Save writes the shown drawing; each Session 27-44 fixture and each Session 46, 47, and 48 fixture converts with no saved value lost and its first drawing renders as the old Session replays; a converted Session opens the drawing of the mode shown at Save, or, when that mode has no stored Result and the other mode has one, that Result's drawing, and still creates the shown mode's drawing; the drawing it opens is the first tab and the other drawing the second; a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker, except that a Session 46 or 47 holding protein comparison results stored on a reversed record shows its stored figure first and then starts it once to convert them; the Python and CLI replay and render one or all drawings with distinct output paths; a region drawing keeps the source coordinates and carries over exactly what `PD-OI-090` lists. |
+| `OIC-030` | `PD-OI-090`: an edit, Generate, failure, cancel, or Undo/Redo of a step in one drawing leaves every other drawing's settings, Legend edits, History, and Result unchanged, and Reset all drawings is the only action that resets more than the shown drawing; Reset this drawing keeps the values that are one per Session (LOSAT execution and threads, Rich Feature Popup, Auto Reflow, PNG DPI, Instant Preview), and Reset all drawings resets them as 0.14.0 Reset Settings did; Undo/Redo in any drawing walks the shown drawing's steps and the project steps (drawing add, duplicate, rename, reorder, delete, Reset all drawings, replacing an input file for every drawing that uses it, and edits that change only the Session title, Auto Reflow, PNG DPI, palette Instant Preview, LOSAT execution and threads, or input drafts) newest first, one step per operation; the Undo of a drawing add, duplicate, or delete shows the drawing that was shown before it, and its Redo the drawing shown after it; deleting the shown drawing shows the next tab's drawing, else the previous tab's; the Undo of a delete restores that drawing with its settings, edits, Result, and History; the Default colors, Specific rules, Blacklist, Whitelist, and Priority files change only the shown drawing; an operation that also changes a drawing value is one step of that drawing; turning Instant Preview on applies every drawing's queued palette in that one step; a drawing switch writes no setting and is not an Undo step; a drawing switch is refused while a color rule table edit is being matched, and that edit becomes one History step of its drawing; Save and a fresh Load restore every saved drawing, its Result, and the drawing that was shown, or, when the shown drawing had no file, changed setting, edit, or Result and was not saved, the saved drawing of the next tab, else of the previous tab; when no drawing qualifies, Save writes the shown drawing; each Session 27-44 fixture and each Session 46, 47, and 48 fixture converts with no saved value lost and its first drawing renders as the old Session replays; a converted Session opens the drawing of the mode shown at Save, or, when that mode has no stored Result and the other mode has one, that Result's drawing, and still creates the shown mode's drawing; the drawing it opens is the first tab and the other drawing the second; a Session 46, 47, 48, or 49 preview-only Load shows its stored figure before, and independent of, the Worker boot and the input preparation (`PD-OI-2356`), except that a Session 46 or 47 holding protein comparison results stored on a reversed record shows its stored figure first and then converts them in the Python Worker once; the Python and CLI replay and render one or all drawings with distinct output paths; a region drawing keeps the source coordinates and carries over exactly what `PD-OI-090` lists. |
 | `OIC-031` | `PD-OI-099`: a Load of a file with something it cannot fully restore lists it in one dialog before any setting, Result, input file, History, or screen changes, and Cancel changes none of them. Every Gallery Session, and every Session fixture that loses nothing, loads with no row; a fixture that is lossy on purpose lists exactly its loss. A refusal of the Web Load comes before the dialog, never after [Load]. No file the Web loaded before the dialog existed is refused. The receipt's 〔拒否〕 classes are refused; once the interim of its Accepted residual risk ends, they are the only refusals of the Web Load. |
 
 These new acceptance entries are obligations for dependent runtime work, not
