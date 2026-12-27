@@ -437,7 +437,7 @@
         },
         {
           "type": "click",
-          "selector": "div:has(> select[aria-label='Preset scheme']) > button"
+          "selector": "role=button[name='Apply preset']"
         },
         {
           "type": "waitForFunction",
