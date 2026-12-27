@@ -63,6 +63,7 @@ from .options import (
     CircularOutputOptions,
     CircularRecordOrderOptions,
     CircularRequestTrackOptions,
+    CircularRibbonOptions,
     CircularTrackOptions,
     ColorOptions,
     DepthTrackInput,
@@ -77,6 +78,7 @@ from .options import (
 )
 from .overview import overview_options
 from gbdraw.linear_comparison import LinearComparison
+from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.analysis.conservation import ConservationSearchResult
 from gbdraw.layout.linear_multi_record import LinearLayoutPlan, LinearRecordPlacement, RecordKey
 from gbdraw.layout.similarity_alignment import (
@@ -318,6 +320,7 @@ __all__ = [
     "CircularOutputOptions",
     "CircularRecordOrderOptions",
     "CircularRequestTrackOptions",
+    "CircularRibbonOptions",
     "CircularTrackOptions",
     "LinearMultiRecordOptions",
     "LinearRecordTranslation",
@@ -335,6 +338,7 @@ __all__ = [
     "LinearOutputOptions",
     "LinearRequestTrackOptions",
     "LinearTrackOptions",
+    "ComparisonThresholds",
     "LinearComparison",
     "ConservationSearchResult",
     "LinearLayoutPlan",

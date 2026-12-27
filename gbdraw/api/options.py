@@ -62,8 +62,9 @@ from gbdraw.config.models.objects import (
     normalize_pairwise_match_style,
 )
 from gbdraw.config.modify import checked_config_overrides
+from gbdraw.core.color import normalize_hex_color
 from gbdraw.exceptions import ValidationError, stated_diagnostic
-from gbdraw.io.colors import current_palette_name
+from gbdraw.io.colors import current_palette_name, resolve_color_to_hex
 from gbdraw.io.filenames import given_file_name, source_path_key
 from gbdraw.features.shapes import (
     normalize_feature_shape_overrides,
@@ -78,7 +79,7 @@ from gbdraw.layout.series_style import (
     SeriesBound,
     SeriesStyle,
 )
-from gbdraw.linear_comparison import LinearComparison
+from gbdraw.linear_comparison import _FEATURE_BINDING_COLUMNS, LinearComparison
 from gbdraw.mode_profiles import (
     linear_wrap_default_overrides,
     ComparisonThresholds,
@@ -596,6 +597,15 @@ def _validate_positive_int(
                 field_name,
                 "POSITIVE_INTEGER_OR_AUTO" if allow_none else "POSITIVE_INTEGER",
             ),
+        )
+    return int(value)
+
+
+def _validate_nonnegative_int(value: object, *, field_name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral) or int(value) < 0:
+        raise ValidationError(
+            f"{field_name} must be an integer >= 0.",
+            diagnostic=_invalid_input(field_name, "NONNEGATIVE_INTEGER"),
         )
     return int(value)
 
@@ -1555,6 +1565,117 @@ class CircularRecordOrderOptions:
             )
 
 
+def _ribbon_items(values: object, *, field_name: str, noun: str) -> tuple[object, ...]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        raise ValidationError(f"{field_name} must be a sequence of {noun}.", diagnostic={"code": "INPUT_INVALID"})
+    return tuple(values)
+
+
+def _ribbon_comparisons(values: object) -> tuple[LinearComparison, ...]:
+    """The given comparisons, each a table of nucleotide hits; rows bound to protein features are refused."""
+
+    name = "ribbons.comparisons"
+    comparisons: list[LinearComparison] = []
+    for index, value in enumerate(_ribbon_items(values, field_name=name, noun="LinearComparison values")):
+        if not isinstance(value, LinearComparison):
+            raise ValidationError(
+                f"{name}[{index}] must be a LinearComparison.", diagnostic={"code": "INPUT_INVALID"}
+            )
+        if value.protein_matches or not _FEATURE_BINDING_COLUMNS.isdisjoint(value.matches.columns):
+            raise ValidationError(
+                f"{name}[{index}] holds the rows of a protein comparison. Ribbons on one circle draw the hits of a "
+                "nucleotide comparison.",
+                diagnostic={"code": "COMPARISON_INPUT"},
+            )
+        comparisons.append(value)
+    return tuple(comparisons)
+
+
+def _ribbon_blast_files(values: object) -> tuple[str, ...]:
+    name = "ribbons.blast_files"
+    paths: list[str] = []
+    for value in _ribbon_items(values, field_name=name, noun="file paths"):
+        if not isinstance(value, str) or not value:
+            raise ValidationError(f"{name} must be file paths.", diagnostic={"code": "INPUT_INVALID"})
+        paths.append(value)
+    return tuple(paths)
+
+
+def _ribbon_color(value: object) -> str | None:
+    if value is None:
+        return None
+    try:
+        return normalize_hex_color(resolve_color_to_hex(value.strip() if isinstance(value, str) else ""))
+    except (ValueError, ValidationError) as error:
+        raise ValidationError(
+            f"ribbons.color {value!r} is not an SVG color name or a hex of 3 or 6 digits.",
+            diagnostic=_invalid_input("ribbons.color", "COLOR"),
+        ) from error
+
+
+def _ribbon_opacity(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real) or value <= 0 or not value <= 1:
+        raise ValidationError(
+            "ribbons.opacity must be a finite number in (0, 1].",
+            diagnostic=_invalid_input("ribbons.opacity", "POSITIVE_UNIT_INTERVAL"),
+        )
+    return float(value)
+
+
+@dataclass(frozen=True)
+class CircularRibbonOptions:
+    """The comparisons between records on one circle, drawn as ribbons across its middle.
+
+    The rows come from ``comparisons`` (tables whose records are already known, by index; both ends may be one
+    record) and from ``blast_files`` (BLAST outfmt 6/7 tables, whose sequence IDs name the records). The planner
+    reads the files once; the planned request and its Session carry every row in ``comparisons``.
+
+    ``thresholds`` filters the rows. None takes the ``evalue``, ``bitscore``, ``identity`` and ``alignment_length``
+    given to :class:`CircularDiagramOptions` and, for those not given, the Linear defaults
+    (:func:`resolve_circular_diagram_options`). ``min_length`` is the shortest hit drawn, in bases of its shorter
+    end (0 draws every length), and ``max_count`` the most ribbons drawn, the longest first.
+
+    ``color`` gives every ribbon one color. Without it, a ribbon has the color of its record in genome number
+    ``color_genome`` (from 1, in file order). ``colored_records`` is the planner's answer to that number, not a
+    user's setting: the indexes of the records of that genome in file order, empty when the figure holds one genome,
+    None before planning.
+    """
+
+    comparisons: tuple[LinearComparison, ...] = ()
+    blast_files: tuple[str, ...] = ()
+    thresholds: ComparisonThresholds | None = None
+    color: str | None = None
+    color_genome: int = 1
+    colored_records: tuple[int, ...] | None = None
+    opacity: float = 0.55
+    min_length: int = 1000
+    max_count: int = 5000
+
+    def __post_init__(self) -> None:
+        if self.thresholds is not None and not isinstance(self.thresholds, ComparisonThresholds):
+            raise ValidationError(
+                "ribbons.thresholds must be ComparisonThresholds or None.", diagnostic={"code": "INPUT_INVALID"}
+            )
+        colored_records = self.colored_records
+        if colored_records is not None:
+            name = "ribbons.colored_records"
+            colored_records = tuple(
+                _validate_nonnegative_int(index, field_name=name)
+                for index in _ribbon_items(colored_records, field_name=name, noun="record indexes")
+            )
+        for field_name, value in (
+            ("comparisons", _ribbon_comparisons(self.comparisons)),
+            ("blast_files", _ribbon_blast_files(self.blast_files)),
+            ("color", _ribbon_color(self.color)),
+            ("color_genome", _validate_positive_int(self.color_genome, field_name="ribbons.color_genome")),
+            ("colored_records", colored_records),
+            ("opacity", _ribbon_opacity(self.opacity)),
+            ("min_length", _validate_nonnegative_int(self.min_length, field_name="ribbons.min_length")),
+            ("max_count", _validate_positive_int(self.max_count, field_name="ribbons.max_count")),
+        ):
+            object.__setattr__(self, field_name, value)
+
+
 @dataclass(frozen=True)
 class CircularDiagramOptions(_ModeDiagramOptions):
     """Options accepted by a Circular typed request.
@@ -1569,7 +1690,8 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     record without the feature keeps its start. The planned request carries
     the starts, not the option. ``record_order`` orders the records of one
     figure (:class:`CircularRecordOrderOptions`); the planned request carries
-    the record positions it resolves to.
+    the record positions it resolves to. ``ribbons`` are the comparisons
+    between records on one circle (:class:`CircularRibbonOptions`).
     """
 
     tracks: CircularRequestTrackOptions | None = None
@@ -1591,9 +1713,14 @@ class CircularDiagramOptions(_ModeDiagramOptions):
     conservation_search_results: Sequence[ConservationSearchResult] | None = None
     origin_feature: FeatureSelector | str | None = None
     record_order: CircularRecordOrderOptions | None = None
+    ribbons: CircularRibbonOptions | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.ribbons is not None and not isinstance(self.ribbons, CircularRibbonOptions):
+            raise ValidationError(
+                "ribbons must be CircularRibbonOptions or None.", diagnostic={"code": "INPUT_INVALID"}
+            )
         if self.record_order is not None and not isinstance(self.record_order, CircularRecordOrderOptions):
             raise ValidationError(
                 "record_order must be CircularRecordOrderOptions or None.", diagnostic={"code": "INPUT_INVALID"}
@@ -2055,6 +2182,20 @@ class LinearDiagramOptions(_ModeDiagramOptions):
         )
 
 
+def _given_thresholds(
+    options: CircularDiagramOptions | LinearDiagramOptions,
+    defaults: ComparisonThresholds,
+) -> ComparisonThresholds:
+    """The thresholds ``options`` give, with those of ``defaults`` for the ones left unset."""
+
+    return ComparisonThresholds(
+        evalue=defaults.evalue if options.evalue is None else options.evalue,
+        bitscore=defaults.bitscore if options.bitscore is None else options.bitscore,
+        identity=defaults.identity if options.identity is None else options.identity,
+        alignment_length=defaults.alignment_length if options.alignment_length is None else options.alignment_length,
+    )
+
+
 def _resolve_options_for_mode(
     options: CircularDiagramOptions | LinearDiagramOptions,
     *,
@@ -2062,25 +2203,7 @@ def _resolve_options_for_mode(
     one_circle: bool = False,
 ) -> CircularDiagramOptions | LinearDiagramOptions:
     profile = get_mode_profile(mode)
-    thresholds = ComparisonThresholds(
-        evalue=profile.comparison.evalue if options.evalue is None else options.evalue,
-        bitscore=(
-            profile.comparison.bitscore
-            if options.bitscore is None
-            else options.bitscore
-        ),
-        identity=(
-            profile.comparison.identity
-            if options.identity is None
-            else options.identity
-        ),
-        alignment_length=(
-            profile.comparison.alignment_length
-            if options.alignment_length is None
-            else options.alignment_length
-        ),
-    )
-
+    thresholds = _given_thresholds(options, profile.comparison)
     config_overrides = options.config_overrides
     if options.config is None:
         config_overrides = resolve_mode_profile_overrides(mode, config_overrides, one_circle=one_circle)
@@ -2106,10 +2229,15 @@ def resolve_circular_diagram_options(
     one_circle: bool = False,
 ) -> CircularDiagramOptions:
     """Resolve omitted Circular request values through the Circular profile (``one_circle``: for records drawn
-    one after another on one circle)."""
+    one after another on one circle). Ribbons without thresholds take the given ones and the Linear profile's: only
+    here can a given threshold be told from a Circular default."""
 
     if not isinstance(options, CircularDiagramOptions):
         raise ValidationError("options must be CircularDiagramOptions.")
+    ribbons = options.ribbons
+    if ribbons is not None and ribbons.thresholds is None:
+        thresholds = _given_thresholds(options, get_mode_profile("linear").comparison)
+        options = replace(options, ribbons=replace(ribbons, thresholds=thresholds))
     return cast(
         CircularDiagramOptions,
         _resolve_options_for_mode(options, mode="circular", one_circle=one_circle),
@@ -2286,6 +2414,7 @@ __all__ = [
     "CircularRecordOrder",
     "CircularRecordOrderOptions",
     "CircularRequestTrackOptions",
+    "CircularRibbonOptions",
     "CircularTrackOptions",
     "LinearMultiRecordOptions",
     "LinearRecordTranslation",
