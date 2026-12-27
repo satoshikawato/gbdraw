@@ -48,6 +48,7 @@ from gbdraw.comparisons.losat_runtime import (
     LosatRuntimeRecord,
     LosatSearchArgs,
     losat_cache_args,
+    losat_input_files,
     losat_takes_genome_scale,
     require_losat_task_support,
     run_losat_search,
@@ -449,67 +450,69 @@ def resolve_circular_conservation_losat(
 
     cache = LosatRawCache()
     results: list[ConservationSearchResult] = []
-    for index, comparison in enumerate(comparison_files):
-        query_fasta = query_fastas[index]
-        query_hash = query_fasta.digest()
-        args = search_args(index)
-        cache_args = losat_cache_args(spec, args)
-        key = nucleotide_losat_cache_key(
-            program=spec.search,
-            args=cache_args,
-            query_hash=query_hash,
-            subject_hash=subject_hash,
-            flow=CIRCULAR_CONSERVATION_FLOW,
-        )
-        # The raw TSV is named after the genome's first file.
-        filename = ring_losat_filename(comparison.name, search.program)
-        cached = cache.cached_entry(key)
-        if cached is not None:
-            text = str(cached["text"])
-        else:
-            logger.info(
-                "%s ring %d/%d (%s against %d record(s) of the reference file(s)).",
-                search.program.upper(), index + 1, len(comparison_files),
-                ", ".join(file.name for file in comparison.files), len(subject_ids),
+    with losat_input_files() as inputs:
+        for index, comparison in enumerate(comparison_files):
+            query_fasta = query_fastas[index]
+            query_hash = query_fasta.digest()
+            args = search_args(index)
+            cache_args = losat_cache_args(spec, args)
+            key = nucleotide_losat_cache_key(
+                program=spec.search,
+                args=cache_args,
+                query_hash=query_hash,
+                subject_hash=subject_hash,
+                flow=CIRCULAR_CONSERVATION_FLOW,
             )
-            runtime_records: list[LosatRuntimeRecord] = []
-            text = _validated_rows(
-                run_losat_search(
-                    spec,
-                    query_fasta,
-                    subject_fasta,
-                    options=args,
-                    losat_bin=runtime.losat_executable,
-                    ncbi_blast_bin=runtime.ncbi_blast_executable,
-                    threads=runtime.threads,
-                    runtime_callback=runtime_records.append,
-                ),
-                query_ids=query_fasta.ids,
-                subject_ids=subject_ids,
-            )
-            entry: dict[str, object] = {
-                "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
-                "kind": "raw-losat",
-                "identityKind": "nucleotide",
-                "key": key,
-                "text": text,
-                "program": spec.search,
-                "flow": CIRCULAR_CONSERVATION_FLOW,
-                "outfmt": LOSAT_OUTFMT,
-                "args": list(cache_args),
-                "queryCanonicalHash": query_hash,
-                "subjectCanonicalHash": subject_hash,
-            }
-            cache.store_search_entry(
-                key,
-                entry,
-                runtime=runtime_records[0] if runtime_records else None,
-                filename=filename,
-            )
-        results.append(ConservationSearchResult(
-            name=filename,
-            text=ring_rows_in_search_frame(text, drawn_records=drawn_records, subject_records=subject_records),
-        ))
+            # The raw TSV is named after the genome's first file.
+            filename = ring_losat_filename(comparison.name, search.program)
+            cached = cache.cached_entry(key)
+            if cached is not None:
+                text = str(cached["text"])
+            else:
+                logger.info(
+                    "%s ring %d/%d (%s against %d record(s) of the reference file(s)).",
+                    search.program.upper(), index + 1, len(comparison_files),
+                    ", ".join(file.name for file in comparison.files), len(subject_ids),
+                )
+                runtime_records: list[LosatRuntimeRecord] = []
+                text = _validated_rows(
+                    run_losat_search(
+                        spec,
+                        query_fasta,
+                        subject_fasta,
+                        options=args,
+                        losat_bin=runtime.losat_executable,
+                        ncbi_blast_bin=runtime.ncbi_blast_executable,
+                        threads=runtime.threads,
+                        runtime_callback=runtime_records.append,
+                        inputs=inputs,
+                    ),
+                    query_ids=query_fasta.ids,
+                    subject_ids=subject_ids,
+                )
+                entry: dict[str, object] = {
+                    "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
+                    "kind": "raw-losat",
+                    "identityKind": "nucleotide",
+                    "key": key,
+                    "text": text,
+                    "program": spec.search,
+                    "flow": CIRCULAR_CONSERVATION_FLOW,
+                    "outfmt": LOSAT_OUTFMT,
+                    "args": list(cache_args),
+                    "queryCanonicalHash": query_hash,
+                    "subjectCanonicalHash": subject_hash,
+                }
+                cache.store_search_entry(
+                    key,
+                    entry,
+                    runtime=runtime_records[0] if runtime_records else None,
+                    filename=filename,
+                )
+            results.append(ConservationSearchResult(
+                name=filename,
+                text=ring_rows_in_search_frame(text, drawn_records=drawn_records, subject_records=subject_records),
+            ))
 
     labels = (
         tuple(options.conservation_labels)

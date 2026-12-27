@@ -30,6 +30,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import BinaryIO
 
+import numpy as np
 from Bio.Seq import MutableSeq, Seq
 
 from gbdraw.core.sequence_spans import sequence_spans
@@ -79,8 +80,23 @@ class FastaRecord:
                 yield ("\n".join([span[at:at + width] for at in range(0, len(span), width)]) + "\n").encode("utf-8")
             return
         for read in sequence_spans(self.bases, size):
-            read_span = read.upper() if self.upper else read
-            yield b"\n".join([read_span[at:at + width] for at in range(0, len(read_span), width)]) + b"\n"
+            yield _lines(read.upper() if self.upper else read, width)
+
+
+def _lines(span: bytes, width: int) -> bytes:
+    """``span`` (not empty) in lines of ``width``, each ended by ``\\n``: one copy into a grid of ``width + 1`` columns."""
+
+    full = len(span) // width
+    rows = -(-len(span) // width)
+    out = np.empty(len(span) + rows, np.uint8)
+    letters = np.frombuffer(span, np.uint8)
+    grid = out[:full * (width + 1)].reshape(full, width + 1)
+    grid[:, :width] = letters[:full * width].reshape(full, width)
+    grid[:, width] = 10
+    # The last, partial line (none when the span is whole lines; then the line feed below is the grid's last).
+    out[full * (width + 1):-1] = letters[full * width:]
+    out[-1] = 10
+    return out.tobytes()
 
 
 @dataclass(frozen=True)

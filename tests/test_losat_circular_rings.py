@@ -182,6 +182,21 @@ def test_genbank_without_sequence_stops_the_ring(tmp_path: Path) -> None:
     assert _searches(log) == []
 
 
+@pytest.mark.circular
+def test_every_ring_search_reads_the_one_reference_file(tmp_path: Path) -> None:
+    """The reference is written once per run: each ring's search reads the same subject file."""
+
+    losat, log = _fake_losat(tmp_path)
+    circular_main([
+        "--gbk", str(HUMAN), "--losat", "losatn", "--losat_bin", losat,
+        "--conservation_sequence", *map(str, FASTAS), "-o", str(tmp_path / "out"), "-f", "svg",
+    ])
+    searches = _searches(log)
+    assert len(searches) == 3
+    assert len({call[call.index("-subject") + 1] for call in searches}) == 1
+    assert len({call[call.index("-query") + 1] for call in searches}) == 3
+
+
 # Session and replay.
 
 
