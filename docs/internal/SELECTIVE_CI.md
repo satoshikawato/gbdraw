@@ -557,8 +557,11 @@ artifacts of two green `dev` runs with
 `node tools/balance-functional-shards.mjs refresh <dir>/*/*/functional-report.json`,
 which rewrites the measurements from the median of each case and prints the plan
 they give. `tests/ci/playwright-inventory.test.mjs` plans the lists the same way
-and lists every shard with its file filters to prove that the matrix partitions
-the full suite without omissions or duplicate execution.
+and applies each shard's file filters, with the function Playwright's command line
+uses, to every spec file to prove that the matrix partitions the full suite
+without omissions or duplicate execution. It lists one shard with Playwright
+itself; listing all of them would start Playwright once per shard in the
+`CI impact plan` job, which every other job waits for.
 
 The job limit is 45 minutes; case timeouts are unchanged. Hosted
 shard 1 still exceeded 30 minutes with two workers on `9dd6359c`: its composite

@@ -9,9 +9,18 @@ import { casesPerFileOf, planShards, readMeasurements } from '../../tools/balanc
 
 const require = createRequire(import.meta.url);
 const cli = require.resolve('@playwright/test/cli');
+// The function Playwright's own command line turns its file arguments into a file filter with.
+const { suiteUtils: { createFiltersFromArguments } } = require('playwright/lib/common');
 // Listed as the CI impact job lists them: without the files kept in Releases.
 const withoutReleaseFiles = require.resolve('./without-release-files.cjs');
+// One listing starts Playwright and loads every spec, so each argument list is listed once.
+const listings = new Map();
 const list = (...args) => {
+  const key = JSON.stringify(args);
+  if (!listings.has(key)) listings.set(key, runList(args));
+  return listings.get(key);
+};
+const runList = (args) => {
   const result = spawnSync(process.execPath, ['--require', withoutReleaseFiles, cli, ...args, '--list', '--reporter=json'], {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
   });
@@ -150,11 +159,20 @@ test('functional CI shards run the planned spec file lists and every acceptance 
   const { shards } = planShards({ casesPerFile, secondsPerCase, shardCount });
   assert.deepEqual(assignmentProblems(specFiles, shards), []);
   assert.deepEqual(unlistedMeasurements([...secondsPerCase.keys()], specFiles, existsSync), []);
-  // Playwright file filters are regular expressions, so list each shard to prove
-  // that no filter also selects another shard's file.
-  const partition = shards.flatMap((files) => collect(
-    'test', '--config=tests/web/playwright/functional.config.js', ...files
-  ));
-  assert.equal(new Set(partition).size, partition.length, 'a case appears in multiple shards');
-  assert.deepEqual(partition.sort(), casesOf(full).sort(), 'the CI matrix loses acceptance cases');
+  const cases = casesOf(full);
+  assert.equal(new Set(cases).size, cases.length, 'two cases of a spec file share a title');
+  // Playwright file filters are regular expressions, so apply each shard's filters to every
+  // spec file: no filter may also select another shard's file. A filter selects whole files.
+  const selected = shards.map((files) => {
+    const { fileFilter } = createFiltersFromArguments(files);
+    return specFiles.filter((file) => fileFilter(path.resolve(file)));
+  });
+  assert.deepEqual(assignmentProblems(specFiles, selected), [], 'the CI matrix loses or repeats acceptance cases');
+  // One real listing, of the shard with the most filters, shows that Playwright runs exactly
+  // the cases of the files its filter function selects.
+  const largest = selected.reduce((best, files) => (files.length > best.length ? files : best));
+  const listed = collect('test', '--config=tests/web/playwright/functional.config.js', ...shards[selected.indexOf(largest)]);
+  assert.deepEqual(listed.sort(), specsOf(full)
+    .filter((spec) => largest.includes(`${testDir}/${spec.file}`))
+    .flatMap((spec) => spec.tests.map(() => `${spec.file}:${spec.title}`)).sort());
 });
