@@ -723,10 +723,12 @@ def test_circular_track_widths_follow_the_rule(materialize) -> None:
     assert region.adaptation.reset == ()
     kept_slots = region.drawing.request.options.tracks.circular_track_slots
     # The request encoder writes a renderer by the planner's name, so the alias
-    # gc_content reads back as dinucleotide_content (OV-653); the widths stay.
+    # gc_content reads back as dinucleotide_content (OV-653), and each row with
+    # the placement the Tuck-in track type draws it with, as the Web writes it
+    # (the features row inside, in the inside lane); the widths stay.
     assert [replace(slot) for slot in kept_slots] == [
-        slots[0],
-        replace(slots[1], renderer="dinucleotide_content"),
+        replace(slots[0], side="inside", params={"lane_direction": "inside"}),
+        replace(slots[1], renderer="dinucleotide_content", side="inside"),
     ]
 
 

@@ -2909,6 +2909,7 @@
       "name": "LOSATP: a whole single-record pair passes no database size",
       "program": "blastp",
       "mode": "pairwise",
+      "matchExtent": "cds",
       "candidateLimit": null,
       "table": [
         "{LAMBDA}\tNC_001416.1\t1\t1\t\tfalse\t",
@@ -2941,13 +2942,15 @@
               "1"
             ]
           ]
-        ]
+        ],
+        "outfmt": "6"
       }
     },
     {
       "name": "LOSATP: a cropped subject counts its whole genome's proteins",
       "program": "blastp",
       "mode": "pairwise",
+      "matchExtent": "cds",
       "candidateLimit": null,
       "table": [
         "{LAMBDA}\tNC_001416.1\t1\t1\t\tfalse\t",
@@ -2982,13 +2985,15 @@
               "12394"
             ]
           ]
-        ]
+        ],
+        "outfmt": "6"
       }
     },
     {
       "name": "LOSATP: a subject split over two files in one row is one database",
       "program": "blastp",
       "mode": "pairwise",
+      "matchExtent": "cds",
       "candidateLimit": null,
       "table": [
         "{LAMBDA}\tNC_001416.1\t1\t1\t\tfalse\t",
@@ -3042,7 +3047,46 @@
               "12394"
             ]
           ]
-        ]
+        ],
+        "outfmt": "6"
+      }
+    },
+    {
+      "name": "LOSATP hsp: a Pairwise search keeps every HSP of a subject and writes its BTOP",
+      "program": "blastp",
+      "mode": "pairwise",
+      "matchExtent": "hsp",
+      "candidateLimit": null,
+      "table": [
+        "{LAMBDA}\tNC_001416.1\t1\t1\t\tfalse\t",
+        "{DE3}\tNC_042057.1\t2\t1\t\tfalse\t"
+      ],
+      "reply": {
+        "recordKeys": [
+          "record-1",
+          "record-2"
+        ],
+        "scales": [
+          [
+            null,
+            null
+          ],
+          [
+            null,
+            null
+          ]
+        ],
+        "warnings": []
+      },
+      "expected": {
+        "args": [
+          [
+            0,
+            1,
+            []
+          ]
+        ],
+        "outfmt": "6 std btop"
       }
     }
   ]

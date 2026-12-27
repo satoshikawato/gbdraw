@@ -21,7 +21,9 @@ const buildFor = (arranged, starts) => {
   const { state, drawing } = buildCanonicalRequestState({
     session: { renderRequest: { records: [] } },
     projection: { mode: 'linear', inputType: 'gb', files: {}, config: {} },
-    config: { form: createDefaultForm(), adv: createDefaultAdv('linear'), colors: {} }
+    config: { form: createDefaultForm(), adv: createDefaultAdv('linear'), colors: {} },
+    // The drawing has no captioned color rule, so no type color is read.
+    paletteDefinitions: {}
   });
   Object.assign(state, drawing);
   state.linearRecordLayoutEnabled.value = arranged;

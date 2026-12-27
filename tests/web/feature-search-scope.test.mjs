@@ -5,13 +5,15 @@ import * as featureUtils from '../../gbdraw/web/js/services/feature-utils.js';
 import {
   buildFeatureSearchIndex,
   formatSearchMatchLine,
+  getFeatureSearchFieldOptions,
   runFeatureSearch
 } from '../../gbdraw/web/js/app/feature-search/search-core.js';
+import { sourceKeys } from '../../tools/i18n/source-keys.mjs';
 import { buildMatchPopupPayload, matchSpanFasta, matchSpanUnavailableReason } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
 import { STANDALONE_INTERACTIVE_SCRIPT } from '../../gbdraw/web/js/services/standalone-interactivity-assets.js';
 import { featureSequenceKey } from '../../gbdraw/web/js/services/catalog-sequences.js';
 import { MATCH_SPAN_REASON_TEXTS } from '../../gbdraw/web/js/services/drawn-attributes.generated.js';
-import { numberText } from '../../gbdraw/web/js/utils/i18n.js';
+import { SOURCE_LOCALE, numberText, setUiLocale } from '../../gbdraw/web/js/utils/i18n.js';
 import { renderErrorText } from '../../gbdraw/web/js/utils/error-normalization.js';
 import {
   FEATURE_CATALOG_SCHEMA,
@@ -263,6 +265,17 @@ test('the Interactive SVG writes a number by the app\'s number text rule', () =>
   }
   assert.equal(embeddedNumber(4641652), '4,641,652');
   assert.equal(embeddedNumber(1234567.5), '1,234,567.5');
+  // A decimal text keeps every digit, also past 2**53 (a group's path count, OV-4046).
+  for (const text of ['18014398509481985', '1234.5', '-1234']) {
+    assert.equal(embeddedNumber(text), numberText(text), text);
+  }
+  assert.equal(numberText('18014398509481985'), '18,014,398,509,481,985');
+  const embeddedMatchNumber = new Function(
+    `${embeddedFunction('numberText')} ${embeddedFunction('matchNumberText')} return matchNumberText;`
+  )();
+  assert.equal(embeddedMatchNumber('18014398509481985'), '18,014,398,509,481,985');
+  assert.equal(embeddedMatchNumber(' 8448 '), '8,448');
+  assert.equal(embeddedMatchNumber('n/a'), 'n/a');
 });
 
 // OV-1010 / OV-1017: the runtime shows a member's location as the app popup
@@ -347,6 +360,59 @@ test('the match line names the record of the active match', () => {
     assert.equal(formatSearchMatchLine(feature, details), expected);
     assert.equal(embeddedLine(feature, details), expected);
   }
+});
+
+// Review r1 finding 1: the field a match is in and the text it matched are two values of one sentence, so the UI
+// language places them and writes the sign between them (Japanese a full-width colon, French a space before it), never
+// an English ': ' glued inside one value.
+test('the match line gives the field and the matched text to the UI language as two values', async () => {
+  const gene = { label: 'Qualifier gene', value: 'dnaA', match: 'dnaA' };
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致'
+    } }));
+    assert.equal(formatSearchMatchLine({ record_id: 'NC_022349.1' }, [gene]), 'レコード NC_022349.1 · Qualifier gene：dnaA に一致');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// OV-4402: every match a search writes names the field it is in and a value that is not empty (a field has its label;
+// an empty or blank value is not searched), so the match line is always the one sentence of two values. No key is
+// left for a field label or a matched text alone: one key carried both ('Matched {detail}'), and a translation of it
+// ("found in {detail}") read wrong for a matched text.
+test('OV-4402: every match a search writes has its field and its value, so the match line is one sentence', async () => {
+  const blank = {
+    svg_id: 'f-blank', type: 'CDS', record_id: 'REC', gene: 'blnK', product: '  spaced   product  ',
+    start: 10, end: 40, strand: '+', location_parts: [{ start: 10, end: 40, strand: '+', display: '11..40' }],
+    qualifiers: { gene: ['blnK', '', '   '], product: ['  spaced   product  '], note: [], empty: [''], ' lead': ['x'] }
+  };
+  const rows = [...appFeatures, { ...blank, recordKey: 'REC', biologicalFeatureId: blank.svg_id }];
+  const shown = new Set(rows.map((row) => row.svg_id));
+  try {
+    await setUiLocale('ja', async () => ({ default: { 'Record {id}': 'レコード {id}', 'Matched {label}: {value}': '{label}：{value} に一致' } }));
+    const lines = [];
+    for (const { id: field } of getFeatureSearchFieldOptions()) {
+      const search = (qualifierKey) => runFeatureSearch({
+        features: rows, renderedFeatureIds: shown, query: '.', useRegex: true, field, qualifierKey, sequences: appSequences
+      });
+      for (const result of field === 'qualifier-value' ? ['gene', 'empty', 'lead'].map(search) : [search('')]) {
+        for (const details of Object.values(result.matchDetails)) {
+          for (const detail of details) {
+            assert.ok(detail.label.trim() && detail.value.trim(), `${field}: ${JSON.stringify(detail)}`);
+            lines.push(formatSearchMatchLine(null, [detail]));
+          }
+        }
+      }
+    }
+    assert.ok(lines.length > 20, String(lines.length));
+    assert.deepEqual(lines.filter((line) => !/^\S.*：\S.* に一致$/.test(line)), []);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+  const { keys } = await sourceKeys();
+  assert.ok(keys.has('Matched {label}: {value}'));
+  assert.equal(keys.has('Matched {detail}'), false);
 });
 
 // The popup title and the Details Protein ID of the Interactive SVG follow the
@@ -491,9 +557,12 @@ test('match popup span rows use the input-file coordinates of the Interval rows 
     { matchSequenceRecords }
   );
   const rows = Object.fromEntries(payload.sections.flatMap((section) => section.rows).map((row) => [row.id, row.value()]));
-  const spans = payload.sequenceBundle.entries.map(({ span }) => `${span.start}..${span.end}`);
+  // The FASTA header and the file names carry the input-file coordinates as written.
+  assert.deepEqual(payload.sequenceBundle.entries.map(({ span }) => `${span.start}..${span.end}`), ['3000..3003', '11997..12000']);
+  // The span lines show the intervals of the Interval rows, as the UI writes numbers (OV-4046).
+  const spans = payload.sequenceBundle.entries.map((entry) => entry.intervalText);
   assert.deepEqual(spans, [rows['Query interval'], rows['Subject interval']]);
-  assert.deepEqual(spans, ['3000..3003', '11997..12000']);
+  assert.deepEqual(spans, ['3,000..3,003', '11,997..12,000']);
   // Python reads the span on the displayed record (D5); the FASTA header names the input-file coordinates.
   assert.deepEqual(payload.sequenceBundle.entries.map(({ read }) => read), [
     { kind: 'record', recordKey: 'rec-0', recordId: 'Q', start: 1, end: 4 }, { kind: 'record', recordKey: 'rec-1', recordId: 'S', start: 4, end: 1 }

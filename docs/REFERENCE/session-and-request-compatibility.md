@@ -121,10 +121,9 @@ Each record of a Session 51 drawing's saved track-slot geometry
 record's origin), which the Web app's **Select region** reads. A saved Result without them
 (written before they existed) loads as before; Select region stays off with the
 reason "Generate to enable region selection" until the next Generate.
-A Circular record's `axis` may also list, in `originJoins`, the features its drawing
-draws as one block over the record's origin; a click and Shift+click range selection
-orders such a feature by the middle of that block. A saved Result without the list
-orders it by its parts as written until the next Generate.
+The `axis` of either mode may also give, in `drawnMiddles`, the middle of the drawn
+extent of each feature with more than one part, by which a click and Shift+click
+range selection orders that feature.
 A region annotation's style in a Session 51 request may hold a **gradient**
 (`style.gradient`: `startColor`, `endColor`, `direction`, `forward` or
 `reverse`, and, for a region over a part of its query, `queryStart` and
@@ -141,6 +140,14 @@ A Session 51 drawing also stores how its depth and GC Percent axes are labelled
 request's `configOverrides` state the leaves `objects.depth.axis_labels` and `objects.gc_content.axis_labels`. A
 Session, request, or stored config without them was written before the setting existed and drew a number on each
 large tick, so it loads and replays with **Numbered Ticks** on.
+A Session 51 drawing also stores how its GC content and GC skew tracks are drawn
+(`config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`, `gc_skew_style`, and
+`gc_skew_baseline`; Web: **GC Content Style**, **GC Content Baseline**, **GC Content Negative Color**, **GC Skew
+Style**, and **GC Skew Baseline**). Its request's `configOverrides` state the leaves `objects.gc_content.style`,
+`objects.gc_content.baseline`, `objects.gc_content.negative_color`, `objects.gc_skew.style`, and
+`objects.gc_skew.baseline` only when they differ from the defaults, so a request at the defaults is written as before.
+A Session, request, or stored config without them reads as the defaults (**Area**, an **Auto** baseline, the track color)
+and draws as before, except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom. The Session and request versions do not change.
 
 Session 49 stores the Circular **Show Definition** setting in each Circular
 slice (`modes.circular.config.adv.show_definition`). Off is saved in the
@@ -243,6 +250,27 @@ it differs from its default, so a track drawn as before is written as before;
 a request or Session without them reads each track with the defaults and draws
 as it did. An entry with any other key is refused.
 
+The settings of a LOSATP search (`generatedProteinComparison`) in request
+schema 10 may also hold `proteinBlastpMatchExtent`, the match extent of
+`--losatp_match_extent` (Python `losatp_match_extent`): a writer writes it only
+for `hsp`, so a `cds` request is written as before, and a request or Session
+without it draws each Pairwise match over both whole CDSs. A request with any
+other value, or with `hsp` beside Similarity groups or Collinear results, is
+refused.
+
+A record of request schema 10 may also hold `sourceRecordIds`, the ID of every
+record of the file it was read from. The command line writes it when a Session
+holds only the records a Circular grid or batch drew of a multi-record file, and
+the Python API on each record that `read_genbank()`, `read_gff()` or
+`read_fasta()` read from a multi-record file (the Session holds such a record as
+read, not its file), so a replay reads the file's other records as part of the
+input, as the drawing did (a Depth file that names only an undrawn record draws
+no track). The Web
+app keeps it for such a Session: after Load, Generate and Save write it again on
+the records that read the stored file, so the figure reads the same input. A
+request or Session without it reads the records its resources hold as the
+input.
+
 Request schema 10 also writes `diagramOptions.conservationFastaFiles` as one
 list of file references per similarity ring: the files of the ring's
 comparison genome in the listed order, or an empty list for a ring without
@@ -307,14 +335,28 @@ alignment, record transform) show "An input value is invalid"
 
 Session 51 holds a project and its list of drawings. The project keeps
 `format`, `version`, `createdAt`, `title`, `resources`, `ui` (with
-`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. Each entry
-of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
+`ui.activeDrawingId`, the drawing that opens), and `legacyArtifacts`. The
+project's `ui` holds only `activeDrawingId` and the app-level view
+(`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`), and its `webFiles` only
+`resourceOriginalNames`. The command line and the Python API refuse another key
+there; the Web app's Load leaves it out and lists it in the Load dialog. Each
+entry of `drawings` is one drawing in tab order: its `id`, `name`, and `mode`
 (`circular` or `linear`), and its own request, Results, settings (`config`),
 per-feature edits (`features`), editor state, view (`ui`), file bindings
-(`webFiles`), and saved LOSAT results. A project may hold several drawings of one
-mode. The top-level `modes`, `otherModeResult`, `renderRequest`, `results`,
-`config`, and `features` of Sessions 46 to 50 are not part of Session 51.
-Reading a Session 46 to 50 moves each mode's part into its own drawing.
+(`webFiles`), and saved LOSAT results. A project may hold several drawings of
+one mode. A drawing's `ui` never holds a project `ui` key, `mode`,
+`cInputType`, or `lInputType`, and may hold any other key; its `webFiles` holds
+`bindings` and its own mode's request metadata only (a Circular drawing never
+holds `linearRecordMetadata`). The command line and the Python API refuse
+another key in a drawing too; the Web app's Load leaves it out, lists it in the
+Load dialog, and loads the rest of the drawing. A refused drawing `ui` key that
+holds nothing (`null`, `[]`, `{}`) is left out without a line in the dialog;
+any other key left out, in a drawing's `webFiles` or the project's `ui` or
+`webFiles`, gets a line whatever it holds. The top-level `modes`,
+`otherModeResult`, `renderRequest`, `results`, `config`, and `features` of
+Sessions 46 to 50 are not part of Session 51. Reading a Session 46 to 50 moves
+each mode's part into its own drawing.
 
 Each record of a drawing's request names its source by `kind`: `genbank` (a
 GenBank/DDBJ file, `resourceId`), `gffFasta` (a GFF3 file and its FASTA,
@@ -428,9 +470,11 @@ the features they name:
   the next Generate. A feature whose rendered ID carries its source hash was
   drawn with its source coordinates, so its source values serve until then.
 
-A CLI Circular batch or grid Session stores a cropped or reverse-complemented
-record as drawn, so its `--session` replay gives those features the hashes of
-the drawn copy, not of the original source record.
+An older CLI Circular batch or grid Session stored a cropped or
+reverse-complemented record as drawn, so its `--session` replay gives those
+features the hashes of the drawn copy, not of the original source record. A
+Session the CLI writes now stores such a record as the record it was read
+from, with its range or Reverse (see [What a session preserves](#what-a-session-preserves)).
 
 In a Session of any version, the Web app reads a Legend entry color with the
 [Default colors](input-formats-and-tsv-schemas.md#styling-tables) forms. An
@@ -593,6 +637,61 @@ reads as a missing one in a file that holds saved Results or a feature list;
 in a file without them it marks a settings-only Session. When the settings of the
 other diagram mode's saved result cannot be read, that diagram and its Results
 are left out, with a row.
+
+A Session 51 drawing holds no saved request or a request of its own mode. The
+command line and the Python API refuse a file with a drawing whose request is of
+the other mode or is not an object. The web app's Load reads such a request as
+one whose settings cannot be read and lists it in the Load dialog with a row of
+its own that names the drawing, such as `Saved diagram of the drawing "{label}":
+its settings could not be read; that diagram and its Results are left out.` for
+a drawing Load does not open, and a row that begins `Saved diagram of the
+drawing "{label}": the settings of the saved diagram could not be read.` for the
+one it opens. The drawing opens with the settings and input files that the file
+saves as its draft, and its saved diagram, Results, feature list and run
+metadata are left out. The other drawings load unchanged. A Session 46 to 50
+file has no drawings of its own, so its rows name the mode instead, such as
+`Saved Circular diagram: its settings could not be read; that diagram and its
+Results are left out.` A file whose only drawing holds such a request
+loads the same way. A drawing whose file saves no input files of its own, as
+the command line and the Python API write it, had them named by its saved
+request alone: whether it is the open drawing or another one, Load leaves its
+input files out with that request, and its row says so and asks you to choose
+its input files again to draw it.
+
+A Session 51 drawing has a name of its own: the command line and the Python
+API refuse a file whose drawings repeat a name or have none. A name counts as
+none when it is empty or holds only spaces, including separators you cannot
+see such as U+0085, and two names are the same when they are equal after case
+folding, so "Straẞe" and "Strasse" are one name. The drawing bar's rename
+refuses such a name too, and Save then writes a Session that those read. The
+web app's Load keeps the first drawing's name, gives a later drawing of the
+same name, or a drawing with no name, a free name, and lists each one in the
+Load dialog, before the other rows of that drawing, with the row `Drawing
+"{label}": another drawing of this Session has the same name; it was loaded as
+"{used}".` or `A drawing of this Session has no name; it was loaded as
+"{used}".` The rows quote a drawing's name as the drawing bar shows it, so a
+drawing with a default name such as "Linear 3" is quoted in the language of
+the interface; a repeated name that differs from the kept one only in case is
+quoted as the Session spells it. The name the Session stores does not change.
+A file whose drawings repeat an ID is refused.
+
+Load checks each drawing's saved Results as the drawing shows them. A saved
+Result that its drawing cannot show, such as one without the layout data of
+its Legend and title, one that holds a Legend row twice, or one whose canvas
+cannot be fitted (no valid `viewBox` in a drawing with Canvas padding or a moved
+Legend or title), leaves out that drawing's saved Results, with a row that names the
+drawing: `Saved diagram of the drawing "{label}": its saved Results could not be
+read or shown and are left out; the drawing keeps its settings.` The same row
+lists a drawing's saved Results that Load could not read. The drawing keeps the
+settings of its saved diagram and the input files they name, whether it is the
+drawing Load shows or another one, so **Generate** in that drawing draws the
+diagram again. When the feature information of such a drawing cannot be read
+either, no `Features: ... the SVG preview stays ...` row is listed, because no
+preview stays; only the row of the left-out Results is. A Session 46 to 50 file has no drawings of its own; its saved
+Results that cannot be read are left out with the row `Session file: the saved
+Results could not be read and are left out.`, and the saved diagram of its other
+mode with the row `Session file: the saved diagram of the other mode could not
+be read and is left out.`
 
 The five comparison settings (unit, anchor, search scope, color and
 membership) read the same spellings in the web app and in Python in request
@@ -764,10 +863,15 @@ Which records Web draws from a CLI session depends on the request:
   coordinates as `region` and its orientation as `region.reverseComplement` or
   `presentation.reverseComplement`, as Web Save does. Each Linear row takes its crop and orientation from the request, so
   **Generate Diagram** draws the record the CLI drew.
-- A cropped or reversed record of a Circular batch or grid, the records of a
-  file that a Circular batch or grid draws only partly, and every record of an
-  older CLI session keep their own drawn copy. Rotating such a record needs
-  **Generate Diagram** first.
+- A record of a Circular batch, grid or one circle, also one that a records
+  table draws among only some records of its file, reads its file and, in a
+  file of several records, is selected by record ID; a crop is stored as its
+  range and a whole reversed record with Reverse on. When a records table draws
+  one record of a file twice (two ranges), the file's card cannot draw it
+  twice, so each record of that file is stored as a copy of the record it was
+  read as: a crop with its range, a whole reversed record with Reverse on.
+  Every record of an older CLI session keeps its own drawn copy; rotating such
+  a record needs **Generate Diagram** first.
 
 A CLI binding uid such as `cli-seq-1` is only an initial value: each Linear
 file takes the record identity of `renderRequest.records[].recordKey`. A

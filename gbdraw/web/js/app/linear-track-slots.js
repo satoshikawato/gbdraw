@@ -16,9 +16,11 @@ import {
 } from '../services/depth-track-state.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  ANNOTATION_MARKS,
   featuresReservedHeightPx,
   findTrackSlotGeometry,
   formatPxAuto,
+  isAnnotationMark,
   isManualSlotValue,
   normalizeOptionalText,
   overlayFollowsNote
@@ -54,7 +56,12 @@ import {
   syncLinearSlotPlacementFromSide,
   syncLinearSlotsFromAxisIndex
 } from '../services/linear-track-slot-model.js';
-/** @import { LinearSlotPlacementInput, LinearTrackSlot, LinearTrackSlotInput } from '../services/linear-track-slot-model.js' */
+/** @import { DefaultLinearTrackSlotsOptions, LinearSlotPlacementInput, LinearTrackSlot, LinearTrackSlotInput } from '../services/linear-track-slot-model.js' */
+/**
+ * What a stack built from the simple controls draws besides them: the Overview button's stack draws no features row
+ * and Overview's GC content height (app/overview-preset.js).
+ * @typedef {Pick<DefaultLinearTrackSlotsOptions, 'showFeatures' | 'gcHeight'>} LinearStackControls
+ */
 /** @import { DepthFileSlots, DepthSourceChange } from '../services/depth-track-state.js' */
 /** @import { FeatureDensityRowEdit } from '../services/feature-density-tracks.js' */
 
@@ -86,12 +93,6 @@ const STACK_ENTRY_SLOT = 'slot';
 const ESTIMATED_LINEAR_GC_HEIGHT_PX = 20;
 const ESTIMATED_LINEAR_DEPTH_HEIGHT_PX = 10;
 const ESTIMATED_LINEAR_DEPTH_SPACING_PX = 8;
-const ANNOTATION_MARK_OPTIONS = Object.freeze([
-  'line',
-  'bracket',
-  'band',
-  'highlight'
-]);
 
 /** The Depth series a Linear drawing's rows hold. @param {{ linearSeqs: readonly { depth?: DepthFileSlots }[] }} drawing */
 const linearAvailableDepthTrackCountForDrawing = (drawing) => (
@@ -102,8 +103,9 @@ const linearAvailableDepthTrackCountForDrawing = (drawing) => (
  * The rows Reset builds: the Region Annotation sets' rows first, as Python
  * places a set without a stack (D-35), then the default rows.
  * @param {DrawingState} drawing
+ * @param {LinearStackControls} [controls] What the stack draws besides the simple controls (Overview's).
  */
-const defaultLinearStackSlots = (drawing) => {
+const defaultLinearStackSlots = (drawing, controls = {}) => {
   // One Depth row per loaded Depth series; Show Depth is not an input (TK-10).
   const depthTrackCount = linearAvailableDepthTrackCountForDrawing(drawing);
   return [
@@ -115,9 +117,23 @@ const defaultLinearStackSlots = (drawing) => {
       showSkew: Boolean(drawing.form.show_skew),
       nt: drawing.adv.nt,
       trackLayout: drawing.form.linear_track_layout,
-      featureDensityTrackIds: featureDensityTrackIds(drawing.adv)
+      featureDensityTrackIds: featureDensityTrackIds(drawing.adv),
+      ...controls
     })
   ];
+};
+
+/**
+ * Builds the stack the simple controls draw into `drawing` (Reset), placed about the index its rows read as. The
+ * Overview button builds its stack here with its `controls` (app/overview-preset.js).
+ * @param {DrawingState} drawing @param {LinearStackControls} [controls]
+ */
+export const resetLinearStack = (drawing, controls = {}) => {
+  const slots = normalizeLinearTrackSlots(defaultLinearStackSlots(drawing, controls), drawing.adv.nt, drawing.form.linear_track_layout);
+  const axis = inferLinearTrackAxisIndexFromSlots(slots);
+  syncLinearSlotsFromAxisIndex(slots, axis);
+  drawing.adv.linear_track_slots_axis_index = enforceSingleLinearOnAxisSlot(slots, axis);
+  drawing.adv.linear_track_slots.splice(0, drawing.adv.linear_track_slots.length, ...slots);
 };
 
 /** @param {{ linearSeqs: readonly { depth?: DepthFileSlots }[] }} drawing */
@@ -522,15 +538,15 @@ export const createLinearTrackSlotEditor = ({
   const setLinearAnnotationMarkSelected = (slot, mark, checked) => {
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    if (!slot || normalizeRenderer(slot.renderer) !== 'annotations' || !ANNOTATION_MARK_OPTIONS.includes(mark)) return;
+    if (!slot || normalizeRenderer(slot.renderer) !== 'annotations' || !isAnnotationMark(mark)) return;
     slot.params = cloneParams(slot.params);
     const current = Array.isArray(slot.params.marks) && slot.params.marks.length > 0
       ? Array.from(new Set(slot.params.marks.map((/** @type {unknown} */ value) => String(value).trim().toLowerCase())))
-      : ANNOTATION_MARK_OPTIONS.slice();
+      : [...ANNOTATION_MARKS];
     const next = checked
       ? Array.from(new Set([...current, mark]))
       : current.filter((/** @type {string} */ value) => value !== mark);
-    if (next.length === 0 || next.length === ANNOTATION_MARK_OPTIONS.length) delete slot.params.marks;
+    if (next.length === 0 || next.length === ANNOTATION_MARKS.length) delete slot.params.marks;
     else slot.params.marks = next;
   };
 
@@ -580,14 +596,7 @@ export const createLinearTrackSlotEditor = ({
     const drawing = state.activeDrawing();
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    const normalized = normalizeLinearTrackSlots(defaultLinearStackSlots(drawing), drawing.adv.nt, drawing.form.linear_track_layout);
-    drawing.adv.linear_track_slots_axis_index = inferLinearTrackAxisIndexFromSlots(normalized);
-    syncLinearSlotsFromAxisIndex(normalized, drawing.adv.linear_track_slots_axis_index);
-    drawing.adv.linear_track_slots_axis_index = enforceSingleLinearOnAxisSlot(
-      normalized,
-      drawing.adv.linear_track_slots_axis_index
-    );
-    drawing.adv.linear_track_slots.splice(0, drawing.adv.linear_track_slots.length, ...normalized);
+    resetLinearStack(drawing);
   };
 
   /** @param {unknown} enabled */
@@ -1322,7 +1331,6 @@ export const createLinearTrackSlotEditor = ({
     linearTrackGlobalIssues,
     linearAnnotationAnchorOptions,
     linearAnnotationAnchorIsKnown,
-    annotationTrackMarkOptions: ANNOTATION_MARK_OPTIONS,
     linearAnnotationMarkSelected,
     linearAnnotationLaneGapValue: (/** @type {OptionalLinearSlot} */ slot) => linearAnnotationNumberValue(slot, 'lane_gap_px', 3),
     linearAnnotationPaddingValue: (/** @type {OptionalLinearSlot} */ slot) => linearAnnotationNumberValue(slot, 'padding_px', 2),

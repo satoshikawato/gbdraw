@@ -128,7 +128,7 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 1\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 1\"]",
           "value": "<i>Streptomyces lividus</i> CBS 844.73"
         },
         {
@@ -187,7 +187,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Definition for sequence 1']",
+                "selector": "input[aria-label='Organism / strain for sequence 1']",
                 "value": "<i>Streptomyces lividus</i> CBS 844.73"
               },
               {
@@ -240,7 +240,7 @@
       "replay": [
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 2\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 2\"]",
           "value": "<i>Streptomyces fradiae</i> ATCC 10745"
         },
         {
@@ -250,7 +250,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 3\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 3\"]",
           "value": "<i>Streptomyces fradiae</i> MCIMB 8233"
         },
         {
@@ -260,7 +260,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 4\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 4\"]",
           "value": "<i>Streptomyces rimosus</i> subsp. <i>paromomycinus</i> NRRL 2455"
         },
         {
@@ -270,7 +270,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Definition for sequence 5\"]",
+          "selector": "input[aria-label=\"Organism / strain for sequence 5\"]",
           "value": "<i>Streptomyces ribosidificus</i> ATCC 21294"
         },
         {
@@ -331,7 +331,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Definition for sequence 5']",
+                "selector": "input[aria-label='Organism / strain for sequence 5']",
                 "value": "<i>Streptomyces ribosidificus</i> ATCC 21294"
               },
               {
@@ -445,7 +445,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Linear comparison minimum identity\"]",
+          "selector": "input[aria-label=\"Min identity (%) for Linear comparisons\"]",
           "value": 30
         },
         {
@@ -1246,7 +1246,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "biosynthetic$"
         },
         {
@@ -1279,7 +1279,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "biosynthetic-additional"
         },
         {
@@ -1312,7 +1312,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "transport"
         },
         {
@@ -1345,7 +1345,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"New color rule pattern\"]",
+          "selector": "input[data-new-specific-rule-pattern]",
           "value": "regulatory"
         },
         {
@@ -1456,7 +1456,7 @@
             ],
             "visibleControls": [
               {
-                "selector": "input[aria-label='Color rule 1 pattern']",
+                "selector": "input[aria-label='Regular expression of color rule 1']",
                 "value": "biosynthetic$"
               },
               {
@@ -1829,7 +1829,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Plot Title\"]",
+          "selector": "input[aria-label=\"Plot Title text\"]",
           "value": "Aminoglycoside biosynthetic gene clusters from <i>Streptomyces</i> spp."
         },
         {
@@ -1857,7 +1857,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Accession definition line fill value\"]",
+          "selector": "input[aria-label=\"Color value of the Accession definition line\"]",
           "value": "#7b7c7d"
         },
         {
@@ -1867,7 +1867,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Length / Coordinates definition line fill value\"]",
+          "selector": "input[aria-label=\"Color value of the Length / Coordinates definition line\"]",
           "value": "#7b7c7d"
         },
         {
@@ -2014,7 +2014,7 @@
             },
             "visibleControls": [
               {
-                "selector": "input[aria-label='Plot Title']",
+                "selector": "input[aria-label='Plot Title text']",
                 "value": "Aminoglycoside biosynthetic gene clusters from <i>Streptomyces</i> spp."
               }
             ]

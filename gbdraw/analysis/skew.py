@@ -88,51 +88,67 @@ def skew_df(record: SeqRecord, window: int, step: int, nt: str, *, circular: boo
 
 
 class DeviationScale(NamedTuple):
-    """The baseline and scale of a GC content or skew track drawn as deviation: the mean of the windows with a
-    value, and the largest distance of one of them from it."""
+    """The baseline and scale of a GC content or skew track drawn as deviation: the value its baseline stands for
+    (the mean of the windows with a value, or the series' set baseline), and the largest distance of one of them
+    from it."""
 
-    mean: float
+    centre: float
     max_diff: float
 
 
-def deviation_scale(series: Series) -> DeviationScale | None:
-    """The deviation baseline and scale of one ``skew_df`` column, read from the windows with a value only (a window
-    of unknown bases has none, OV-2799); None when no window has a value. The track draws a window without a value
-    on its baseline (the mean). A series of one value has no scale (0), so it draws on its baseline: its distance from
-    its own computed mean is rounding only, which a scale would stretch to the band's edge (OV-4256)."""
+class DeviationSpread(NamedTuple):
+    """What a deviation baseline and scale read of the windows with a value of one ``skew_df`` column (a window of
+    unknown bases has none, OV-2799): their lowest and highest value and their mean."""
+
+    lowest: float
+    highest: float
+    mean: float
+
+
+def deviation_spread(series: Series) -> DeviationSpread | None:
+    """The spread of one ``skew_df`` column; None when no window has a value. The mean of windows of one value is
+    that value: the computed mean is off by rounding, which a scale would stretch to the band's edge (OV-4256)."""
 
     if not series.notna().any():
         return None
     lowest, highest = float(series.min()), float(series.max())
-    if lowest == highest:
-        return DeviationScale(lowest, 0.0)
-    mean = float(series.mean())
-    return DeviationScale(mean, float((series - mean).abs().max()))
+    return DeviationSpread(lowest, highest, lowest if lowest == highest else float(series.mean()))
 
 
-# The deviation baseline and scale of each ``skew_df`` column, by column name, that the records drawn on one circle
-# share (``shared_deviation_scales``).
-DeviationScales: TypeAlias = Mapping[str, DeviationScale]
+def deviation_scale(spread: DeviationSpread, centre: float | None = None) -> DeviationScale:
+    """The deviation baseline and scale of windows that spread so, about ``centre`` (None: their mean): the scale is
+    the distance of the window farthest from it, 0 for windows that all lie on it, which then draw on the baseline.
+    The track draws a window without a value on its baseline."""
+
+    about = spread.mean if centre is None else float(centre)
+    return DeviationScale(about, max(spread.highest - about, about - spread.lowest))
 
 
-def shared_deviation_scales(frames: Iterable[DataFrame]) -> dict[str, DeviationScale]:
-    """The deviation baseline and scale of each column of the ``skew_df`` frames of the records drawn on one circle,
-    read from the windows of them all (``deviation_scale``): each record's track then shows its own sign and size
-    against the others' (OV-4408). A column no window gives a value is left out."""
+# The spread of each ``skew_df`` column, by column name, over the windows of the records drawn on one circle
+# (``shared_deviation_spreads``).
+DeviationSpreads: TypeAlias = Mapping[str, DeviationSpread]
+
+
+def shared_deviation_spreads(frames: Iterable[DataFrame]) -> dict[str, DeviationSpread]:
+    """The spread of each column of the ``skew_df`` frames of the records drawn on one circle, over the windows of
+    them all: read from it, each record's track has the baseline and scale of the others, and shows its own sign and
+    size against theirs (OV-4408). A column no window gives a value is left out."""
 
     columns: dict[str, list[Series]] = {}
     for frame in frames:
         for column in frame.columns:
             columns.setdefault(str(column), []).append(frame[column])
-    shared = {column: deviation_scale(pd.concat(parts, ignore_index=True)) for column, parts in columns.items()}
-    return {column: scale for column, scale in shared.items() if scale is not None}
+    shared = {column: deviation_spread(pd.concat(parts, ignore_index=True)) for column, parts in columns.items()}
+    return {column: spread for column, spread in shared.items() if spread is not None}
 
 
 __all__ = [
     "DeviationScale",
-    "DeviationScales",
+    "DeviationSpread",
+    "DeviationSpreads",
     "deviation_scale",
-    "shared_deviation_scales",
+    "deviation_spread",
+    "shared_deviation_spreads",
     "skew_df",
 ]
 

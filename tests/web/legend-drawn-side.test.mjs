@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
 import { sessionRollbackPort } from './helpers/session-rollback-port.mjs';
@@ -24,7 +24,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.alert = () => {};
 installSessionImportWorker();
 // A Session 27-44 moves to a Session 49 in Python, as the composition root's
@@ -64,7 +64,10 @@ const load = async (session) => {
     const changed = transformLegacyResultSvg(svg, data);
     transformed.push({ svg, side: storedSide(svg), data });
     return changed;
-  }, { appliesToContent: (...args) => transformLegacyResultSvg.appliesToContent(...args) });
+  }, {
+    appliesToContent: (...args) => transformLegacyResultSvg.appliesToContent(...args),
+    bindsComposition: (...args) => transformLegacyResultSvg.bindsComposition(...args)
+  });
   /** @type {string[][]} */
   const dialogs = [];
   /** @type {string[]} */
@@ -134,8 +137,7 @@ const METADATA_CASES = {
 };
 const decodeAttribute = (value) => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
   .replace(/&amp;/g, '&');
-// The metadata as a hand-edited file may hold it. The fake DOM keeps attribute
-// text as written, so the test writes it with single quotes and no entities.
+// The metadata as a hand-edited file may hold it: in single quotes, with no entities.
 const withStoredSide = (content, side) => content.replace(
   /\sdata-gbdraw-composition="([^"]*)"/,
   (_match, value) => {

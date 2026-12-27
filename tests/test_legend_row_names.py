@@ -142,6 +142,7 @@ def test_annotation_rows_follow_the_rule_and_keep_their_keys():
     def annotation(style: RegionAnnotationStyle) -> SimpleNamespace:
         return SimpleNamespace(  # the fields the legend reads
             set_id="islands",
+            record_index=0,
             mark="highlight",
             legend_label="Island",
             style=style,
@@ -181,6 +182,7 @@ def test_only_a_legend_label_draws_an_annotation_color_in_the_legend():
         bundle = SimpleNamespace(annotations=tuple(
             SimpleNamespace(  # the fields the legend reads
                 set_id="islands",
+                record_index=0,
                 mark="highlight",
                 legend_label=legend_label,
                 style=RegionAnnotationStyle(fill=fill, stroke="#334155", stroke_width=1),

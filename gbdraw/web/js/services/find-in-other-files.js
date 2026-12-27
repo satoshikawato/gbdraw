@@ -4,6 +4,7 @@
 // module types the Worker payloads, checks each reply against the description Python generates
 // (`contracts/locate.generated.js`), turns the search plan into LOSAT jobs, and reads a reference row the user typed.
 import { LOCATE_DESCRIPTION } from '../contracts/locate.generated.js';
+import { REVERSE_MARK } from '../contracts/schema.generated.js';
 import { shapeViolations } from '../utils/contract-shape.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { numberText } from '../utils/i18n.js';
@@ -134,11 +135,12 @@ export const referenceWindowOf = (row) => {
 };
 
 /**
- * A window's span as the dialog shows it: thousands separators, and "(−)" when it is reverse-complemented.
+ * A window's span as the dialog shows it: thousands separators, and Python's reverse mark when it is
+ * reverse-complemented (`REVERSE_MARK`, as `gbdraw locate` writes it).
  * @param {{ start: number, end: number, reverse_complement: boolean }} window
  */
 export const windowSpanText = (window) => `${numberText(window.start)}–${numberText(window.end)}${
-  window.reverse_complement ? ' (−)' : ''}`;
+  window.reverse_complement ? REVERSE_MARK : ''}`;
 
 /** A window's number in the drawing as a circled number (①..⑳, then "(21)"). @param {number} number */
 export const circledNumber = (number) => (number >= 1 && number <= 20 ? String.fromCodePoint(0x2460 + number - 1) : `(${number})`);

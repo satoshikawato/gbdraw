@@ -242,3 +242,22 @@ test('a failed read writes no file and shows why, with Retry', async () => {
   assert.equal(errorLog.value.operation, 'export-svg');
   assert.equal(actions.canRetryInteractiveSvgExport.value, true);
 });
+
+// OV-4561 (review Left 1): user text the stored item holds (a Result name, a region annotation's caption) may hold a
+// character XML forbids. `JSON.stringify` escapes the C0 controls and a lone surrogate but writes U+FFFE and U+FFFF as
+// they are, so the file embeds each as its JSON escape (the value reads the same), and names the Result with the
+// space the CLI writes (Python's `embed_json_text` and `xml_safe_text`).
+test('the file embeds a character XML forbids as its JSON escape and names the Result as the CLI does (OV-4561)', () => {
+  const XML_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff￾￿]/u;
+  const item = { ...storedItem, resultName: 'a\u000bb￿.svg', annotations: [{ label: 'c￾d\ud800' }] };
+  const json = embeddedCatalogItemJson(item, embeddedSequences);
+  assert.doesNotMatch(json, XML_FORBIDDEN);
+  assert.ok(json.includes('"c\\ufffed\\ud800"'), json);
+  assert.deepEqual(JSON.parse(json).annotations, item.annotations);
+  assert.equal(JSON.parse(json).resultName, item.resultName);
+  const svg = new FakeElement('svg');
+  assert.equal(enrichSvgWithStandaloneInteractivity(svg, { catalogItem: item, embeddedSequences }), true);
+  const metadata = svg.childNodes.find((child) => child.localName === 'metadata');
+  assert.equal(metadata.getAttribute('data-result-name'), 'a b .svg');
+  assert.doesNotMatch(metadata.textContent, XML_FORBIDDEN);
+});

@@ -72,7 +72,9 @@ import { isPlainObject } from '../utils/contract-shape.js';
  * @property {Promise<Uint8Array> | null} [plainPromise] The plain bytes, kept unless the resource is a gzip input (`materializePlainBytes`).
  * @property {Promise<string> | null} textPromise The text, kept unless the resource is a gzip input (`materializeText`).
  * @property {null} filePromise
- * @property {boolean} dirty
+ * @property {readonly string[] | null} sourceRecordIds The ID of every record of the file the resource holds some
+ *   records of, as the stored request names them (`sourceRecordIds` of its records, OV-4329); null when it names
+ *   none: the resource is its file (`holdSessionResourceSourceRecordIds`).
  */
 /**
  * The backing of one resource: its descriptor and the content it decoded.
@@ -273,7 +275,7 @@ const validateDescriptor = (resourceId, descriptor) => {
     bytesPromise: null,
     textPromise: null,
     filePromise: null,
-    dirty: false
+    sourceRecordIds: null
   };
 };
 
@@ -421,8 +423,9 @@ export const webBindingInputSlot = (drawingView, mode) => (drawingView
  * @param {{ bindings?: unknown } | null | undefined} webFiles
  * @param {{ readonly [resourceId: string]: RawSessionResourceDescriptor | null | undefined } | null} [resources]
  *   The Session's `resources`, unvalidated: read by the id of each binding, and each entry read is checked.
- * @param {WebBindingInputSlot} [inputSlot] The input slot schema 2 holds: `c_gb` for a Session 41-50, the
- *   drawing's mode's for a Session 51 drawing's one-drawing view (`gbdraw/session_io.py`).
+ * @param {WebBindingInputSlot | null} [inputSlot] The input slot schema 2 holds: `c_gb` for a Session 41-50, the
+ *   drawing's mode's for a Session 51 drawing's one-drawing view (`gbdraw/session_io.py`); null for a Session whose
+ *   writers wrote schema 1 only, whose schema 2 inventory no writer wrote (OV-4641).
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated: its comparisons are the ones the
  *   drawing's draft can have adopted (`linearCanonicalComparisons`).
  * @returns {WebFileBindingFault[]}
@@ -435,10 +438,10 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
    * @returns {value is Record<string, unknown>}
    */
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-  // The inventory: an object of a schema a writer wrote; schema 2 holds its input slot.
+  // The inventory: an object of a schema a writer of the Session wrote; schema 2 holds its input slot.
   if (!object(bindings) || !(/** @type {unknown[]} */ ([1, 2])).includes(bindings.schema)) return [{ at: null }];
   const current = bindings.schema === 2;
-  if (current && !Object.hasOwn(bindings, inputSlot)) return [{ at: null }];
+  if (current && (inputSlot === null || !Object.hasOwn(bindings, inputSlot))) return [{ at: null }];
   /** @param {Record<string, unknown>} value @returns {boolean} Its file metadata cannot be read. */
   const badMetadata = value => typeof value.name !== 'string' || typeof value.type !== 'string'
     || typeof value.lastModified !== 'number' || !Number.isFinite(value.lastModified) || value.lastModified < 0;
@@ -477,9 +480,9 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
     }
     if (badSingle(binding, compositeAllowed)) faults.push({ at });
   };
-  // A Session 41-50 binds the Circular input in c_gb, c_gff and c_fasta; a
+  // A Session 50 or older binds the Circular input in c_gb, c_gff and c_fasta; a
   // Session 51 drawing in its File cards (`circularSources`).
-  const modeScoped = inputSlot === 'c_gb';
+  const modeScoped = inputSlot === 'c_gb' || inputSlot === null;
   const slots = [
     ...(modeScoped ? SESSION_DRAWINGS_LAYOUT.modeScopedCircularInputSlots : []), 'c_depth', 'c_conservation_blasts',
     'c_conservation_fastas', 'c_conservation_sequence_sources', 'd_color',
@@ -523,14 +526,15 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
       faults.push({ at: ['linearSeqs', index, 'fileUid'], field: true });
     }
   });
+  const adopted = Object.hasOwn(bindings, 'linearCanonicalComparisons') ? adoptedComparisonFaults(bindings, modeScoped, request) : [];
+  // An adopted comparison that is dropped whole is named once, at its entry, not also at its file (OV-4640).
+  const droppedEntries = new Set(adopted.map(({ at }) => at?.[1]));
   ['linearComparisons', 'linearCanonicalComparisons'].forEach(slot => {
-    (Array.isArray(bindings[slot]) ? bindings[slot] : []).forEach((/** @type {WebFileBindingRow} */ row, index) => (
-      value(row?.file, [slot, index, 'file'])));
+    (Array.isArray(bindings[slot]) ? bindings[slot] : []).forEach((/** @type {WebFileBindingRow} */ row, index) => {
+      if (slot !== 'linearCanonicalComparisons' || !droppedEntries.has(index)) value(row?.file, [slot, index, 'file']);
+    });
   });
-  if (Object.hasOwn(bindings, 'linearCanonicalComparisons')) {
-    faults.push(...adoptedComparisonFaults(bindings, modeScoped && current, modeScoped, request));
-  }
-  return faults;
+  return [...faults, ...adopted];
 };
 
 /**
@@ -538,18 +542,19 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
  * (`linearCanonicalComparisons`, OV-3826), as `_validate_adopted_comparisons` in gbdraw/session_io.py admits them (the
  * admission vectors pin the two): a list of entries of a `kind`, each with a `file` naming the resource that a
  * committed comparison of its kind names; an entry with no file (a generated protein pipeline) names none. A Session
- * 41-50 inventory binds none: its drafts are projected from the committed request. An older one's is left to its move
- * to the current writer, which drops it (`project_session_adjunct_for_current_write`).
+ * 50 or older binds none: its drafts are projected from the committed request. A Session 40-50's list is left to its
+ * comparison check (`comparisonAuthorityFaults` in session-authority.js), which alone states the rule, as Python's
+ * authority check alone calls `_validate_adopted_comparisons`; an older one's to its move to the current writer,
+ * which drops it (`project_session_adjunct_for_current_write`).
  * @param {Readonly<Record<string, unknown>>} bindings An object inventory that holds the list.
- * @param {boolean} unwritten The inventory is a Session 41-50's of schema 2, which no writer gave the list.
  * @param {boolean} modeScoped The inventory is a Session 50's or older.
  * @param {unknown} request The drawing's committed request, unvalidated.
  * @returns {WebFileBindingFault[]}
  */
-const adoptedComparisonFaults = (bindings, unwritten, modeScoped, request) => {
+const adoptedComparisonFaults = (bindings, modeScoped, request) => {
   const entries = bindings.linearCanonicalComparisons;
-  if (!unwritten && modeScoped) return [];
-  if (unwritten || !Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
+  if (modeScoped) return [];
+  if (!Array.isArray(entries)) return [{ at: ['linearCanonicalComparisons'], field: true }];
   const committed = committedComparisonKeys(request);
   return entries.flatMap((/** @type {unknown} */ entry, index) => (
     !isPlainObject(entry) || typeof entry.kind !== 'string' || (isPlainObject(entry.file)
@@ -602,7 +607,7 @@ export const webFileBindingsWithoutDepth = (bindings, resourceIds) => {
 /**
  * @param {{ bindings?: unknown } | null | undefined} webFiles
  * @param {{ readonly [resourceId: string]: RawSessionResourceDescriptor | null | undefined } | null} [resources]
- * @param {WebBindingInputSlot} [inputSlot] As `webFileBindingFaults`.
+ * @param {WebBindingInputSlot | null} [inputSlot] As `webFileBindingFaults`.
  * @param {unknown} [request] As `webFileBindingFaults`.
  * @returns {WebFileBindings | undefined} the `webFiles.bindings` object, checked
  */
@@ -852,6 +857,31 @@ export const adoptCurrentSessionResources = (resources) => {
 };
 
 /**
+ * Load's record of the file a resource of `table` was cut from: the ID of every record of that file, which the
+ * stored request names on the records that read the resource (`sourceRecordIds`, OV-4329). Every view of the
+ * resource carries them (`sessionResourceSourceRecordIds`), so the next Generate writes them again on the records
+ * that read it, and its input is the file's records, as the command's and a replay's are.
+ * @param {SessionResourceTable} table
+ * @param {string} resourceId
+ * @param {readonly string[]} ids
+ */
+export const holdSessionResourceSourceRecordIds = (table, resourceId, ids) => {
+  requireBacking(table, resourceId).sourceRecordIds = Object.freeze([...ids]);
+};
+
+/**
+ * The ID of every record of the file a Session resource view holds some records of
+ * (`holdSessionResourceSourceRecordIds`); null for any other file: a File the user chose is its file.
+ * @param {unknown} file
+ * @returns {readonly string[] | null}
+ */
+export const sessionResourceSourceRecordIds = (file) => {
+  // A missing file is no key: `get` returns undefined for it.
+  const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
+  return backing ? backing.sourceRecordIds : null;
+};
+
+/**
  * @param {SessionResourceTable | null | undefined} table
  * @param {unknown} resourceId
  */
@@ -900,7 +930,7 @@ export const asLinearFileCardView = (view) => {
 
 /**
  * The stored resource whose bytes `file` reads: the descriptor of its source (`sessionResourceSource`, the one rule
- * of a clean Session resource view), null for any other file.
+ * of a Session resource view), null for any other file.
  * Every view of one resource reads it, a Linear File card's view too: what the request names the resource by after
  * Load (`resourceIdOwnedBy`) and what the History estimate counts once (`storedPayloadIdentity`).
  * @param {unknown} file
@@ -939,14 +969,14 @@ export const matchesSessionResourceDescriptor = (file, descriptor) => {
   // A missing file is no key: `get` returns undefined for it.
   const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
   // Native Files remain bound by the successful run's object identity.
-  if (!backing || backing.dirty) return true;
+  if (!backing) return true;
   if (!descriptor) return false;
   return backing.descriptor.encoding === descriptor.encoding
     && resourcePayloadKey(backing.descriptor) === resourcePayloadKey(descriptor);
 };
 
 /**
- * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a clean Session resource
+ * The source of a file slot's value: its resource id, stored descriptor and bytes. Only a Session resource
  * view has one. A reader of a view's stored descriptor reads it here or through `sessionResourceStoredDescriptor`;
  * `matchesSessionResourceDescriptor` (compares a view's backing with a saved descriptor) and
  * `sessionResourceViewReader` also read `backing.descriptor` directly.
@@ -956,7 +986,7 @@ export const sessionResourceSource = (file) => {
   // The lookup is by identity. A value that is no key (a missing file, a
   // descriptor, a `File`) has no backing: `get` returns undefined for it.
   const backing = fileViewBackings.get(/** @type {FileLike} */ (file));
-  if (!backing || backing.dirty) return null;
+  if (!backing) return null;
   return Object.freeze({
     resourceId: backing.resourceId,
     descriptor: backing.descriptor,
@@ -1017,7 +1047,7 @@ export const sessionResourceStoredBytes = (file) => {
 /** @type {WeakMap<FileLike, FileBackedReader>} */
 const viewReaders = new WeakMap();
 /**
- * The one reader of a clean Session resource view's bytes, or null for any
+ * The one reader of a Session resource view's bytes, or null for any
  * other value. A file-backed descriptor Generate made of the view keeps it
  * (`fileBackedDescriptor`), so the view knows that descriptor by identity
  * (`matchesSessionResourceDescriptor`), with no read.
@@ -1027,7 +1057,7 @@ const viewReaders = new WeakMap();
 export const sessionResourceViewReader = (file) => {
   const view = /** @type {FileLike} */ (file);
   const backing = fileViewBackings.get(view);
-  if (!backing || backing.dirty) return null;
+  if (!backing) return null;
   let reader = viewReaders.get(view);
   if (!reader) {
     viewReaders.set(view, reader = () => /** @type {Promise<Uint8Array>} */ (readSessionResourceStoredBytes(view)));

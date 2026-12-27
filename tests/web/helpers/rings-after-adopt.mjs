@@ -5,7 +5,7 @@
 // child process (A2 review-I2, Medium 1).
 import { File } from 'node:buffer';
 import { mock } from 'node:test';
-import { installFakeSvgDom } from '../fake-svg-dom.mjs';
+import { installSvgDom } from '../../../tools/svg-dom.mjs';
 import { addStartLinearDrawing, modeDrawing } from './drawing-state.mjs';
 
 const at = (path) => new URL(path, import.meta.url).href;
@@ -19,7 +19,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 
 const runAnalysisUrl = at('../../../gbdraw/web/js/app/run-analysis.js');

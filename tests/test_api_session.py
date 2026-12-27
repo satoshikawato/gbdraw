@@ -1340,3 +1340,113 @@ def test_a_mapping_without_its_resources_names_how_to_pass_them() -> None:
         with pytest.raises(ValidationError) as refused:
             read(mapping)
         assert str(refused.value) == message
+
+
+def _reversed_beside_a_record_drawn_twice(tmp_path: Path) -> tuple[RecordInput, ...]:
+    from Bio import SeqIO
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import GenBankInputSource, RecordPresentation, RecordSelector
+    from gbdraw.io.regions import RecordWindow
+
+    records = []
+    for record_id in ("AAA", "BBB", "CCC"):
+        record = SeqRecord(Seq("ATGCGGCTAA" * 413), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [
+            SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS", qualifiers={"product": [f"{record_id} p"]}),
+            SeqFeature(FeatureLocation(1600, 2200, strand=-1), type="CDS", qualifiers={"product": [f"{record_id} q"]}),
+        ]
+        records.append(record)
+    source = tmp_path / "contigs.gb"
+    SeqIO.write(records, source, "genbank")
+
+    def named(record_id: str) -> RecordSelector:
+        return RecordSelector(raw=record_id, record_id=record_id, record_index=None)
+
+    return (
+        RecordInput(source=GenBankInputSource(source), selector=named("AAA"), windows=(RecordWindow(1, 1_000),)),
+        RecordInput(source=GenBankInputSource(source), selector=named("AAA"), windows=(RecordWindow(1_500, 2_500),)),
+        RecordInput(source=GenBankInputSource(source), selector=named("CCC"),
+                    presentation=RecordPresentation(reverse_complement=True)),
+    )
+
+
+def _records_in_memory(count: int) -> tuple[RecordInput, ...]:
+    """``count`` records given in memory, of one sequence, the last drawn reverse-complemented."""
+
+    import random
+
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+
+    from gbdraw.api import RecordPresentation
+
+    bases = "".join(random.Random(1).choice("ACGT") for _ in range(4_130))
+    records = []
+    for position, record_id in enumerate(("AAA", "BBB")[-count:]):
+        record = SeqRecord(Seq(bases), id=record_id, name=record_id, annotations={"molecule_type": "DNA"})
+        record.features = [
+            SeqFeature(FeatureLocation(100, 700, strand=1), type="CDS", qualifiers={"product": ["p"]}),
+            SeqFeature(FeatureLocation(1600, 2200, strand=-1), type="CDS", qualifiers={"product": ["q"]}),
+        ]
+        records.append(RecordInput(
+            source=InMemoryRecordSource(record),
+            presentation=RecordPresentation(reverse_complement=position == count - 1),
+        ))
+    return tuple(records)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("linear in memory, compared", [(False, []), (True, [])]),
+        ("circular in memory", [(True, [])]),
+        ("one circle beside a record drawn twice", [(False, [(1, 1_000)]), (False, [(1_500, 2_500)]), (True, [])]),
+    ],
+)
+def test_a_whole_reversed_record_is_saved_as_the_record_it_was_turned_from(
+    tmp_path: Path, case: str, expected: list[tuple[bool, list[tuple[int, int]]]]
+) -> None:
+    """OV-4394, OV-4505, D-123: a whole record drawn reverse-complemented that a Session cannot read from its file
+    (given in memory, with or without comparison rows, or beside a record its file draws twice) is saved as the record it was turned from with
+    Reverse on, as a crop is saved as the record it was cut from and its window. Saved as a copy of its drawn bases
+    with Reverse off, its replay read the copy forward and changed its feature IDs. One circle is drawn here
+    through the Python API: the command's Save of a record drawn twice on one circle stops at the feature catalog
+    (OV-4301)."""
+
+    import re
+
+    from gbdraw.api import CircularMultiRecordOptions, render_request
+
+    output = RenderOutputRequest(output_prefix="first", output_directory=tmp_path / "first", formats=("svg",))
+    if case == "linear in memory, compared":
+        # The rows stay in the frame of the record as read, which the Session now holds (not the drawn frame).
+        hits = tmp_path / "hits.tsv"
+        hits.write_text("AAA\tBBB\t99.0\t1000\t0\t0\t1\t1000\t1\t1000\t0\t1800\n"
+                        "AAA\tBBB\t95.0\t500\t0\t0\t2001\t2500\t2500\t2001\t0\t900\n", encoding="utf-8")
+        request: LinearDiagramRequest | CircularDiagramRequest = LinearDiagramRequest(
+            records=_records_in_memory(2), options=LinearDiagramOptions(blast_files=[str(hits)]), output=output)
+    elif case == "circular in memory":
+        request = CircularDiagramRequest(records=_records_in_memory(1), output=output)
+    else:
+        request = CircularDiagramRequest(
+            records=_reversed_beside_a_record_drawn_twice(tmp_path),
+            layout=CircularMultiRecordOptions(record_layout="one_circle"),
+            output=output,
+        )
+    render_request(request)
+    document = build_session_document(request)
+    saved = drawing_view(document.to_dict())["renderRequest"]["records"]
+    assert [
+        (record["presentation"]["reverseComplement"], [(window["start"], window["end"]) for window in record["windows"]])
+        for record in saved
+    ] == expected
+    with materialize_session(
+        document, output_directory=tmp_path / "replay", temporary_directory=tmp_path / "materialized"
+    ) as materialized:
+        render_session(materialized)
+
+    first = (tmp_path / "first" / "first.svg").read_text(encoding="utf-8")
+    replay = next((tmp_path / "replay").glob("*.svg")).read_text(encoding="utf-8")
+    feature_ids = re.compile(r'id="(f[0-9a-f]{8})"')
+    assert feature_ids.findall(replay) == feature_ids.findall(first) != []
+    assert replay == first

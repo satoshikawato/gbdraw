@@ -27,12 +27,10 @@ from typing import Literal, Sequence
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.core.text import drawn_text_box
 from gbdraw.layout.linear import VerticalBand
-from gbdraw.layout.record_units import RecordUnit
+from gbdraw.layout.record_units import REVERSE_MARK, RecordUnit
 
 EdgeMark = Literal["bar", "dash"]
 
-# The minus sign a reverse-complemented window's list line ends with.
-REVERSE_MARK = " (−)"
 # Between a record's own label and its window in a list line.
 LIST_LABEL_SEPARATOR = " · "
 # The list text colour of the approved caption design (D-26, mock C2).
@@ -364,7 +362,6 @@ __all__ = [
     "LIST_LABEL_SEPARATOR",
     "LIST_TEXT_FILL",
     "LinearRowWindows",
-    "REVERSE_MARK",
     "RowGapMark",
     "RowWindowLine",
     "RowWindowStyle",

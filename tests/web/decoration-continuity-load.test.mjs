@@ -7,7 +7,7 @@ import { File } from 'node:buffer';
 import { test } from 'node:test';
 
 import { fileBackedDescriptor } from '../../gbdraw/web/js/services/session-resource-backing.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import { callerSession } from './helpers/session-caller.mjs';
@@ -23,7 +23,7 @@ globalThis.window = {
   DOMPurify: { sanitize: value => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }) };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 globalThis.alert = () => {};
 installSessionImportWorker();
@@ -37,17 +37,12 @@ await (await import('./helpers/drawing-state.mjs')).addStartLinearDrawing();
 const { buildCanonicalRenderRequest, projectCompositionRecordIdentity } = await import('../../gbdraw/web/js/services/session-request.js');
 const { resolveLinearComparisonPlan } = await import('../../gbdraw/web/js/services/linear-comparisons.js');
 const { captureDecorationContinuity } = await import('../../gbdraw/web/js/app/legend-layout/decoration-continuity.js');
-const { applyCompositionUserDeltas, COMPOSITION_METADATA_ATTRIBUTE, compositionUserDeltas } = await import('../../gbdraw/web/js/app/legend-layout/composition-actions.js');
+const { applyCompositionUserDeltas, compositionUserDeltas } = await import('../../gbdraw/web/js/app/legend-layout/composition-actions.js');
 const { importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
 
-// The root of a Result's SVG; the fake DOM keeps attribute text as written, so the metadata is decoded here.
+// The root of a Result's SVG.
 /** @param {string} content */
-const resultRoot = (content) => {
-  const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
-  svg.setAttribute(COMPOSITION_METADATA_ATTRIBUTE, svg.getAttribute(COMPOSITION_METADATA_ATTRIBUTE)
-    .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
-  return svg;
-};
+const resultRoot = (content) => new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
 // The request the next Generate builds from the loaded drawing (run-analysis.js).
 const nextGenerate = async (mode) => {
   const drawing = modeDrawing(state, mode);

@@ -63,6 +63,7 @@ def test_raw_defaults_frozen_export_and_positional_compatibility():
         "cardinality",
         "display",
         "windows",
+        "source_record_ids",
     ]
     assert [f.name for f in fields(RecordInput)] == [
         "source",
@@ -72,6 +73,7 @@ def test_raw_defaults_frozen_export_and_positional_compatibility():
         "cardinality",
         "display",
         "windows",
+        "source_record_ids",
     ]
     explicit = RecordDisplayOptions(True, 5)
     assert RecordInput(source, display=explicit).display is explicit

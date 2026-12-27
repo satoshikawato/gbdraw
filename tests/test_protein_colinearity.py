@@ -62,6 +62,7 @@ from gbdraw.analysis.protein_colinearity import (
     validate_protein_raw_entry_references,
 )
 from gbdraw.api.diagram import assemble_linear_diagram_from_records
+from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.api.options import (
     LinearDiagramOptions,
     LinearMultiRecordOptions,
@@ -159,6 +160,7 @@ def _web_protein_entry(
         "strand": strand,
         "label": protein_id,
         "protein_length": 30,
+        "coding_frame": 1,
         "feature_svg_id": f"feature_{protein_id}",
         "feature_type": "CDS",
         "feature_hash_start": start,
@@ -1539,10 +1541,7 @@ def test_filter_protein_hits_by_thresholds_removes_low_confidence_bridge() -> No
     result = build_pairwise_protein_blastp_comparisons(
         records,
         runner=fake_runner,
-        bitscore=50,
-        evalue=1e-5,
-        identity=0,
-        alignment_length=0,
+        thresholds=ComparisonThresholds(bitscore=50, evalue=1e-5, identity=0, alignment_length=0),
     )
 
     assert result.orthogroups is None
@@ -1746,6 +1745,7 @@ def _protein_map_for_lengths(lengths: dict[str, int]) -> dict[str, protein_colin
             label=protein_id,
             protein_length=int(length),
             sequence="M" * int(length),
+            coding_frame=1,
         )
         for index, (protein_id, length) in enumerate(lengths.items())
     }
@@ -1987,7 +1987,7 @@ def test_run_losatp_blastp_passes_num_threads(monkeypatch: pytest.MonkeyPatch) -
         ">query\nM\n",
         ">subject\nM\n",
         losatp_bin="custom-losat",
-        max_hits=3,
+        options=losat_runtime_module.LosatSearchArgs(max_hsps=1, max_target_seqs=3),
         threads=4,
     )
 
@@ -2291,8 +2291,7 @@ def test_run_losatp_blastp_falls_back_to_path_ncbi_blastp(
     protein_colinearity_module.run_losatp_blastp(
         ">query\nM\n",
         ">subject\nM\n",
-        max_hits=4,
-        max_hsps_per_subject=2,
+        options=losat_runtime_module.LosatSearchArgs(max_hsps=2, max_target_seqs=4),
         threads=3,
     )
 
@@ -2333,7 +2332,7 @@ def test_run_losatp_blastp_explicit_ncbi_blastp_bypasses_losat_discovery(
         ">query\nM\n",
         ">subject\nM\n",
         ncbi_blastp_bin="/opt/ncbi/bin/blastp",
-        max_hits=2,
+        options=losat_runtime_module.LosatSearchArgs(max_hsps=1, max_target_seqs=2),
     )
 
     command = captured["command"]
@@ -2422,7 +2421,7 @@ def test_run_losatp_blastp_omits_hsp_cap_when_requested(monkeypatch: pytest.Monk
         ">query\nM\n",
         ">subject\nM\n",
         losatp_bin="custom-losat",
-        max_hsps_per_subject=None,
+        options=losat_runtime_module.LosatSearchArgs(),
     )
 
     assert "-max_hsps" not in captured["command"]
@@ -3233,11 +3232,11 @@ def test_pairwise_blastp_search_keeps_one_hsp_cap(monkeypatch: pytest.MonkeyPatc
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        observed_caps.append(max_hsps_per_subject)
+        observed_caps.append(options.max_hsps)
         return pd.DataFrame.from_records(
             [_hit_row("gbd_r0001_cds000001", "gbd_r0002_cds000001")],
             columns=COMPARISON_COLUMNS,
@@ -3263,11 +3262,11 @@ def test_orthogroup_blastp_search_omits_one_hsp_cap(monkeypatch: pytest.MonkeyPa
         subject_fasta,
         *,
         ncbi_blastp_bin,
-        max_hsps_per_subject,
+        options,
         **_kwargs,
     ):
         assert ncbi_blastp_bin is None
-        observed_caps.append(max_hsps_per_subject)
+        observed_caps.append(options.max_hsps)
         query_id = query_fasta.splitlines()[0][1:].split()[0]
         subject_id = subject_fasta.splitlines()[0][1:].split()[0]
         return pd.DataFrame.from_records(
@@ -3297,8 +3296,8 @@ def test_candidate_and_pairwise_display_limits_reach_independent_consumers(
     ]
     observed_raw_limits: list[int | None] = []
 
-    def fake_search(query_fasta, subject_fasta, *, max_hits, **_kwargs):
-        observed_raw_limits.append(max_hits)
+    def fake_search(query_fasta, subject_fasta, *, options, **_kwargs):
+        observed_raw_limits.append(options.max_target_seqs)
         query_id = query_fasta.splitlines()[0][1:].split()[0]
         subject_ids = [
             line[1:].split()[0]
@@ -4494,9 +4493,9 @@ def test_web_losatp_threshold_change_refilters_without_reparsing(
     parse_calls = []
     parse = protein_colinearity_module.parse_losatp_outfmt6
 
-    def counted_parse(text):
+    def counted_parse(text, outfmt):
         parse_calls.append(1)
-        return parse(text)
+        return parse(text, outfmt)
 
     monkeypatch.setattr(protein_colinearity_module, "parse_losatp_outfmt6", counted_parse)
     pairs_path, raw_tsv_path = stage_web_losatp_transport(tmp_path, _web_losatp_two_record_payload(2))
@@ -5393,10 +5392,10 @@ def test_raw_protein_tsv_validation_checks_each_text_and_pair_once(
     parse_calls = 0
     real_parse = protein_colinearity_module.parse_losatp_outfmt6
 
-    def count_parse(text):
+    def count_parse(text, outfmt="6"):
         nonlocal parse_calls
         parse_calls += 1
-        return real_parse(text)
+        return real_parse(text, outfmt)
 
     monkeypatch.setattr(protein_colinearity_module, "parse_losatp_outfmt6", count_parse)
     id_set_builds = 0

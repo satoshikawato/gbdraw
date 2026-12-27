@@ -19,7 +19,7 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.api import InMemoryRecordSource, LinearDiagramRequest, RecordInput, RenderOutputRequest
+from gbdraw.api import InMemoryRecordSource, LinearDiagramOptions, LinearDiagramRequest, RecordInput, RenderOutputRequest
 from gbdraw.exceptions import ValidationError
 from gbdraw.render.interactive_svg import CatalogSequenceRecords
 from gbdraw.session import build_session_document, load_session_document, materialize_session
@@ -307,10 +307,10 @@ def _cds(start: int, end: int, strand: int, **qualifiers: list[str]) -> SeqFeatu
 
 @contextmanager
 def _rendered(
-    tmp_path: Path, *records: SeqRecord
+    tmp_path: Path, *records: SeqRecord, options: LinearDiagramOptions | None = None
 ) -> Iterator[tuple[dict[str, object], dict[str, str], str, dict[str, object]]]:
-    """A Linear request of ``records`` (record keys ``key-N``), rendered as the Web does: its request, resources,
-    output directory and stored catalog item."""
+    """A Linear request of ``records`` (record keys ``key-N``) with ``options``, rendered as the Web does: its
+    request, resources, output directory and stored catalog item."""
 
     for record in records:
         record.annotations["molecule_type"] = "DNA"
@@ -320,6 +320,7 @@ def _rendered(
             for index, record in enumerate(records)
         ),
         output=RenderOutputRequest(output_prefix="on-demand", formats=("svg",)),
+        options=LinearDiagramOptions() if options is None else options,
     ))
     resources = tmp_path / "resources"
     resources.mkdir()

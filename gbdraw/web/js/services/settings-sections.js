@@ -8,7 +8,7 @@
 // entry of its own (Basic, the preserved-settings notice) names the entry that
 // docks it in the rail. The list of drawn elements below names, for each
 // element of the Result that has a section, the section a click on it opens.
-import { msg, tm, tmx } from '../utils/i18n.js';
+import { msg, t, tm, tmx } from '../utils/i18n.js';
 import {
   DINUCLEOTIDE_CONTENT_GROUPS, DINUCLEOTIDE_SKEW_GROUPS, LENGTH_BAR_ID, PLOT_TITLE_ID, TICK_GROUPS, trackGroupSelector
 } from './drawn-groups.js';
@@ -22,7 +22,7 @@ import {
  * @template {string} Key
  * @typedef {object} SettingsEntryOf
  * @property {Key} key Identity of the section; the value of `data-settings-section`.
- * @property {string} title The heading text; the entry is named "Go to <title>". English, marked
+ * @property {string} title The heading text and the hover text of the entry (`settingsEntryName`). English, marked
  *   with `msg`: the rail matches the sections of two modes by it; show it with `tm`.
  * @property {string} icon Phosphor icon class of the heading and of the entry.
  * @property {string} short The name under the icon of the rail entry (English, marked; shown by `settingsShortText`).
@@ -94,6 +94,16 @@ export const settingsEntriesOf = (mode, display) => SETTINGS_SECTIONS.filter(has
  * @returns {string}
  */
 export const settingsShortText = (entry) => (entry.shortContext ? tmx(entry.shortContext, entry.short) : tm(entry.short));
+
+/**
+ * The spoken name of an index entry: "Go to" and what the entry shows, so a speech-input user who says it reaches
+ * the entry (WCAG 2.5.3, OV-4510). The rail shows the short name; the stacked row shows only the icon, with the
+ * title as hover text.
+ * @param {SettingsEntry} entry
+ * @param {boolean} rail
+ * @returns {string}
+ */
+export const settingsEntryName = (entry, rail) => t('Go to {section}', { section: rail ? settingsShortText(entry) : tm(entry.title) });
 
 /**
  * The catalog keys of the short names with a context of their own, with

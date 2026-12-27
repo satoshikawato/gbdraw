@@ -1188,6 +1188,16 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const otherName = build(sharedRows);
   await otherName.renameActions.renameLegendEntry(0, 'Packaging');
   assert.equal(otherName.stateLegendEntries.value[0].caption, 'Packaging');
+  // OV-4626: a rename is committed as the Result writes it (U+000B pasted from a word processor reads as a space);
+  // a name of only such characters, or of characters that draw nothing, is no name (OV-4616).
+  const forbidden = build(sharedRows);
+  await forbidden.renameActions.renameLegendEntry(0, 'Ribo\u000bsomal');
+  assert.equal(forbidden.stateLegendEntries.value[0].caption, 'Ribo somal');
+  for (const blank of ['\u0001', '\u200b\u000b']) {
+    const none = build(sharedRows);
+    await none.renameActions.renameLegendEntry(0, blank);
+    assert.equal(none.stateLegendEntries.value[0].caption, 'Shared [#112233]', `${JSON.stringify(blank)} is no name`);
+  }
   // OV-1216: a renamed row's key names it back; its name is no rename.
   for (const [typed, caption] of [['depth', 'depth'], ['Coverage', 'Coverage']]) {
     const renamed = build({

@@ -501,7 +501,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Plot Title']",
+          "selector": "input[aria-label='Plot Title text']",
           "value": "<i>Vibrio nigripulchritudo</i> TUMSAT-TG-2018, complete genome"
         },
         {

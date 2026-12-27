@@ -18,7 +18,7 @@ from pandas import DataFrame
 from ...analysis.conservation import DrawnConservationRing
 from ...analysis.depth_tracks import DepthTrackData
 from ...analysis.feature_density import FeatureDensityLayer
-from ...analysis.skew import DeviationScales
+from ...analysis.skew import DeviationSpreads
 from ...annotations import AnnotationOptions, ResolvedAnnotationBundle, ResolvedAnnotationTrack
 from ...labels.circular import DrawnLabelPass
 from ...layout.record_coordinates import RecordDisplayTransform
@@ -51,8 +51,9 @@ class CircularRecordData:
     dinucleotide_dataframes: dict[str, DataFrame] | None = None
     # The record's feature density layers by track id.
     feature_density: Mapping[str, FeatureDensityLayer] | None = None
-    # The deviation scales of the records drawn on one circle (``shared_deviation_scales``); None: the record's own.
-    deviation_scales: DeviationScales | None = None
+    # The spread of each GC column over the records drawn on one circle (``shared_deviation_spreads``), which their
+    # GC tracks read their mean and deviation scale from; None: the record's own.
+    deviation_spreads: DeviationSpreads | None = None
 
 
 @dataclass(frozen=True, slots=True)

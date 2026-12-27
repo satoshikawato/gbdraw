@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -19,10 +20,10 @@ from gbdraw.analysis.depth import DepthCoverage, DepthFileFormat, clear_depth_ts
 from gbdraw.analysis.depth_tracks import (
     DepthTrackSpec,
     build_depth_track_dataframes,
+    depth_track_cells,
     depth_track_count,
     depth_track_heights,
     index_depth_track_row,
-    normalize_depth_tracks,
     representative_depth_tracks,
 )
 from gbdraw.api.config import apply_config_overrides
@@ -46,6 +47,7 @@ from gbdraw.layout.scalar_axis import _prepare_depth_plot_dataframe
 from gbdraw.linear_comparison import LinearComparison
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
 from tests.utils.circular_drawer_fakes import patch_series_groups
+from tests.utils.depth_runs import dense
 
 
 # These tests read the numbered tick labels; the default draws one range label per axis (D-16).
@@ -88,7 +90,7 @@ def _constant_depth_table(reference: str, depth: float, length: int = 40) -> pd.
 def test_sparse_depth_normalization_preserves_logical_indices_count_and_heights() -> None:
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
 
-    normalized = normalize_depth_tracks(
+    cells = depth_track_cells(
         records,
         LinearDiagramOptions(
             depth_track_tables=[
@@ -100,7 +102,8 @@ def test_sparse_depth_normalization_preserves_logical_indices_count_and_heights(
         depth_track_heights=[12, 28],
     )
 
-    assert normalized is not None
+    assert cells is not None
+    normalized = cells.specs
     assert [[track.track_index for track in row] for row in normalized] == [[0], [1]]
     assert [[track.id for track in row] for row in normalized] == [["depth_1"], ["depth_2"]]
     assert depth_track_count(normalized) == 2
@@ -134,7 +137,7 @@ def test_depth_track_row_rejects_invalid_logical_indices(
 
 def test_sparse_depth_shared_axis_and_representatives_are_per_logical_track() -> None:
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
-    normalized = normalize_depth_tracks(
+    cells = depth_track_cells(
         records,
         LinearDiagramOptions(
             depth_track_tables=[
@@ -145,7 +148,8 @@ def test_sparse_depth_shared_axis_and_representatives_are_per_logical_track() ->
             depth_track_colors=["#112233", "#445566"],
         ),
     )
-    assert normalized is not None
+    assert cells is not None
+    normalized = cells.specs
     config_dict = load_config_toml("gbdraw.data", "config.toml")
     depth_config = DepthConfigurator(
         10,
@@ -175,7 +179,7 @@ def test_depth_normalization_rejects_globally_empty_logical_column() -> None:
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
 
     with pytest.raises(ValidationError, match="Depth track 2 is empty"):
-        normalize_depth_tracks(
+        depth_track_cells(
             records,
             LinearDiagramOptions(
                 depth_track_tables=[
@@ -191,6 +195,21 @@ def _write_depth_file(path: Path, text: str) -> Path:
     return path
 
 
+def _one_record_per_file(records: Sequence[SeqRecord]) -> Callable[..., list[SeqRecord]]:
+    """A GenBank loader for ``load_gbks``: the file ``<id>.gb`` holds the one record ``<id>``, as a real file would."""
+
+    by_id = {record.id: record for record in records}
+    return lambda paths, *_args, **_kwargs: [by_id[Path(paths[0]).stem]]
+
+
+def _write_record_rows(paths: Sequence[str]) -> None:
+    """Write each depth file ``r<N>_<x>.tsv`` with one row of record ``rec<N>``: the run reads every file it is given."""
+
+    for path in paths:
+        record_number = Path(path).name.split("_")[0].removeprefix("r")
+        _write_depth_file(Path(path), f"rec{record_number}\t1\t5\n")
+
+
 def test_canonical_depth_track_normalizes_one_shared_source() -> None:
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
     table = pd.concat(
@@ -201,7 +220,7 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
         ignore_index=True,
     )
 
-    normalized = normalize_depth_tracks(
+    cells = depth_track_cells(
         records,
         LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
@@ -215,7 +234,8 @@ def test_canonical_depth_track_normalizes_one_shared_source() -> None:
         )),
     )
 
-    assert normalized is not None
+    assert cells is not None
+    normalized = cells.specs
     assert [[spec.track_index for spec in row] for row in normalized] == [[0], [0]]
     assert all(row[0].table is table for row in normalized)
     assert normalized[0][0].label == "Coverage"
@@ -247,7 +267,7 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
         ignore_index=True,
     )
 
-    normalized = normalize_depth_tracks(
+    cells = depth_track_cells(
         records,
         LinearDiagramOptions(depth_tracks=(
             DepthTrackInput(
@@ -263,7 +283,8 @@ def test_canonical_depth_tracks_support_mixed_and_sparse_per_record_sources(
         )),
     )
 
-    assert normalized is not None
+    assert cells is not None
+    normalized = cells.specs
     assert [[spec.track_index for spec in row] for row in normalized] == [
         [0, 1],
         [0, 1],
@@ -279,7 +300,7 @@ def test_canonical_depth_tracks_reject_wrong_per_record_cardinality() -> None:
     records = [_make_record("rec1"), _make_record("rec2")]
 
     with pytest.raises(ValidationError, match="one source per displayed record"):
-        normalize_depth_tracks(
+        depth_track_cells(
             records,
             LinearDiagramOptions(depth_tracks=(
                 DepthTrackInput(source=(_depth_table("rec1"),)),
@@ -313,7 +334,7 @@ def test_an_invalid_compatibility_depth_input_is_refused_in_the_words_of_the_fie
     records = [_make_record("rec1"), _make_record("rec2")]
 
     with pytest.raises(ValidationError) as excinfo:
-        normalize_depth_tracks(records, LinearDiagramOptions(**options))
+        depth_track_cells(records, LinearDiagramOptions(**options))
     assert str(excinfo.value) == message
 
 
@@ -530,11 +551,11 @@ def test_renders_read_a_depth_file_once_until_it_changes(
 
     first = read_cached_depth_coverage(str(depth_file))
     assert read_cached_depth_coverage(str(depth_file)) is first
-    assert first.depths["rec1"].tolist() == [10, 12]
+    assert dense(first.depths["rec1"]).tolist() == [10, 12]
 
     depth_file.write_text("rec1\t1\t11\nrec1\t2\t12\nrec1\t3\t13\n", encoding="utf-8")
 
-    assert read_cached_depth_coverage(str(depth_file)).depths["rec1"].tolist() == [11, 12, 13]
+    assert dense(read_cached_depth_coverage(str(depth_file)).depths["rec1"]).tolist() == [11, 12, 13]
 
 
 def test_read_depth_tsv_returns_a_new_table_on_every_call(tmp_path: Path) -> None:
@@ -1787,10 +1808,12 @@ def test_linear_depth_slot_rejects_globally_out_of_range_logical_index() -> None
 
 @pytest.mark.parametrize("present_record_index", [0, 1])
 @pytest.mark.circular
-def test_circular_multi_record_partial_depth_skips_paint_but_reserves_slot(
+def test_circular_multi_record_partial_depth_gives_a_record_without_cells_no_slot(
     present_record_index: int,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """A record of the canvas without a Depth cell draws what it draws with no depth input: no Depth slot, no room."""
+
     records = [_make_record("rec1", length=40), _make_record("rec2", length=40)]
     depth_rows: list[list[pd.DataFrame | None]] = [[None], [None]]
     present_record_id = records[present_record_index].id
@@ -1816,11 +1839,10 @@ def test_circular_multi_record_partial_depth_skips_paint_but_reserves_slot(
     # One record draws depth: its slot group, with its axis, sits in that record's part.
     assert _circular_semantic_slot_record_indices(svg, "depth") == [present_record_index]
     assert len(_semantic_depth_axis_groups(svg, "depth")) == 1
-    assert len(geometry["records"]) == 2
-    assert all(
+    assert [
         any(slot["slotId"] == "depth" for slot in record_geometry["slots"])
         for record_geometry in geometry["records"]
-    )
+    ] == [record_index == present_record_index for record_index in range(2)]
     assert "depth data are unavailable" not in caplog.text
 
 
@@ -1860,10 +1882,11 @@ def test_circular_multi_record_diagonal_sparse_depth_uses_logical_binding() -> N
     assert 'fill="#445566"' in _svg_element_markup(depth_2_groups[0])
     assert _circular_semantic_slot_record_indices(svg, "depth_1") == [0]
     assert _circular_semantic_slot_record_indices(svg, "depth_2") == [1]
-    assert all(
-        {slot["slotId"] for slot in record_geometry["slots"]} >= {"depth_1", "depth_2"}
+    # Each record has the slot of the track it has a cell of only.
+    assert [
+        {slot["slotId"] for slot in record_geometry["slots"]} & {"depth_1", "depth_2"}
         for record_geometry in geometry["records"]
-    )
+    ] == [{"depth_1"}, {"depth_2"}]
 
 
 @pytest.mark.circular
@@ -2299,7 +2322,7 @@ def test_linear_cli_repeated_depth_track_forwards_record_major_files(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda *args, **kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
     monkeypatch.setattr(request_render_module, "read_feature_visibility_file", lambda _path: None)
 
@@ -2314,6 +2337,7 @@ def test_linear_cli_repeated_depth_track_forwards_record_major_files(
     )
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_a.tsv", "r1_b.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     linear_cli_module.linear_main(
         [
             "--gbk",
@@ -2381,7 +2405,7 @@ def test_linear_cli_depth_track_placeholders_keep_record_slots(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda *args, **kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
     monkeypatch.setattr(request_render_module, "read_feature_visibility_file", lambda _path: None)
 
@@ -2396,6 +2420,7 @@ def test_linear_cli_depth_track_placeholders_keep_record_slots(
     )
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     linear_cli_module.linear_main(
         [
             "--gbk",
@@ -2507,7 +2532,7 @@ def test_circular_cli_repeated_depth_track_forwards_record_major_files(
     records = [_make_record("rec1"), _make_record("rec2")]
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(request_render_module, "load_gbks", lambda paths, **_kwargs: records)
+    monkeypatch.setattr(request_render_module, "load_gbks", _one_record_per_file(records))
     monkeypatch.setattr(request_render_module, "read_color_table", lambda _path: None)
 
     def fake_assemble(*args, **kwargs):
@@ -2517,6 +2542,7 @@ def test_circular_cli_repeated_depth_track_forwards_record_major_files(
     monkeypatch.setattr(request_render_module, "build_circular_multi_diagram", fake_assemble)
 
     paths = [str(tmp_path / name) for name in ("r1_a.tsv", "r2_a.tsv", "r1_b.tsv", "r2_b.tsv")]
+    _write_record_rows(paths)
     circular_cli_module.circular_main(
         [
             "--gbk",
@@ -2835,7 +2861,7 @@ def test_read_depth_tsv_returns_string_names_and_renders_read_the_parsed_file(
     assert table["reference_name"].dtype == pd.StringDtype()
     table.loc[table["reference_name"] == "rec1", "reference_name"] = "NC_000913.3"
     assert table["reference_name"].tolist() == ["NC_000913.3", "rec2"]
-    assert {name: depths.tolist() for name, depths in internal.depths.items()} == {"rec1": [10], "rec2": [0, 12]}
+    assert {name: dense(depths).tolist() for name, depths in internal.depths.items()} == {"rec1": [10], "rec2": [0, 12]}
 
 
 @pytest.mark.parametrize("case", ["crop", "reverse", "forward_control"])

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LOSAT_WASM_BUILD } from '../../gbdraw/web/js/services/losat-build.generated.js';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { pythonLinearUnitPlan } from './helpers/linear-unit-plan.mjs';
 import { isSingleThreadedCheck, runSingleThreadedCheck } from './helpers/single-threaded-check.mjs';
@@ -39,7 +39,7 @@ URL.createObjectURL = (blob) => {
   return 'blob:audit-download';
 };
 URL.revokeObjectURL = () => {};
-installFakeSvgDom();
+installSvgDom();
 globalThis.alert = () => {};
 globalThis.confirm = () => true;
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -3330,6 +3330,37 @@ test('neutral conservation replay delegates lazy resources to the shared reader'
     assert.match(downloadedFilename, /^typed/);
     state.featureCatalog.value = shownCatalog;
 
+    // Issue #2166: Save Raw LOSAT TSV writes a LOSATP Pairwise hsp result as Python hydrates it. The helper receives
+    // the stored entry unchanged (its 13-column text and its outfmt, which Python checks the columns by), and the file
+    // is the helper's text, BTOP column included.
+    {
+      const { PROTEIN_LOSAT_CACHE_SCHEMA } = await import('../../gbdraw/web/js/contracts/schema.generated.js');
+      const stored = { info: state.losatCacheInfo.value, cache: state.losatCache.value };
+      const hspText = 'q1\ts1\t90.0\t10\t1\t0\t1\t10\t1\t10\t1e-05\t30.0\t4A-5\n';
+      const hydratedText = 'QP_1\tSP_1\t90.0\t10\t1\t0\t1\t10\t1\t10\t1e-05\t30.0\t4A-5\n';
+      const hspEntry = {
+        schema: PROTEIN_LOSAT_CACHE_SCHEMA, kind: 'raw-losat', identityKind: 'protein', idEncoding: 'runtime-handle-v1',
+        program: 'blastp', outfmt: '6 std btop', args: ['--max-target-seqs', '5'], text: hspText,
+        queryProteinSetHash: 'query-set', subjectProteinSetHash: 'subject-set', queryRuntimeBindingHash: 'query-binding',
+        subjectRuntimeBindingHash: 'subject-binding', queryRecordInstanceKey: 'query-record',
+        subjectRecordInstanceKey: 'subject-record'
+      };
+      state.losatCacheInfo.value = [{ key: 'hsp-raw', edgeKey: wholeFilePair, filename: 'hsp.losatp.tsv', display: true }];
+      state.losatCache.value = new Map([['hsp-raw', hspEntry]]);
+      workerHelperResponses.push({ ok: true, result: { status: 'ok', text: hydratedText, utf8Bytes: hydratedText.length } });
+      downloadedFilename = '';
+      await runner.downloadLosatPair(state.activeDrawing(), wholeFilePair, '');
+      const hydrate = workerMessages.findLast(({ type, operation }) => type === 'helper' && operation === 'hydrateProteinLosatTsv');
+      assert.equal(hydrate.payload.entry.text, hspText);
+      assert.equal(hydrate.payload.entry.outfmt, '6 std btop');
+      assert.equal(downloadedFilename, 'hsp.losatp.tsv');
+      const saved = await downloadedBlob.text();
+      assert.equal(saved, hydratedText);
+      assert.equal(saved.trimEnd().split('\t').length, 13);
+      state.losatCacheInfo.value = stored.info;
+      state.losatCache.value = stored.cache;
+    }
+
     // OV-3326: a TLOSATX Gencode that is not an NCBI table LOSAT reads stops Generate before any search, and the
     // Generation Error panel names the card, its field and the tables.
     let searches = 0;
@@ -4819,4 +4850,24 @@ test(SHOWN_RESULTS_CHECK, async () => {
   ]);
   assert.equal(check.status, 0, check.output);
   assert.match(check.output, /^# pass 1$/m, check.output);
+});
+
+// The first-use runtime preparation shows the Worker's whole line of a step, so a translation writes the sentence
+// (no fragment inserted into another sentence); English keeps "…: step 2 of 5, loading the package installer...".
+test('a runtime preparation step shows as one sentence of the UI language, with its step and total', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const worker = await readFile(new URL('../../gbdraw/web/js/workers/diagram-generation-worker.js', import.meta.url), 'utf8');
+  const steps = [...worker.matchAll(/msg\('(Preparing diagram runtime \(first use\): step \{step\} of \{total\}, [^']+\.\.\.)'\)/g)].map((match) => match[1]);
+  assert.equal(steps.length, 5);
+  const overlay = { processingStatus: { value: '' }, labelCapacityNotices: { value: [] } };
+  showDiagramProgress({ requestId: 1, stage: 'preparing-runtime', step: 2, total: 5, label: steps[1] }, overlay);
+  assert.equal(overlay.processingStatus.value, 'Preparing diagram runtime (first use): step 2 of 5, loading the package installer...');
+  try {
+    await setUiLocale('de', async () => ({ default: { [steps[1]]: 'Diagrammlaufzeit wird vorbereitet (erste Nutzung): Schritt {step} von {total}, Paketinstallation wird geladen …' } }));
+    showDiagramProgress({ requestId: 1, stage: 'preparing-runtime', step: 2, total: 5, label: steps[1] }, overlay);
+    assert.equal(overlay.processingStatus.value, 'Diagrammlaufzeit wird vorbereitet (erste Nutzung): Schritt 2 von 5, Paketinstallation wird geladen …');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
 });

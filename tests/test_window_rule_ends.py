@@ -19,7 +19,7 @@ from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.depth import depth_df
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import deviation_spread, skew_df
 from gbdraw.api.diagram import build_linear_diagram
 from gbdraw.api.options import DepthTrackInput, LinearDiagramOptions
 from gbdraw.io.regions import RegionSpec, crop_record_to_region
@@ -323,8 +323,12 @@ def test_a_circular_crop_of_a_circular_record_holds_its_last_value_to_12_oclock(
     data = pd.DataFrame({"position": [0, 400, 800], "value_normalized": [0.2, 0.5, 0.9]})
     frame = pd.DataFrame({"GC content": [0.2, 0.5, 0.9], "GC skew": [-0.2, 0.1, 0.4]}, index=[0, 400, 800])
     samples = {
-        "gc_content": deviation_samples(frame["GC content"], closes_at_record_end=True),
-        "gc_skew": deviation_samples(frame["GC skew"], closes_at_record_end=False),
+        "gc_content": deviation_samples(
+            frame["GC content"], closes_at_record_end=True, spread=deviation_spread(frame["GC content"])
+        ),
+        "gc_skew": deviation_samples(
+            frame["GC skew"], closes_at_record_end=False, spread=deviation_spread(frame["GC skew"])
+        ),
         "depth": band_samples(data, "value_normalized", closes_at_record_end=False),
         "percent": band_samples(data, "value_normalized", closes_at_record_end=True),
     }[track]

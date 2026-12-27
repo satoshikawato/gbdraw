@@ -197,7 +197,7 @@ test('each mode keeps its own title and fonts while missing Linear layout starts
   await load(page, await galleryFile(info, 'tobacco-chloroplast'));
   const titles = page.locator('summary[aria-label="Titles and Record Labels"]');
   if (!(await titles.evaluate(summary => summary.parentElement.open))) await titles.press('Enter');
-  const plotTitle = page.getByRole('textbox', { name: 'Plot Title', exact: true });
+  const plotTitle = page.getByRole('textbox', { name: 'Plot Title text', exact: true });
   await plotTitle.fill('Circular title');
   await plotTitle.press('Tab');
   const draft = target => target.evaluate(async () => {

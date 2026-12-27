@@ -144,6 +144,29 @@ assert.equal(
   mainNullParametersPipeline.disposition,
   IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE
 );
+// The settings a stored search holds are those of the generated request description: an optional one (the CLI's
+// `--losatp_match_extent hsp`, written only for hsp) is read, a missing required one or an unknown one is not.
+const pipelineDisposition = (settings) => classifyImportedComparisonIntent({
+  renderRequest: request([{
+    kind: 'generatedProteinComparison',
+    mode: 'pairwise',
+    pairs: [{ queryRecordIndex: 0, subjectRecordIndex: 1 }],
+    settings
+  }], { schema: 10 }),
+  resources
+}).disposition;
+const { proteinBlastpMaxHits: _maxHits, ...withoutMaxHits } = currentPipelineSettings;
+assert.deepEqual([
+  pipelineDisposition({ ...currentPipelineSettings, proteinBlastpMatchExtent: 'hsp' }),
+  pipelineDisposition({ ...currentPipelineSettings, proteinBlastpMatchExtent: 'hsp', collinearInferOrthogroups: true }),
+  pipelineDisposition(withoutMaxHits),
+  pipelineDisposition({ ...currentPipelineSettings, proteinBlastpUnknown: 1 })
+], [
+  IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE,
+  IMPORTED_COMPARISON_DISPOSITIONS.EDITABLE,
+  IMPORTED_COMPARISON_DISPOSITIONS.DECISION_REQUIRED,
+  IMPORTED_COMPARISON_DISPOSITIONS.DECISION_REQUIRED
+]);
 const currentPipelineWithLegacyAlignment = classifyImportedComparisonIntent({
   renderRequest: request([{
     kind: 'generatedProteinComparison',

@@ -429,7 +429,7 @@
       "replayThrough": 5,
       "viewport": {
        "width": 1280,
-       "height": 1400
+       "height": 2000
       },
       "actions": [
        {
@@ -447,7 +447,7 @@
       ],
       "clipSelectors": [
        "details:has(> summary[aria-label='Region Annotations']) > div > div.flex.flex-wrap",
-       "input[aria-label='Annotation set id']"
+       "input[data-annotation-field='set-id']"
       ],
       "cropPadding": 8,
       "assertAppState": {
@@ -456,11 +456,11 @@
       },
       "visibleControls": [
        {
-        "selector": "input[aria-label='Annotation set id']",
+        "selector": "input[data-annotation-field='set-id']",
         "value": "islands_tint"
        },
        {
-        "selector": "input[aria-label='Annotation set id']",
+        "selector": "input[data-annotation-field='set-id']",
         "nth": 1,
         "value": "islands"
        }

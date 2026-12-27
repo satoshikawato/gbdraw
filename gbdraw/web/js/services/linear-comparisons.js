@@ -1,7 +1,7 @@
 // @ts-check
 import { drawnLinearSequences, linearCardPlaces, omittedLinearUids } from './record-draw-selection.js';
 /** @import { LinearCardPlaces } from './record-draw-selection.js' */
-import { msg, thenText } from '../utils/i18n.js';
+import { msg, numberText, t, thenText } from '../utils/i18n.js';
 import { edgeRetainsUserData, windowLosatFilenamesOf } from './linear-comparison-retained.js';
 /** @import { FieldLeaf } from '../utils/field-reading.js' */
 /** @import { InputFileRef } from './history-files.js' */
@@ -777,13 +777,29 @@ export const resolveLinearComparisonPlan = ({
 };
 
 /**
+ * The number of a Linear record as the page writes it after `#`: its card's
+ * 1-based place among all cards, OFF cards counted, grouped as every count of
+ * the page ("1,000", numberText), then a window's number when a window pair
+ * names one window of several ("1 window 2"). A list ordinal, not record
+ * selector text. The one owner of a Linear record's "#n": the record card's
+ * badge and its Record Layout cell, the comparison pair rows, their pair
+ * labels and window pairs, the From and To records of an unplaced pair,
+ * Generate's dialog of missing BLAST files and the warnings of a Result read it.
+ * @param {number} index The card's 0-based place among all cards, OFF cards
+ *   counted (a pair's `queryCard` or `subjectCard`).
+ * @param {number | null} [window] The window's number, when the record draws several.
+ * @returns {string}
+ */
+export const linearRecordNumber = (index, window = null) => (window === null
+  ? numberText(index + 1) : t('{n} window {window}', { n: index + 1, window }));
+
+/**
  * The label of a comparison pair, "#1 → #2" in English: its query side, then
- * its subject side, each the number of its record card (or a window pair's
- * side, "1 window 2") after `#`. The one owner of the pair label: the
- * Comparison card, its pair rows and window pairs, and Generate's dialog of
- * missing BLAST files read it.
- * @param {number | string} query
- * @param {number | string} subject
+ * its subject side, each after `#` as `linearRecordNumber` writes it. The one
+ * owner of the pair label: the Comparison card, its pair rows and window
+ * pairs, and Generate's dialog of missing BLAST files read it.
+ * @param {string} query
+ * @param {string} subject
  * @returns {string}
  */
 export const comparisonPairLabel = (query, subject) => thenText(`#${query}`, `#${subject}`);
@@ -805,7 +821,7 @@ export const missingUploadPairsToResolve = (resolution) => {
     // Every issue is `missing-upload` here, so both uids have a card and both card places are numbers.
     const queryCard = /** @type {number} */ (edge.queryCard);
     const subjectCard = /** @type {number} */ (edge.subjectCard);
-    return { edgeKey: edge.edgeKey, queryCard, subjectCard, label: comparisonPairLabel(queryCard + 1, subjectCard + 1) };
+    return { edgeKey: edge.edgeKey, queryCard, subjectCard, label: comparisonPairLabel(linearRecordNumber(queryCard), linearRecordNumber(subjectCard)) };
   });
 };
 

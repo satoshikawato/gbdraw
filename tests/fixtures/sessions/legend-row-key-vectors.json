@@ -967,6 +967,117 @@
           "outcome": "moved"
         }
       ]
+    },
+    {
+      "name": "a value is read without the spaces JavaScript's trim() takes around it, then without those Python's check takes: a row's color (U+FEFF, U+0085, U+001C), and a stroke color stored as the live drawing reads it",
+      "legend": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "\ufeffred"
+          },
+          {
+            "caption": "Y",
+            "originalCaption": "L",
+            "color": "\u0085#808080"
+          },
+          {
+            "caption": "Z",
+            "originalCaption": "M",
+            "color": "\u001crgb(1, 2, 3)\ufeff"
+          }
+        ],
+        "colorOverrides": {
+          "X": "#111111",
+          "Y": "#222222",
+          "Z": "#333333"
+        },
+        "strokeOverrides": {
+          "X": {
+            "strokeColor": "\u0085none"
+          },
+          "Y": {
+            "strokeColor": "\u001cRED"
+          },
+          "Z": {
+            "strokeColor": "\ufeff#ABC\u001f"
+          }
+        }
+      },
+      "expected": {
+        "entries": [
+          {
+            "caption": "X",
+            "originalCaption": "K",
+            "color": "\ufeffred"
+          },
+          {
+            "caption": "Y",
+            "originalCaption": "L",
+            "color": "\u0085#808080"
+          },
+          {
+            "caption": "Z",
+            "originalCaption": "M",
+            "color": "\u001crgb(1, 2, 3)\ufeff"
+          }
+        ],
+        "colorOverrides": {
+          "K": "#111111",
+          "L": "#222222",
+          "M": "#333333"
+        },
+        "strokeOverrides": {
+          "K": {
+            "strokeColor": "none"
+          },
+          "L": {
+            "strokeColor": "#ff0000"
+          },
+          "M": {
+            "strokeColor": "#aabbcc"
+          }
+        }
+      },
+      "outcomes": [
+        {
+          "store": "colorOverrides",
+          "fromKey": "X",
+          "toKey": "K",
+          "outcome": "moved"
+        },
+        {
+          "store": "colorOverrides",
+          "fromKey": "Y",
+          "toKey": "L",
+          "outcome": "moved"
+        },
+        {
+          "store": "colorOverrides",
+          "fromKey": "Z",
+          "toKey": "M",
+          "outcome": "moved"
+        },
+        {
+          "store": "strokeOverrides",
+          "fromKey": "X",
+          "toKey": "K",
+          "outcome": "moved"
+        },
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Y",
+          "toKey": "L",
+          "outcome": "moved"
+        },
+        {
+          "store": "strokeOverrides",
+          "fromKey": "Z",
+          "toKey": "M",
+          "outcome": "moved"
+        }
+      ]
     }
   ],
   "outcomes": {

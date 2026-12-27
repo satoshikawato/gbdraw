@@ -1,0 +1,1 @@
+- Fixed: A Circular GC skew or GC content track that draws nothing (its windows all hold one value, as in `gbdraw circular -n GG`) no longer paints a faint ring in its colours, and on One circle a record whose windows all hold the circle's mean no longer paints a faint arc on its part of the circle.

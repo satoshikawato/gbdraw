@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from gbdraw.annotations.models import (
     ResolvedAnnotationBundle,
@@ -23,8 +23,11 @@ def sync_annotation_legend_entries(
     out: LegendTable,
     bundle: ResolvedAnnotationBundle,
     slots: Sequence[LegendSlotSource] | None,
+    regions_left_out: Collection[tuple[str, int]] = (),
 ) -> LegendTable:
-    """Append explicit annotation legend labels, one source per caption and style."""
+    """Append explicit annotation legend labels, one source per caption and style, for the regions some slot
+    draws: none of a slot on a record it draws nothing on (``regions_left_out``: slot id and record index,
+    ``LegendSources.regions_left_out``)."""
 
     if not slots or not bundle.annotations:
         return out
@@ -38,6 +41,7 @@ def sync_annotation_legend_entries(
                 annotation.set_id != params.set_id
                 or (params.marks is not None and annotation.mark not in params.marks)
                 or not annotation.legend_label
+                or (slot.id, annotation.record_index) in regions_left_out
             ):
                 continue
             style = effective_annotation_style(annotation, params)

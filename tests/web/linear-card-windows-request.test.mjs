@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { evaluatePython } from './helpers/python-evaluator.mjs';
 
 globalThis.window = {
@@ -24,7 +24,7 @@ globalThis.window = {
 globalThis.document = {
   createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} }
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 
 const { state, createDrawingState } = await import('../../gbdraw/web/js/state.js');

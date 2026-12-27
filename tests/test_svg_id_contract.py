@@ -1210,6 +1210,8 @@ def test_circular_text_paths_are_deterministic_and_slot_scoped() -> None:
 @pytest.mark.circular
 def test_circular_numeric_alias_slots_namespace_outer_and_child_ids() -> None:
     record = _duplicate_feature_record("circular-skew-slot-record")
+    # GC and AT skews that vary between windows: a series flat in every window draws nothing and has no child ids.
+    record.seq = Seq("GGAC" * 40 + "CCTA" * 40)
     common = {
         "legend": "none",
         "cfg": apply_config_overrides(None, {

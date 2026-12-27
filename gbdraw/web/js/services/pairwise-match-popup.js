@@ -25,7 +25,7 @@ import {
   textAliasStatus,
   orthogroupIdStatus
 } from './feature-identity.js';
-import { msg, numberText, t, tm, tmx, tn, tx } from '../utils/i18n.js';
+import { itemListText, msg, numberText, t, tm, tmx, tn, tx } from '../utils/i18n.js';
 
 /** @import { AliasSource, FeatureIdentity } from './feature-identity.js' */
 /** @import { FeatureLike } from './feature-utils.js' */
@@ -1647,14 +1647,14 @@ const buildGroupView = ({
   addRow(technicalRows, msg('Description'), userDescription ? '' : group?.description);
   addRow(technicalRows, msg('Scope'), () => tm(groupMetadataScopeLabel(normalizeGroupMetadataScope(groupScopeValue(group) || groupScope))));
   addRow(technicalRows, msg('RBH seeds'), Array.isArray(group?.rbhOrthogroupIds) ? group.rbhOrthogroupIds.join('; ') : '');
-  addRow(technicalRows, msg('Group paths'), firstText(
+  addRow(technicalRows, msg('Group paths'), shownNumberText(firstText(
     group?.orthologPathCount,
     Array.isArray(group?.orthologPaths) ? String(group.orthologPaths.length) : ''
-  ));
-  addRow(technicalRows, msg('Related edges'), firstText(
+  )));
+  addRow(technicalRows, msg('Related edges'), shownNumberText(firstText(
     group?.relatedEdgeCount,
     Array.isArray(group?.relatedEdges) ? String(group.relatedEdges.length) : ''
-  ));
+  )));
   const id = normalizeText(orthogroupId);
   const name = normalizeText(displayName);
   return {
@@ -1736,6 +1736,37 @@ const finiteNumber = (value) => {
 };
 
 /**
+ * A number Python wrote, as the UI writes numbers ("8,448", OV-4045, OV-4046); a text that is not a number shows as
+ * written. The exported file's viewer writes its match rows the same way (`matchNumberText` in
+ * services/standalone-interactivity-assets.js).
+ * @param {unknown} value
+ */
+const shownNumberText = (value) => {
+  const text = normalizeText(value);
+  // The text itself goes to numberText, so a count past 2**53 keeps every digit.
+  return isFiniteNumberText(text) ? numberText(text) : text;
+};
+
+/**
+ * @param {string} text
+ * @returns {text is `${number}`}
+ */
+const isFiniteNumberText = (text) => text !== '' && Number.isFinite(Number(text));
+
+/**
+ * @param {Element} element
+ * @param {string} name
+ */
+const attrNumberText = (element, name) => shownNumberText(attr(element, name));
+
+/**
+ * A match interval as the UI writes it ("10,124..28,017"): each end through shownNumberText, so a text already shown
+ * stays as it is.
+ * @param {unknown} interval
+ */
+const shownIntervalText = (interval) => normalizeText(interval).split('..').map(shownNumberText).join('..');
+
+/**
  * "AP027133.1 10,124..28,017 (17.9 kb)" for one side of a block.
  * @param {string} recordId
  * @param {string} interval
@@ -1746,8 +1777,8 @@ const blockSpanView = (recordId, interval, tableInterval) => {
   const start = match ? Number(match[1]) : 0;
   const end = match ? Number(match[2]) : 0;
   const length = match ? Math.abs(end - start) + 1 : 0;
-  const lengthText = length >= 1000 ? `${(length / 1000).toFixed(1)} kb` : (length ? `${length} bp` : '');
-  const intervalText = match ? `${numberText(start)}..${numberText(end)}` : normalizeText(interval);
+  const lengthText = length >= 1000 ? `${numberText(length / 1000, 1)} kb` : (length ? `${numberText(length)} bp` : '');
+  const intervalText = shownIntervalText(interval);
   return {
     recordId: normalizeText(recordId),
     interval: normalizeText(interval),
@@ -1773,13 +1804,13 @@ const collinearDetailRows = (element, descriptor) => {
   addRow(rows, msg('Orientation'), () => shownMatchValue(COLLINEAR_ORIENTATION_TEXT, attr(element, 'data-collinearity-orientation')));
   addRow(rows, msg('Color mode'), () => shownMatchValue(COLLINEAR_COLOR_MODE_TEXT, attr(element, 'data-collinearity-color-mode')));
   if (descriptor.matchKind === 'collinear') {
-    addRow(rows, msg('Average identity'), identity === null ? descriptor.identity : `${identity.toFixed(2)}%`);
+    addRow(rows, msg('Average identity'), identity === null ? descriptor.identity : `${numberText(identity, 2)}%`);
     // LOSATP anchors: the summed protein alignment length.
     addRow(rows, msg('Aligned length'), alignedLength === null ? '' : `${numberText(alignedLength)} aa`);
   }
-  addRow(rows, msg('Block score'), attr(element, 'data-collinearity-block-score'));
+  addRow(rows, msg('Block score'), attrNumberText(element, 'data-collinearity-block-score'));
   // The count only: every block row has anchor index 1 (OV-2302).
-  addRow(rows, msg('Anchors'), attr(element, 'data-collinearity-anchor-count'));
+  addRow(rows, msg('Anchors'), attrNumberText(element, 'data-collinearity-anchor-count'));
   return rows;
 };
 
@@ -1873,7 +1904,10 @@ const buildCollinearBlockView = ({ element, descriptor, genePairs, localGroups }
     groupHeading,
     genePairs,
     /** @type {Wording} */
-    summaryText: () => `${tm(MATCH_KIND_TITLES.collinear)}: ${query.text} ${t('vs {record}', { record: subject.text })}; ${facts.map((fact) => fact()).join('; ')}`,
+    // One sentence, so the language places the spans and the facts and lists the facts (`itemListText`).
+    summaryText: () => t('Collinear block: {query} vs {subject}; {facts}', {
+      query: query.text, subject: subject.text, facts: itemListText(facts.map((fact) => fact()))
+    }),
     pairsCopyText: [
       ['Query record', 'Query location', 'Query protein ID', 'Query product',
         'Subject record', 'Subject location', 'Subject protein ID', 'Subject product',
@@ -2009,7 +2043,9 @@ const buildMatchSpans = (element, matchKind) => {
  * that it cannot be read, with the reason).
  * @typedef {object} MatchSpanEntry
  * @property {{ role: 'query' | 'subject', recordId: string, start: number | string, end: number | string, displayRole: string }} span
- *   `displayRole` is the English role (a `msg` key), shown with `tm`.
+ *   `displayRole` is the English role (a `msg` key), shown with `tm`. `start` and `end` go into the FASTA header and the
+ *   file name as written.
+ * @property {string} intervalText The span as its line shows it: the interval as the Interval rows write it.
  * @property {'+' | '-'} orientation
  * @property {number} sequenceLength The bases the span names; 0 when a coordinate is not a whole number.
  * @property {MatchSpanInput | null} read
@@ -2096,6 +2132,7 @@ const buildSequenceBundleForMatch = (element, matchKind, matchId, records) => {
     /** @type {MatchSpanEntry} */
     const entry = {
       span: { role, recordId: span.recordId, start: coords.start, end: coords.end, displayRole: span.displayRole },
+      intervalText: shownIntervalText(`${coords.start}..${coords.end}`),
       orientation: (source ? source.start <= source.end : shown <= shownEnd) ? '+' : '-',
       sequenceLength: whole ? Math.abs(end - start) + 1 : 0,
       read,
@@ -2148,15 +2185,15 @@ const matchSummaryRows = (element, descriptor) => {
   const summaryRows = [];
   addRow(summaryRows, msg('Query record'), descriptor.queryRecordId);
   addRow(summaryRows, msg('Subject record'), descriptor.subjectRecordId);
-  addRow(summaryRows, msg('Query interval'), descriptor.queryInterval);
-  addRow(summaryRows, msg('Query table interval'), descriptor.queryTableInterval);
-  addRow(summaryRows, msg('Subject interval'), descriptor.subjectInterval);
-  addRow(summaryRows, msg('Subject table interval'), descriptor.subjectTableInterval);
+  addRow(summaryRows, msg('Query interval'), shownIntervalText(descriptor.queryInterval));
+  addRow(summaryRows, msg('Query table interval'), shownIntervalText(descriptor.queryTableInterval));
+  addRow(summaryRows, msg('Subject interval'), shownIntervalText(descriptor.subjectInterval));
+  addRow(summaryRows, msg('Subject table interval'), shownIntervalText(descriptor.subjectTableInterval));
   addRow(summaryRows, msg('Orientation'), () => shownMatchValue(COLLINEAR_ORIENTATION_TEXT, descriptor.orientation));
   if (descriptor.matchKind === 'homology') {
     addRow(summaryRows, msg('Ring label'), attr(element, 'data-track-label'));
     const rawSourceIndex = integerAttr(element, 'data-source-index');
-    addRow(summaryRows, msg('Source index'), rawSourceIndex !== null ? String(rawSourceIndex + 1) : '');
+    addRow(summaryRows, msg('Source index'), rawSourceIndex !== null ? shownNumberText(rawSourceIndex + 1) : '');
     addRow(summaryRows, msg('Reference side'), attr(element, 'data-reference-side'));
     addRow(summaryRows, msg('Reference record'), attr(element, 'data-reference-record-id'));
   }
@@ -2174,17 +2211,17 @@ const matchAlignmentRows = (element, descriptor) => {
   /** @type {PopupRow[]} */
   const alignmentRows = [];
   addRow(alignmentRows, msg('Identity'), descriptor.identity);
-  addRow(alignmentRows, msg('Alignment length'), attr(element, 'data-alignment-length'));
+  addRow(alignmentRows, msg('Alignment length'), attrNumberText(element, 'data-alignment-length'));
   addRow(alignmentRows, msg('E-value'), attr(element, 'data-evalue'));
-  addRow(alignmentRows, msg('Bitscore'), attr(element, 'data-bitscore'));
-  addRow(alignmentRows, msg('Mismatches'), attr(element, 'data-mismatches'));
-  addRow(alignmentRows, msg('Gap opens'), attr(element, 'data-gap-opens'));
+  addRow(alignmentRows, msg('Bitscore'), attrNumberText(element, 'data-bitscore'));
+  addRow(alignmentRows, msg('Mismatches'), attrNumberText(element, 'data-mismatches'));
+  addRow(alignmentRows, msg('Gap opens'), attrNumberText(element, 'data-gap-opens'));
   addRow(alignmentRows, msg('Edge kind'), attr(element, 'data-edge-kind'));
   addRow(alignmentRows, msg('Render role'), attr(element, 'data-render-role'));
   addRow(alignmentRows, msg('RBH seed'), attr(element, 'data-rbh-orthogroup-id'));
   addRow(alignmentRows, msg('Group path ID'), attr(element, 'data-ortholog-path-id'));
-  addRow(alignmentRows, msg('Query group genes'), attr(element, 'data-query-orthogroup-member-count'));
-  addRow(alignmentRows, msg('Subject group genes'), attr(element, 'data-subject-orthogroup-member-count'));
+  addRow(alignmentRows, msg('Query group genes'), attrNumberText(element, 'data-query-orthogroup-member-count'));
+  addRow(alignmentRows, msg('Subject group genes'), attrNumberText(element, 'data-subject-orthogroup-member-count'));
   addRow(alignmentRows, msg('Query member role'), () => memberValueLabel('role', attr(element, 'data-query-orthogroup-role')));
   addRow(alignmentRows, msg('Subject member role'), () => memberValueLabel('role', attr(element, 'data-subject-orthogroup-role')));
   addRow(alignmentRows, msg('Query confidence'), () => memberValueLabel('confidence', attr(element, 'data-query-orthogroup-confidence')));
@@ -2504,15 +2541,15 @@ const formatPairwiseMatchHoverRows = ({
     addFirst(msg('Kind'), kindText);
     addFirst(msg('Similarity group'), orthogroupId);
     addFirst(msg('Display name'), displayName);
-    addFirst(msg('Genes'), memberCount);
+    addFirst(msg('Genes'), shownNumberText(memberCount));
     return rows.slice(0, 6).map(hoverRow);
   }
   addFirst(msg('Kind'), kindText);
   addFirst(msg('Identity'), identity);
-  addFirst(msg('Query'), queryInterval);
-  addFirst(msg('Subject'), subjectInterval);
+  addFirst(msg('Query'), shownIntervalText(queryInterval));
+  addFirst(msg('Subject'), shownIntervalText(subjectInterval));
   if (matchKind === 'collinear') {
-    const groups = String(blockOrthogroupCount ?? '');
+    const groups = shownNumberText(blockOrthogroupCount);
     // A count of groups, not the LOSATP mode of that name: a locale may word the two apart.
     if (groupScope === 'adjacent_local') addRow(rows, 'Collinear groups', groups, () => tx('number of groups in a block', 'Collinear groups'));
     else addRow(rows, 'Similarity groups', groups, () => tx('number of groups in a block', 'Similarity groups'));

@@ -94,6 +94,8 @@ def test_slice_containers_of_a_version_hold_the_rows_that_version_wrote() -> Non
         ("config.adv", "one_circle_record_band"), ("config.adv", "one_circle_left"),
         ("config.form", "circular_record_ranges"), ("config.form", "circular_range_fields_record"),
         ("editorState.legend", "orderEdited"),
+        ("config.adv", "gc_content_style"), ("config.adv", "gc_content_negative_color"),
+        ("config.adv", "gc_content_baseline"), ("config.adv", "gc_skew_style"), ("config.adv", "gc_skew_baseline"),
     }
     assert {row.since for row in MODE_SCOPED_SETTINGS} == {46, 51}
     assert slice_containers(CURRENT_SESSION_VERSION) == SLICE_CONTAINERS
@@ -111,7 +113,7 @@ def test_registry_rows_match_the_phase_e_registry_table() -> None:
     assert MODE_SCOPED_SETTINGS_REVISION == 5
     with (FIXTURES / "mode-scoped-settings-registry-v46.tsv").open(encoding="utf-8", newline="") as handle:
         table = list(csv.DictReader(handle, delimiter="\t"))
-    assert len(table) == 298
+    assert len(table) == 303
     rows = set()
     for row in table:
         if row["migrate"] == "-":

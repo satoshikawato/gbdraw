@@ -253,15 +253,13 @@ def _reverse_complement_record(record: SeqRecord, features: list[SeqFeature]) ->
     return reversed_record
 
 
-def reverse_records(
-    records: Sequence[SeqRecord],
-    reverse_flag: bool,
-    *,
-    log: logging.Logger | None = None,
-) -> list[SeqRecord]:
-    if not reverse_flag:
-        return list(records)
-    log = log or logger
+def reverse_complemented_records(records: Sequence[SeqRecord]) -> list[SeqRecord]:
+    """Each record reverse-complemented, its coordinate map and window source turned with it.
+
+    Logs nothing: :func:`reverse_records` reports the records a figure draws turned, and a Session writer that turns
+    a drawn record back to the record it was read as draws nothing.
+    """
+
     reversed_records: list[SeqRecord] = []
     for rec in records:
         base, step = _read_coord_map(rec)
@@ -307,8 +305,22 @@ def reverse_records(
         _write_coord_map(reversed_record, base=rc_base, step=rc_step)
         reversed_window_source(reversed_record, rec)
         reversed_records.append(reversed_record)
-    if reverse_flag and reversed_records:
-        log.info("Reverse complemented %d record(s).", len(reversed_records))
+    return reversed_records
+
+
+def reverse_records(
+    records: Sequence[SeqRecord],
+    reverse_flag: bool,
+    *,
+    log: logging.Logger | None = None,
+) -> list[SeqRecord]:
+    """The records reverse-complemented when ``reverse_flag`` is set, logged as one line."""
+
+    if not reverse_flag:
+        return list(records)
+    reversed_records = reverse_complemented_records(records)
+    if reversed_records:
+        (log or logger).info("Reverse complemented %d record(s).", len(reversed_records))
     return reversed_records
 
 
@@ -319,5 +331,6 @@ __all__ = [
     "drawn_record_units",
     "select_record",
     "select_record_units",
+    "reverse_complemented_records",
     "reverse_records",
 ]

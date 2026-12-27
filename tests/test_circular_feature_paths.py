@@ -821,7 +821,6 @@ def test_feature_drawer_draws_lines_before_blocks_within_same_feature() -> None:
     )
     feature.color = "#4aa3df"
     cfg = SimpleNamespace(
-        block_fill_color="#d3d3d3",
         block_stroke_color="#000000",
         block_stroke_width=1.0,
         line_stroke_color="#8f8f8f",

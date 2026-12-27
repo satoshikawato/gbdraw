@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import binascii
 import functools
+import html
 import importlib
 import math
 import os
@@ -23,6 +24,7 @@ from svgwrite import Drawing
 from gbdraw.core.figure_length import CSS_PX_PER_INCH
 from gbdraw.core.text import calculate_svg_bbox_dimensions, dominant_baseline_shift_em, get_font_vertical_metrics
 from gbdraw.exceptions import ExportError, GbdrawError, ValidationError
+from gbdraw.io.colors import cairosvg_color_spelling
 from gbdraw.render.document import SvgDocument, raster_svg_body, write_svg_document, write_text
 from gbdraw.render.export_limits import check_drawing_export_limits, checked_png_dpi, png_export_dpi
 from gbdraw.render.font_embedding import fonts_for_cairosvg
@@ -259,9 +261,26 @@ def _rewrite_text_for_cairosvg(
     return changed
 
 
+# A color attribute whose value CairoSVG may read otherwise than a browser: a function or a hex color with alpha.
+_CAIROSVG_COLOR_ATTRIBUTE = re.compile(
+    rb'(?<![\w-])((?:fill|stroke|stop-color|flood-color)=")([^"]*\([^"]*|#[0-9A-Fa-f]{4}|#[0-9A-Fa-f]{8})(")'
+)
+
+
+def _cairosvg_color(match: re.Match[bytes]) -> bytes:
+    value = html.unescape(match.group(2).decode("utf-8"))
+    spelled = cairosvg_color_spelling(value)
+    return match.group(0) if spelled == value else match.group(1) + spelled.encode("utf-8") + match.group(3)
+
+
 @functools.lru_cache(maxsize=1)
 def prepare_svg_for_cairosvg(svg_bytes: bytes) -> bytes:
-    """Return SVG bytes whose text CairoSVG places where browsers draw it.
+    """Return SVG bytes whose colors and text CairoSVG draws as browsers do.
+
+    CairoSVG stops on or misreads some colors a browser draws (space-separated rgb(), hsl(), an alpha in hex or in
+    percent): each rgb()/hsl() or hex-with-alpha ``fill``, ``stroke``, ``stop-color`` and ``flood-color`` value is
+    spelled as the comma rgb() or rgba() of its paint (:func:`gbdraw.io.colors.cairosvg_color_spelling`).
+    The SVG gbdraw writes keeps its colors.
 
     CairoSVG ignores ``dominant-baseline`` on ``textPath`` (circular tick
     labels) and uses other metrics than browsers for some values on plain
@@ -272,6 +291,7 @@ def prepare_svg_for_cairosvg(svg_bytes: bytes) -> bytes:
     first run's ``dx``) and the text is drawn from the start. Text CairoSVG already places like browsers is left unchanged,
     and the input is returned unchanged when nothing needs rewriting.
     """
+    svg_bytes = _CAIROSVG_COLOR_ATTRIBUTE.sub(_cairosvg_color, svg_bytes)
     if b"dominant-baseline" not in svg_bytes and not (b"text-anchor" in svg_bytes and b"tspan" in svg_bytes):
         return svg_bytes
     try:

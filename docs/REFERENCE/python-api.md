@@ -14,7 +14,7 @@ draw_circular(records: RecordCollection, *, options: CircularOptions | None = No
 draw_linear(records: RecordCollection, *, options: LinearOptions | None = None, layout: LinearLayout | None = None, record_displays: Sequence[RecordDisplayOptions] | None = None) -> Diagram
 ```
 
-`read_genbank()` returns every record from every supplied file. `read_gff()` requires equally sized GFF3 and FASTA path lists and matching sequence IDs. `read_fasta()` reads every record of one or more FASTA files given without GFF3, as records with their sequence and no features; it refuses an empty record or one that holds a character that is not an IUPAC nucleotide code, and names the record. A path may name a gzip-compressed file. Each drawing function accepts one Biopython `SeqRecord` or a sequence of records. Both reject an empty record collection, non-`SeqRecord` members, and option or layout objects for the wrong mode.
+`read_genbank()` returns every record from every supplied file. Each record the three readers return keeps the IDs of the other records of its file, so a record drawn without them reads a depth file as the command line reads it for the same file: a depth file that names only another record of the file draws no Depth track on it. A copy of the record keeps this, and so does a record whose features, qualifiers or annotations you edit; a record whose ID, name, description or sequence you edit counts as its own input. The records hold what was read: rewriting or deleting the file afterwards changes neither their figures nor a Session saved of them. `read_gff()` requires equally sized GFF3 and FASTA path lists and matching sequence IDs. `read_fasta()` reads every record of one or more FASTA files given without GFF3, as records with their sequence and no features; it refuses an empty record or one that holds a character that is not an IUPAC nucleotide code, and names the record. A path may name a gzip-compressed file. Each drawing function accepts one Biopython `SeqRecord` or a sequence of records. Both reject an empty record collection, non-`SeqRecord` members, and option or layout objects for the wrong mode.
 
 The reader helpers accept filesystem paths, not open file handles. If another
 library has already parsed an upload or in-memory stream, pass its Biopython
@@ -58,6 +58,7 @@ The `gbdraw` package exports the four functions above, `__version__`, and these 
 | `annotations`, `config`, `config_overrides` | mode-appropriate value or `None` | `None` |
 | `depth_tracks` | sequence of `DepthTrackOptions` | empty |
 | `figure_width`, `figure_height` (keyword only) | length with a unit (`"180mm"`, `"7in"`) or `None` (auto), for Linear and Circular figures; see [Figure size](output-formats-and-export.md#figure-size-and-png-dpi) | `None` |
+| `preset` (keyword only) | `"overview"` or `None`; see [Chromosome-scale overview](#chromosome-scale-overview) | `None` |
 
 Unset `Thresholds` values resolve through the mode profile:
 
@@ -152,6 +153,7 @@ Important `LinearComparisonOptions` defaults are:
 | `ncbi_blast_executable` | `None` |
 | `threads` | `None` |
 | `max_hits` | `5` |
+| `match_extent` | `cds` (used when `losatp_mode="pairwise"`) |
 | `max_target_seqs` | `None` |
 | `orthogroup_membership` | `anchor_core_v1` |
 | `member_max_hits` | `None` (unbounded) |
@@ -159,7 +161,7 @@ Important `LinearComparisonOptions` defaults are:
 
 `identity_scale` (`LinearComparisonOptions` and `ComparisonRingOptions`) takes `(MIN, MAX)` with 0 <= MIN < MAX <= 100 and fixes the identity colour scale of the matches or rings and their Legend, like the CLI `--identity_scale`; any other value raises `ValidationError`. See [Identity colour scale](comparison-programs-thresholds-and-results.md#identity-colour-scale).
 
-`losat` takes `"losatn"`, `"tlosatx"`, or `"losatp"` and runs that search; `losat=None` runs no search. `gencodes` is one translation table for every record or one per record. `pairs` lists explicit `(query, subject)` record indexes for any program (LOSATP: Pairwise only). `losatp_mode` accepts `similarity_groups`, `collinear`, or `pairwise`. With `losatp_mode="collinear"`, `collinearity_anchor` takes `rbh` or `all`, and `collinearity_infer_orthogroups=True` adds within-record searches and builds similarity groups before blocks, like the CLI `--collinear_infer_orthogroups on`. `similarity_groups` means gbdraw Similarity groups; it does not claim phylogenetic orthology. `losat_executable` and `ncbi_blast_executable` are mutually exclusive; `None` selects the runtime automatically.
+`losat` takes `"losatn"`, `"tlosatx"`, or `"losatp"` and runs that search; `losat=None` runs no search. `gencodes` is one translation table for every record or one per record. `pairs` lists explicit `(query, subject)` record indexes for any program (LOSATP: Pairwise only). `losatp_mode` accepts `similarity_groups`, `collinear`, or `pairwise`. With `losatp_mode="pairwise"`, `match_extent="hsp"` draws each aligned region (HSP) over the codons it aligns instead of across both whole CDSs, like the CLI `--losatp_match_extent hsp`; drawing with `"hsp"` and another `losatp_mode` raises `ValidationError` (see [LOSATP Pairwise match extent](comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent)). With `losatp_mode="collinear"`, `collinearity_anchor` takes `rbh` or `all`, and `collinearity_infer_orthogroups=True` adds within-record searches and builds similarity groups before blocks, like the CLI `--collinear_infer_orthogroups on`. `similarity_groups` means gbdraw Similarity groups; it does not claim phylogenetic orthology. `losat_executable` and `ncbi_blast_executable` are mutually exclusive; `None` selects the runtime automatically.
 
 `similarity_alignment` defaults to `None`. With `losat="losatp"` and `losatp_mode="similarity_groups"`,
 `SimilarityAlignmentReference(feature_id="CAG38695.1")` aligns the records on
@@ -173,6 +175,40 @@ files. Supplying those files does not start a nucleotide or protein search.
 `blast_files` and `protein_comparisons` are ordered: table *n* joins records
 *n* and *n + 1*. A table past the last record pair stops the render with a
 `ValidationError`; it is not dropped.
+
+## Chromosome-scale overview
+
+`CircularOptions(preset="overview")` and `LinearOptions(preset="overview")`
+draw each record as the command-line `--preset overview` draws it (see
+[Chromosome-scale overview](command-line.md#chromosome-scale-overview)):
+coordinate ticks (Linear: a ruler on each record's axis), the feature density
+tracks `genes` and `repeats`, and GC content at half its usual width (Linear:
+height), with no features drawn one by one, no labels, and no GC skew. The
+`repeats` track is left out of a figure whose records have no `repeat_region`
+feature. A value `config_overrides`, `figure_width` or `figure_height` gives
+wins over the preset's, and a Linear GC height that `config_overrides` gives
+(`canvas.linear.default_gc_height`) is the GC content row's height. The
+preset's values are written over a `config` you pass, whose GC content size
+sets the half-size track. The preset writes the track stack, so options that
+also set `tracks.slots` raise `ValidationError`.
+
+```python
+import gbdraw
+
+records = gbdraw.read_genbank("genome.gb")
+diagram = gbdraw.draw_circular(records, options=gbdraw.CircularOptions(preset="overview"))
+diagram.save("overview.svg")
+```
+
+In the typed API, `gbdraw.api.overview_options(options)` takes
+`CircularDiagramOptions` or `LinearDiagramOptions` and returns them with the
+preset's config values (under the options' own `config_overrides`), its track
+stack, and its feature density tracks; a feature density track the options give
+with the id `genes` or `repeats` replaces the preset's track, and one with
+another id is added after them. Options that already list
+`circular_track_slots` or `linear_track_slots` raise `ValidationError`. The
+returned options hold the tracks and slots, not the preset's name, so a Session
+saved from the request replays without the preset.
 
 ## Label override paths
 

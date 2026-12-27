@@ -50,9 +50,11 @@ if len(args) == 2 and args[1] == "-help":
 def ids(path):
     with open(path, encoding="utf-8") as handle:
         return [line[1:].split()[0] for line in handle if line.startswith(">")]
+# A LOSATP hsp search asks for the BTOP column after the 12 standard ones (-outfmt "6 std btop").
+btop = ["30"] if args[args.index("-outfmt") + 1].endswith("btop") else []
 for query in ids(args[args.index("-query") + 1])[:3]:
     for subject in ids(args[args.index("-subject") + 1])[:3]:
-        print("\\t".join([query, subject, "95.000", "30", "1", "0", "1", "30", "1", "30", "1e-5", "50"]))
+        print("\\t".join([query, subject, "95.000", "30", "1", "0", "1", "30", "1", "30", "1e-5", "50", *btop]))
 """
 
 
@@ -547,6 +549,7 @@ def test_a_losatp_cache_that_answers_every_pair_needs_no_runtime(tmp_path: Path)
         extract_web_stable_cds_proteins,
     )
     from gbdraw.comparisons.losat_jobs import GenomeDatabaseSizes
+    from gbdraw.comparisons.losat_runtime import LosatSearchArgs
 
     records = [SeqIO.read(LAMBDA, "genbank"), SeqIO.read(DE3, "genbank")]
     extraction = extract_web_stable_cds_proteins(records)
@@ -555,7 +558,7 @@ def test_a_losatp_cache_that_answers_every_pair_needs_no_runtime(tmp_path: Path)
     def search(cache: LosatpCacheManager, losat_bin: str) -> dict:
         return _search_losatp_record_pairs(
             records, extraction, [(0, 1)], losatp_bin=losat_bin, ncbi_blastp_bin=None, losatp_threads=None,
-            candidate_limit=None, max_hsps_per_subject=1, runner=None, losatp_cache=cache,
+            search=LosatSearchArgs(max_hsps=1), runner=None, losatp_cache=cache,
         )
 
     losat, log = _fake_losat(tmp_path)

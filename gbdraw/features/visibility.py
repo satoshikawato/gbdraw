@@ -7,13 +7,24 @@ import logging
 import re
 import warnings
 from collections.abc import Mapping
-from typing import Any, Optional, Sequence
+from typing import Any, NamedTuple, Optional, Sequence
 
 import pandas as pd
 from pandas import DataFrame
 
-from ..exceptions import InputFileError, ParseError, ValidationError
-from ..io.table_text import read_literal_table, read_table_lines, refuse_missing_values, table_text_stream
+from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from ..io.table_text import (
+    invalid_table_regex,
+    numbered_rows,
+    read_literal_table,
+    read_table_lines,
+    refuse_earliest_line,
+    refuse_missing_values,
+    require_rule_tokens,
+    strip_table_cell,
+    table_invalid_diagnostic,
+    table_text_stream,
+)
 from .query import FeatureQuery
 from .selector_values import (
     _matches_constraint,
@@ -50,6 +61,15 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
 
     required_cols = _FEATURE_VISIBILITY_REQUIRED_COLS
 
+    def checked_rows(df: DataFrame) -> DataFrame:
+        # Line by line, as the Web import checks them: the missing cells, then the empty tokens and the action; the
+        # patterns are compiled after every line passed (``compile_feature_visibility_rules``, OV-4647).
+        refuse_earliest_line(df, (
+            lambda rows: refuse_missing_values(rows, required_cols, filepath),
+            _feature_visibility_rows,
+        ))
+        return df
+
     try:
         lines = read_table_lines(filepath)
     except FileNotFoundError as e:
@@ -61,10 +81,10 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
             names=required_cols,
             label="feature visibility file",
             filepath=filepath,
-            keep_default_na=False,
-            na_filter=False,
+            rows=checked_rows,
+            na_filter=False,  # an empty cell is an empty string
         )
-    except ParseError:
+    except GbdrawError:
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -72,8 +92,6 @@ def read_feature_visibility_file(filepath: str) -> Optional[DataFrame]:
         ) from e
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
-
-    refuse_missing_values(df, required_cols, filepath)
 
     logger.info(f"Successfully loaded feature visibility table from {filepath}")
     return df
@@ -113,34 +131,36 @@ def _normalize_visibility_action(action: str, row_idx: int) -> str:
         return "off"
     if normalized in _EXCLUDE_MATCHING_ACTION_TOKENS:
         return "exclude_matching"
-    if normalized == "suppress":
-        message = (
-            "The feature visibility action 'suppress' is deprecated; "
-            "use 'exclude_matching' instead."
-        )
-        warnings.warn(message, DeprecationWarning, stacklevel=2)
-        logger.warning("%s", message)
-        return "exclude_matching"
+    if normalized == "suppress":  # deprecated: ``compile_feature_visibility_rules`` warns
+        return "suppress"
     raise ValidationError(
         f"Invalid action in feature visibility table at row {row_idx}: '{action}'. "
         "Use show, off, or exclude_matching. Accepted aliases are on, hide, "
-        "false, and 0; suppress is deprecated and maps to exclude_matching."
+        "false, and 0; suppress is deprecated and maps to exclude_matching.",
+        diagnostic=table_invalid_diagnostic(row_idx, "action", "VISIBILITY_ACTION"),
     )
 
 
-def compile_feature_visibility_rules(
-    feature_visibility_df: Optional[DataFrame],
-) -> Optional[list[dict[str, Any]]]:
-    if feature_visibility_df is None or feature_visibility_df.empty:
-        return None
+class _FeatureVisibilityRow(NamedTuple):
+    line: int
+    record_id: str
+    feature_type: str
+    qualifier: str
+    value_pattern: str
+    action: str
 
-    compiled_rules: list[dict[str, Any]] = []
-    for idx, row in enumerate(feature_visibility_df.itertuples(index=False), start=1):
-        record_id = str(getattr(row, "record_id", getattr(row, "record", "")) or "").strip()
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or "").strip()
-        value_pattern = str(getattr(row, "value", "") or "").strip()
-        action = str(getattr(row, "action", "") or "").strip()
+
+def _feature_visibility_rows(feature_visibility_df: DataFrame) -> list[_FeatureVisibilityRow]:
+    """The rules of a feature visibility table with their 1-based lines and normalized actions, header rows left out;
+    a rule with an empty token or an unknown action is refused at its line."""
+
+    rows: list[_FeatureVisibilityRow] = []
+    for idx, row in numbered_rows(feature_visibility_df):
+        record_id = strip_table_cell(str(getattr(row, "record_id", getattr(row, "record", "")) or ""))
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or ""))
+        value_pattern = strip_table_cell(str(getattr(row, "value", "") or ""))
+        action = strip_table_cell(str(getattr(row, "action", "") or ""))
 
         if _is_feature_visibility_header_row(
             record_id=record_id,
@@ -151,37 +171,43 @@ def compile_feature_visibility_rules(
         ):
             continue
 
-        if not record_id:
-            raise ValidationError(
-                f"Missing record_id token in feature visibility table at row {idx}."
-            )
-        if not feature_type:
-            raise ValidationError(
-                f"Missing feature_type token in feature visibility table at row {idx}."
-            )
-        if not qualifier:
-            raise ValidationError(
-                f"Missing qualifier token in feature visibility table at row {idx}."
-            )
-        if not value_pattern:
-            raise ValidationError(
-                f"Missing value regex token in feature visibility table at row {idx}."
-            )
+        require_rule_tokens("feature visibility", idx, (
+            ("record_id", record_id), ("feature_type", feature_type),
+            ("qualifier", qualifier), ("value regex", value_pattern),
+        ))
+        rows.append(_FeatureVisibilityRow(
+            idx, record_id, feature_type, qualifier, value_pattern, _normalize_visibility_action(action, idx)
+        ))
+    return rows
 
+
+def compile_feature_visibility_rules(
+    feature_visibility_df: Optional[DataFrame],
+) -> Optional[list[dict[str, Any]]]:
+    if feature_visibility_df is None or feature_visibility_df.empty:
+        return None
+
+    # Every rule's tokens and action are checked before any pattern, as the Web import checks every line before
+    # Python reads the patterns (OV-4647).
+    compiled_rules: list[dict[str, Any]] = []
+    for row in _feature_visibility_rows(feature_visibility_df):
         try:
-            re.compile(value_pattern, re.IGNORECASE)
+            re.compile(row.value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in feature visibility table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
-
-        normalized_action = _normalize_visibility_action(action, idx)
+            raise invalid_table_regex("feature visibility", row.line, row.value_pattern, e) from e
+        if row.action == "suppress":
+            message = (
+                "The feature visibility action 'suppress' is deprecated; "
+                "use 'exclude_matching' instead."
+            )
+            warnings.warn(message, DeprecationWarning, stacklevel=2)
+            logger.warning("%s", message)
 
         compiled_rules.append(
             {
-                "record_id": record_id,
-                "query": FeatureQuery(feature_type, qualifier, value_pattern),
-                "action": normalized_action,
+                "record_id": row.record_id,
+                "query": FeatureQuery(row.feature_type, row.qualifier, row.value_pattern),
+                "action": "exclude_matching" if row.action == "suppress" else row.action,
             }
         )
 

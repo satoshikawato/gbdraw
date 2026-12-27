@@ -86,7 +86,7 @@ for (const width of [1440, 390]) {
       ]));
     });
     // The label field is in the row's Style disclosure.
-    await (await reveal(panel(page).getByPlaceholder('Label', { exact: true }).first())).fill('Edited draft α');
+    await (await reveal(panel(page).getByLabel('Label', { exact: true }).first())).fill('Edited draft α');
     await panelSummary(page).focus();
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_HISTORY__.capturing.value)).toBe(false);
     const expected = await effectiveRows(page);

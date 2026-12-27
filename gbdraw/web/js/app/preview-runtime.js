@@ -11,6 +11,7 @@ import {
   markCommittedSvgResultMounted,
   markCommittedSvgResultUnmounted
 } from '../services/svg-result-ingestion.js';
+import { resultSvgRoot } from '../services/legend-svg.js';
 import {
   recordSessionLifecycleEvent,
   recordStructuralMetric
@@ -1142,10 +1143,9 @@ export const createPreviewRuntime = ({ state, serializeSvg, editRevision = { val
     }
     const Parser = globalThis.DOMParser;
     if (typeof Parser !== 'function' || typeof result.content !== 'string') return false;
-    // A Result's content is serialized SVG with the SVG namespace (Python, `serializeSvg`), so its root parses
-    // to an SVGSVGElement; the next line rejects a root that is not `svg`.
-    const svg = /** @type {SVGSVGElement} */ (/** @type {Element} */ (new Parser().parseFromString(result.content, 'image/svg+xml').documentElement));
-    if (String(svg?.localName || '').toLowerCase() !== 'svg' || !edit(svg, { mounted: false })) return false;
+    // Only a Result root is edited (`resultSvgRoot`): an `svg` root in the SVG namespace of a well-formed text.
+    const svg = resultSvgRoot(result.content, Parser);
+    if (!svg || !edit(svg, { mounted: false })) return false;
     const content = serializeSvg(svg);
     if (content === result.content) return false;
     writeResultContent(index, content);

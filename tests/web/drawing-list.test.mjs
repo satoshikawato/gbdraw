@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 import { withBootPalettes } from './helpers/boot-palettes.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
@@ -23,7 +23,7 @@ globalThis.window = {
 globalThis.document = {
   createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} }
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 
 const { state, createDrawingState, drawingHasEdits } = await import('../../gbdraw/web/js/state.js');
@@ -738,6 +738,31 @@ test('a Depth series Min and Max menus set Shared, Auto and a Value, and show wh
   assert.deepEqual(app.depthSeriesChoices('baseline').map(({ value }) => value), ['auto', 'mean', 'value']);
   assert.equal(app.depthSeriesMenuValue(0.5), 'value');
   assert.equal(app.depthSeriesMenuValue('mean'), 'mean');
+});
+
+// A Depth series' baseline control follows the GC content and GC skew baseline rule (seriesBaselineFromControl):
+// Value and a blank number field keep the number the series holds.
+test('a Depth series baseline control keeps its number on a blank field, as the GC baselines do', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  /** @param {string} label @param {() => unknown} edit */
+  const step = (label, edit) => history.runUndoable(label, edit);
+  app.drawingList.newDrawing('circular');
+  await step('Depth file', () => app.setCircularDepthFile(0, new File(['chr\t1\t3\n'], 'depth.tsv')));
+  const baseline = () => state.activeDrawing().adv.depth_tracks[0].baseline;
+  await step('Baseline', () => app.setDepthSeriesSetting(0, 'baseline', 'value'));
+  assert.equal(baseline(), 0, 'Value starts at 0');
+  await step('Baseline', () => app.setDepthSeriesSetting(0, 'baseline', '12.5'));
+  assert.equal(baseline(), 12.5);
+  await step('Baseline', () => app.setDepthSeriesSetting(0, 'baseline', ''));
+  assert.equal(baseline(), 12.5, 'a blank number field keeps the number');
+  for (const text of ['', 'value', '12.5']) {
+    assert.equal(baseline(), app.seriesBaselineFromControl(text, 12.5), `the GC rule reads ${JSON.stringify(text)} alike`);
+  }
+  await step('Baseline', () => app.setDepthSeriesSetting(0, 'baseline', 'mean'));
+  assert.equal(baseline(), 'mean');
+  await step('Baseline', () => app.setDepthSeriesSetting(0, 'baseline', 'auto'));
+  assert.equal(Object.hasOwn(state.activeDrawing().adv.depth_tracks[0], 'baseline'), false, 'Auto is left out');
 });
 
 test('evicting the Delete step ends its Undo and releases the files only the deleted drawing binds', async () => {

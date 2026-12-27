@@ -118,6 +118,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `core-pr` | `core` | never |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `core-pr` | `core` | never |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `core-pr` | `core` | never |
 
 ### Allowlists
 
@@ -160,6 +161,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `UNDECLARED_CLI_OPTIONS` | py-set |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `AXE_VIOLATIONS` | count-map |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `SITES` | py-count-map |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `SITES` | py-count-map |
 
 ## Product Contract records and the tests that cite them
 
@@ -347,6 +349,7 @@ under "Cited ids without a record".
 
 - [PD-OI-044](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-044-applicable-circular-controls-and-truthful-record-discovery): Applicable Circular controls and truthful record discovery. ACCEPTED, concern `diagram-generation.circular-transform-discoverability`, scenario revision 6, supersedes scenario revision 5.
   - `tests/test_chloroplast_placement.py`
+  - `tests/test_count_boundaries_series.py`
   - `tests/test_joint_display_placement_surfaces.py`
   - `tests/test_session_io.py`
   - `tests/test_window_source_session.py`
@@ -709,6 +712,8 @@ under "Cited ids without a record".
   - `tests/web/load-repair-dialog.test.mjs`
 
 - [PD-OI-099](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-099-confirm-what-load-cannot-restore-before-it-loads): Confirm what Load cannot restore before it loads. ACCEPTED, concern `web.session.load-repair-confirmation`, scenario revision 1.
+  - `tests/fixtures/session_admission_vectors.json`
+  - `tests/web/session-drawing-names.test.mjs`
 
 - [PD-OI-100](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-100-rich-feature-popup-outside-undo): Rich Feature Popup outside Undo. ACCEPTED, concern `web.history.rich-feature-popup`, scenario revision 1.
   - `tests/web/helpers/drawing-state.mjs`
@@ -774,6 +779,7 @@ under "Cited ids without a record".
   - `tests/web/i18n-lint/hi.tsv`
   - `tests/web/physical-sides.test.mjs`
   - `tests/web/sequence-search.playwright.spec.js`
+  - `tests/web/similarity-popup-views.test.mjs`
   - `tests/web/ui-language.playwright.spec.js`
 
 - [PD-OI-107](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-107-organism-name-lines-from-record-metadata): Organism name lines from record metadata. ACCEPTED, concern `diagram-generation.organism-name-lines`, scenario revision 1.
@@ -1001,8 +1007,20 @@ under "Cited ids without a record".
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
+  - `tests/test_circular_reference_order.py`
+  - `tests/test_cli_session_render.py`
+  - `tests/test_session_io.py`
+  - `tests/web/session-request.test.mjs`
 
-- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.
+  - `tests/test_gc_flat_legend_rows.py`
+  - `tests/test_gc_series_style.py`
+
+- [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
+  - `tests/web/overview-preset.test.mjs`
+
+- [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
+  - `tests/web/setting-application.test.mjs`
 
 ### Cited ids without a record
 

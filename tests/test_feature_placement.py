@@ -1745,11 +1745,11 @@ def test_moved_feature_ribbons_ignore_a_to_slot_span_whose_slots_have_no_data():
     span = ("regions:annotations@side=overlay,set_id=regions,show_labels=false,"
             "anchor_slot=d0,to_slot=d1,layer=foreground,z=5")
     endpoints, tints = _moved_feature_ribbons((*stack, span), **options)
-    # Record 1 has no depth data, so the span keeps its nominal band: it adds no space and
-    # the feature-bound ribbons still stop outside its tint.
+    # Record 1 has no depth data, so the span draws nothing there and adds no space: the
+    # feature-bound ribbons end where they end without it.
+    assert "t1" not in tints
     assert len(endpoints) == 2
-    for query_y, _, _, _ in endpoints:
-        assert query_y >= tints["t1"][1]
+    assert endpoints == _moved_feature_ribbons(stack, **options)[0]
 
 
 def test_circular_existing_cli_keeps_separate_strand_resolver(tmp_path, monkeypatch):

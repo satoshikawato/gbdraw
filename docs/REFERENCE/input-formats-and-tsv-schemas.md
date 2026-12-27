@@ -398,23 +398,36 @@ A Default colors `color` of a feature type, a Specific-colors `color` without
 captions, and a color in a configuration override also accept `transparent`,
 `#RGBA`, `#RRGGBBAA`, and `rgb()`, `rgba()`, `hsl()`, and `hsla()`, which
 browsers read; the comparison gradient colors of the Default colors table take
-`#RGB` or `#RRGGBB`, and the conservation colors a color name or `#RRGGBB`.
+a color name, `#RGB`, or `#RRGGBB`, and the conservation colors a color name or
+`#RRGGBB`.
 Any other value, including `currentColor`, `inherit`, a paint reference such as
 `url(#id)`, and names that only a browser knows, such as system colors, is
 rejected on every surface: the Web app names the line of the Default colors
 table, and the CLI and Python API name the feature type or the setting. A blank
 Default colors cell keeps the built-in color; an empty configuration color is
-rejected.
+rejected. A feature type listed on more than one Default colors row takes its
+last row that has a color, with or without a comparison; every row is checked.
+A Default colors `rgb()`, `rgba()`, `hsl()`, or `hsla()` value is
+accepted when a browser or the PNG and PDF export draws it, and rejected when
+neither does, for example `hsl(0, 0, 50)` without `%` signs. A value that only
+the PNG and PDF export reads as written, such as `rgb(50%, 128, 128)`, is
+written into the SVG as the same color in a form a browser draws too, here
+`rgb(127.5, 128, 128)`; this also holds for a Specific-colors `color` without
+captions, a depth track color, a configuration color, and the default colors of
+the Python API. The
+spaces around a Default colors value are dropped when it is read.
 The Web app converts a Default colors color name to hex when it reads the
-table. PNG, PDF, EPS, and PS export (CairoSVG) cannot draw some of them: it draws
-`hsl()` and `hsla()` black, drops the alpha of `#RGBA` and `#RRGGBBAA`, and
-fails on the space syntax `rgb(1 2 3 / 50%)`. Use an SVG color name,
-`#RRGGBB`, or comma-separated `rgb()` or `rgba()` for those formats.
+table. PNG, PDF, EPS, and PS export draw `hsl()` and `hsla()`, the space syntax
+`rgb(1 2 3 / 50%)`, and the alpha of `#RGBA` and `#RRGGBBAA` as a browser
+does.
 
 The comparison colors that gbdraw blends into a gradient (`pairwise_match_min`,
 `pairwise_match_max`, and the `collinear_block_*` colors) must be a color name,
-`#RGB`, or `#RRGGBB` when a comparison is drawn; other forms stop the render
-with an error that names the feature type.
+`#RGB`, or `#RRGGBB` when a comparison is drawn, whether they come from a file
+or from a table of the Python API; other forms stop the render with an error
+that names the feature type and the color as gbdraw writes it, for example
+`rgb(127.5, 128, 128)` for `rgb(50%, 128, 128)`. Every other Default colors
+value draws the same with or without a comparison.
 
 `priorities` is a comma-separated qualifier list. Pattern `value` and `keyword`
 fields use case-insensitive Python regular expressions. Specific-color and

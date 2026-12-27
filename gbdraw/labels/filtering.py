@@ -3,18 +3,25 @@
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
 
 import pandas as pd
 from pandas import DataFrame
 
-from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
+from ..core.text import xml_safe_text
+from ..exceptions import GbdrawError, InputFileError, ParseError
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
+    invalid_table_regex,
+    numbered_rows,
     read_literal_table,
     read_table_lines,
+    refuse_earliest_line,
     refuse_missing_values,
+    require_rule_tokens,
+    strip_table_cell,
+    table_text_lines,
     table_text_stream,
 )
 from ..render_stages import render_stage
@@ -60,14 +67,21 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
 
     required_cols = ["feature_type", "priorities"]
 
+    def checked_rows(df: DataFrame) -> DataFrame:
+        refuse_missing_values(df, required_cols, filepath)
+        # The feature type loses the spaces and the U+FEFF around it, as the Web import reads it (OV-4574).
+        df["feature_type"] = df["feature_type"].map(strip_table_cell, na_action="ignore")
+        return df
+
     try:
         df = read_literal_table(
             filepath,
             names=required_cols,
             label="qualifier priority file",
             legacy_rows=LEGACY_TABLE_ROWS["qualifier-priority"],
+            rows=checked_rows,
         )
-    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
+    except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -78,8 +92,6 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
-    refuse_missing_values(df, required_cols, filepath)
-
     logger.info(f"Successfully loaded qualifier priority from {filepath}")
     return df
 
@@ -87,20 +99,40 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
 def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
     if not filepath:
         return None
+    return _read_filter_list(filepath, read_table_lines)
 
+
+def read_filter_list_text(text: str, name: str) -> DataFrame:
+    """The Label whitelist table ``text`` read as :func:`read_filter_list_file` reads a file ``name`` holding it: the
+    Web's check reads the text Generate's writer makes, or an imported file's text, with Generate's reader (OV-4645)."""
+    return _read_filter_list(name, lambda _: table_text_lines(text))
+
+
+def _read_filter_list(filepath: str, lines_of: Callable[[str], list[str]]) -> DataFrame:
     required_cols = ["feature_type", "qualifier", "keyword"]
+
+    def checked_rows(df: DataFrame) -> DataFrame:
+        # OV-350: an empty keyword cell is the empty pattern, which matches every
+        # value of its qualifier. An empty feature type or qualifier, or a row
+        # without a keyword cell, is still a missing value.
+        refuse_missing_values(
+            df.assign(**{column: df[column].mask(df[column] == "") for column in ("feature_type", "qualifier")}),
+            required_cols,
+            filepath,
+        )
+        return df
 
     try:
         df = read_literal_table(
-            table_text_stream(read_table_lines(filepath)),
+            table_text_stream(lines_of(filepath)),
             names=required_cols,
             label="filter list file",
             filepath=filepath,
             legacy_rows=LEGACY_TABLE_ROWS["label-whitelist"],
-            keep_default_na=False,
-            na_filter=False,
+            rows=checked_rows,
+            na_filter=False,  # an empty cell is an empty string
         )
-    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
+    except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -111,15 +143,6 @@ def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
 
-    # OV-350: an empty keyword cell is the empty pattern, which matches every
-    # value of its qualifier. An empty feature type or qualifier, or a row
-    # without a keyword cell, is still a missing value.
-    refuse_missing_values(
-        df.assign(**{column: df[column].mask(df[column] == "") for column in ("feature_type", "qualifier")}),
-        required_cols,
-        filepath,
-    )
-
     logger.info(f"Successfully loaded filter list from {filepath}")
     return df
 
@@ -129,6 +152,15 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
         return None
 
     required_cols = _LABEL_OVERRIDE_REQUIRED_COLS
+
+    def checked_rows(df: DataFrame) -> DataFrame:
+        # Line by line, as the Web import checks them: the missing cells, then the empty tokens; the patterns are
+        # compiled after every line passed (``_build_label_override_rules``, OV-4647).
+        refuse_earliest_line(df, (
+            lambda rows: refuse_missing_values(rows, required_cols, filepath),
+            _label_override_rows,
+        ))
+        return df
 
     try:
         lines = read_table_lines(filepath)
@@ -141,10 +173,10 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
             names=required_cols,
             label="label override file",
             filepath=filepath,
-            keep_default_na=False,
-            na_filter=False,
+            rows=checked_rows,
+            na_filter=False,  # an empty cell is an empty string
         )
-    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
+    except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(
@@ -152,8 +184,6 @@ def read_label_override_file(filepath: str) -> Optional[DataFrame]:
         ) from e
     except Exception as e:
         raise ParseError(f"Failed to read '{filepath}': {e}") from e
-
-    refuse_missing_values(df, required_cols, filepath)
 
     logger.info(f"Successfully loaded label override table from {filepath}")
     return df
@@ -213,16 +243,25 @@ def _is_label_override_header_row(
     )
 
 
-def _build_label_override_rules(label_override_df: Optional[DataFrame]) -> Optional[list[dict[str, Any]]]:
-    if label_override_df is None or label_override_df.empty:
-        return None
+class _LabelOverrideRow(NamedTuple):
+    line: int
+    record_id: str
+    feature_type: str
+    qualifier: str
+    value_pattern: str
+    label_text: str
 
-    compiled_rules: list[dict[str, Any]] = []
-    for idx, row in enumerate(label_override_df.itertuples(index=False), start=1):
-        record_id = str(getattr(row, "record_id", getattr(row, "record", "")) or "").strip()
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or "").strip()
-        value_pattern = str(getattr(row, "value", "") or "").strip()
+
+def _label_override_rows(label_override_df: DataFrame) -> list[_LabelOverrideRow]:
+    """The rules of a label override table with their 1-based lines, header rows left out; a rule with an empty token
+    is refused at its line."""
+
+    rows: list[_LabelOverrideRow] = []
+    for idx, row in numbered_rows(label_override_df):
+        record_id = strip_table_cell(str(getattr(row, "record_id", getattr(row, "record", "")) or ""))
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", getattr(row, "qualifier_key", "")) or ""))
+        value_pattern = strip_table_cell(str(getattr(row, "value", "") or ""))
         label_text = str(getattr(row, "label_text", "") or "")
 
         if _is_label_override_header_row(
@@ -234,38 +273,35 @@ def _build_label_override_rules(label_override_df: Optional[DataFrame]) -> Optio
         ):
             continue
 
-        if not record_id:
-            raise ValidationError(
-                f"Missing record_id token in label override table at row {idx}."
-            )
-        if not feature_type:
-            raise ValidationError(
-                f"Missing feature_type token in label override table at row {idx}."
-            )
-        if not qualifier:
-            raise ValidationError(
-                f"Missing qualifier token in label override table at row {idx}."
-            )
-        if not value_pattern:
-            raise ValidationError(
-                f"Missing value regex token in label override table at row {idx}."
-            )
+        require_rule_tokens("label override", idx, (
+            ("record_id", record_id), ("feature_type", feature_type),
+            ("qualifier", qualifier), ("value regex", value_pattern),
+        ))
+        rows.append(_LabelOverrideRow(idx, record_id, feature_type, qualifier, value_pattern, label_text))
+    return rows
 
+
+def _build_label_override_rules(label_override_df: Optional[DataFrame]) -> Optional[list[dict[str, Any]]]:
+    if label_override_df is None or label_override_df.empty:
+        return None
+
+    # Every rule's tokens are checked before any pattern, as the Web import checks every line before Python reads
+    # the patterns (OV-4647).
+    compiled_rules: list[dict[str, Any]] = []
+    for row in _label_override_rows(label_override_df):
         try:
-            pattern = re.compile(value_pattern, re.IGNORECASE)
+            pattern = re.compile(row.value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in label override table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
+            raise invalid_table_regex("label override", row.line, row.value_pattern, e) from e
 
         compiled_rules.append(
             {
-                "record_id": record_id,
-                "feature_type": feature_type,
-                "qualifier": qualifier,
-                "qualifier_normalized": qualifier.lower(),
+                "record_id": row.record_id,
+                "feature_type": row.feature_type,
+                "qualifier": row.qualifier,
+                "qualifier_normalized": row.qualifier.lower(),
                 "pattern": pattern,
-                "label_text": label_text,
+                "label_text": row.label_text,
             }
         )
 
@@ -277,19 +313,17 @@ def _build_whitelist_map(whitelist_df: Optional[DataFrame]) -> Optional[dict[str
         return None
 
     whitelist_map: dict[str, dict[str, list[re.Pattern[str]]]] = {}
-    for idx, row in enumerate(whitelist_df.itertuples(index=False), start=1):
-        feature_type = str(getattr(row, "feature_type", "") or "").strip()
-        qualifier = str(getattr(row, "qualifier", "") or "").strip().lower()
-        value_pattern = str(getattr(row, "keyword", "") or "").strip()
+    for idx, row in numbered_rows(whitelist_df):
+        feature_type = strip_table_cell(str(getattr(row, "feature_type", "") or ""))
+        qualifier = strip_table_cell(str(getattr(row, "qualifier", "") or "")).lower()
+        value_pattern = strip_table_cell(str(getattr(row, "keyword", "") or ""))
         if not feature_type or not qualifier:
             continue
 
         try:
             pattern = re.compile(value_pattern, re.IGNORECASE)
         except re.error as e:
-            raise ParseError(
-                f"Invalid regex in label whitelist table at row {idx}: '{value_pattern}' ({e})"
-            ) from e
+            raise invalid_table_regex("label whitelist", idx, value_pattern, e) from e
 
         whitelist_map.setdefault(feature_type, {}).setdefault(qualifier, []).append(pattern)
 
@@ -351,7 +385,10 @@ def _resolve_label_override(
             continue
 
         if qualifier_key == "label":
-            if pattern.search(base_label):
+            # The label as drawn or as it is (OV-4561): the Web writes a row from the drawn text, and a row written
+            # with the character itself, which matched the raw label before, keeps applying.
+            drawn_label = xml_safe_text(base_label)
+            if pattern.search(drawn_label) or (drawn_label != base_label and pattern.search(base_label)):
                 return replacement
             continue
 
@@ -494,6 +531,21 @@ def feature_label(
     return FeatureLabel(text if label and text else label, source)
 
 
+def priority_label(
+    feature_type: str, qualifiers: Mapping[str, object], priority_map: Mapping[str, Sequence[str]]
+) -> tuple[str, Optional[str]]:
+    """The label the qualifier priority names a feature of ``feature_type`` from, before any table or edit: the first
+    value of the first qualifier of its priority (``priority_map``'s, else :data:`DEFAULT_LABEL_PRIORITY`) that has
+    one, as the qualifier holds it, and that key in lower case; ``("", None)`` when no key of the priority has a
+    value. The label every diagram draws and the Web's label rule read (``catalog_sequences``) both start here."""
+
+    for key in priority_map.get(feature_type, DEFAULT_LABEL_PRIORITY):
+        values = _get_qualifier_values(qualifiers, key)
+        if values:
+            return values[0], str(key).lower()
+    return "", None
+
+
 def _label_text(
     feature: Any,
     label_filtering: Mapping,
@@ -515,15 +567,7 @@ def _label_text(
         hash_rules = [rule for rule in label_override_rules if rule.get("qualifier_normalized") == "hash"]
         non_hash_rules = [rule for rule in label_override_rules if rule.get("qualifier_normalized") != "hash"]
 
-    priority_list = priority_map.get(feature_type, DEFAULT_LABEL_PRIORITY)
-    final_label = ""
-    source: Optional[str] = None
-    for key in priority_list:
-        values = _get_qualifier_values(qualifiers, key)
-        if values:
-            final_label = values[0]
-            source = str(key).lower()
-            break
+    final_label, source = priority_label(feature_type, qualifiers, priority_map)
 
     # Hash-based per-feature overrides are highest priority and can bypass whitelist/blacklist filters.
     if hash_rules:
@@ -578,7 +622,11 @@ def _label_text(
         if not is_eligible:
             return "", source
 
-    if not whitelist_map and any(str(bl).lower() in final_label.lower() for bl in blacklist):
+    # Keyword and label both as drawn (OV-4561): a keyword typed as the label appears, or written with the
+    # character itself, hides it.
+    if not whitelist_map and any(
+        xml_safe_text(str(bl)).lower() in xml_safe_text(final_label).lower() for bl in blacklist
+    ):
         return "", source
 
     if non_hash_rules:

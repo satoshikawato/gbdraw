@@ -31,7 +31,8 @@ const copyModule = async (source, destination = source) => writeFile(
   'utf8'
 );
 for (const source of [
-  'utils/error-normalization.js', 'app/ui.js', 'services/feature-dom.js', 'utils/vue-raw.js',
+  // error-normalization.js lists the items of a list that leaves some out with this leaf.
+  'utils/error-normalization.js', 'utils/limited-list.js', 'app/ui.js', 'services/feature-dom.js', 'utils/vue-raw.js',
   // error-normalization.js reads Python's figure length units from the generated mode profiles.
   'mode-profiles.generated.js',
   'app/feature-editor/svg-actions.js', 'services/feature-popup.js', 'utils/popup-bounds.js', 'services/runtime-test-hooks.js',
@@ -44,11 +45,11 @@ for (const source of [
   // feature-identity.js reads a record source's files from the input-type table.
   'services/input-types.js',
   // feature-selection.js reads a Shift+click range on the record axis and holds its gesture.
-  'services/region-axis.js', 'services/record-options.js', 'utils/pointer-gesture.js',
+  'services/region-axis.js', 'services/record-options.js', 'utils/python-spaces.js', 'utils/pointer-gesture.js',
   // svg-actions.js gives a similarity ring hit the ring hover (ring-hover.js); its Legend name and colour reads are
   // stubbed below.
   'app/feature-editor/ring-hover.js', 'services/legend-layout.js', 'services/font-families.js',
-  'utils/font-family-rules.generated.js'
+  'utils/font-family-rules.generated.js', 'utils/xml-text.js'
 ]) await copyModule(source);
 // The identity owner, with its rendered-identity reads counted.
 await copyModule('services/feature-identity.js', 'services/feature-identity-owner.js');

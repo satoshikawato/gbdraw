@@ -15,6 +15,7 @@ from gbdraw.core.color import (
     DEFAULT_COLLINEAR_ORIENTATION_COLORS,
     DEFAULT_COLLINEAR_ORIENTATION_MIN_COLORS,
 )
+from gbdraw.core.text import xml_safe_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.colors import (
     TYPE_COLOR_VALUE,
@@ -23,9 +24,11 @@ from gbdraw.features.colors import (
     build_default_color_map,
     color_identity,
     feature_type_color,
+    is_blank_caption,
     is_type_color_value,
     legend_rule_use,
     other_feature_row_name,
+    rule_caption,
     rule_color,
     rule_use,
 )
@@ -50,22 +53,28 @@ LegendEntry = Mapping[str, object]
 
 # A legend row's identity (``data-legend-key``), such as ``name [fill]`` or ``label (2)``; never drawn.
 LegendRowKey = NewType("LegendRowKey", str)
-# A legend row's name as the user or the renderer wrote it; never a key, never rewritten.
+# A legend row's name as the user or the renderer wrote it, each character XML forbids read as a space
+# (``xml_safe_text``, as the Result writes it); never a key, never otherwise rewritten.
 LegendRowName = NewType("LegendRowName", str)
 # The name the legend draws for a row: its name, numbered when rows of other swatches share it.
 DrawnLegendName = NewType("DrawnLegendName", str)
 
 
 def _key_of_name(name: str) -> LegendRowKey:
-    """The key of a row whose key is its name: a renderer row, and a row no other row contests."""
+    """The key of a row whose key is its name: a renderer row, and a row no other row contests.
 
-    return LegendRowKey(name)
+    A key is derived from a name as the Result writes it (``xml_safe_text``, OV-4561): the Web reads it from
+    ``data-legend-key`` and derives it from a rule's caption by the same rule, so a Legend edit binds."""
+
+    return LegendRowKey(xml_safe_text(name))
 
 
 def _unique_legend_key(reserved: Iterable[str], preferred: str) -> LegendRowKey:
-    """A row key no reserved key equals: ``preferred``, else ``preferred (2)``, ``(3)``, ..."""
+    """A row key no reserved key or caption equals, as written (``_key_of_name``): ``preferred``, else
+    ``preferred (2)``, ``(3)``, ..."""
 
-    taken = set(reserved)
+    taken = {xml_safe_text(key) for key in reserved}
+    preferred = xml_safe_text(preferred)
     if preferred not in taken:
         return LegendRowKey(preferred)
     suffix = 2
@@ -219,8 +228,9 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
             self._shared_keys.remove(key)
 
     def _add(self, name: str, entry: LegendEntry, key: LegendRowKey) -> LegendRowKey:
-        """Add a source's row and return the key of the row that draws it."""
+        """Add a source's row and return the key of the row that draws it. Names drawn alike are one name."""
 
+        name = xml_safe_text(name)
         swatch = legend_swatch(entry)
         for row_key, row in self._rows.items():
             if row.name == name and row.swatch == swatch:
@@ -492,13 +502,15 @@ def saved_rule_caption(caption: str, color: object) -> str:
     Builds from first-parent ``main`` fe6861f0 until the naming rule
     (``drawn_legend_names``) saved the key ``caption [fill]`` as the caption of
     a rule whose caption was written with several colors, in the Session and
-    in the downloaded color table. A caption that ends in the fill identity of
-    its own rule is read without it, once; one that would be left blank is read
-    as written (PD-OI-042 scenario revision 2, accepted residual risk).
+    in the downloaded color table. A caption, read first as gbdraw reads one
+    (``rule_caption``), that ends in the fill identity of its own rule is read
+    without it, once; one that would be left blank is read as it was (PD-OI-042
+    scenario revision 2, accepted residual risk).
     """
 
+    caption = rule_caption(caption)
     name = caption.removesuffix(_rule_fill_key("", _legend_fill_identity(color)))
-    return name if name.strip() else caption
+    return caption if is_blank_caption(name) else name
 
 
 # The type colors a Session's drawing may have written a reset rule in: its type colors now, and as the release
@@ -569,17 +581,24 @@ def rule_legend_keys(
     takes ``caption [fill]`` instead, made unique against every caption and
     renderer row. The allocation reads the whole table, never its row order.
     The key is an identity only: the legend draws the caption
-    (``drawn_legend_names``).
+    (``drawn_legend_names``). Captions and renderer row names are read as the
+    Result writes them (``xml_safe_text``), as the Web reads a renderer row from
+    its ``data-legend-key``: two that differ only by a character XML forbids are
+    one name. The keys are given by each caption as the table writes it.
     """
 
-    fills: dict[str, set[str]] = {}
+    written: dict[str, set[str]] = {}
     for caption, color in rules:
-        if str(caption or "").strip():
-            fills.setdefault(str(caption), set()).add(_legend_fill_identity(color))
-    reserved = {*renderer_swatches, *fills}
+        if not is_blank_caption(caption):
+            written.setdefault(str(caption), set()).add(_legend_fill_identity(color))
+    fills: dict[str, set[str]] = {}
+    for caption, caption_fills in written.items():
+        fills.setdefault(xml_safe_text(caption), set()).update(caption_fills)
+    renderer = {xml_safe_text(name): swatch for name, swatch in renderer_swatches.items()}
+    reserved = {*renderer, *fills}
     keys: dict[tuple[str, str], LegendRowKey] = {}
     for caption in sorted(fills):
-        renderer_swatch = renderer_swatches.get(caption)
+        renderer_swatch = renderer.get(caption)
         for fill in sorted(fills[caption]):
             if len(fills[caption]) > 1 or renderer_swatch not in (None, rule_swatch(fill)):
                 key = _unique_legend_key(reserved, _rule_fill_key(caption, fill))
@@ -587,7 +606,11 @@ def rule_legend_keys(
             else:
                 key = _key_of_name(caption)
             keys[caption, fill] = key
-    return keys
+    return {
+        (caption, fill): keys[xml_safe_text(caption), fill]
+        for caption, caption_fills in written.items()
+        for fill in caption_fills
+    }
 
 
 def _normalize_collinearity_legend_color_mode(value: object) -> str | None:
@@ -775,7 +798,7 @@ class FeatureLegendRows:
         return [
             LegendRuleRow(index, rule[1], rule_color(feature_type, rule[2], self.palette), feature_type)
             for index, rule in enumerate(self.rules)
-            if rule[0] in (feature_type, "*") and str(rule[1] or "").strip()
+            if rule[0] in (feature_type, "*") and not is_blank_caption(rule[1])
         ]
 
     def rule_fills(self) -> Iterator[tuple[str, str]]:
@@ -823,7 +846,7 @@ class FeatureLegendRows:
         A feature that is not drawn gets the row it would join."""
 
         use = None if winner is None else rule_use(feature_type, *winner, self.palette)
-        if use is not None and use[0].strip():
+        if use is not None and not is_blank_caption(use[0]):
             return use
         if not self.rules_draw(feature_type):
             return _key_of_name(feature_type)
@@ -909,7 +932,7 @@ def prepare_legend_table(
     block_stroke = (features.block_stroke_color, features.block_stroke_width)
     rules: list[LegendRule] = []
     if color_table is not None and not color_table.empty:
-        rules = [(row["feature_type"], row["caption"], row["color"]) for _, row in color_table.iterrows()]
+        rules = [(row["feature_type"], rule_caption(row["caption"]), row["color"]) for _, row in color_table.iterrows()]
     feature_rows = FeatureLegendRows(
         tuple(rules),
         tuple(features_present),

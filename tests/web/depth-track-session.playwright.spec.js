@@ -2454,7 +2454,7 @@ test('P3 Custom Track drafts survive fresh-page session re-save and Reset histor
     .locator('input[type="checkbox"]')
     .click();
   await circularAnnotationRow
-    .getByRole('checkbox', { name: 'Circular track slot review_overlay mark band', exact: true })
+    .getByRole('checkbox', { name: 'Circular track slot review_overlay mark Band', exact: true })
     .click();
 
   await showDrawing(page, { kind: 'linear' });
@@ -2486,7 +2486,7 @@ test('P3 Custom Track drafts survive fresh-page session re-save and Reset histor
     .locator('input[type="checkbox"]')
     .click();
   await linearAnnotationRow
-    .getByRole('checkbox', { name: 'Linear track slot inactive_overlay mark highlight', exact: true })
+    .getByRole('checkbox', { name: 'Linear track slot inactive_overlay mark Highlight', exact: true })
     .click();
   await showDrawing(page, { kind: 'circular' });
   expect(await page.evaluate(async (linearId) => {

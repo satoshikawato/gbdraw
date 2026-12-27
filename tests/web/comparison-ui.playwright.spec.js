@@ -172,7 +172,7 @@ test('Phase 1 keeps secondary controls quiet until they are useful', { tag: '@pr
   await expect(page.locator('[data-linear-source-depth]').first().locator(':scope > summary'))
     .toHaveText('No depth track attached');
   // A fresh File card has one row, so the record's own name fields are on it.
-  const definition = page.getByLabel('Definition for sequence 1', { exact: true });
+  const definition = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(definition).toBeVisible();
   await expect(definition).toHaveAttribute('placeholder', 'e.g., Escherichia coli O157:H7 Sakai');
 
@@ -212,7 +212,7 @@ test('fresh Linear keeps primary input visible and uses command/status semantics
   const expectedNames = [
     'Run LOSAT for all adjacent pairs',
     'Set no comparison',
-    'Use uploaded BLAST TSV for all adjacent pairs'
+    'Upload BLAST TSV for all adjacent pairs'
   ];
   await expect(commands.getByRole('button')).toHaveCount(3);
   for (const name of expectedNames) {
@@ -341,7 +341,7 @@ test('uploader, comparison commands, and native summaries work from the keyboard
   await expect(runLosat).toHaveAttribute('aria-pressed', 'true');
 
   const useUpload = commands.getByRole('button', {
-    name: 'Use uploaded BLAST TSV for all adjacent pairs'
+    name: 'Upload BLAST TSV for all adjacent pairs'
   });
   await useUpload.focus();
   await expectKeyboardFocusIndicator(useUpload);
@@ -738,7 +738,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   const controlCounts = async () => ({
     blastnTask: await page.getByRole('combobox', { name: 'LOSATN task' }).count(),
     gencode: await page.locator(
-      'input[aria-label^="TLOSATX gencode for sequence"]'
+      'input[aria-label^="LOSAT Gencode for sequence"]'
     ).count(),
     pairwiseHits: await page.getByRole('spinbutton', {
       name: 'Pairwise display max hits per protein'
@@ -785,7 +785,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   await page.keyboard.press('Enter');
   await expect(recordOptions).toHaveAttribute('open', '');
   await expect(page.getByRole('spinbutton', {
-    name: 'TLOSATX gencode for sequence 1'
+    name: 'LOSAT Gencode for sequence 1'
   })).toBeVisible();
   await page.keyboard.press('Space');
   await expect(recordOptions).not.toHaveAttribute('open', '');
@@ -864,7 +864,7 @@ test('LOSAT and LOSATP modes own their controls and mixed plans require explicit
   expect(mixed.edges).toEqual(['upload', 'losat']);
   await expect(comparisonCard(page).getByRole('status')).toContainText('Custom');
   for (const name of ['Run LOSAT for all adjacent pairs', 'Set no comparison',
-    'Use uploaded BLAST TSV for all adjacent pairs']) {
+    'Upload BLAST TSV for all adjacent pairs']) {
     await expect(comparisonCommands(page).getByRole('button', { name, exact: true }))
       .toHaveAttribute('aria-pressed', 'false');
   }
@@ -1301,7 +1301,7 @@ test('cleared number fields stay blank through Undo, Redo, Save and Load', async
   });
   const options = page.locator(`details[data-linear-record-options="${cardUid}"]`);
   const mark = options.locator(':scope > summary');
-  const gencode = page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 2', exact: true });
+  const gencode = page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 2', exact: true });
   const tick = page.locator('[data-linear-depth-settings]').getByRole('spinbutton', { name: 'Depth large tick', exact: true });
   const legendFont = page.getByRole('spinbutton', { name: 'Legend font size', exact: true });
   const fields = [gencode, tick, legendFont];
@@ -1329,7 +1329,7 @@ test('cleared number fields stay blank through Undo, Redo, Save and Load', async
   await expect.poll(shown).toEqual(['', '', '']);
   await expect(mark).toContainText('Gencode required');
   // Undo of a later edit of the other card installs the cards as they were: the cleared gencode stays blank.
-  await type(page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 1', exact: true }), '4');
+  await type(page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 1', exact: true }), '4');
   await undo();
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs[0].losat_gencode)).toBe(1);
   await gencode.scrollIntoViewIfNeeded();
@@ -1396,7 +1396,7 @@ test('structured comparison errors open and focus their owning disclosure', asyn
   await expect(missingIssue).toContainText('#1 → #2: No BLAST file.');
   const missingTsvDialog = page.getByRole('dialog', { name: 'BLAST TSV missing' });
   const rowChooserOpened = page.waitForEvent('filechooser');
-  await missingTsvDialog.getByRole('button', { name: 'Choose BLAST TSV for #1 → #2' }).click();
+  await missingTsvDialog.getByRole('button', { name: 'Choose file for the BLAST TSV of #1 → #2' }).click();
   // The dialog opens the pair's own uploader (one file path with its History step).
   expect(await (await rowChooserOpened).element().getAttribute('aria-label')).toBe('BLAST TSV for #1 to #2');
   await missingTsvDialog.getByRole('button', { name: 'Cancel' }).click();
@@ -1515,7 +1515,7 @@ test('a TLOSATX genetic code LOSAT does not read is marked on its card, and Show
   });
   const options = page.locator(`details[data-linear-record-options="${cardUid}"]`);
   const mark = options.locator(':scope > summary');
-  const gencode = page.getByRole('spinbutton', { name: 'TLOSATX gencode for sequence 2', exact: true });
+  const gencode = page.getByRole('spinbutton', { name: 'LOSAT Gencode for sequence 2', exact: true });
   await options.evaluate((details) => { details.open = true; });
   await gencode.fill('7');
   await expect(gencode).toHaveAttribute('aria-invalid', 'true');
@@ -1601,7 +1601,7 @@ test('with the icon rail, comparison issues and pair actions show their control 
     app.setLinearComparisonGapAction(key, 'upload');
     return key;
   });
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Go to Comparison', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Go to Compare', exact: true }).click();
   await expect(pane).toHaveAttribute('data-settings-docked', 'comparison');
   await selectedPairs(page).evaluate((details) => { details.open = false; });
   const chooserOpened = page.waitForEvent('filechooser');
@@ -1764,7 +1764,7 @@ test('uploaded BLAST IDs bind to endpoint records and malformed or contradictory
   })));
   expect(unbroken.some(({ lines }) => lines > 1)).toBe(true);
   for (const { parts } of unbroken) {
-    expect(parts.map(([text]) => text)).toEqual([expect.stringMatching(/^\d+\.\.\d+$/), expect.stringMatching(/^[\d,]+ bp$/)]);
+    expect(parts.map(([text]) => text)).toEqual([expect.stringMatching(/^[\d,]+\.\.[\d,]+$/), expect.stringMatching(/^[\d,]+ bp$/)]);
     expect(parts.map(([, rects]) => rects)).toEqual([1, 1]);
   }
   await matchDialog.getByRole('button', { name: 'Close match popup' }).click();
@@ -1903,7 +1903,7 @@ test('Generate asks how to resolve Upload pairs without a BLAST TSV', async ({ p
   await generate.click();
   await expect(dialog).toBeVisible();
   const chooserOpened = page.waitForEvent('filechooser');
-  await dialog.getByRole('button', { name: 'Choose BLAST TSV for #1 → #2' }).click();
+  await dialog.getByRole('button', { name: 'Choose file for the BLAST TSV of #1 → #2' }).click();
   const chooser = await chooserOpened;
   expect(await chooser.element().getAttribute('aria-label')).toBe('BLAST TSV for #1 to #2');
   expect(await resultCount()).toBe(0);

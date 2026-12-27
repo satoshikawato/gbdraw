@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
 
 globalThis.window = {
@@ -18,7 +18,7 @@ globalThis.window = {
   DOMPurify: { sanitize: (value) => value }
 };
 globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null, documentElement: { setAttribute: () => {} } };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 
 const { state } = await import('../../gbdraw/web/js/state.js');
@@ -63,7 +63,7 @@ test('one circle turns off adding the inputs it does not draw, by the kinds Pyth
 test('a turned-off add says why in the words of the command\'s warning and how to add it again (OV-4086)', () => {
   const oneCircle = { mode: 'circular', ...draft('one_circle') };
   assert.equal(oneCircleRefusalText(oneCircle, 'regions'),
-    'Region tracks are not drawn when several records share one circle. Turn off One circle to add a set.');
+    'Region tracks are not drawn when several records share one circle. Turn off One circle to add annotation sets or annotations.');
   assert.equal(oneCircleRefusalText(oneCircle, 'depth'),
     'Depth tracks are not drawn when several records share one circle. Turn off One circle to add a numeric series.');
   assert.equal(oneCircleRefusalText(oneCircle, 'conservation'),

@@ -25,6 +25,7 @@ from gbdraw import cli
 from gbdraw.analysis.conservation import conservation_track_gradient_colors
 from gbdraw.analysis.depth_tracks import clone_depth_config
 from gbdraw.api.diagram import resolve_feature_inputs
+from gbdraw.api.prepared import ResolvedFeatureInputs
 from gbdraw.api.request_render import _prepare_diagram_inputs
 from gbdraw.config.modify import validate_config_overrides
 from gbdraw.exceptions import ValidationError
@@ -103,25 +104,46 @@ def test_invalid_default_color_is_a_gbdraw_error(
 @pytest.mark.parametrize("header", ["feature_type\tcolor", "Feature_Type\tColor"])
 def test_default_colors_header_row_is_not_an_override(header: str, tmp_path: Path) -> None:
     # The Web writes `feature_type<TAB>color` above its -d rows (Run Info recipe, Generate request).
-    for load_comparison in (False, True):
-        colors = load_default_colors(
-            _tsv(tmp_path, "colors.tsv", f"{header}\nCDS\t#ff0000\n"), load_comparison=load_comparison
-        )
-        assert "feature_type" not in set(colors["feature_type"].str.lower())
-        assert colors.set_index("feature_type").at["CDS", "color"] == "#ff0000"
-        resolve_feature_inputs(color_table=None, default_colors=colors, feature_visibility_table=None)
+    colors = load_default_colors(_tsv(tmp_path, "colors.tsv", f"{header}\nCDS\t#ff0000\n"))
+    assert "feature_type" not in set(colors["feature_type"].str.lower())
+    assert colors.set_index("feature_type").at["CDS", "color"] == "#ff0000"
+    resolve_feature_inputs(color_table=None, default_colors=colors, feature_visibility_table=None)
 
 
-def test_first_row_of_a_repeated_default_color_wins_for_comparisons(tmp_path: Path) -> None:
-    # A repeated feature type in -d: every row of it takes the first row's color, and a later
-    # row's color is never read. A later invalid color is therefore no error.
-    path = _tsv(tmp_path, "colors.tsv", "CDS\tred\ngene\tblue\nCDS\tgreen\nCDS\tnotacolor\n")
-    colors = load_default_colors(path, load_comparison=True)
-    assert colors[colors["feature_type"] == "CDS"]["color"].tolist() == ["#FF0000"] * 3
-    assert colors[colors["feature_type"] == "gene"]["color"].tolist() == ["#0000FF"]
+def _resolve_default_color_file(tmp_path: Path, text: str, *, load_comparison: bool) -> ResolvedFeatureInputs:
+    return resolve_feature_inputs(
+        color_table=None,
+        default_colors=None,
+        feature_visibility_table=None,
+        default_color_overrides=color_io.read_default_color_overrides(_tsv(tmp_path, "colors.tsv", text)),
+        load_comparison_colors=load_comparison,
+    )
 
 
-def test_linear_comparison_draws_the_first_row_of_a_repeated_default_color(tmp_path: Path) -> None:
+@pytest.mark.parametrize("load_comparison", [False, True])
+def test_a_repeated_default_color_takes_its_last_row_with_and_without_comparisons(
+    load_comparison: bool, tmp_path: Path
+) -> None:
+    # A repeated feature type in -d takes its last row, as the Web import keeps it, in every mode;
+    # every reader of the table (the map, the GC and comparison colors) reads that one row.
+    resolved = _resolve_default_color_file(
+        tmp_path, "CDS\tred\ngene\tblue\nCDS\tgreen\nCDS\t#123456\n", load_comparison=load_comparison
+    )
+    colors = resolved.default_colors
+    assert colors[colors["feature_type"] == "CDS"]["color"].tolist() == ["#123456"]
+    assert resolved.default_color_map["CDS"] == "#123456"
+    assert colors[colors["feature_type"] == "gene"]["color"].tolist() == ["#0000FF" if load_comparison else "blue"]
+
+
+@pytest.mark.parametrize("load_comparison", [False, True])
+@pytest.mark.parametrize("text", ["CDS\tnotacolor\nCDS\tred\n", "CDS\tred\nCDS\tnotacolor\n"])
+def test_every_row_of_a_repeated_default_color_is_checked(load_comparison: bool, text: str, tmp_path: Path) -> None:
+    # The Web import refuses a file with an invalid row wherever it stands.
+    with pytest.raises(ValidationError, match="'notacolor' for feature type 'CDS'"):
+        _resolve_default_color_file(tmp_path, text, load_comparison=load_comparison)
+
+
+def test_linear_comparison_draws_the_last_row_of_a_repeated_default_color(tmp_path: Path) -> None:
     _run_cli(
         "linear", "--gbk", str(EXAMPLES / "MjeNMV.gb"), str(EXAMPLES / "MelaMJNV.gb"),
         "-b", str(EXAMPLES / "MjeNMV.MelaMJNV.tblastx.out"),
@@ -129,8 +151,8 @@ def test_linear_comparison_draws_the_first_row_of_a_repeated_default_color(tmp_p
         "-o", str(tmp_path / "out"), "-f", "svg",
     )
     svg = (tmp_path / "out.svg").read_text(encoding="utf-8")
-    assert 'fill="#FF0000"' in svg
-    assert 'fill="#008000"' not in svg
+    assert 'fill="#008000"' in svg
+    assert 'fill="#FF0000"' not in svg
 
 
 def test_invalid_specific_table_color_stays_a_gbdraw_error(tmp_path: Path) -> None:
@@ -170,7 +192,8 @@ def test_accepted_colors_pass_every_entry_point(value: str) -> None:
         columns=["feature_type", "qualifier_key", "value", "color"],
     )
     resolve_feature_inputs(color_table=table, default_colors=defaults, feature_visibility_table=None)
-    expected = value if value else "#000000"  # an empty depth color keeps the configured one
+    # An empty depth color keeps the configured one; a color is written without the spaces around it.
+    expected = value.strip() if value else "#000000"
     assert clone_depth_config(SimpleNamespace(fill_color="#000000"), fill_color=value).fill_color == expected
 
 
@@ -516,6 +539,123 @@ def test_comparison_gradient_color_with_alpha_is_a_table_error_where_it_is_inter
         _linear_with_default_colors(tmp_path, "pairwise_match_min\t#11223344", blast=True)
     assert stopped.value.code == 1
     assert "ERROR: Invalid color '#11223344' for feature type 'pairwise_match_min'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("color", ["rgb(128, 128, 128)", "transparent"])
+def test_linear_comparison_draws_a_default_color_that_is_no_name_or_hex(color: str, tmp_path: Path) -> None:
+    # With a comparison only a color name becomes a hex code; every other accepted color is drawn as written,
+    # as without one (origin/dev stopped on "Unknown color name").
+    svg = _linear_with_default_colors(tmp_path, f"CDS\t{color}", blast=True).read_text(encoding="utf-8")
+    assert f'fill="{color}"' in svg
+
+
+@pytest.mark.parametrize(
+    ("color", "named"),
+    [("rgb(128, 128, 128)", "rgb(128, 128, 128)"), ("rgb(50%, 128, 128)", "rgb(127.5, 128, 128)")],
+)
+def test_comparison_gradient_color_that_is_no_hex_is_a_table_error_where_it_is_interpolated(
+    color: str, named: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The gradient check is the one check of a gradient color, and names its feature type; the color is named in
+    # the spelling gbdraw draws.
+    with pytest.raises(SystemExit) as stopped:
+        _linear_with_default_colors(tmp_path, f"pairwise_match_min\t{color}", blast=True)
+    assert stopped.value.code == 1
+    assert f"ERROR: Invalid color '{named}' for feature type 'pairwise_match_min'" in capsys.readouterr().err
+
+
+def _random_record(name: str):
+    import random
+
+    from Bio.Seq import Seq
+    from Bio.SeqRecord import SeqRecord
+
+    rng = random.Random(name)
+    record = SeqRecord(Seq("".join(rng.choice("ACGT") for _ in range(2000))), id=name, name=name)
+    record.annotations["molecule_type"] = "DNA"
+    return record
+
+
+def _comparison_fills(svg: str) -> list[str]:
+    import xml.etree.ElementTree as ET
+
+    return [
+        str(element.get("fill"))
+        for element in ET.fromstring(svg).iter()
+        if element.tag.rsplit("}", 1)[-1] == "path" and element.get("data-identity") is not None
+    ]
+
+
+def _python_linear_with_default_colors(blast: Path, table: DataFrame) -> str:
+    import gbdraw
+
+    return gbdraw.draw_linear(
+        [_random_record("q1"), _random_record("s1")],
+        options=gbdraw.LinearOptions(
+            features=gbdraw.FeatureOptions(default_colors=table),
+            comparisons=gbdraw.LinearComparisonOptions(blast_files=[str(blast)]),
+        ),
+    ).to_svg()
+
+
+def _comparison_inputs(tmp_path: Path) -> tuple[list[str], Path]:
+    from Bio import SeqIO
+
+    paths = []
+    for name in ("q1", "s1"):
+        SeqIO.write([_random_record(name)], str(tmp_path / f"{name}.gb"), "genbank")
+        paths.append(str(tmp_path / f"{name}.gb"))
+    blast = tmp_path / "q1_s1.tsv"
+    blast.write_text(
+        "".join(
+            f"q1\ts1\t{identity}\t400\t0\t0\t{1 + 800 * index}\t{400 + 800 * index}\t"
+            f"{1 + 800 * index}\t{400 + 800 * index}\t1e-50\t500.0\n"
+            for index, identity in enumerate((60.0, 95.0))
+        ),
+        encoding="utf-8",
+    )
+    return paths, blast
+
+
+def _palette_with(feature_type: str, color: str) -> DataFrame:
+    table = load_default_colors("", "default")
+    table.loc[table["feature_type"] == feature_type, "color"] = color
+    return table
+
+
+def test_a_python_default_colors_table_draws_a_gradient_color_name_as_the_file_does(tmp_path: Path) -> None:
+    # origin/dev refused the name in a table of the Python API ("Invalid color 'red' for feature type ...") while
+    # the -d file drew it: only the file's rows became hex codes.
+    records, blast = _comparison_inputs(tmp_path)
+    _run_cli(
+        "linear", "--gbk", *records, "-b", str(blast), "-d", _tsv(tmp_path, "colors.tsv", "pairwise_match_min\tred\n"),
+        "-o", str(tmp_path / "out"), "-f", "svg",
+    )
+    file_fills = _comparison_fills((tmp_path / "out.svg").read_text(encoding="utf-8"))
+    assert len(file_fills) == 2
+    assert _comparison_fills(_python_linear_with_default_colors(blast, _palette_with("pairwise_match_min", "red"))) == file_fills
+
+
+def test_a_python_default_colors_table_names_a_refused_gradient_color_by_its_feature_type(tmp_path: Path) -> None:
+    _records, blast = _comparison_inputs(tmp_path)
+    with pytest.raises(ValidationError, match=re.escape("'rgb(127.5, 128, 128)' for feature type 'pairwise_match_min'")):
+        _python_linear_with_default_colors(blast, _palette_with("pairwise_match_min", "rgb(50%, 128, 128)"))
+
+
+def test_a_refused_conservation_config_color_names_its_config_key() -> None:
+    from gbdraw.config.models import GbdrawConfig
+    from gbdraw.config.modify import modify_config_dict
+    from gbdraw.config.toml import load_config_toml
+
+    config = GbdrawConfig.from_dict(
+        modify_config_dict(
+            load_config_toml("gbdraw.data", "config.toml"), {"objects.conservation.min_color": "rgb(50%, 128, 128)"}
+        )
+    ).objects.conservation
+    with pytest.raises(ValidationError, match=re.escape("objects.conservation.min_color 'rgb(127.5, 128, 128)'")):
+        conservation_track_gradient_colors(
+            None, default_min_color=config.min_color, default_max_color=config.max_color
+        )
 
 
 def test_orientation_identity_gradient_names_the_collinear_color_key() -> None:

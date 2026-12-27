@@ -24,7 +24,7 @@ import {
 import { joinSentences, msg, t, tm } from '../../utils/i18n.js';
 import {
   EDITABLE_LABEL_SELECTOR, LABEL_KEY_ATTRIBUTE, LABEL_EDITABLE_ATTRIBUTE, LABEL_SOURCE_TEXT_ATTRIBUTE, keptLabelSourceRecord,
-  labelTextOf, labelSourceTextOf as recordedLabelSourceTextOf
+  labelTextOf, labelSourceTextOf as recordedLabelSourceTextOf, writeLabelText
 } from '../../services/preview-affordances.js';
 
 /**
@@ -338,17 +338,6 @@ const getElementCenter = (svg, element) => {
     }
     return { x: 0, y: 0 };
   }
-};
-
-/** @param {Element} textEl @param {unknown} value */
-const setLabelText = (textEl, value) => {
-  const nextText = String(value ?? '');
-  const textPath = textEl.querySelector('textPath');
-  if (textPath) {
-    textPath.textContent = nextText;
-    return;
-  }
-  textEl.textContent = nextText;
 };
 
 /** @param {Element} textEl */
@@ -1036,8 +1025,7 @@ export const createFeatureLabelActions = ({
       const feature = labelFeature(drawing, textEl.getAttribute(LABEL_FEATURE_ID_ATTRIBUTE), displayed);
       sourceUnknown ||= bulkEdited && !featureIdentityKeyOf(feature);
       const sourceText = labelSourceTextOf(rowOf(drawing, feature), textEl);
-      if (labelTextOf(textEl) === sourceText) return;
-      setLabelText(textEl, sourceText);
+      if (!writeLabelText(textEl, sourceText)) return;
       textEl.setAttribute(LABEL_SOURCE_TEXT_ATTRIBUTE, sourceText);
     });
     return sourceUnknown;
@@ -1065,11 +1053,10 @@ export const createFeatureLabelActions = ({
       // The source text is free text, so the bulk table is read by own key.
       const bulkText = ownEntry(drawing.labelTextBulkOverrides, sourceText);
       const desiredText = row?.labelText ?? bulkText ?? sourceText;
-      if (labelTextOf(textEl) === desiredText) {
+      if (!writeLabelText(textEl, desiredText)) {
         recordChanged ||= keptLabelSourceRecord(textEl) !== keptRecord;
         return;
       }
-      setLabelText(textEl, desiredText);
       textChanged = true;
     });
     return { textChanged, recordChanged };
@@ -1468,10 +1455,7 @@ export const createFeatureLabelActions = ({
     if (!entry?.key) return { svg, changed: false };
     const targetEl = svg.querySelector(`text[${LABEL_KEY_ATTRIBUTE}="${CSS.escape(entry.key)}"]`);
     if (!targetEl) return { svg, changed: false };
-    const currentText = labelTextOf(targetEl);
-    if (currentText === nextText) return { svg, changed: false };
-    setLabelText(targetEl, nextText);
-    return { svg, changed: true };
+    return { svg, changed: writeLabelText(targetEl, nextText) };
   };
 
   /**
@@ -1803,7 +1787,7 @@ export const createFeatureLabelActions = ({
         } else {
           hasUntrackableMatch = true;
         }
-        setLabelText(textEl, newText);
+        writeLabelText(textEl, newText);
       });
       /** @type {Record<string, string>} */
       const bulk = { ...drawing.labelTextBulkOverrides };
@@ -1812,9 +1796,7 @@ export const createFeatureLabelActions = ({
       replaceBulkLabelEdits(drawing.slices.labelTables, bulk);
     } else if (choice === 'single' && targetKey) {
       const targetEl = svg.querySelector(`text[${LABEL_KEY_ATTRIBUTE}="${CSS.escape(targetKey)}"]`);
-      if (targetEl) {
-        setLabelText(targetEl, newText);
-      }
+      if (targetEl) writeLabelText(targetEl, newText);
       const feature = labelFeature(drawing, featureId);
       if (featureIdentityKeyOf(feature)) applyLabelTextEdit(drawing, feature, newText, sourceText);
     } else {

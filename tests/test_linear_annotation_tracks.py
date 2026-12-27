@@ -654,16 +654,16 @@ _DEPTH_ANCHOR_STACK = (
 @pytest.mark.parametrize("layer", ["underlay", "foreground"])
 @pytest.mark.parametrize("mark", _MARKS)
 def test_linear_span_anchored_on_a_slot_without_data_keeps_its_labels_clear(mark: str, layer: str) -> None:
-    spec = f"anchor_slot=depth,to_slot=features,layer={layer},z={-1 if layer == 'underlay' else 1}"
-    drawing = _bodyless_span(spec, *_DEPTH_ANCHOR_STACK, mark=mark)
-    axis_top = _record_body(_bodyless_span(spec, *_DEPTH_ANCHOR_STACK, mark=mark, label_text=False), 1)[0]
+    z = f"layer={layer},z={-1 if layer == 'underlay' else 1}"
+    drawing = _bodyless_span(f"anchor_slot=depth,to_slot=features,{z}", *_DEPTH_ANCHOR_STACK, mark=mark)
+    swapped = _bodyless_span(f"anchor_slot=features,to_slot=depth,{z}", *_DEPTH_ANCHOR_STACK, mark=mark)
     box = _label_box(drawing, record_index=1)
     bands = _linear_bands(drawing, 1)
 
-    # Record 2 has no depth: the span is anchored on an empty slot. Its letters keep label_offset from the
-    # axis line and from the GC plot.
+    # Record 2 has no depth: the span keeps to the features slot, and its letters stand where those of the span
+    # anchored on that slot stand (OV-4328; the order of the two ids does not matter), label_offset from the GC plot.
     assert bands["depth"] is None
-    _assert_clear(box, (axis_top, -axis_top), "axis")
+    assert box == _label_box(swapped, record_index=1)
     _assert_clear(box, bands["gc"], "gc")
 
 
@@ -703,6 +703,14 @@ def test_linear_span_with_nothing_to_cover_reserves_its_mark_like_a_plain_overla
         keys = ("resolvedOriginPx", "heightPx", "paintBand", "reserveBand")
         return {slot["slotId"]: {key: local(slot[key]) for key in keys} for slot in record["slots"]}
 
+    if anchor == "depth":
+        # Record 2 has no Depth row: a span anchored there keeps to its other end, the features slot, and is drawn
+        # on record 2 exactly as the span anchored on that slot (OV-4328; the order of the two ids does not matter),
+        # label room included. The checks below then hold for it as for that span.
+        anchor, to_slot = to_slot, anchor
+        swapped = build(f"anchor_slot={anchor},to_slot={to_slot},{z}")
+        assert slots(span) == slots(swapped)
+        plain = build(f"anchor_slot={anchor},{z}")
     # OV-1171: record 2 has neither lanes nor depth, so the span has nothing to cover there. It keeps its own
     # band and reserves it, with its labels, as a plain overlay on its anchor does ...
     if anchor == "features" and layer == "underlay" and label_text:
@@ -728,6 +736,265 @@ def test_linear_span_with_nothing_to_cover_reserves_its_mark_like_a_plain_overla
         if slot_id in {"regions", anchor} or band is None:
             continue
         assert band["bottomPx"] <= top + 1e-6 or band["topPx"] >= bottom - 1e-6, (slot_id, band, (top, bottom))
+
+
+def _depth_row_figure(annotation: str | None, features: tuple[tuple[int, int], ...], depth_on_record_2: bool = False):
+    """Two records with a features and a Depth slot below the axis, depth rows for record 1 (and record 2 when
+    ``depth_on_record_2``), and a highlight on each record in an overlay annotation slot of ``annotation`` (none
+    without it)."""
+
+    records = []
+    for index in (1, 2):
+        record = SeqRecord(Seq("ACGT" * 600), id=f"rec{index}", name=f"rec{index}")
+        record.features = [SeqFeature(FeatureLocation(start, end, strand=1), type="CDS") for start, end in features]
+        records.append(record)
+    regions = tuple(
+        RegionAnnotation(f"span{index}", CoordinateSpan(parse_record_selector(f"#{index}"), 100, 300), mark="highlight")
+        for index in (1, 2)
+    )
+    depth_on_2 = _DEPTH_ON_RECORD_1.assign(reference_name="rec2") if depth_on_record_2 else None
+    return assemble_linear_diagram_from_records(
+        records,
+        LinearAssemblyInputs(
+            cfg=apply_config_overrides(None, {"labels.linear.scope": "none"}),
+            legend="none",
+            selected_features_set=["CDS"],
+            linear_track_slots=[
+                "features:features@side=below",
+                "depth:depth@side=below,track_index=0",
+                *(() if annotation is None else (f"regions:annotations@side=overlay,set_id=regions,padding_px=0,{annotation}",)),
+            ],
+            annotation_options=None if annotation is None else AnnotationOptions(sets=(AnnotationSet("regions", regions),)),
+            depth_track_tables=[[_DEPTH_ON_RECORD_1], [depth_on_2]],
+            depth_window=100,
+            depth_step=100,
+        ),
+    )
+
+
+def _record_slot_geometry(drawing, record_index: int, *, without: str = "") -> dict[str, object]:
+    """One record's body and each slot's place and bands from its axis (all but ``without``)."""
+
+    record = drawing._gbdraw_track_slot_geometry["records"][record_index]
+    keys = ("resolvedOriginPx", "heightPx", "paintBand", "reserveBand", "dataAvailable")
+
+    def local(value: object) -> object:
+        # Record-axis-local values only: the records lie at different places on the canvas.
+        return {k: v for k, v in value.items() if not k.startswith("absolute")} if isinstance(value, dict) else value
+
+    return {
+        "body": local(record["recordBodyBand"]),
+        **{
+            slot["slotId"]: {key: local(slot[key]) for key in keys}
+            for slot in record["slots"]
+            if slot["slotId"] != without
+        },
+    }
+
+
+def _drawn_highlight_and_band(drawing, record_index: int, slot_id: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """A record's drawn ``regions`` highlight and the paint band of ``slot_id``, each (top, bottom) from its axis: the
+    highlight from its ``<rect>`` on the canvas, moved to the axis by the band's own absolute and axis-local tops."""
+
+    record = drawing._gbdraw_track_slot_geometry["records"][record_index]
+    band = {slot["slotId"]: slot for slot in record["slots"]}[slot_id]["paintBand"]
+    root = ElementTree.fromstring(drawing.tostring())
+    span = [element for element in root.iter() if element.attrib.get("data-gbdraw-slot-id") == "regions"][record_index]
+    rect = next(element for element in span.iter() if element.tag.endswith("rect"))
+    canvas_y = sum(float(y) for y in re.findall(r"translate\([^,]+,([^)]+)\)", span.attrib["transform"]))
+    top = canvas_y + float(rect.attrib["y"]) - (float(band["absoluteTopPx"]) - float(band["topPx"]))
+    return (top, top + float(rect.attrib["height"])), (band["topPx"], band["bottomPx"])
+
+
+def _drawn_annotation_ids(drawing) -> set[str]:
+    root = ElementTree.fromstring(drawing.tostring())
+    return {element.attrib["data-gbdraw-annotation-id"] for element in root.iter() if "data-gbdraw-annotation-id" in element.attrib}
+
+
+@pytest.mark.parametrize("features", [((120, 250),), ()], ids=["features", "no-features"])
+def test_linear_annotation_anchored_on_a_depth_slot_draws_nothing_on_a_record_without_its_rows(
+    features: tuple[tuple[int, int], ...]
+) -> None:
+    drawing = _depth_row_figure("anchor_slot=depth,layer=underlay,z=-1", features)
+
+    # OV-4328 (as in Circular): record 2 has no row of the Depth slot, so the annotation slot anchored on it has
+    # nothing to draw on there: no mark, and no room (record 2 lies as in the figure without the annotation slot).
+    assert _drawn_annotation_ids(drawing) == {"span1"}
+    assert _record_slot_geometry(drawing, 1, without="regions") == _record_slot_geometry(
+        _depth_row_figure(None, features), 1
+    )
+    # Record 1 has the row: its highlight is drawn on its Depth slot.
+    drawn, depth = _drawn_highlight_and_band(drawing, 0, "depth")
+    assert drawn[0] == pytest.approx(depth[0], abs=0.5) and drawn[1] == pytest.approx(depth[1], abs=0.5)
+
+
+@pytest.mark.parametrize("annotation", ["anchor_slot=depth,layer=underlay,z=-1", "anchor_slot=features,to_slot=depth,layer=underlay,z=-1"])
+def test_linear_annotation_naming_a_depth_slot_draws_on_every_record_with_its_rows(annotation: str) -> None:
+    drawing = _depth_row_figure(annotation, ((120, 250),), depth_on_record_2=True)
+
+    assert _drawn_annotation_ids(drawing) == {"span1", "span2"}
+    assert _record_slot_geometry(drawing, 1) == _record_slot_geometry(drawing, 0)
+
+
+def test_linear_span_to_a_depth_slot_covers_its_anchor_alone_on_a_record_without_its_rows() -> None:
+    drawing = _depth_row_figure("anchor_slot=features,to_slot=depth,layer=underlay,z=-1", ((120, 250),))
+
+    # The to_slot is dropped on record 2 (OV-4328): the highlight spans the feature lanes, top to bottom.
+    assert _record_slot_geometry(drawing, 1)["depth"]["dataAvailable"] is False
+    drawn, features = _drawn_highlight_and_band(drawing, 1, "features")
+    assert drawn == pytest.approx(features, abs=1e-6)
+    # Without lanes there either, it is drawn as the same annotation without to_slot (OV-1158).
+    spanless = _depth_row_figure("anchor_slot=features,to_slot=depth,layer=underlay,z=-1", ())
+    plain = _depth_row_figure("anchor_slot=features,layer=underlay,z=-1", ())
+    assert _record_slot_geometry(spanless, 1) == _record_slot_geometry(plain, 1)
+
+
+def _depth_frame(name: str) -> pd.DataFrame:
+    return _DEPTH_ON_RECORD_1.assign(reference_name=name)
+
+
+def _regions_figure(
+    annotation: str | None,
+    regions_by_record: dict[int, tuple[tuple[int, int], ...]],
+    *,
+    depth_on: tuple[int, ...] = (1,),
+    padding: str = "0",
+    labels: bool = False,
+    legend_label: str | None = None,
+    depth_slots: int = 1,
+    side: str = "overlay",
+):
+    """Two records with one CDS each, a features slot and ``depth_slots`` Depth slots below the axis (tracks 0, 1,
+    ...), depth rows of every track on the records ``depth_on`` (1-based), and the highlights ``regions_by_record`` in
+    an annotation slot on ``side`` of ``annotation`` (none without it)."""
+
+    records = []
+    for index in (1, 2):
+        record = SeqRecord(Seq("ACGT" * 600), id=f"rec{index}", name=f"rec{index}")
+        record.features = [SeqFeature(FeatureLocation(120, 250, strand=1), type="CDS")]
+        records.append(record)
+    regions = tuple(
+        RegionAnnotation(
+            f"r{record}_{k}",
+            CoordinateSpan(parse_record_selector(f"#{record}"), start, end),
+            mark="highlight",
+            label=f"L{record}{k}" if labels else "",
+            legend_label=legend_label,
+        )
+        for record, spans in regions_by_record.items()
+        for k, (start, end) in enumerate(spans)
+    )
+    depth_ids = ["depth", *(f"depth{track}" for track in range(1, depth_slots))]
+    return assemble_linear_diagram_from_records(
+        records,
+        LinearAssemblyInputs(
+            cfg=apply_config_overrides(None, {"labels.linear.scope": "none"}),
+            legend="none" if legend_label is None else "right",
+            selected_features_set=["CDS"],
+            linear_track_slots=[
+                "features:features@side=below",
+                *(f"{slot_id}:depth@side=below,track_index={track}" for track, slot_id in enumerate(depth_ids)),
+                *(
+                    ()
+                    if annotation is None
+                    else (
+                        "regions:annotations@side="
+                        + f"{side},set_id=regions,padding_px={padding}"
+                        + (f",{annotation}" if annotation else ""),
+                    )
+                ),
+            ],
+            annotation_options=None if annotation is None else AnnotationOptions(sets=(AnnotationSet("regions", regions),)),
+            depth_track_tables=[
+                [_depth_frame(f"rec{index}") if index in depth_on else None for _track in depth_ids] for index in (1, 2)
+            ],
+            depth_window=100,
+            depth_step=100,
+        ),
+    )
+
+
+_ON_DEPTH = "anchor_slot=depth,layer=underlay,z=-1"
+_OVERLAPPING_ON_RECORD_2 = {1: ((100, 300),), 2: ((100, 300), (150, 350), (200, 400))}
+
+
+@pytest.mark.parametrize(
+    ("padding", "labels"), [("0", False), ("2", True)], ids=["padding-0", "labels"]
+)
+def test_linear_regions_of_a_record_without_the_anchor_rows_keep_the_other_records_as_they_are(
+    padding: str, labels: bool
+) -> None:
+    drawing = _regions_figure(_ON_DEPTH, _OVERLAPPING_ON_RECORD_2, padding=padding, labels=labels)
+    with_rows = _regions_figure(_ON_DEPTH, _OVERLAPPING_ON_RECORD_2, padding=padding, labels=labels, depth_on=(1, 2))
+
+    # Record 2 has no Depth row: its three regions are drawn nowhere, but the slot's lanes, label room and height
+    # are packed with them, as where record 2 has the row, so record 1 is drawn the same (OV-4328).
+    assert _drawn_annotation_ids(drawing) == {"r1_0"}
+    assert _record_slot_geometry(drawing, 0) == _record_slot_geometry(with_rows, 0)
+    assert _record_slot_geometry(drawing, 1, without="regions") == _record_slot_geometry(
+        _regions_figure(None, {}), 1
+    )
+
+
+@pytest.mark.parametrize("padding", ["0", "2"])
+def test_linear_annotation_slot_whose_regions_all_lie_on_records_without_the_anchor_rows_draws(padding: str) -> None:
+    drawing = _regions_figure(_ON_DEPTH, {2: ((100, 300),)}, padding=padding)
+
+    # The figure draws (OV-4328: with padding 0 it stopped with a ValueError); record 2 draws no mark.
+    assert _drawn_annotation_ids(drawing) == set()
+    assert _record_slot_geometry(drawing, 1, without="regions") == _record_slot_geometry(
+        _regions_figure(None, {}), 1
+    )
+
+
+def test_linear_legend_lists_a_region_only_where_some_record_draws_it() -> None:
+    def legend_text(drawing) -> str:
+        root = ElementTree.fromstring(drawing.tostring())
+        return " ".join(element.text or "" for element in root.iter() if element.tag.endswith("text"))
+
+    # A region on a record without rows of its anchor is drawn nowhere: the Legend has no row for it ...
+    assert "Island XYZ" not in legend_text(_regions_figure(_ON_DEPTH, {2: ((100, 300),)}, legend_label="Island XYZ"))
+    # ... while one of the same label that record 1 draws keeps it.
+    both = _regions_figure(_ON_DEPTH, {1: ((100, 300),), 2: ((100, 300),)}, legend_label="Island XYZ")
+    assert "Island XYZ" in legend_text(both)
+
+
+def test_linear_span_between_two_depth_slots_without_rows_draws_nothing_on_that_record() -> None:
+    spec = "anchor_slot=depth,to_slot=depth1,layer=underlay,z=-1"
+    drawing = _regions_figure(spec, {1: ((100, 300),), 2: ((100, 300),)}, depth_slots=2)
+
+    # Neither end has rows on record 2 (OV-4328): nothing to draw on, as an overlay on one empty Depth slot.
+    assert _drawn_annotation_ids(drawing) == {"r1_0"}
+    regions = _record_slot_geometry(drawing, 1)["regions"]
+    assert regions["paintBand"] is None
+    assert regions["reserveBand"]["topPx"] == regions["reserveBand"]["bottomPx"]
+    assert _record_slot_geometry(drawing, 1, without="regions") == _record_slot_geometry(
+        _regions_figure(None, {}, depth_slots=2), 1
+    )
+
+
+@pytest.mark.parametrize("depth_on", [(1,), (1, 2)], ids=["one-record", "both-records"])
+@pytest.mark.parametrize(
+    ("annotation", "side"),
+    [
+        (_ON_DEPTH, "overlay"),
+        ("anchor_slot=features,layer=underlay,z=-1", "overlay"),
+        ("anchor_slot=depth,to_slot=features,layer=underlay,z=-1", "overlay"),
+        ("", "below"),
+    ],
+    ids=["on-depth", "on-features", "span", "below"],
+)
+def test_linear_auto_height_annotation_slot_with_no_extent_reserves_nothing(
+    annotation: str, side: str, depth_on: tuple[int, ...]
+) -> None:
+    drawing = _regions_figure(annotation, {}, depth_on=depth_on, side=side)
+
+    # OV-4631: an empty set with padding_px=0 needs no height; the figure draws as without the slot.
+    without = _regions_figure(None, {}, depth_on=depth_on)
+    for record_index in (0, 1):
+        assert _record_slot_geometry(drawing, record_index, without="regions") == _record_slot_geometry(
+            without, record_index
+        )
 
 
 def _span_slot(

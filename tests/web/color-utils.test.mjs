@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  browserColorSpelling,
   buildDefaultColorOverrideTsv,
   buildPaletteColorOverrideRows,
   colorSwatchView,
@@ -8,13 +9,19 @@ import {
   interpolateColor,
   normalizeDefaultColor,
   normalizePaletteColors,
+  normalizeSpecificRuleColor,
   opaqueColorHex,
+  readCommittedPaint,
   resolveCollinearMatchColor,
+  resolveColorToHex,
   resolvePairwiseLegendGradientColorKeys,
   ruleFill,
   samePaint,
   toNativeColorInputValue
 } from '../../gbdraw/web/js/utils/color-utils.js';
+import { DECIMAL_DIGIT_ZEROS } from '../../gbdraw/web/js/contracts/schema.generated.js';
+import { readColorRules } from '../../gbdraw/web/js/services/config-field-readers.js';
+import { serializeSpecificRules } from '../../gbdraw/web/js/services/file-imports.js';
 
 assert.equal(colorValueMode(null), 'auto');
 assert.equal(colorValueMode(''), 'auto');
@@ -70,19 +77,24 @@ assert.equal(toNativeColorInputValue('hsl(3.14159265rad 100% 50%)'), '#00ffff');
 assert.equal(toNativeColorInputValue('rgb(300 -5 127.5)'), '#ff0080');
 assert.equal(toNativeColorInputValue('rgba(0, 0, 255, 2)'), '#0000ff');
 
-// A spelling CSS does not read names no color, though Default colors keep it
-// (OV-4173): the browser draws the inherited fill, so it is not the same paint
-// as the color its numbers name, and a picker falls back. CSS reads a
-// comma-separated rgb() only with channels all numbers or all percentages, and
-// a comma-separated hsl() only with saturation and lightness in percent.
-assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), false);
+// CSS reads a comma-separated rgb() only with channels all numbers or all
+// percentages, and a comma-separated hsl() only with saturation and lightness
+// in percent. CairoSVG draws the first, so Python writes it in a spelling a
+// browser draws too: it is the color its numbers name. No output draws
+// the second: it names no color, and a picker falls back.
+assert.equal(samePaint('rgb(50%, 128, 128)', '#808080'), true);
 assert.equal(samePaint('hsl(0, 0, 50)', 'gray'), false);
-assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#aabbcc');
+assert.equal(toNativeColorInputValue('rgb(50%, 128, 128)', '#aabbcc'), '#808080');
 assert.equal(toNativeColorInputValue('hsl(0, 0, 50)', '#aabbcc'), '#aabbcc');
-// The reader alone is stricter: Default colors keep both as written, as
-// Python's is_user_color does, until OV-4173 decides that domain.
+// Default colors keep the first, which CairoSVG (the PNG and PDF export)
+// draws, and refuse the second, which no output draws (the shared
+// vectors of tests/fixtures/default_color_domain.json hold the rest).
 assert.equal(normalizeDefaultColor('rgb(50%, 128, 128)'), 'rgb(50%, 128, 128)');
-assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), 'hsl(0, 0, 50)');
+assert.equal(normalizeDefaultColor('hsl(0, 0, 50)'), null);
+// Python's str.strip() takes no U+FEFF around a value; the Web's table
+// reader trims a cell before, so the shared table vectors cannot hold this.
+assert.equal(normalizeDefaultColor('\ufeff#808080'), null);
+assert.equal(normalizeDefaultColor('\u0085#808080\u001f'), '#808080');
 // Each spelling with the color Chromium 159 paints for it as an SVG fill and on
 // a canvas: the reader answers that color. Without commas CSS reads channels
 // of both kinds, and hsl() saturation and lightness without %.
@@ -97,22 +109,26 @@ for (const [spelling, painted] of Object.entries({
   'hsl(1e1 0% 50%)': '#808080', 'hsl(0E0 0% 50%)': '#808080', 'hsl(0 -10% 50%)': '#808080', 'hsl(0 150% 50%)': '#ff0000',
   // CSS whitespace (space, tab, line feed, carriage return, form feed) separates arguments and surrounds a value.
   'rgb(128\n128\t128)': '#808080', 'rgb(128\r128\f128)': '#808080', 'rgb(\n128,128,128\t)': '#808080',
-  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080'
+  '\t#808080\n': '#808080', ' gray\r': '#808080', '\frgb(128 128 128) ': '#808080', 'rgb(128.0, 128, 128)': '#808080',
+  // Spellings only CairoSVG reads as written: Python writes them in one Chromium
+  // paints, so the reader answers the color of that one.
+  'rgb(50%, 128, 128)': '#808080', 'rgb(128, 50%, 128)': '#808080', 'rgb(128, 128, 50%)': '#808080',
+  'rgb(50%, 50%, 128)': '#808080', 'rgb(128., 128, 128)': '#808080', 'rgb(128.e0, 128, 128)': '#808080',
+  'rgb(128,\u00a0128,\u00a0128)': '#808080', 'rgb(128,\u3000128,\u3000128)': '#808080', 'rgb(1e400, 0, 50%)': '#ff0080'
 })) assert.equal(opaqueColorHex(spelling), painted, JSON.stringify(spelling));
 // Chromium ignores these (the element keeps its inherited fill): no color. The
 // reader also answers none for an alpha below 1, `none` and an infinite
 // channel, which Chromium paints, so no two such paints compare as one color.
 for (const spelling of [
-  'rgb(50%, 128, 128)', 'rgb(128, 50%, 128)', 'rgb(128, 128, 50%)', 'rgb(50%, 50%, 128)', 'hsl(0, 0, 50)',
-  'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
+  'hsl(0, 0, 50)', 'hsl(0, 0%, 50)', 'hsl(0, 0, 50%)', 'rgb(128, 128, 128 / 1)', 'rgb(128 128, 128)', 'rgb(128,128,128,)',
   'rgb(,128,128,128)', 'rgb(128,128,128,0.999)', 'rgb(none 128 128)', 'hsl(none 0% 50%)', 'rgb(1e400, 0, 0)',
   // A number that ends in "." is no CSS number, and only CSS whitespace
   // separates arguments or surrounds a value (not U+00A0, U+3000 the
   // full-width space, U+2003, U+000B, U+FEFF or U+2028, which JavaScript's
   // trim() and \s read as spaces).
-  'rgb(128., 128, 128)', 'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)', 'rgb(128.e0, 128, 128)',
-  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)', 'rgb(128,\u00a0128,\u00a0128)',
-  'rgb(128\u3000128\u3000128)', 'rgb(128,\u3000128,\u3000128)', 'rgb(128\u2003128\u2003128)',
+  'rgb(128 128. 128)', 'hsl(0. 0% 50%)', 'hsl(0, 0%, 50.%)',
+  'rgb(128 128 128 / 1.)', 'hsl(0.deg 0% 50%)', 'rgb(128\u00a0128\u00a0128)',
+  'rgb(128\u3000128\u3000128)', 'rgb(128\u2003128\u2003128)',
   'rgb(128\u000b128\u000b128)', 'rgb(128\ufeff128\ufeff128)', 'rgb(128\u2028128\u2028128)',
   'rgb(\u3000128 128 128)', '\u00a0#808080', '#808080\u00a0', '\u3000#808080', '\u00a0gray', 'gray\u3000',
   '\u3000rgb(128,128,128)', 'rgb(128,128,128)\u3000', '\u00a0rgb(128 128 128)', '\ufeff#808080', ' \u00a0#808080'
@@ -248,3 +264,86 @@ assert.equal(ruleFill('Palette', 'gap', { CDS: '#54bcf8', default: '#aaaaaa' }),
 assert.equal(ruleFill('palette', 'gap', { CDS: '#54bcf8' }), '#d3d3d3');
 assert.equal(ruleFill('palette', 'constructor', {}), '#d3d3d3');
 assert.equal(ruleFill('#123456', 'gap', {}), '#123456');
+
+// Python writes a Default color only CairoSVG reads as written
+// in a spelling a browser draws too (`drawn` of the shared vectors), and every
+// other value as written. The Web writes the same spelling in the live preview
+// and compares the value as that paint, so the live preview keeps the fill
+// Python drew and draws an edit at once.
+const { readFileSync } = await import('node:fs');
+const defaultColorDomain = JSON.parse(readFileSync(new URL('../fixtures/default_color_domain.json', import.meta.url), 'utf8'));
+/** @type {{ value: string, normalized: string, drawn?: string }[]} */
+const validColors = defaultColorDomain.valid;
+assert.ok(validColors.some(({ drawn }) => drawn && opaqueColorHex(drawn) === null), 'a translucent drawn spelling');
+validColors.forEach(({ value, normalized, drawn }) => {
+  assert.equal(browserColorSpelling(normalized), drawn ?? normalized, JSON.stringify(value));
+  assert.equal(samePaint(normalized, drawn ?? normalized), true, JSON.stringify(value));
+  if (drawn) assert.equal(browserColorSpelling(drawn), drawn, drawn);
+  // Python reads the value without the spaces str.strip() takes around it.
+  if (drawn) assert.equal(browserColorSpelling(value), drawn, JSON.stringify(value));
+});
+// A color stored in a Session is read with JavaScript's trim and then the
+// check, as every Session paint is (`readCommittedPaint`); Load reads a value
+// JavaScript calls false as no color (config.js `normalizeColorMap`), and ''
+// keeps the palette color. Generate writes the color Load stored into the
+// Default colors table, one line per type, and Python's check reads its cell.
+// The CLI replay of a Session 27-30 reads the same vectors
+// (tests/test_selector_color_shared_vectors.py).
+/** @type {{ value: unknown, reads: string | null }[]} */
+const sessionColors = defaultColorDomain.session;
+sessionColors.forEach(({ value, reads }) => {
+  assert.equal(
+    readCommittedPaint(String(value || '')),
+    reads === null || reads === '' ? reads : normalizeDefaultColor(reads),
+    JSON.stringify(value)
+  );
+  const table = buildDefaultColorOverrideTsv({ colors: { CDS: resolveColorToHex(String(value || '').trim()) } });
+  if (reads === '') {
+    assert.equal(table, '', JSON.stringify(value));
+    return;
+  }
+  const lines = table.split(/\r\n|\r|\n/);
+  assert.equal(lines.length, 1, JSON.stringify(value));
+  assert.equal(
+    normalizeDefaultColor(lines[0].split('\t')[1]),
+    reads === null ? null : normalizeDefaultColor(reads),
+    JSON.stringify(value)
+  );
+});
+// A rule color of a Session: Load reads it (`readColorRules`), Generate writes
+// it into the Specific colors table (`serializeSpecificRules`), and Python's
+// table check reads that cell, as `normalizeSpecificRuleColor` does; a rule
+// whose color cell Python reads as empty gets no row, and Load reads a color
+// JavaScript calls false as black.
+const specificColorDomain = JSON.parse(readFileSync(new URL('../fixtures/specific_color_domain.json', import.meta.url), 'utf8'));
+/** @type {{ value: unknown, reads: string | null }[]} */
+const sessionRuleColors = specificColorDomain.session;
+sessionRuleColors.forEach(({ value, reads }) => {
+  const table = serializeSpecificRules(readColorRules([{ feat: 'CDS', qual: 'product', val: 'x', color: value, cap: '' }]).value);
+  if (reads === '') {
+    assert.equal(table, '', JSON.stringify(value));
+    return;
+  }
+  assert.equal(
+    normalizeSpecificRuleColor(table.split('\t')[3]),
+    reads === null ? null : normalizeSpecificRuleColor(reads),
+    JSON.stringify(value)
+  );
+});
+// The Web reads the digits of Python's check (DECIMAL_DIGIT_ZEROS, runs of ten
+// from each zero), not the engine's: they hold every decimal digit the engine
+// knows, and the engine knows each run whole or not at all.
+{
+  /** @param {number} point */
+  const isDigit = (point) => /^\p{Nd}$/u.test(String.fromCodePoint(point));
+  for (let point = 0; point < 0x110000; point += 1) {
+    if (isDigit(point)) assert.ok(DECIMAL_DIGIT_ZEROS.some((zero) => zero <= point && point <= zero + 9), point.toString(16));
+  }
+  DECIMAL_DIGIT_ZEROS.forEach((zero) => {
+    const known = Array.from({ length: 10 }, (_, value) => isDigit(zero + value));
+    assert.ok(known.every((each) => each === known[0]), zero.toString(16));
+  });
+}
+// The swatch a view draws is the paint the figure draws.
+assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').fill, 'rgba(127.5, 128, 128, 0.5)');
+assert.equal(colorSwatchView('rgba(50%, 128, 128, 50%)').label, 'rgba(50%, 128, 128, 50%)');

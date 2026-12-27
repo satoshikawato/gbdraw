@@ -31,7 +31,9 @@ const stateFor = (mode) => {
   const { state, drawing } = buildCanonicalRequestState({
     session: { renderRequest: { records: [] } },
     projection: { mode, inputType: 'gb', files: {}, config: {} },
-    config: { form: createDefaultForm(), adv: createDefaultAdv(mode), colors: {} }
+    config: { form: createDefaultForm(), adv: createDefaultAdv(mode), colors: {} },
+    // The drawing has no captioned color rule, so no type color is read.
+    paletteDefinitions: {}
   });
   return Object.assign(state, drawing);
 };

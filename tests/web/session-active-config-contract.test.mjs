@@ -121,6 +121,22 @@ assert.throws(
   { code: 'INPUT_INVALID', context: { field: 'schema', reason: 'FIELDS' } }
 );
 
+// The Pairwise match extent: whole CDSs by default; a Session holds it only for hsp (issue #2166).
+assert.equal(createDefaultLosat().blastp.matchExtent, 'cds');
+assert.doesNotThrow(() => validateCurrentWriterActiveConfig({
+  mode: 'linear',
+  storedConfig: {
+    ...storedConfig,
+    losat: { ...createDefaultLosat(), blastp: { ...createDefaultLosat().blastp, mode: 'pairwise', matchExtent: 'hsp' } }
+  }
+}));
+assert.throws(
+  () => validateCurrentWriterActiveConfig({
+    mode: 'linear',
+    storedConfig: { ...storedConfig, losat: { blastp: { ...createDefaultLosat().blastp, matchExtent: 'HSP' } } }
+  }),
+  { code: 'COMPARISON_INPUT', context: { field: 'losatp_match_extent', reason: 'CHOICE' } }
+);
 for (const [candidateLimit, collinearSearchScope] of [[null, 'adjacent'], [9, 'all']]) {
   assert.doesNotThrow(() => validateCurrentWriterActiveConfig({
     mode: 'linear',

@@ -281,7 +281,7 @@ def _set_linear_comparison_filter(page: Page, minimum_length: int) -> None:
         "Comparison Settings",
     )
     minimum = settings.get_by_label(
-        "Linear comparison minimum alignment length", exact=True
+        "Min length for Linear comparisons", exact=True
     )
     minimum.fill(str(minimum_length))
     minimum.press("Tab")
@@ -353,7 +353,7 @@ def capture_gui_uploaded_comparison(
         )
         use_upload = commands.get_by_role(
             "button",
-            name="Use uploaded BLAST TSV for all adjacent pairs",
+            name="Upload BLAST TSV for all adjacent pairs",
             exact=True,
         )
         use_upload.click()
@@ -480,7 +480,7 @@ def capture_gui_tlosatx(
             )
             record_options.click()
             gencode = page.get_by_label(
-                f"TLOSATX gencode for sequence {index}", exact=True
+                f"LOSAT Gencode for sequence {index}", exact=True
             )
             gencode.fill("1")
             expect(gencode).to_have_value("1")
@@ -926,7 +926,7 @@ def capture_gui_circular_rings(
             ("Circular comparison minimum bitscore", "50"),
             ("Circular comparison maximum e-value", "1e-5"),
             ("Circular comparison minimum identity", "40"),
-            ("Circular comparison minimum alignment length", "50"),
+            ("Minimum length for Circular comparisons", "50"),
         ):
             control = page.get_by_label(label, exact=True)
             control.fill(value)
@@ -949,7 +949,7 @@ def capture_gui_circular_rings(
             FIRST_LINEAR_LABEL_RULE_PATH
         )
         toggle_disclosure(page.get_by_label("Titles and Record Labels", exact=True))
-        title = page.get_by_role("textbox", name="Plot Title", exact=True)
+        title = page.get_by_role("textbox", name="Plot Title text", exact=True)
         title.fill(CIRCULAR_RING_TITLE)
         expect(title).to_have_value(CIRCULAR_RING_TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("top")

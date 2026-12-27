@@ -810,7 +810,7 @@ const RETIRING_CASES = [
       await generate(page);
       await colorLegendRow(page, 'Region X');
     },
-    change: (page) => typeIntoLabel(page, 'Region Annotations', 'Set legend label', 'Region Z'),
+    change: (page) => typeIntoLabel(page, 'Region Annotations', 'Legend label', 'Region Z'),
     restored: (page) => page.evaluate(() => window.__GBDRAW_APP__.annotationSets[0]?.legendLabel === 'Region X'),
     drawn: ['Region Z']
   },

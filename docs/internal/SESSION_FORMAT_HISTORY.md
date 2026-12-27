@@ -64,6 +64,25 @@ top-level `modes`, `otherModeResult`, `renderRequest`, `results`, `config`,
 `features`, `files`, and `ui.mode` are retired. There is no settings-only form: a
 drawing without a request has no Results.
 
+A drawing's `renderRequest` is null or a request of the drawing's own mode.
+Python already refused any other value (`_checked_drawing` in
+`gbdraw/session_drawings.py`: "has a request of another mode than"); the
+admission description (`drawing(mode)` in `gbdraw/session_contract.py`) now
+states it as `renderRequest`: null, or an object whose `mode` is the drawing's,
+so the generated Web description
+(`gbdraw/web/js/contracts/session-shape.generated.js`) and the published JSON
+schema carry it. No writer changes and the Session version stays 51: a Session
+that gbdraw writes meets the rule. The Web app's Load does not refuse such a
+file (PD-OI-099): it reads the request as one whose settings cannot be read,
+keeps the drawing with the settings and input files the file saves as its
+draft, leaves out its saved diagram, Results, feature list and run metadata,
+and lists it in the Load dialog; the other drawings load unchanged. A drawing
+without `webFiles.bindings` (as the command line and the Python API write it)
+had its input files named by the request alone, so they are left out with it
+and its row says so. The public description is the paragraph "A Session 51
+drawing holds no saved request or a request of its own mode." in the
+[session and request compatibility reference](../REFERENCE/session-and-request-compatibility.md).
+
 The owner of the layout is `gbdraw/session_drawings.py`
 (`read_session_drawings`, `write_session_drawings`); the admission band is
 `SessionChecked51` in `gbdraw/session_contract.py`. Python and the Web app read
@@ -156,17 +175,50 @@ not write it. Session 40 to 50 still bind none (Python strips the key from a Ses
 the `adopted-comparisons` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`,
 so the version does not change.
 
+Session 51's project `ui` and `webFiles` hold only the project fields (OV-4613): `ui` holds `activeDrawingId` and the
+app-level view (`autoLabelReflow`, `downloadDpi`, `featurePanelTab`, `losatExecution`,
+`paletteInstantPreviewEnabled`, `richFeaturePopup`; `SessionProjectUi`), and `webFiles` holds `resourceOriginalNames`
+(`SessionProjectWebFiles`). Python refuses any other key there (`checked_drawing_views` in
+`gbdraw/session_drawings.py`), and every writer writes only these. The admission band `SessionChecked51` now states
+the same (`SessionCheckedProjectUi`, `SessionCheckedProjectWebFiles`), so the Web app's Load leaves another key out,
+or a project `ui` or `webFiles` of another kind that holds a value (such as a number), and lists it in the Load
+dialog before a drawing reads it, where it used to load it silently or stop with an unexplained error (a project
+`ui.blastSource` or `webFiles.linearRecordMetadata`). The format and the writers are unchanged; only the Web reader
+stops taking keys no writer wrote. The vectors are the `s51-project-` rows of
+`tests/fixtures/session_admission_vectors.json`. Session 51 has not reached `main`, so the version does not change.
+
+A Session 51 drawing's `ui` and `webFiles` follow the same rule (OV-4614). A drawing's `ui` never holds a project `ui`
+key, `mode`, or an input-type key (`cInputType`, `lInputType`; `DRAWING_UI_REFUSED_FIELDS` in
+`gbdraw/session_contract.py`); it may hold any other key (such as `ui.foo`), which Python keeps and the Web app's Load
+accepts with no row (the Web app has no setting for it, so its next Save does not write it, as before). A drawing's
+`webFiles` holds `bindings` and its own mode's request metadata only (`SessionCircularDrawingWebFiles`,
+`SessionLinearDrawingWebFiles`): a Circular drawing never holds `linearRecordMetadata`, and a Linear drawing never
+holds `circularInputOriginalName`. Python refuses another key there (`_checked_drawing` in
+`gbdraw/session_drawings.py`). The admission band now states the same for each mode (`SessionCheckedCircularDrawing`,
+`SessionCheckedLinearDrawing`, found by their `mode`), so the Web app's Load leaves such a key out and lists it in the
+Load dialog, where it used to load it silently (in the active drawing, a project setting such as `downloadDpi`
+replaced the project's value, and a key outside every mode's list, such as `webFiles.foo`, made the next Save fail); a
+drawing `ui` or `webFiles` of another kind that holds a value (such as a number) is now left out with a row too, where
+Load used to report the `ui` as replaced or keep the `webFiles` silently. The other drawings and the drawing's other
+values load as before. A refused drawing `ui` key that holds nothing (`null`, `[]`, `{}`) is left out with no row
+(before, such a project setting in the active drawing could reset the project's value to its default); a drawing
+`webFiles` key outside the list, like any other key of a project `ui` or `webFiles`, gives a row whatever it holds.
+When the Web app moves a Session 46 to 50 into its drawings, it leaves the same `ui` keys out of each drawing, read
+from the generated layout (`drawingUiRefusedFields`), as Python does. The vectors are the `s51-drawing-` and
+`s51-circular-drawing-`/`s51-linear-drawing-` rows of `tests/fixtures/session_admission_vectors.json`. Session 51 has
+not reached `main`, so the version does not change.
+
 Session 51 also adds two keys to each record of a drawing's `runMetadata.trackSlotGeometry` (PD-OI-115):
 `recordKey`, the request's record key, and `axis`, where the record's axis lies in the frame of its drawn group
 (Circular: `radiusPx`, the feature band `bandInnerPx` to `bandOuterPx`, `startAngleDeg`, `degreesPerBp`; Linear: one
 row each with `xStartPx`, `xEndPx`, `yPx`, `bandTopPx`, `bandBottomPx`, `displayStart`, `displayEnd`) and which
 source base each drawn base shows (`source`: `anchorBase`, `recordBase`, `step`, `sourceLength`, `drawnLength`, and
 `isCircular`, whether a selected span may cross the record's origin: the record is circular and has no region
-applied, the annotation resolver's rule). A Circular `axis` may also hold `originJoins`, the sorted stable feature
-IDs of the features the record's drawing draws as one block over its origin, written only when there is one (OV-3865).
-Python writes them (`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection
-read them (`services/region-axis.js`). A saved Result without `originJoins` orders a range selection by the written
-parts until the next Generate. The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
+applied, the annotation resolver's rule). The `axis` of either mode may also hold `drawnMiddles`, a map from the
+stable feature ID of each drawn feature with more than one location part to the display position of the middle of its
+drawn extent (a whole or half base), written only when there is one (OV-3865, OV-4229, OV-4230). Python writes them
+(`gbdraw/render/track_slot_metadata.py`); the Web app's Select region and its range selection read them
+(`services/region-axis.js`). The Session shape keeps each geometry record opaque (`Record<string, unknown>`), so
 the version does not change. A saved Result without them loads as before, and Select region stays off until the next
 Generate; no reader adds them. Fixture: `tests/fixtures/sessions/HmmtDNA-region-axis.v51-web.*`.
 
@@ -457,7 +509,7 @@ Session 51 also stops saving a color with the rows Python draws in `editorState.
 holds its swatch and `colorOverrides` its user Legend color. Load reads an entry without `color`, and discards the
 stored color of a row of Python's (a dormant row included) that a Session written before this change holds, with no
 Load repair row, since it is a copy of the swatch or of the user color (`normalizeSessionLegendEntries` in
-`services/config.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
+`services/stored-legend-rows.js`); `legend-color-dropped` lists only an editor row whose color Load cannot read. Python reads
 entry colors only in the Session 46 reader, which is unchanged.
 
 ## Unreleased: LOSATN and TLOSATX raw-cache args carry the genome pair's search space
@@ -543,6 +595,65 @@ keys optional (`request-shape.generated.js`), so the Web app's Load reads a
 stored entry without them as unchanged. Fixture:
 `tests/fixtures/sessions/HmmtDNA-depth-series-settings.v51-cli.gbdraw`.
 
+## Unreleased: request schema 10 stores the LOSATP Pairwise match extent
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) add the optional key `proteinBlastpMatchExtent` (`cds` or `hsp`) to the
+settings of a `generatedProteinComparison` (`CanonicalProteinComparisonSettings`;
+issue #2166, receipt `diagram-generation.losatp-pairwise-match-extent`). `hsp`
+draws each HSP of a LOSATP Pairwise match over the CDS bases of its aligned
+residues; `cds` draws each match over both whole CDSs, as every earlier request
+does. The writer (`_encode_protein_settings` in `gbdraw/session_request_codec.py`,
+`_PROTEIN_SETTINGS_WRITTEN_WHEN_SET`) writes the key only for `hsp`, so every
+`cds` request, its stored results and digests, and every Gallery Session keep
+their bytes; the decoder (`stored_protein_setting`) reads an absent key as
+`cds`. The typed owner is `LosatSearchOptions.losatp_match_extent`
+(`gbdraw/api/options.py`): a value outside `cds` and `hsp` is refused, and so is
+`hsp` with a search of another LOSATP mode, or on a marker of mode `none` beside
+stored Similarity groups or Collinear results (`LinearDiagramOptions`). A
+Session that the CLI saves after a Pairwise `hsp` search stores the drawn
+tables beside a marker of mode `none` that keeps `hsp`, as it keeps the other
+search settings. `dev` before this key refuses an `hsp` request (an unknown
+key) and reads a `cds` one as before; `main`'s build (0.14.5) refuses every
+Session 51 file. Positive fixture:
+`tests/fixtures/sessions/cli-linear-losatp-hsp.v51.gbdraw` (CLI `--save_session`).
+
+## Unreleased: request schema 10 stores the record IDs of a file that a Session holds in part
+
+Request schema 10 and Session 51 (neither on `main` yet, so their numbers
+stay) let each `records[]` entry hold the optional `sourceRecordIds`: the ID of
+every record of the file the record was read from, in file order (a non-empty
+list of non-empty strings). A Circular grid or batch drawn from some records of
+a multi-record file embeds only the records it drew (PD-OI-044 scenario
+revision 5), so a replay read only those as the input, and a Depth file whose
+rows name an undrawn record of the file was read against the drawn records
+alone: the replay drew Depth tracks the command had not (OV-4329). The writer
+(`_encode_records` and `_encode_record` in `gbdraw/session_request_codec.py`)
+writes the key only when the record's resource holds some of the file's
+records, read from the record's origin (`RecordOrigin.source_record_ids`), so
+every request whose resources hold whole files keeps its bytes, and no stored
+Session or Gallery Session changes. The decoder gives the IDs to
+`RecordInput.source_record_ids` (`gbdraw/api/requests.py`), and the request
+planner keeps them on the record's origin, which the depth rule reads
+(`input_record_ids`). An absent key reads as the IDs of the source's own
+records, as every earlier request does. The request description declares the
+key optional (`request-shape.generated.js`), so the Web app's Load reads a
+stored record without it as unchanged. A stored record with it gives its IDs
+to the resource the record reads (`holdSessionResourceSourceRecordIds` in
+`session-resource-backing.js`); every File card that reads that resource
+carries them (`serializeActiveRenderFiles` in `config.js`), and the Web app's
+Generate and Save write them again on each record of that card
+(`buildRecords` in `session-request.js`), so its next figure reads the same
+input as the command and a replay. A file the user adds or a file that
+replaces the stored one has none, and its records are read as its whole file.
+The records `gbdraw.read_genbank`, `read_gff` and `read_fasta` return keep the
+IDs of their file's records as an in-memory origin (`read_source_records` in
+`gbdraw/api/record_planning.py`, OV-4327): a Session stores each such record as
+read, not its file, and writes the key on it when its file holds other records,
+so its replay draws what the Python figure drew. The format is unchanged.
+Fixture:
+`tests/fixtures/sessions/three-records-last-two.v51-cli.gbdraw`.
+
 ## Unreleased: depth and GC Percent axis label styles
 
 No Session or request version changes. The config leaves `objects.depth.axis_labels` and
@@ -561,6 +672,23 @@ the style); positive fixtures `tests/fixtures/sessions/REGEX-scalar-axes.v50-cli
 full config the v0.14.5 CLI wrote) and `HmmtDNA-wrap-5kb.v50-web0145.gbdraw-session.json.gz` (overrides and a
 draft a v0.14.5 Web Save wrote), read by `tests/test_scalar_axis_tick_labels.py`; the Web Load records of the
 legacy fixtures (`legacy-request-load.expected.json`) hold the numbered drafts.
+
+## Unreleased: GC content and GC skew style, baseline, and negative colour
+
+No Session or request version changes. Five config leaves say how the GC content and GC skew tracks are
+drawn: `objects.gc_content.style` and `objects.gc_skew.style` (`"area"` or `"line"`), `objects.gc_content.baseline`
+(`"auto"`, `"mean"`, or a GC percent) and `objects.gc_skew.baseline` (`"auto"`, `"mean"`, or a skew value), and
+`objects.gc_content.negative_color` (the paint below the baseline; null: the track colour). Each Session 51
+drawing's draft holds them as `config.adv.gc_content_style`, `gc_content_baseline`, `gc_content_negative_color`,
+`gc_skew_style`, and `gc_skew_baseline` (both modes, `copy` in `gbdraw/web_support/mode_scoped_settings.py`, since
+51). The Web writes a leaf to `configOverrides` only when its reading differs from the reading of an unset value
+(`statedSeriesSetting` in `gbdraw/web/js/services/session-request.js`), so a request at the defaults keeps its
+bytes, and Load reads the draft back from the request's overrides (`projectQuantitativeTrackDraft`). The readers
+(`readSeriesStyle`, `readSeriesBaseline`, `readOptionalColor` in `gbdraw/web/js/services/config-field-readers.js`)
+read an absent key as the default, so an older Session, request, or stored config draws as before (except that a GC content percent axis whose minimum is below 0 now closes its area at 0 % instead of at the axis bottom); no migration
+is needed. Python's writer leaves the five leaves out of a stored full config while they hold their defaults
+(`_drop_unset_config_fields` in `gbdraw/session_request_codec.py`), so a config Python writes at the defaults is
+byte for byte the one it wrote before.
 
 ## Unreleased: unset collinearity parameters are written as their defaults
 
@@ -668,7 +796,7 @@ run metadata are left out, and it keeps its settings and the input files they na
 saved by the Web or the CLI names its input files in its bindings and keeps them; a Gallery publication names them only
 in its request and keeps none. The dialog said "The file loads as settings only; the saved Results, the GenBank, GFF
 and FASTA inputs, the feature list and the caches are left out", which is true of a Session 27 to 50 only; a Session 51
-drawing's row now says what it keeps (`drawingStays` on the `request-dropped` row, OV-3472). On `dev`, a row of `0` or
+drawing's row now says what it keeps and names the drawing (the `label` of the `request-dropped` row, OV-3472, OV-4772). On `dev`, a row of `0` or
 `-1` read as row 1 with a row naming `config.adv.multi_record_positions[<i>].row` when the drawing held no Web draft,
 and was not read when it held one. `#1@+1`, `#1@01` and `#1@ 1 ` read as row 1, as before. No gbdraw writer writes
 another row; a file holds one only when it was edited by hand, and every stored token in the repository's fixtures,

@@ -107,7 +107,7 @@ const LINEAR = [
   ['uploaded BLAST table', async (page, testInfo) => {
     const table = testInfo.outputPath('testa-testb.tsv');
     writeFileSync(table, BLAST);
-    await page.getByRole('button', { name: 'Use uploaded BLAST TSV for all adjacent pairs', exact: true }).click();
+    await page.getByRole('button', { name: 'Upload BLAST TSV for all adjacent pairs', exact: true }).click();
     await page.locator('input[type="file"][aria-label="BLAST TSV for #1 to #2"]').setInputFiles(table);
     return [table];
   }],

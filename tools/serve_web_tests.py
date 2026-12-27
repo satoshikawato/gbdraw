@@ -1,7 +1,9 @@
 """Serve the repository for Playwright, optionally with a Pyodide snapshot for the diagram Worker.
 
 The server is `python3 -m http.server` (GET and HEAD, from the current
-directory) plus a COEP header on the LOSAT thread worker (NESTED_WORKER_PATH).
+directory) plus a COEP header on the LOSAT thread worker (NESTED_WORKER_PATH)
+and a listen queue that holds a routed page's burst of connections
+(WebTestServer).
 With --snapshot-dir and --snapshot-path it also serves two paths: the snapshot
 directory that tools/build_pyodide_snapshot.mjs wrote, at --snapshot-path, and
 gbdraw/web/js/config.js with PYODIDE_SNAPSHOT_URL set to --snapshot-path, so
@@ -17,8 +19,9 @@ import io
 import json
 import os
 import posixpath
+from collections.abc import Callable
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import BinaryIO
 from urllib.parse import unquote, urlsplit
 
@@ -31,6 +34,21 @@ SNAPSHOT_URL_NULL = "export const PYODIDE_SNAPSHOT_URL = null;"
 # for a script that does not run as a worker, and a page that is not
 # cross-origin isolated never creates this worker (threaded LOSAT needs it).
 NESTED_WORKER_PATH = "/gbdraw/web/js/workers/losat-wasi-thread-worker.js"
+
+
+class WebTestServer(ThreadingHTTPServer):
+    # A routed page (routeCrossOriginIsolated in tests/web/helpers/app-lifecycle.cjs)
+    # fetches each of its requests from the test process, which opens a connection per
+    # request and is not held to a browser's six connections per host. A reload starts
+    # some 350 module requests at once; with the default listen backlog of 5 Linux drops
+    # the connections the queue cannot hold, and their retries back off to a minute and
+    # more (OV-4508). The kernel caps this at net.core.somaxconn.
+    request_queue_size = 1024
+
+
+def make_server(port: int, handler: Callable[..., BaseHTTPRequestHandler]) -> WebTestServer:
+    """The test server on 127.0.0.1:``port``, bound and listening; ``serve_forever`` starts it."""
+    return WebTestServer(("127.0.0.1", port), handler)
 
 
 def make_handler(snapshot_dir: str | None, snapshot_path: str | None) -> type[SimpleHTTPRequestHandler]:
@@ -88,7 +106,7 @@ def main() -> None:
         if not os.path.isfile(os.path.join(snapshot_dir, "state.json")):
             parser.error(f"{snapshot_dir} holds no state.json; run tools/build_pyodide_snapshot.mjs first")
     handler = partial(make_handler(snapshot_dir, args.snapshot_path), directory=os.getcwd())
-    ThreadingHTTPServer(("127.0.0.1", args.port), handler).serve_forever()
+    make_server(args.port, handler).serve_forever()
 
 
 if __name__ == "__main__":

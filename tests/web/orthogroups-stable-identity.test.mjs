@@ -36,9 +36,13 @@ await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.
 await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
 // session-resource-backing.js raises its refusals as typed diagnostics.
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('gbdraw/web/js/utils/limited-list.js', 'utils/limited-list.js');
 // depth-track-state.js reads a Depth series color by name.
 await copyModule('gbdraw/web/js/utils/color-utils.js', 'utils/color-utils.js');
 await copyModule('gbdraw/web/js/utils/named-colors.js', 'utils/named-colors.js');
+await copyModule('gbdraw/web/js/utils/python-spaces.js', 'utils/python-spaces.js');
+await copyModule('gbdraw/web/js/utils/tsv-cell.js', 'utils/tsv-cell.js');
 await copyModule('gbdraw/web/js/services/record-source-coordinates.js', 'services/record-source-coordinates.js');
 await copyModule('gbdraw/web/js/app/feature-search/search-core.js', 'app/feature-search/search-core.js');
 // search-core.js finds a feature's sequences by the catalog-sequence door's key.
@@ -60,6 +64,7 @@ await copyModule(
 );
 // standalone-interactivity.js reads the bulk label table by own key.
 await copyModule('gbdraw/web/js/utils/own-entry.js', 'utils/own-entry.js');
+await copyModule('gbdraw/web/js/utils/xml-text.js', 'utils/xml-text.js');
 await copyModule('gbdraw/web/js/utils/reactivity.js', 'utils/reactivity.js');
 await copyModule('gbdraw/web/js/services/json-clone.js', 'services/json-clone.js');
 await copyModule('gbdraw/web/js/services/drawing/slice-handle.js', 'services/drawing/slice-handle.js');
@@ -68,6 +73,10 @@ await copyModule('gbdraw/web/js/services/drawing/feature-edits.js', 'services/dr
 await copyModule('gbdraw/web/js/services/drawing/paint.js', 'services/drawing/paint.js');
 // linear-sources.js reads a card's gencode with the card owner.
 await copyModule('gbdraw/web/js/services/drawing/inputs.js', 'services/drawing/inputs.js');
+// linear-sources.js counts a search's outfmt columns with the LOSAT cache owner.
+await copyModule('gbdraw/web/js/services/losat-cache.js', 'services/losat-cache.js');
+await copyModule('gbdraw/web/js/services/losat-build.generated.js', 'services/losat-build.generated.js');
+await copyModule('gbdraw/web/js/contracts/derived-result-shape.generated.js', 'contracts/derived-result-shape.generated.js');
 await copyModule('gbdraw/web/js/services/history-files.js', 'services/history-files.js');
 await copyModule('gbdraw/web/js/utils/vue-raw.js', 'utils/vue-raw.js');
 // It reads location-part numbers with the decimal-number owner.

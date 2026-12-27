@@ -750,15 +750,16 @@ test('Session schema-1 Web binding control still loads', async ({ browser }, tes
 
 // OV-3189: a CLI stack that puts the scale above the feature track and names no tick label layout draws its labels
 // outside the ticks, as the Web orients such a row (both read the layout by place that Python owns). The Session it
-// saves, loaded and generated in the Web, draws the CLI's figure, and the labels stand next to their ticks, clear of
-// the feature track.
+// saves states that layout for the row, as the Web writes it; loaded and generated in the Web, it draws the CLI's
+// figure, and the labels stand next to their ticks, clear of the feature track.
 test('Session CLI scale above the features without a tick label layout draws the CLI figure', async ({ browser }, testInfo) => {
   test.setTimeout(600_000);
   const hmmt = path.join(root, 'tests/test_inputs/HmmtDNA.gbk');
   const file = await cli('circular', ['--gbk', hmmt, '-f', 'svg', '--circular_track_slot', 'ticks:ticks',
     '--circular_track_slot', 'features:features', '--circular_track_slot', 'gc_content:dinucleotide_content'], testInfo, 'ticks-first');
   const stored = shownSavedDrawing(await readSessionFile(file));
-  expect(stored.renderRequest.diagramOptions.tracks.circularTrackSlots.find(({ id }) => id === 'ticks').params).toEqual({});
+  expect(stored.renderRequest.diagramOptions.tracks.circularTrackSlots.find(({ id }) => id === 'ticks').params)
+    .toEqual({ tick_label_layout: 'label_out_tick_in' });
   const run = await load(browser, file, { width: 1600, height: 1000 });
   try {
     // Each slot group's place and paths, by slot id (4 decimals, as `svgSemantics`).

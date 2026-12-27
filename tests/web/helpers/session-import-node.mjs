@@ -1,4 +1,5 @@
 import { Worker as NodeWorker } from 'node:worker_threads';
+import { installSvgDom } from '../../../tools/svg-dom.mjs';
 
 // Browser event API around a real Node isolate running the production handler.
 // The production client starts a Worker per import and terminates it when the
@@ -78,7 +79,12 @@ export class NodeSessionImportWorker {
   }
 }
 
-export const installSessionImportWorker = () => { globalThis.Worker = NodeSessionImportWorker; };
+// What Load runs on in the browser: the import Worker, and an SVG DOM for the Results Load reads (a test's own
+// DOMParser, installed before, stays).
+export const installSessionImportWorker = () => {
+  globalThis.Worker = NodeSessionImportWorker;
+  if (typeof globalThis.DOMParser !== 'function') installSvgDom();
+};
 
 // A Session older than 40 reads its features again through the diagram
 // Worker. Node supplies none, so here its Load lists that recovery; in the

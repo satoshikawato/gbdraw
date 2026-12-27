@@ -29,7 +29,8 @@ await copyModule('gbdraw/web/js/services/feature-metadata-extraction.js', 'servi
 // lengths through one-circle-layout.js.
 for (const name of ['services/record-options.js', 'services/genbank-header.js', 'services/record-draw-selection.js', 'utils/download-names.js',
   'services/drawing/feature-edits.js', 'services/drawing/paint.js', 'services/drawing/slice-handle.js', 'utils/reactivity.js',
-  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js']) {
+  'services/one-circle-layout.js', 'mode-profiles.js', 'web-ux-profile.js', 'utils/optional-positive-number.js',
+  'utils/python-spaces.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 await copyModule('gbdraw/web/js/services/input-types.js', 'services/input-types.js');
@@ -37,6 +38,7 @@ await copyModule('gbdraw/web/js/services/losat-normalization.js', 'services/losa
 // losat-normalization.js reads the comparison settings from the generated request description.
 await copyModule('gbdraw/web/js/contracts/request-shape.generated.js', 'contracts/request-shape.generated.js');
 await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.js');
+await copyModule('gbdraw/web/js/utils/xml-text.js', 'utils/xml-text.js');
 await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
 await copyModule('gbdraw/web/js/services/feature-dom.js', 'services/feature-dom.js');
 await copyModule('gbdraw/web/js/services/legend-svg.js', 'services/legend-svg.js');
@@ -75,6 +77,8 @@ await copyModule(
 );
 await copyModule('gbdraw/web/js/services/diagram-worker-protocol.js', 'services/diagram-worker-protocol.js');
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('gbdraw/web/js/utils/limited-list.js', 'utils/limited-list.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
@@ -107,7 +111,8 @@ await copyModule('gbdraw/web/js/services/preview-affordances.js', 'services/prev
 await copyModule('gbdraw/web/js/config.js', 'config.js');
 // The Legend naming rule and the key mirror of the color rules, which the Legend reader and the admission import.
 for (const name of ['services/legend-row-names.js', 'services/specific-color-rules.js', 'services/file-imports.js', 'services/card-row-marks.js',
-  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js']) {
+  'services/rule-matchers.js', 'services/feature-selector.js', 'utils/color-utils.js', 'utils/i18n.js', 'utils/named-colors.js', 'utils/tsv-cell.js',
+  'utils/typed-list.js']) {
   await copyModule(`gbdraw/web/js/${name}`, name);
 }
 // rule-matchers.js keys its results by the row identity that feature-catalog.js owns.
@@ -351,6 +356,7 @@ const parsedFeatureRoot = (source) => {
   const parsed = new globalThis.DOMParser().parseFromString(source, 'image/svg+xml');
   return {
     localName: 'svg',
+    namespaceURI: 'http://www.w3.org/2000/svg',
     content: source,
     cloneNode() { return this; },
     getAttribute() { return null; },
@@ -380,7 +386,8 @@ const committedResults = (content) => admitLegacyImportedResults(
   createLegacyImportResultSource([{ name: 'preview.svg', content }]),
   {
     sanitizer: { sanitize: (value) => value },
-    parser: IngressDomParser
+    parser: IngressDomParser,
+    displayChecks: null
   }
 );
 

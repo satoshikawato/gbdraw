@@ -134,12 +134,15 @@ def with_feature_density_slots(
     slots: Sequence[_Slot], track_ids: Sequence[str], make_slot: Callable[[str], _Slot]
 ) -> list[_Slot]:
     """A stack the reader did not write with one ``feature_density`` slot per track (``make_slot``) after its
-    features slot (at the top without one); a stack that already draws a feature density track is kept."""
+    features slot, else after its ticks slot, else at the top; a stack that already draws a feature density track
+    is kept."""
 
     stack = list(slots)
     if not track_ids or any(slot.renderer == "feature_density" for slot in stack):
         return stack
-    at = next((index + 1 for index, slot in enumerate(stack) if slot.renderer == "features"), 0)
+    renderers = [str(slot.renderer) for slot in stack]
+    anchor = next((renderer for renderer in ("features", "ticks") if renderer in renderers), None)
+    at = 0 if anchor is None else renderers.index(anchor) + 1
     return [*stack[:at], *(make_slot(track_id) for track_id in track_ids), *stack[at:]]
 
 
@@ -147,6 +150,45 @@ def depth_slot_track_index(slot_id: str, params: Mapping[str, object]) -> int:
     """The logical depth track a depth slot draws: its ``track_index`` param, 0 when it has none."""
 
     return parse_nonnegative_integer(params.get("track_index", 0), field_name=f"depth slot '{slot_id}' track_index")
+
+
+def depth_slot_ids_without_rows(slots: Iterable[SlotView], drawn_indices: Collection[int]) -> frozenset[str]:
+    """The enabled Depth slots of ``slots`` that have no rows for want of data: their track is none of
+    ``drawn_indices``, the depth tracks the figure (or one record of it) has data of."""
+
+    return frozenset(
+        slot.id
+        for slot in slots
+        if slot.enabled
+        and str(slot.renderer) == "depth"
+        and depth_slot_track_index(slot.id, slot.params) not in drawn_indices
+    )
+
+
+# What an annotation slot draws where some slots have no rows for want of data (``annotation_ends_beside_absent_slots``).
+AbsentSlotEnds = Literal["drawn", "nothing_to_draw_on", "to_slot_alone"]
+
+
+def annotation_ends_beside_absent_slots(annotation: AnnotationTrackParams, absent_ids: Collection[str]) -> AbsentSlotEnds:
+    """How an annotation slot stands where the slots ``absent_ids`` have no rows for want of data, in either mode:
+    ``drawn`` when its anchor has rows (a ``to_slot`` without them leaves the span to its anchor alone);
+    ``nothing_to_draw_on`` when its anchor has none and neither has its ``to_slot``, if any: it draws and reserves
+    nothing; ``to_slot_alone`` when its anchor has none and its ``to_slot`` has rows: the span keeps to that end, as
+    the same span with its two ends the other way round (``annotation_params_from_to_slot``; the order of the two
+    ids does not matter)."""
+
+    if annotation.anchor_slot is None or annotation.anchor_slot not in absent_ids:
+        return "drawn"
+    if annotation.to_slot is None or annotation.to_slot in absent_ids:
+        return "nothing_to_draw_on"
+    return "to_slot_alone"
+
+
+def annotation_params_from_to_slot(params: Mapping[str, object], annotation: AnnotationTrackParams) -> dict[str, object]:
+    """An annotation slot's ``params`` (``annotation``, parsed) with its two ends the other way round: the same span
+    anchored on its ``to_slot`` (``to_slot_alone``)."""
+
+    return {**params, "anchor_slot": annotation.to_slot, "to_slot": annotation.anchor_slot}
 
 
 # An overlay annotation slot refers to other slots by id: parameter name, and its role in messages.
@@ -170,6 +212,7 @@ def validate_overlay_annotation_anchors(
     *,
     anchorless_renderers: Collection[str],
     listed_ids: Collection[str] | None = None,
+    absent_ids: Collection[str] = (),
 ) -> None:
     """Validate aggregate overlay references after every slot is normalized.
 
@@ -177,6 +220,9 @@ def validate_overlay_annotation_anchors(
     list the drawing may still add slots to (Circular comparison rings), and a
     reference to an id not in ``listed_ids`` (every listed id, enabled or not)
     is left to the check of the drawing's complete list.
+    ``absent_ids`` are slots turned off because the record has no data for
+    them: a ``to_slot`` naming one is accepted, and the span covers its anchor
+    alone.
     """
 
     by_id = {str(slot.id): slot for slot in slots}
@@ -195,6 +241,8 @@ def validate_overlay_annotation_anchors(
                 continue
             target = by_id.get(str(reference))
             if target is None and listed_ids is not None and str(reference) not in listed_ids:
+                continue
+            if target is None and name == "to_slot" and str(reference) in absent_ids:
                 continue
             if target is None:
                 raise ValueError(
@@ -402,6 +450,10 @@ __all__ = [
     "SHARED_SLOT_PARAM_KEYS",
     "SlotView",
     "SlotWithParams",
+    "AbsentSlotEnds",
+    "annotation_ends_beside_absent_slots",
+    "annotation_params_from_to_slot",
+    "depth_slot_ids_without_rows",
     "depth_slot_track_index",
     "feature_density_rows",
     "OVERLAY_SLOT_REFERENCES",

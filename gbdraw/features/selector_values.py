@@ -273,7 +273,7 @@ def fold_qualifiers(qualifiers: Mapping) -> dict[str, list[str]]:
     }
 
 
-def get_qualifier_values(qualifiers: dict, qualifier_key: str) -> list[str]:
+def get_qualifier_values(qualifiers: Mapping[str, object], qualifier_key: str) -> list[str]:
     """The values of the first qualifier whose key folds as ``qualifier_key`` does (``fold_qualifier_key``)."""
     wanted = fold_qualifier_key(qualifier_key)
     for key, values in qualifiers.items():

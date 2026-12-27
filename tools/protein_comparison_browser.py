@@ -182,7 +182,7 @@ _s06_trace.stop()
 from dataclasses import replace as _s06_replace
 from gbdraw.session_request_codec import encode_canonical_typed_resource as _s06_encode
 _s06_pm = {f"p{i}": _s06_pc.CdsProtein(protein_id=f"p{i}", record_index=i, feature_index=0,
-           record_id=f"r{i}", start=0, end=300, strand=1, label=f"p{i}", protein_length=100, sequence="M"*100)
+           record_id=f"r{i}", start=0, end=300, strand=1, label=f"p{i}", protein_length=100, sequence="M"*100, coding_frame=1)
            for i in range(58)}
 def _s06_edge(i, j):
     return _s06_pc.OrthologEdge("og_1", "og_1", "og_1", f"p{i}", f"p{j}", i, j,

@@ -1,6 +1,55 @@
 // @ts-check
+import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.generated.js';
 import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
-import { t } from '../utils/i18n.js';
+import { numberText, t, thenText, tx } from '../utils/i18n.js';
+/** @import { CanonicalRegionAnnotation } from '../contracts/request.generated.js' */
+/** @import { LiteralShape, ObjectShape } from '../utils/contract-shape.js' */
+
+/**
+ * A mark an annotation region is drawn with: Python's annotation `mark`, as
+ * the generated request contract types it.
+ * @typedef {CanonicalRegionAnnotation['mark']} AnnotationMark
+ */
+const ANNOTATION_SHAPE = /** @type {ObjectShape} */ (CANONICAL_REQUEST_DESCRIPTION.types.CanonicalRegionAnnotation);
+/**
+ * The marks, in Python's order, which a track slot's Marks row, the Mark menu
+ * and the validators read: the values of the generated request description
+ * (the same Literal as `AnnotationMark`), never a copy.
+ * @type {readonly AnnotationMark[]}
+ */
+export const ANNOTATION_MARKS = /** @type {readonly AnnotationMark[]} */ ((/** @type {LiteralShape} */ (ANNOTATION_SHAPE.fields.mark)).values);
+
+/** @param {unknown} value @returns {value is AnnotationMark} */
+export const isAnnotationMark = (value) => ANNOTATION_MARKS.some((mark) => mark === value);
+
+/**
+ * The name the UI shows for a mark: the one owner of that word, in the Marks
+ * row and inside the sentences that name a mark (never its identifier).
+ * @param {AnnotationMark} mark
+ * @returns {string}
+ */
+export const annotationMarkName = (mark) => {
+  switch (mark) {
+    case 'line': return t('Line');
+    case 'bracket': return t('Bracket');
+    case 'band': return tx('annotation mark', 'Band');
+    case 'highlight': return tx('annotation mark', 'Highlight');
+  }
+};
+
+/**
+ * A mark as an annotation's Mark menu offers it: the one owner of that caption.
+ * The two marks drawn apart from the lane rows say where they are drawn, each
+ * as one whole catalog text (never a word glued into a pattern); the others
+ * by their name (`annotationMarkName`).
+ * @param {AnnotationMark} mark
+ * @returns {string}
+ */
+export const annotationMarkChoice = (mark) => {
+  if (mark === 'band') return t('Band (annotation lane)');
+  if (mark === 'highlight') return t('Highlight (behind features)');
+  return annotationMarkName(mark);
+};
 
 /**
  * @param {unknown} value
@@ -12,17 +61,17 @@ export const normalizeOptionalText = (value) => {
 };
 
 /**
- * A number as the Auto texts show it: at most `digits` decimals, without trailing zeros; empty for no number.
+ * A number as the Auto texts show it: rounded to at most `digits` decimals, without trailing zeros, written by
+ * numberText (`1,500.3`); empty for no number.
  * @param {unknown} value
  * @param {number} [digits]
+ * @returns {string}
  */
 export const roundDisplayNumber = (value, digits = 1) => {
   // Number(null) and Number('') are 0, which is a number the drawing never gave.
   if (value === null || value === undefined || String(value).trim() === '') return '';
   const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return '';
-  const fixed = numeric.toFixed(digits);
-  return fixed.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+  return Number.isFinite(numeric) ? numberText(Number(numeric.toFixed(digits))) : '';
 };
 
 /** @param {string} text @param {string} unit */
@@ -151,7 +200,7 @@ export const overlayFollowsNote = (slot) => {
   const anchor = normalizeOptionalText(params.anchor_slot);
   if (!anchor) return '';
   const target = normalizeOptionalText(params.to_slot);
-  return target ? t('follows {anchor} → {target}', { anchor, target }) : t('follows {anchor}', { anchor });
+  return t('follows {rows}', { rows: target ? thenText(anchor, target) : anchor });
 };
 
 /** @param {unknown} value @param {{ estimate?: boolean, variesByRecord?: boolean }} [options] */

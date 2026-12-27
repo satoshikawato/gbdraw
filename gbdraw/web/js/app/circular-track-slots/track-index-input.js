@@ -1,5 +1,6 @@
 // @ts-check
 import { normalizeTrackIndex } from '../../services/circular-track-slot-model.js';
+import { t } from '../../utils/i18n.js';
 
 // The Circular Depth row's track index (TK-07). A committed value that is not
 // a non-negative integer stays visible with a field error, and the row keeps
@@ -27,7 +28,7 @@ export const DepthTrackIndexInput = {
     const error = computed(() => (
       rejected.value === null
         ? ''
-        : `Enter a whole number of 0 or more. The row keeps track index ${normalizeTrackIndex(props.modelValue) ?? 0}.`
+        : t('Enter a whole number of 0 or more. The row keeps track index {index}.', { index: normalizeTrackIndex(props.modelValue) ?? 0 })
     ));
     const describedBy = computed(() => [props.helpId, error.value ? `${props.controlId}-error` : '']
       .filter(Boolean).join(' '));

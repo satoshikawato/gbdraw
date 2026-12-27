@@ -5,11 +5,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { savedDrawingView } from './helpers/saved-drawing-view.mjs';
 import { gallerySessionDocument } from './helpers/session-documents.mjs';
 
-installFakeSvgDom();
+installSvgDom();
 globalThis.CSS ||= { escape: (value) => String(value) };
 
 const { legendEditConfigLeaves, stepRefitsDrawnLegend } = await import('../../gbdraw/web/js/services/legend-draft-rows.js');
@@ -175,17 +175,13 @@ test('a Canvas padding change fits again when it changes the padding Python draw
     undefined, drawing()), true);
 });
 
-// A Gallery Result as the app mounts it (the fake DOM keeps attribute text as written).
+// A Gallery Result as the app mounts it.
 const COMPOSITION = 'data-gbdraw-composition';
-const decodeAttribute = (value) => value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-  .replace(/&amp;/g, '&');
 const galleryDocuments = { HmmtDNA_basic_circular: await gallerySessionDocument('HmmtDNA_basic_circular') };
 const galleryRoot = (base) => {
   const saved = galleryDocuments[base];
   const content = savedDrawingView(saved, saved.ui.activeDrawingId).results[0].content;
-  const svg = new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
-  svg.setAttribute(COMPOSITION, decodeAttribute(svg.getAttribute(COMPOSITION)));
-  return svg;
+  return new DOMParser().parseFromString(content, 'image/svg+xml').documentElement;
 };
 const sized = (svg, padding = null) => {
   const metadata = JSON.parse(svg.getAttribute(COMPOSITION));

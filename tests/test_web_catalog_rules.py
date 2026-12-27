@@ -16,13 +16,15 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from Bio import SeqIO
 from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.exceptions import ValidationError
+from gbdraw.api import LinearDiagramOptions
+from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.web_support.catalog_sequences import (
     CatalogRuleMatches,
     evaluate_catalog_rules,
@@ -130,14 +132,14 @@ COLOR_RULES = [
     {"feat": "CDS", "qual": "gene", "val": ".*"},
 ]
 VISIBILITY_RULES = [
-    {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "^[a-n]", "action": "show"},
-    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "value": "(?i)protein", "action": "hide"},
-    {"recordId": "*", "featureType": "CDS", "qualifier": "location", "value": r"^2\d{3}\.\.", "action": "hide"},
-    {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": ":-$", "action": "show"},
+    {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "^[a-n]", "action": "show", "line": 1},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "value": "(?i)protein", "action": "hide", "line": 2},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "location", "value": r"^2\d{3}\.\.", "action": "hide", "line": 3},
+    {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": ":-$", "action": "show", "line": 4},
 ]
 LABEL_RULES = [
-    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "valueRegex": "(?i)protein"},
-    {"recordId": "*", "featureType": "*", "qualifier": "label", "valueRegex": "^[a-m]"},
+    {"recordId": "*", "featureType": "CDS", "qualifier": "product", "valueRegex": "(?i)protein", "line": 1},
+    {"recordId": "*", "featureType": "*", "qualifier": "label", "valueRegex": "^[a-m]", "line": 2},
 ]
 
 
@@ -196,6 +198,55 @@ def test_label_reply_equals_the_reply_over_the_labelled_shown_rows(name: str, tm
     ]
 
 
+def test_a_label_rule_reads_the_label_as_generate_names_it(tmp_path: Path) -> None:
+    """OV-4561: a label whose qualifier value holds a character XML forbids shows it as a space, and the Web sends that
+    text. Generate renames the label by a Label TSV ``label`` row written as shown (``^foo bar$``) or with the
+    character (``^foo\\vbar$``); the read takes the label the request's qualifier priority names (here ``gene`` before
+    ``product``), also when two qualifier values show alike, and the text the Web sends when the label is renamed."""
+
+    record = SeqRecord(Seq("ATGAAATAAGGGATGCCCTAAGGGATGTTTTAA"), id="vt-record", features=[
+        _feature("CDS", 0, 9, product=["foo\x0bbar"]),
+        _feature("CDS", 12, 21, gene=["foo\x0bbaz"], product=["other"]),
+        _feature("CDS", 24, 33, product=["foo\x0bqux"], note=["foo\x0cqux"]),
+    ])
+    priority = pd.DataFrame({"feature_type": ["CDS"], "priorities": ["gene,product"]})
+    with _rendered(tmp_path, record, options=LinearDiagramOptions(qualifier_priority_table=priority)) as rendered:
+        request, paths, output, item = rendered
+        ids = [row["biologicalFeatureId"] for row in item["biologicalFeatures"]  # type: ignore[attr-defined]
+               if row["type"] == "CDS"]
+
+        def winners(value_regex: str, *texts: str) -> list[bool]:
+            rules = [{"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": value_regex, "line": 1}]
+            labels = [{"recordKey": "key-0", "biologicalFeatureId": feature_id, "text": text}
+                      for feature_id, text in zip(ids, texts, strict=True)]
+            reply = evaluate_catalog_rules(request, paths, output, rules, "label", labels)  # type: ignore[arg-type]
+            found = _by_identity(reply, "winners")
+            return [bool(found.get(("key-0", feature_id))) for feature_id in ids]
+
+        shown = ("foo bar", "foo baz", "foo qux")
+        cases = {
+            "^foo\\vbar$": winners("^foo\\vbar$", *shown),
+            "^foo\x0bbar$": winners("^foo\x0bbar$", *shown),
+            "^foo bar$": winners("^foo bar$", *shown),
+            "^foo\\vbaz$": winners("^foo\\vbaz$", *shown),
+            "^foo\\vqux$": winners("^foo\\vqux$", *shown),
+            "^foo\\fqux$": winners("^foo\\fqux$", *shown),
+            "renamed raw": winners("^foo\\vbar$", "renamed", *shown[1:]),
+            "renamed shown": winners("^renamed$", "renamed", *shown[1:]),
+        }
+
+    assert cases == {
+        "^foo\\vbar$": [True, False, False],
+        "^foo\x0bbar$": [True, False, False],
+        "^foo bar$": [True, False, False],
+        "^foo\\vbaz$": [False, True, False],
+        "^foo\\vqux$": [False, False, True],
+        "^foo\\fqux$": [False, False, False],
+        "renamed raw": [False, False, False],
+        "renamed shown": [True, False, False],
+    }
+
+
 def _feature(feature_type: str, start: int, end: int, **qualifiers: list[str]) -> SeqFeature:
     return SeqFeature(FeatureLocation(start, end, strand=1), type=feature_type, qualifiers=dict(qualifiers))
 
@@ -216,7 +267,7 @@ def test_a_rule_over_an_undrawn_feature_is_reported_by_identity(tmp_path: Path) 
         color = evaluate_catalog_rules(request, paths, output, [{"feat": "gene", "qual": "gene", "val": "xyz"}],
                                        "color")
         visibility = evaluate_catalog_rules(request, paths, output, [
-            {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "xyz", "action": "show"}
+            {"recordId": "*", "featureType": "gene", "qualifier": "gene", "value": "xyz", "action": "show", "line": 1}
         ], "visibility")
 
     assert gene not in drawn
@@ -299,8 +350,9 @@ def test_without_a_request_the_rules_are_read_over_no_rows(tmp_path: Path) -> No
         return json.loads(evaluate_catalog_rules_json("null", "{}", str(tmp_path), rules, "color", "null", "null"))
 
     assert read("NADH") == {"records": []}
-    with pytest.raises(re.error):
+    with pytest.raises(ParseError) as refused:
         read("(?<enzyme>NADH)")
+    assert isinstance(refused.value.__cause__, re.error)
 
 
 # Rows of a Result without its request, as a Session stores them, and the rule row dev's page built of each
@@ -332,9 +384,9 @@ STORED_RULES: dict[str, list[dict[str, str]]] = {
     "color": [{"feat": "CDS", "qual": "product", "val": "NADH"}, {"feat": "tRNA", "qual": "hash", "val": "^h2$"},
               {"feat": "CDS", "qual": "hash", "val": "^h1$"}, {"feat": "rRNA", "qual": "product", "val": "16S"}],
     "visibility": [
-        {"recordId": "*", "featureType": "*", "qualifier": "location", "value": r"^100\.\.700$", "action": "off"},
-        {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": "^REC2:", "action": "off"},
-        {"recordId": "*", "featureType": "CDS", "qualifier": "gene", "value": "nad1", "action": "on"},
+        {"recordId": "*", "featureType": "*", "qualifier": "location", "value": r"^100\.\.700$", "action": "off", "line": 1},
+        {"recordId": "*", "featureType": "*", "qualifier": "record_location", "value": "^REC2:", "action": "off", "line": 2},
+        {"recordId": "*", "featureType": "CDS", "qualifier": "gene", "value": "nad1", "action": "on", "line": 3},
     ],
 }
 

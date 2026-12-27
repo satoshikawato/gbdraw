@@ -32,10 +32,10 @@ from gbdraw.api.requests import (
     RecordPresentation,
     RenderOutputRequest,
 )
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.filenames import given_file_name
 from gbdraw.io.record_select import parse_record_selector
-from gbdraw.io.regions import parse_region_spec
+from gbdraw.io.regions import RecordWindow, parse_region_spec
 
 
 def _record(
@@ -162,6 +162,22 @@ def test_record_input_rejects_duplicate_selector_owners() -> None:
         )
 
 
+@pytest.mark.parametrize("source_record_ids", ["rec1", b"rec1", [""], [1]])
+def test_record_input_refuses_source_record_ids_that_are_not_record_ids(source_record_ids: object) -> None:
+    with pytest.raises(ValidationError, match="source_record_ids") as caught:
+        RecordInput(source=GenBankInputSource("three.gb"), source_record_ids=source_record_ids)  # type: ignore[arg-type]
+    assert caught.value.diagnostic == {"code": "INPUT_INVALID"}
+
+
+def test_record_input_refuses_a_bad_selector_before_it_names_the_record() -> None:
+    with pytest.raises(ValidationError, match="selector has an unsupported type"):
+        RecordInput(
+            source=GenBankInputSource("three.gb"),
+            selector="rec2",  # type: ignore[arg-type]
+            source_record_ids=[""],
+        )
+
+
 def test_record_input_rejects_duplicate_reverse_complement() -> None:
     with pytest.raises(ValidationError, match="both the region and record presentation"):
         RecordInput(
@@ -274,6 +290,31 @@ def test_linear_request_rejects_circular_grid_placement() -> None:
         LinearDiagramRequest(
             records=(_record(presentation=RecordPresentation(grid_row=1)),)
         )
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ({"selector": "#2"}, "Record selector has an unsupported type."),
+        ({"source": "two.gb"}, "Record source must be GenBank"),
+    ],
+    ids=["selector", "source"],
+)
+def test_a_record_input_of_a_bad_type_with_a_region_and_windows_is_refused_by_its_type(
+    bad: dict[str, object], message: str
+) -> None:
+    """OV-4630: a selector or source of the wrong type, given with a region and windows, is refused by its type, with
+    a code, before the region-and-windows conflict names the record by its selector."""
+
+    arguments: dict[str, object] = {
+        "source": GenBankInputSource("two.gb"),
+        "region": parse_region_spec("1-5"),
+        "windows": (RecordWindow(1, 9),),
+        **bad,
+    }
+    with pytest.raises(ValidationError, match=message) as refusal:
+        RecordInput(**arguments)  # type: ignore[arg-type]
+    assert stated_diagnostic(refusal.value) == {"code": "INPUT_INVALID"}
 
 
 def test_requests_reject_empty_record_sequences() -> None:

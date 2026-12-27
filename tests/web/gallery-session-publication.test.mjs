@@ -6,8 +6,11 @@ import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { readSavedSession } from './helpers/session-documents.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
+// The DOM the publication bridge installs (tools/publish_gallery_session.mjs).
+installSvgDom();
 
 const { pythonDraftSplit } = await import('./helpers/python-evaluator.mjs');
 const { pythonLinearUnitPlan } = await import('./helpers/linear-unit-plan.mjs');
@@ -22,6 +25,11 @@ const splitDraft = async (draft, context) => {
 
 const { resolveLinearComparisonPlan } = await import(
   '../../gbdraw/web/js/services/linear-comparisons.js'
+);
+const { normalizePaletteDefinitions } = await import('../../gbdraw/web/js/utils/color-utils.js');
+// The app's palettes, as the publication bridge reads them (tools/publish_gallery_session.mjs).
+const appPalettes = normalizePaletteDefinitions(
+  JSON.parse(await readFile('gbdraw/web/gallery/palettes/palettes.json', 'utf8')).palettes
 );
 
 const {
@@ -59,7 +67,8 @@ const {
   projectRequest: projectCanonicalSessionRequest,
   resolveComparisonPlan: resolveLinearComparisonPlan,
   planLinearUnits,
-  splitDraft
+  splitDraft,
+  paletteDefinitions: appPalettes
 });
 
 const sessionRoot = 'gbdraw/web/gallery/sessions';
@@ -733,6 +742,70 @@ assert.rejects(
   assert.deepEqual(session.renderRequest.records.map((record) => record.selector), cardRows.map(() => null));
 }
 
+// The table the request reads at each table slot (`-d`, `-t`, `--label_whitelist`, `--qualifier_priority`).
+const requestTableRefs = (session) => {
+  const options = session.renderRequest.diagramOptions;
+  return {
+    d_color: options.colors.defaultColorsFile || options.colors.defaultColors,
+    t_color: options.colors.colorTableFile || options.colors.colorTable,
+    whitelist: options.labelWhitelistTable || options.labelWhitelistFile,
+    qualifier_priority: options.qualifierPriorityTable || options.qualifierPriorityFile
+  };
+};
+
+// Each table the CLI command `args` read is named by the user's file, the name its File card shows, not by the
+// resource ID of the table the request reads (the CLI writer stores the file's name for the table): in the Load
+// of the CLI Session `source` (null: not checked) and in its Gallery publication `published`, stored and as Load
+// shows it.
+const assertCliTablesNamedByFile = (source, published, args, label) => {
+  const tableFiles = (session) => projectCanonicalSessionRequest({
+    renderRequest: session.renderRequest, resources: session.resources, webFiles: session.webFiles,
+    initializeCliInputs: session === source
+  }).requestTableFiles;
+  const [loaded, reloaded, refs] = [source && tableFiles(source), tableFiles(published), requestTableRefs(published)];
+  for (const [option, slot] of [
+    ['-d', 'd_color'], ['-t', 't_color'], ['--label_whitelist', 'whitelist'], ['--qualifier_priority', 'qualifier_priority']
+  ]) {
+    if (!args.includes(option)) continue;
+    const name = path.basename(args[args.indexOf(option) + 1]);
+    assert.equal(published.webFiles.resourceOriginalNames[refs[slot].resourceId], name, `${label} ${option} published`);
+    assert.equal(reloaded[slot].name, name, `${label} ${option} published, loaded`);
+    if (loaded) assert.equal(loaded[slot].name, name, `${label} ${option} loaded`);
+  }
+};
+
+// A Web Save whose File card at `slot` holds B.tsv, a file picked after the last Generate, binds the card to B.tsv,
+// a file the request has not read. The request's table keeps the name it stored, `stored` (Generate stored the card
+// file of that time, A.tsv), or, when it stores none (`stored` null, as a table the Web wrote from the editor's
+// rules), its own name `own`, as Python's `loaded_resource_display_names` names it: in the Load and in the Gallery
+// publication, while the File card shows B.tsv.
+const assertPendingCardNamesFileCardOnly = async (cliSource, label, slot, stored, own) => {
+  const source = structuredClone(cliSource);
+  const tableId = requestTableRefs(source)[slot].resourceId;
+  const { checksum: _checksum, ...table } = source.resources[tableId];
+  source.resources['resource-pending-b'] = { ...table, name: 'B.tsv', data: Buffer.from('product\tgene\n').toString('base64') };
+  const { [tableId]: _stored, ...names } = source.webFiles.resourceOriginalNames || {};
+  source.webFiles = {
+    ...source.webFiles,
+    resourceOriginalNames: stored ? { ...names, [tableId]: stored } : names,
+    bindings: {
+      ...source.webFiles.bindings,
+      [slot]: { resourceId: 'resource-pending-b', name: 'B.tsv', type: 'text/tab-separated-values', lastModified: 1 }
+    }
+  };
+  const named = `${label} ${slot} pending card, ${stored ? 'stored name' : 'no stored name'}`;
+  const loaded = projectCanonicalSessionRequest({
+    renderRequest: source.renderRequest, resources: source.resources, webFiles: source.webFiles
+  });
+  assert.equal(loaded.requestTableFiles[slot].name, stored || own, `${named}: request table`);
+  assert.equal(loaded.files[slot].name, 'B.tsv', `${named}: File card`);
+  const { session } = await prepareGallerySessionForPublication(source);
+  const published = projectCanonicalSessionRequest({
+    renderRequest: session.renderRequest, resources: session.resources, webFiles: session.webFiles
+  });
+  assert.equal(published.requestTableFiles[slot].name, stored || own, `${named}: published`);
+};
+
 // A Session the CLI writes publishes as the Gallery entry of its command: a
 // Circular request of one record is the single drawing the command saves
 // (OV-3297) with its one output (OV-267), the resolved
@@ -761,6 +834,12 @@ assert.rejects(
     const { features } = session.modes[mode];
     assert.equal(features.featureVisibilityManualRules.length, await rows('--feature_visibility_table'), id);
     assert.equal(features.labelOverrideRows.length, await rows('--label_table'), id);
+    assertCliTablesNamedByFile(source, session, args, id);
+    if (id === 'linear_tables') {
+      await assertPendingCardNamesFileCardOnly(source, id, 'qualifier_priority', 'A.tsv');
+      await assertPendingCardNamesFileCardOnly(source, id, 'qualifier_priority', null, 'qualifier-priority-table.tsv');
+      await assertPendingCardNamesFileCardOnly(source, id, 't_color', null, 'colors-color-table.tsv');
+    }
     if (mode === 'circular') {
       assert.deepEqual([source.renderRequest.grouping, session.renderRequest.grouping], ['single', 'single'], id);
       assert.equal(session.renderRequest.output.interactiveMetadataPolicy,
@@ -814,10 +893,24 @@ assert.rejects(
     projectRequest: projectCanonicalSessionRequest,
     resolveComparisonPlan: resolveLinearComparisonPlan,
     planLinearUnits,
-    splitDraft
+    splitDraft,
+    paletteDefinitions: appPalettes
   });
   await assert.rejects(recolored.prepareGallerySessionForPublication(await loadSessionFile(stated)),
     /depthTracks\[0\]\.color/);
+}
+
+// A Session the v0.14.5 CLI wrote (Session 50, request schema 9) stores no name for its tables. Published from its
+// file by the publication bridge itself, it names them by the user's files, as v0.14.5's Web did: the bridge's
+// Python reads a Session 46-50 with the names Web Load stores (`_read_session_file`).
+{
+  const { cases } = JSON.parse(await readFile('tests/fixtures/cli_session_cross_surface/cases.json', 'utf8'));
+  const fixture = 'tests/fixtures/sessions/cli-linear-tables.v50-cli0145.gbdraw-session.json.gz';
+  assert.equal((await loadReleasedSession(path.basename(fixture))).webFiles.resourceOriginalNames, undefined);
+  const output = path.join(await makeTempDir('gbdraw-gallery-v50-'), 'published.gbdraw');
+  execFileSync(process.execPath, ['tools/publish_gallery_session.mjs', 'prepare', fixture, output], { stdio: 'pipe' });
+  const published = await loadSessionFile(output);
+  assertCliTablesNamedByFile(null, published, cases.find((entry) => entry.id === 'linear_tables').args, 'v0.14.5 CLI');
 }
 
 // A CLI Session's wrap length publishes in the Web's request and the drawing's
@@ -872,9 +965,176 @@ assert.rejects(
       projectRequest: projectCanonicalSessionRequest,
       resolveComparisonPlan: resolveLinearComparisonPlan,
       planLinearUnits,
-      splitDraft
+      splitDraft,
+      paletteDefinitions: appPalettes
     });
     await assert.rejects(tampered.prepareGallerySessionForPublication(structuredClone(source)),
       (error) => at.test(String(error?.message)) && error.comparison?.equivalent === false);
   }
+}
+
+// A command's track rows publish as its Gallery entry: the CLI writes each row with the side, the lane and the tick
+// layout it is drawn with (by the Axis index when the command states one), as the Web writes it, so the rebuilt
+// request is the committed one.
+{
+  const directory = await makeTempDir('gbdraw-gallery-cli-axis-placement-');
+  const axis = ['--circular_track_axis_index', '0'];
+  for (const [name, options, slots, side, lane] of [
+    ['split', axis, ['features:features@lane_direction=split', 'gc_content:gc_content', 'ticks:ticks'], 'overlay', 'split'],
+    ['inside', axis, ['features:features@lane_direction=inside', 'ticks:ticks'], 'inside', 'inside'],
+    ['side only', [], ['features:features@side=overlay'], 'overlay', 'split'],
+    // With no Axis index a row that states no side is read as Load places it, and a features row that states
+    // neither side nor lane is written with the lane its track type draws it with.
+    ['side only with ticks', [], ['features:features@side=overlay', 'ticks:ticks'], 'overlay', 'split'],
+    ['no placement middle', ['--track_type', 'middle'], ['features:features', 'ticks:ticks'], 'overlay', 'split'],
+    ['no placement spreadout', ['--track_type', 'spreadout'], ['genes:features', 'ticks:ticks'], 'inside', 'inside'],
+    // On the Axis, side=overlay alone states the split lane.
+    ['side only on the axis', axis, ['features:features@side=overlay', 'ticks:ticks'], 'overlay', 'split']
+  ]) {
+    const file = path.join(directory, `${name.replaceAll(' ', '-')}.gbdraw`);
+    execFileSync('python', ['-m', 'gbdraw.cli', 'circular', '--gbk', 'tests/test_inputs/NC_001416.gb', ...options,
+      ...slots.flatMap((slot) => ['--circular_track_slot', slot]),
+      '-o', file.replace(/\.gbdraw$/, ''), '-f', 'interactive_svg', '--session_output', file],
+    { env: { ...process.env, PYTHONPATH: process.cwd() }, stdio: 'pipe', timeout: 1_800_000 });
+    const source = await loadSessionFile(file);
+    const [features] = source.renderRequest.diagramOptions.tracks.circularTrackSlots;
+    assert.deepEqual([features.side, features.params.lane_direction], [side, lane], name);
+    const { equivalence } = await prepareGallerySessionForPublication(source);
+    assert.deepEqual(equivalence.differences, [], name);
+  }
+}
+
+// A Web Session whose drawing holds Legend row edits (a rename, a deletion, a moved row, a rename of a row its Result
+// does not draw, which Save lists marked `dormant`, OV-120) and a canvas padding publishes: Generate's request carries
+// them as config leaves (`legendEditConfigLeaves`), and the rebuild sends the leaves the Session's Legend draft and
+// padding give, by row key, as Generate does from the Loaded drawing. A rebuild that drops any of them, or sends
+// another, is refused (OV-4483).
+{
+  const edited = async (name, { renamed, deleted, moved, dormant, padding }) => {
+    const source = structuredClone(await loadSession(name));
+    const mode = source.renderRequest.mode;
+    const keys = [...new Set([...source.results[0].content.matchAll(/data-legend-key="([^"]*)"/g)].map(([, key]) => key))];
+    assert.ok(!keys.includes(dormant[0]), `${name}: the Result draws no ${dormant[0]} row`);
+    const entry = (key, caption = key) => ({ caption, originalCaption: key, color: '#808080', featureIds: [] });
+    const listed = [moved, ...keys.filter((key) => key !== moved && key !== deleted)];
+    // The drawing's Legend draft and padding as Save writes them (`buildModeSliceData`, the dormant rows after the
+    // listed ones), its Result's inventory in the drawing's editor artifacts (`editorArtifactData`).
+    source.editorState = { ...source.editorState, legend: { originalOrder: keys, originalColors: {} } };
+    const slice = source.modes[mode];
+    slice.editorState = { legend: { entries: [...listed.map((key) => entry(key, key === renamed[0] ? renamed[1] : key)),
+      { ...entry(...dormant), dormant: true }],
+    orderEdited: true, deletedEntries: [entry(deleted)], colorOverrides: {}, strokeOverrides: {}, addedCaptions: [] } };
+    slice.ui = { ...slice.ui, canvasPadding: { top: padding[0], right: padding[1], bottom: padding[2], left: padding[3] } };
+    const leaves = {
+      'objects.legends.row_names': [renamed, dormant], 'objects.legends.hidden_rows': [deleted],
+      'objects.legends.row_order': listed, 'canvas.padding': padding
+    };
+    Object.assign(source.renderRequest.diagramOptions.configOverrides, leaves);
+    return { source, leaves };
+  };
+  for (const [name, edits] of [
+    ['HmmtDNA_basic_circular.gbdraw', {
+      renamed: ['tRNA', 'transfer RNA'], deleted: 'rRNA', moved: 'CDS', dormant: ['ncRNA', 'noncoding RNA'], padding: [24, 0, 16, 8]
+    }],
+    ['vibrio-harveyi-group-collinear.gbdraw', {
+      renamed: ['CDS', 'coding sequence'], deleted: 'ncRNA', moved: 'tRNA', dormant: ['misc_feature', 'other feature'], padding: [0, 12, 0, 0]
+    }]
+  ]) {
+    const { source, leaves } = await edited(name, edits);
+    const { session, equivalence } = await prepareGallerySessionForPublication(source);
+    assert.deepEqual(equivalence.differences, [], name);
+    const overrides = session.renderRequest.diagramOptions.configOverrides;
+    assert.deepEqual(Object.fromEntries(Object.keys(leaves).map((path) => [path, overrides[path]])), leaves, name);
+    assert.deepEqual((await validateGalleryPublicationReadiness(session)).equivalence.differences, [], name);
+    // Each leaf is compared: a request whose leaf the draft does not give is refused.
+    for (const path of Object.keys(leaves)) {
+      const stale = structuredClone(source);
+      delete stale.renderRequest.diagramOptions.configOverrides[path];
+      await assert.rejects(prepareGallerySessionForPublication(stale),
+        (error) => error.comparison?.equivalent === false, `${name} ${path}`);
+    }
+  }
+}
+
+// A Web Session whose only Legend edit renames a row of a captioned rule for every feature type in the type color
+// value publishes. Such a rule draws a row per drawn type, keyed in that type's color ("trn genes [#e8b441]" for
+// tRNA in the default palette); Generate sends no name for a rule's row, since the rule's caption names it
+// (`legendEditConfigLeaves`), so the committed request has no `row_names` leaf and the rebuild sends none.
+{
+  const source = structuredClone(await loadSession('tobacco-chloroplast.gbdraw'));
+  const slice = source.modes.circular;
+  slice.config.rules = [...slice.config.rules, { feat: '*', qual: 'gene', val: '^trn', color: 'palette', cap: 'trn genes' }];
+  const table = source.resources[source.renderRequest.diagramOptions.colors.colorTable.resourceId];
+  const tableText = `${Buffer.from(table.data, 'base64').toString('utf8').replace(/\n*$/, '\n')}*\tgene\t^trn\tpalette\ttrn genes\n`;
+  Object.assign(table, { data: Buffer.from(tableText, 'utf8').toString('base64'), size: Buffer.byteLength(tableText) });
+  const ruleRow = 'trn genes [#e8b441]';
+  const keys = [...new Set([...source.results[0].content.matchAll(/data-legend-key="([^"]*)"/g)].map(([, key]) => key)), ruleRow];
+  source.editorState = { ...source.editorState, legend: { originalOrder: keys, originalColors: {} } };
+  slice.editorState = { legend: {
+    entries: keys.map((key) => ({ caption: key === ruleRow ? 'tRNA genes' : key, originalCaption: key, color: '#808080', featureIds: [] })),
+    orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+  } };
+  const { session, equivalence } = await prepareGallerySessionForPublication(source);
+  assert.deepEqual(equivalence.differences, [], 'renamed rule row');
+  assert.equal(session.renderRequest.diagramOptions.configOverrides['objects.legends.row_names'], undefined);
+  assert.deepEqual((await validateGalleryPublicationReadiness(session)).equivalence.differences, [], 'renamed rule row');
+}
+
+// A rule named like a track row, in that row's fill: Python keys the rule's row "GC content [#a1a1a1]", since it
+// draws the GC content row with no line and a rule row with the block stroke (D-13). A Web Session whose only Legend
+// edit renames that rule row publishes: Generate sends no name for a rule's row. The rebuild tells the two rows apart
+// by the line Python drew each swatch with, which it reads from the Result's SVG as Generate does.
+{
+  const source = structuredClone(await loadSession('tobacco-chloroplast.gbdraw'));
+  const slice = source.modes.circular;
+  slice.config.rules = [{ feat: 'tRNA', qual: 'gene', val: '^trnH', color: '#a1a1a1', cap: 'GC content' }, ...slice.config.rules];
+  const table = source.resources[source.renderRequest.diagramOptions.colors.colorTable.resourceId];
+  const tableText = `tRNA\tgene\t^trnH\t#a1a1a1\tGC content\n${Buffer.from(table.data, 'base64').toString('utf8')}`;
+  Object.assign(table, { data: Buffer.from(tableText, 'utf8').toString('base64'), size: Buffer.byteLength(tableText) });
+  const ruleRow = 'GC content [#a1a1a1]';
+  const drawn = [...source.results[0].content.matchAll(/data-legend-key="([^"]*)"><path [^>]*fill="([^"]*)"/g)];
+  const keys = [ruleRow, ...drawn.map(([, key]) => key)];
+  const originalColors = Object.fromEntries([[ruleRow, '#a1a1a1'], ...drawn.map(([, key, fill]) => [key, fill])]);
+  source.editorState = { ...source.editorState, legend: { originalOrder: keys, originalColors } };
+  slice.editorState = { legend: {
+    entries: keys.map((key) => ({ caption: key === ruleRow ? 'trnH' : key, originalCaption: key, color: originalColors[key], featureIds: [] })),
+    orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+  } };
+  const { session, equivalence } = await prepareGallerySessionForPublication(source);
+  assert.deepEqual(equivalence.differences, [], 'renamed rule row named like a track row');
+  assert.equal(session.renderRequest.diagramOptions.configOverrides['objects.legends.row_names'], undefined);
+}
+
+// A Circular batch of two Results, saved with the second one shown, whose first Result draws two rows the shown one
+// does not (`ncRNA`, `misc_feature`): the user moved a row and deleted `ncRNA` while the first Result was shown.
+// Generate names the rows Python draws in every Result of the drawing (`pythonLegendRowKeys`), so the request hides
+// `ncRNA` and keeps `misc_feature` where the first Result shows it in the edited order; the rebuild reads both
+// Results' SVG and sends the same leaves (OV-4481).
+{
+  const source = structuredClone(await loadSession('HmmtDNA_basic_circular.gbdraw'));
+  const [shown] = source.results;
+  const rowOf = (text, key) => text.match(new RegExp(`<g data-legend-key="${key}">.*?</g>`))[0];
+  // The first Result's two rows stand between its rRNA row (y 41.1) and its CDS row (y 82.3).
+  const copy = (key, y) => rowOf(shown.content, 'rRNA').replaceAll('"rRNA"', `"${key}"`).replace('>rRNA<', `>${key}<`)
+    .replaceAll(',41.14285714285714)', `,${y})`);
+  const other = { ...shown, name: `other-${shown.name}`,
+    content: shown.content.replace(rowOf(shown.content, 'rRNA'), `${rowOf(shown.content, 'rRNA')}${copy('ncRNA', 55)}${copy('misc_feature', 68)}`) };
+  source.results = [other, shown];
+  source.ui = { ...source.ui, selectedResultIndex: 1 };
+  const keys = ['tRNA', 'rRNA', 'CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  assert.deepEqual([...shown.content.matchAll(/data-legend-key="([^"]*)"/g)].map(([, key]) => key), keys);
+  const entry = (key) => ({ caption: key, originalCaption: key, color: '#808080', featureIds: [] });
+  const listed = ['CDS', 'tRNA', 'rRNA', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+  source.editorState = { ...source.editorState, legend: { originalOrder: keys, originalColors: {} } };
+  source.modes.circular.editorState = { legend: { entries: listed.map(entry), orderEdited: true,
+    deletedEntries: [entry('ncRNA')], colorOverrides: {}, strokeOverrides: {}, addedCaptions: [] } };
+  const leaves = {
+    'objects.legends.hidden_rows': ['ncRNA'],
+    'objects.legends.row_order': ['CDS', 'tRNA', 'rRNA', 'misc_feature', 'GC content', 'GC skew (+)', 'GC skew (-)']
+  };
+  Object.assign(source.renderRequest.diagramOptions.configOverrides, leaves);
+  const { session, equivalence } = await prepareGallerySessionForPublication(source);
+  assert.deepEqual(equivalence.differences, [], 'batch with rows only another Result draws');
+  const overrides = session.renderRequest.diagramOptions.configOverrides;
+  assert.deepEqual(Object.fromEntries(Object.keys(leaves).map((path) => [path, overrides[path]])), leaves);
 }

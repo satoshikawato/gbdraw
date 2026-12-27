@@ -2330,6 +2330,35 @@ class SavedProteinResults(NamedTuple):
     requests: dict[str, CanonicalRequestJson]
     # The resources those requests add (the result tables), with their bytes' sources.
     resources: SessionResources
+    # The name each file is shown by, by resource ID, where the Session stores none (:func:`mode_scoped_file_names`).
+    resource_original_names: dict[str, str]
+
+
+def mode_scoped_file_names(loaded: SessionDocument) -> dict[str, str]:
+    """The name each file of a Session 46-50 that stores no file name (every CLI Session 46-50, whose writer bound
+    the file each option read and stored no name; a Web one without stored names gets the names the Web shows it by)
+    is shown by, by resource ID: the names :func:`gbdraw.session_migration.loaded_resource_display_names` gives with
+    the CLI file bindings (:func:`gbdraw.session_migration.reads_cli_file_bindings`), as the CLI replay names them
+    (:func:`_loaded_file_names`). Web Load stores them where the Session stores none
+    (:func:`mode_scoped_saved_protein_results`), and so does Gallery publication where it reads a Session file
+    (``tools/refresh_gallery_sessions.py``). Empty for a Session 46-50 that stores its names.
+
+    ``loaded`` is a Session 46-50; its callers check the version (:func:`mode_scoped_saved_protein_results` and
+    ``_with_mode_scoped_file_names`` in ``tools/refresh_gallery_sessions.py``). A Session 31-45 must not reach it:
+    :func:`gbdraw.session_migration.reads_cli_file_bindings` is true for it too.
+    """
+
+    from gbdraw.session_migration import loaded_resource_display_names, reads_cli_file_bindings
+
+    names: dict[str, str] = {}
+    for drawing in loaded._drawings:
+        fields = drawing.artifacts.fields
+        if not reads_cli_file_bindings(fields):
+            continue
+        for resource_id, name in loaded_resource_display_names(fields, cli_file_bindings=True).items():
+            if isinstance(name, str):
+                names.setdefault(resource_id, name)
+    return names
 
 
 def mode_scoped_saved_protein_results(
@@ -2337,13 +2366,15 @@ def mode_scoped_saved_protein_results(
     *,
     temporary_directory: str | Path | None = None,
 ) -> SavedProteinResults:
-    """For Web Load of a Session 46-50: each Linear drawing whose committed
-    LOSATP search its saved LOSAT rows answer, with the results of those rows
-    (:func:`_with_saved_protein_results`, OV-3545), as Web Load of a Session
-    31-44 gives them (OV-3540). Web Load reads a Session 46-50 itself; it
-    replaces each returned request in the drawing that the ID names (a Session
-    46-50 names a drawing by its mode) and adds the returned resources. The
-    other resources the requests name keep their IDs.
+    """What Web Load of a Session 46-50 reads from Python: each Linear drawing
+    whose committed LOSATP search its saved LOSAT rows answer, with the results
+    of those rows (:func:`_with_saved_protein_results`, OV-3545), as Web Load
+    of a Session 31-44 gives them (OV-3540), and the name each file is shown by
+    where the Session stores none (:func:`mode_scoped_file_names`). Web Load
+    reads a Session 46-50 itself; it replaces each returned request in the
+    drawing that the ID names (a Session 46-50 names a drawing by its mode),
+    adds the returned resources, and stores the returned names where it stores
+    none. The other resources the requests name keep their IDs.
     """
 
     loaded = load_session_document(data)
@@ -2355,6 +2386,7 @@ def mode_scoped_saved_protein_results(
     from gbdraw.api.session_compat import adapt_session_request
     from gbdraw.session_migration import session_with_current_anchor_modes
 
+    names = mode_scoped_file_names(loaded)
     repaired = session_with_current_anchor_modes(loaded._data)
     if repaired != loaded._data:
         loaded = SessionDocument._built(repaired, loaded._resource_sources, loaded.source_path)
@@ -2375,7 +2407,7 @@ def mode_scoped_saved_protein_results(
             if request is not adapted.request:
                 written.append(_DrawingBuild(mode=drawing.mode, request=request, state={}, id=drawing.id))
         if not written:
-            return SavedProteinResults({}, SessionResources({}, {}))
+            return SavedProteinResults({}, SessionResources({}, {}), names)
         # One table seeded with the Session's resources: unchanged inputs keep their IDs.
         encoded = _encoded_drawings(written, allocate=False, resources=loaded.resources, named_by=(loaded._data,))
     added = {
@@ -2386,6 +2418,7 @@ def mode_scoped_saved_protein_results(
     return SavedProteinResults(
         {drawing_id: CanonicalRequestJson(view["renderRequest"]) for drawing_id, view in zip(encoded.ids, encoded.views)},
         SessionResources(added, {resource_id: encoded.sources[resource_id] for resource_id in added}),
+        names,
     )
 
 

@@ -12,6 +12,7 @@ documentation](./REFERENCE/command-line.md) describes exact option behavior.
 
 - [Circular diagrams](#circular-diagrams)
 - [Linear diagrams](#linear-diagrams)
+- [Chromosome-scale overview](#chromosome-scale-overview)
 - [Comparative genomics](#comparative-genomics)
 - [Color and label tables](#color-and-label-tables)
 - [GFF3 input](#gff3-input)
@@ -275,6 +276,40 @@ gbdraw circular \
 ```
 
 For a Linear row, replace the circular slots with `--linear_track_slot review:annotations@set_id=review,side=above,h=28px` and a feature slot.
+
+## Chromosome-scale overview
+
+### Draw a whole genome on one circle
+
+```bash
+gbdraw circular --gbk genome.gb -o output -f svg --preset overview --one_circle
+```
+
+This writes `output.svg` with every record on its own arc of one circle:
+coordinate ticks, a feature density track of genes, a feature density track of
+`repeat_region` coverage, and GC content in percent, with no features drawn
+one by one and no labels.
+
+### Draw each chromosome as a linear row
+
+```bash
+gbdraw linear --gbk genome.gb -o output -f svg --preset overview
+```
+
+This writes `output.svg` with one row per record: a ruler on the record's
+axis, then the same two feature density tracks and GC content.
+
+### Add a setting to an overview
+
+```bash
+gbdraw circular --gbk genome.gb -o output -f svg --preset overview --one_circle --skew
+```
+
+An option you type wins over the preset: `--skew` adds a GC skew ring inside
+GC content. Options that write the track stack, such as
+`--circular_track_order`, are refused with `--preset overview`; see
+[Chromosome-scale overview](./REFERENCE/command-line.md#chromosome-scale-overview)
+for each combination.
 
 ## Comparative genomics
 

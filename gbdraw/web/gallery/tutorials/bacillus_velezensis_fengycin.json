@@ -695,11 +695,11 @@
       "replay": [
         {
           "type": "evaluate",
-          "script": "const el = document.querySelector(\"input[aria-label='Definition for sequence 1']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Definition for sequence 1']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
+          "script": "const el = document.querySelector(\"input[aria-label='Organism / strain for sequence 1']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Organism / strain for sequence 1']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Definition for sequence 1']",
+          "selector": "input[aria-label='Organism / strain for sequence 1']",
           "value": "<i>B. velezensis</i> FZB42"
         },
         {
@@ -709,11 +709,11 @@
         },
         {
           "type": "evaluate",
-          "script": "const el = document.querySelector(\"input[aria-label='Definition for sequence 2']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Definition for sequence 2']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
+          "script": "const el = document.querySelector(\"input[aria-label='Organism / strain for sequence 2']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Organism / strain for sequence 2']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Definition for sequence 2']",
+          "selector": "input[aria-label='Organism / strain for sequence 2']",
           "value": "<i>B. velezensis</i> CBMB205"
         },
         {
@@ -723,11 +723,11 @@
         },
         {
           "type": "evaluate",
-          "script": "const el = document.querySelector(\"input[aria-label='Definition for sequence 3']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Definition for sequence 3']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
+          "script": "const el = document.querySelector(\"input[aria-label='Organism / strain for sequence 3']\"); if (!el) throw new Error('Not found: ' + \"input[aria-label='Organism / strain for sequence 3']\"); for (let d = el.closest('details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; el.scrollIntoView({ block: 'center' });"
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Definition for sequence 3']",
+          "selector": "input[aria-label='Organism / strain for sequence 3']",
           "value": "<i>B. velezensis</i> SK19.001 (draft assembly)"
         },
         {

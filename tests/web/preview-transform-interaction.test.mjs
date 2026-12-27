@@ -53,6 +53,8 @@ const copyModule = async (source, destination) => {
 };
 
 await copyModule('utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('utils/limited-list.js', 'utils/limited-list.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('utils/i18n.js', 'utils/i18n.js');
@@ -79,11 +81,11 @@ for (const path of ['services/drawing/feature-edits.js', 'services/drawing/paint
   // svg-actions.js finds the feature a modifier click selects with feature-selection.js, which reads a Shift+click
   // range on the record axis and holds its gesture.
   'app/feature-selection.js', 'services/svg-serialization.js', 'services/region-axis.js', 'services/record-options.js',
-  'utils/pointer-gesture.js',
+  'utils/python-spaces.js', 'utils/pointer-gesture.js',
   // svg-actions.js gives a similarity ring hit the ring hover (ring-hover.js); its Legend name and colour reads are
   // stubbed below.
   'app/feature-editor/ring-hover.js', 'services/legend-layout.js', 'services/font-families.js',
-  'utils/font-family-rules.generated.js']) await copyModule(path, path);
+  'utils/font-family-rules.generated.js', 'utils/xml-text.js']) await copyModule(path, path);
 // No admitted catalog: features open as the Result draws them.
 await writeFile(
   join(tempDir, 'services', 'feature-catalog.js'),

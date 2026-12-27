@@ -21,7 +21,7 @@ from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.gc import calculate_gc_percent, gc_content_percent_df
-from gbdraw.analysis.skew import skew_df
+from gbdraw.analysis.skew import deviation_spread, skew_df
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.options import CircularDiagramOptions, LinearDiagramOptions
 from gbdraw.api.request_render import plan_request
@@ -156,7 +156,9 @@ _CLOSES = {"GC content": True, "GC skew": False}
 
 
 def _linear_desc(frame, column: str, record_len: int) -> str:
-    samples = deviation_samples(frame[column], closes_at_record_end=_CLOSES[column])
+    samples = deviation_samples(
+        frame[column], closes_at_record_end=_CLOSES[column], spread=deviation_spread(frame[column])
+    )
     assert samples is not None
     return linear_series_path_desc(samples, LinearTrackFrame(0.0, 0.0, record_len, 1_000.0, 100.0))
 
@@ -169,7 +171,9 @@ def test_the_circular_deviation_scale_reads_only_windows_with_a_value(column: st
     valued = frame[column].notna()
 
     def line(df):
-        samples = deviation_samples(df[column], closes_at_record_end=_CLOSES[column])
+        samples = deviation_samples(
+            df[column], closes_at_record_end=_CLOSES[column], spread=deviation_spread(df[column])
+        )
         assert samples is not None
         return circular_series_line(samples, CircularTrackPlace(100.0, 10_000, 20.0, 1.0, _transform(10_000)))
 
@@ -207,7 +211,9 @@ def test_a_record_of_unknown_bases_only_draws_no_gc_track() -> None:
         assert frame.isna().all().all() and len(frame) == 50
         for column in ("GC content", "GC skew"):
             # No samples: neither drawer writes a path (``test_a_diagram_of_unknown_bases_only_draws_no_gc_track``).
-            assert deviation_samples(frame[column], closes_at_record_end=_CLOSES[column]) is None
+            spread = deviation_spread(frame[column])
+            assert spread is None
+            assert deviation_samples(frame[column], closes_at_record_end=_CLOSES[column], spread=spread) is None
         percent = gc_content_percent_df(frame, dinucleotide="GC")
         assert percent.empty
         assert band_samples(percent, "value_normalized", closes_at_record_end=True) is None

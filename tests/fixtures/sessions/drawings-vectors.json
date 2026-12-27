@@ -28,6 +28,9 @@
       { "names": ["Linear", "Linear "], "valid": true },
       { "names": ["Straße", "STRASSE"], "valid": false },
       { "names": ["ς", "Σ"], "valid": false },
+      { "names": ["Plot", "\u001c"], "valid": false },
+      { "names": ["Plot", "\u0085"], "valid": false },
+      { "names": ["Stra\u1e9ee", "Strasse"], "valid": false },
       { "names": ["Linear 2", "Linear 3"], "valid": true }
     ]
   },

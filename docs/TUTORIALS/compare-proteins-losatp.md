@@ -332,6 +332,14 @@ the raw file has 791 rows and the SVG has 76 individual links. See the
 [command-line comparison boundary](../REFERENCE/command-line.md#comparison-boundary)
 for mode and runtime rules.
 
+Each link spans both whole CDSs. To draw only the parts of two proteins that
+align, such as a shared domain, add `--losatp_match_extent hsp`; in the web
+app, set **Match extent** under LOSATP **Settings** to **Aligned regions
+(HSP)**. This runs a separate LOSATP search that keeps every aligned region
+(HSP) of each protein pair, and `losatp.raw.tsv` gains a 13th column with each
+alignment. See [LOSATP Pairwise match
+extent](../REFERENCE/comparison-programs-thresholds-and-results.md#losatp-pairwise-match-extent).
+
 ## In Python
 
 This program loads the five BGC records, reverses the fifth display,

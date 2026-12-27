@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { File } from 'node:buffer';
 import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
-import { installFakeSvgDom } from './fake-svg-dom.mjs';
+import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { readFileSync } from 'node:fs';
 import { readSavedSession } from './helpers/session-documents.mjs';
 
@@ -25,7 +25,7 @@ globalThis.document = {
   createElement: () => ({ addEventListener: () => {}, click: () => {}, parentNode: null }),
   querySelector: () => null
 };
-installFakeSvgDom();
+installSvgDom();
 globalThis.File = File;
 
 const { state } = await import('../../gbdraw/web/js/state.js');

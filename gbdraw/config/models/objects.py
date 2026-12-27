@@ -4,7 +4,8 @@ import math
 from dataclasses import dataclass, field
 from functools import partial
 from numbers import Real
-from typing import Any, Literal, Mapping, Optional, get_args
+from types import MappingProxyType
+from typing import Any, Literal, Mapping, Optional, TypeVar, get_args
 
 from gbdraw.definition_line_styles import (
     normalize_definition_line_fill,
@@ -17,7 +18,7 @@ from gbdraw.comparisons.identity_scale import (
     IdentityScale,
     identity_scale_from_config,
 )
-from gbdraw.core.numeric import UNSET_NUMBER_SPELLINGS, ascii_float, ascii_int
+from gbdraw.core.numeric import UNSET_NUMBER_SPELLINGS, ascii_float, ascii_int, parse_ascii_finite_float
 from gbdraw.exceptions import ValidationError
 
 from .canvas import LEAF_VALIDATOR
@@ -54,15 +55,89 @@ SCALAR_AXIS_LABEL_STYLES: tuple[ScalarAxisLabelStyle, ...] = get_args(ScalarAxis
 DEFAULT_SCALAR_AXIS_LABELS: ScalarAxisLabelStyle = "range"
 
 
-def _scalar_axis_label_style(value: object, *, path: str) -> ScalarAxisLabelStyle:
+# How a numeric series (GC content, GC skew, depth) draws its values: the area between its line and its baseline,
+# or the line alone.
+SeriesStyle = Literal["area", "line"]
+SERIES_STYLES: tuple[SeriesStyle, ...] = get_args(SeriesStyle)
+# Where a series' area closes: ``auto`` (a deviation series: its mean; a series on an axis: 0 when the axis holds it,
+# else the axis' lower end), the series' mean, or a value (held within the axis).
+SeriesBaselineWord = Literal["auto", "mean"]
+SeriesBaseline = SeriesBaselineWord | float
+SERIES_BASELINE_WORDS: tuple[SeriesBaselineWord, ...] = get_args(SeriesBaselineWord)
+# How a series draws and the value it is drawn from when it does not say.
+DEFAULT_SERIES_STYLE: SeriesStyle = "area"
+DEFAULT_SERIES_BASELINE: SeriesBaseline = "auto"
+
+_Word = TypeVar("_Word", bound=str)
+
+
+def _config_word(value: object, words: tuple[_Word, ...], *, path: str) -> _Word:
+    """``value`` as one of ``words``, in any case; refused with the leaf's ``path`` otherwise."""
+
     normalized = str(value).strip().lower()
-    for style in SCALAR_AXIS_LABEL_STYLES:
-        if normalized == style:
-            return style
+    for word in words:
+        if normalized == word:
+            return word
     raise ValidationError(
-        f"{path} must be one of: {', '.join(SCALAR_AXIS_LABEL_STYLES)}",
+        f"{path} must be one of: {', '.join(words)}",
         diagnostic={"code": "INPUT_INVALID", "configPath": path},
     )
+
+
+def parse_series_baseline(value: object) -> SeriesBaseline | None:
+    """A series baseline as written in a config, an override or a CLI option: ``auto`` or ``mean`` in any case, or a
+    finite number (as text too); None for anything else (a true/false value, infinity and NaN included)."""
+
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, Real):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    for word in SERIES_BASELINE_WORDS:
+        if text == word:
+            return word
+    return parse_ascii_finite_float(text)
+
+
+GC_CONTENT_BASELINE_PATH = "objects.gc_content.baseline"
+GC_SKEW_BASELINE_PATH = "objects.gc_skew.baseline"
+# The numbers a GC content baseline (a percent, in both modes) and a GC skew baseline may be, by leaf: no value of
+# the series lies outside them, so a baseline outside would draw the series as a flat line at one edge.
+SERIES_BASELINE_BOUNDS: Mapping[str, tuple[float, float]] = MappingProxyType({
+    GC_CONTENT_BASELINE_PATH: (0.0, 100.0),
+    GC_SKEW_BASELINE_PATH: (-1.0, 1.0),
+})
+
+
+def series_baseline_rule(path: str) -> str:
+    """What the baseline leaf ``path`` takes, in words, as its refusals say it."""
+
+    lowest, highest = SERIES_BASELINE_BOUNDS[path]
+    return f"auto, mean, or a number from {lowest:g} to {highest:g}"
+
+
+def series_baseline_from_config(value: object, *, path: str) -> SeriesBaseline:
+    """The one validator of a GC series' baseline leaf ``path``, for a config, an override and a CLI option alike: a
+    word, or a number within the leaf's bounds (``SERIES_BASELINE_BOUNDS``)."""
+
+    baseline = parse_series_baseline(value)
+    lowest, highest = SERIES_BASELINE_BOUNDS[path]
+    if baseline is None or (not isinstance(baseline, str) and not lowest <= baseline <= highest):
+        raise ValidationError(
+            f"{path} must be {series_baseline_rule(path)}; got {value!r}",
+            diagnostic={"code": "INPUT_INVALID", "configPath": path},
+        )
+    return baseline
+
+
+def describe_series_baseline_bounds() -> dict[str, dict[str, float]]:
+    """The bounds of each GC series baseline leaf, by its config path: the Web's baseline number fields carry them
+    (``SERIES_BASELINE_BOUNDS``, generated)."""
+
+    return {path: {"min": lowest, "max": highest} for path, (lowest, highest) in SERIES_BASELINE_BOUNDS.items()}
 
 
 def _normalize_gc_content_mode(value: Any) -> GcContentMode:
@@ -138,6 +213,13 @@ class ObjectsGcContentConfig:
     percent_border_color: str
     percent_border_width: float
     axis_labels: ScalarAxisLabelStyle = DEFAULT_SCALAR_AXIS_LABELS
+    style: SeriesStyle = DEFAULT_SERIES_STYLE
+    # The fill (an area) or the stroke (a line) of the part below the baseline; None: the series colour.
+    negative_color: str | None = None
+    baseline: SeriesBaseline = field(
+        default=DEFAULT_SERIES_BASELINE,
+        metadata={LEAF_VALIDATOR: partial(series_baseline_from_config, path=GC_CONTENT_BASELINE_PATH)},
+    )
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "ObjectsGcContentConfig":
@@ -157,7 +239,12 @@ class ObjectsGcContentConfig:
             large_tick_interval=_optional_gc_content_positive(d.get("large_tick_interval", 20)),
             small_tick_interval=_optional_gc_content_positive(d.get("small_tick_interval", None)),
             tick_font_size=_optional_gc_content_positive(d.get("tick_font_size", None)),
-            axis_labels=_scalar_axis_label_style(d.get("axis_labels", DEFAULT_SCALAR_AXIS_LABELS), path="objects.gc_content.axis_labels"),
+            axis_labels=_config_word(
+                d.get("axis_labels", DEFAULT_SCALAR_AXIS_LABELS), SCALAR_AXIS_LABEL_STYLES, path="objects.gc_content.axis_labels"
+            ),
+            style=_config_word(d.get("style", DEFAULT_SERIES_STYLE), SERIES_STYLES, path="objects.gc_content.style"),
+            negative_color=None if d.get("negative_color") is None else str(d["negative_color"]),
+            baseline=series_baseline_from_config(d.get("baseline", DEFAULT_SERIES_BASELINE), path=GC_CONTENT_BASELINE_PATH),
             percent_background_color=str(d.get("percent_background_color", "#e5e5e5")),
             percent_background_opacity=_gc_content_opacity(d.get("percent_background_opacity", 1.0)),
             percent_border_color=str(d.get("percent_border_color", "#4b5563")),
@@ -170,6 +257,11 @@ class ObjectsGcSkewConfig:
     stroke_color: str
     stroke_width: float
     fill_opacity: float
+    style: SeriesStyle = DEFAULT_SERIES_STYLE
+    baseline: SeriesBaseline = field(
+        default=DEFAULT_SERIES_BASELINE,
+        metadata={LEAF_VALIDATOR: partial(series_baseline_from_config, path=GC_SKEW_BASELINE_PATH)},
+    )
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "ObjectsGcSkewConfig":
@@ -177,6 +269,8 @@ class ObjectsGcSkewConfig:
             stroke_color=str(d["stroke_color"]),
             stroke_width=ascii_float(d["stroke_width"]),
             fill_opacity=ascii_float(d["fill_opacity"]),
+            style=_config_word(d.get("style", DEFAULT_SERIES_STYLE), SERIES_STYLES, path="objects.gc_skew.style"),
+            baseline=series_baseline_from_config(d.get("baseline", DEFAULT_SERIES_BASELINE), path=GC_SKEW_BASELINE_PATH),
         )
 
 
@@ -282,7 +376,9 @@ class ObjectsDepthConfig:
             small_tick_interval=_optional_depth_bound(d.get("small_tick_interval", None)),
             tick_font_size=_optional_depth_bound(d.get("tick_font_size", None)),
             share_axis=_bool_from_config(d.get("share_axis", False), default=False),
-            axis_labels=_scalar_axis_label_style(d.get("axis_labels", DEFAULT_SCALAR_AXIS_LABELS), path="objects.depth.axis_labels"),
+            axis_labels=_config_word(
+                d.get("axis_labels", DEFAULT_SCALAR_AXIS_LABELS), SCALAR_AXIS_LABEL_STYLES, path="objects.depth.axis_labels"
+            ),
         )
 
 
@@ -793,6 +889,8 @@ class ObjectsConfig:
 
 
 __all__ = [
+    "DEFAULT_SERIES_BASELINE",
+    "DEFAULT_SERIES_STYLE",
     "LEGEND_HIDDEN_ROWS_PATH",
     "LEGEND_ROW_NAMES_PATH",
     "LEGEND_ROW_ORDER_PATH",
@@ -800,7 +898,16 @@ __all__ = [
     "ArrowHeadLengthRatio",
     "ObjectsConfig",
     "ObjectsFeaturesArrowGeometryConfig",
+    "SERIES_BASELINE_WORDS",
+    "SERIES_STYLES",
+    "SeriesBaseline",
+    "SeriesStyle",
     "legend_row_keys_from_config",
     "legend_row_names_from_config",
     "normalize_pairwise_match_style",
+    "parse_series_baseline",
+    "series_baseline_from_config",
+    "series_baseline_rule",
+    "SERIES_BASELINE_BOUNDS",
+    "describe_series_baseline_bounds",
 ]

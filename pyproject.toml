@@ -37,11 +37,14 @@ dependencies = [
 
 [project.optional-dependencies]
 export = ["cairosvg"]
+# The parser that GFF3 reference tests compare gbdraw with. dependencies pins the
+# same version while gbdraw itself still reads GFF3 with it.
+gff3-oracle = ["bcbio-gff==0.7.1"]
 typecheck = ["mypy==2.4.1"]
 dev = [
     "build",
     "cairosvg",
-    "gbdraw[typecheck]",
+    "gbdraw[gff3-oracle,typecheck]",
     "jsonschema>=4.18",
     "Pillow",
     "playwright==1.65.2",

@@ -32,18 +32,20 @@ import { MODE_PROFILE_DATA } from '../mode-profiles.generated.js';
 import { AUTOMATIC_ANNOTATION_LANE_SIDES } from '../contracts/schema.generated.js';
 import { resolveTrackSlotSkewColorValue } from './track-slot-colors.js';
 import {
+  ANNOTATION_MARKS,
   circularAutoWidthsPx,
   findTrackSlotGeometry,
   findTrackSlotGeometryRecord,
   formatPxAuto,
   formatCircularMeasureAuto,
+  isAnnotationMark,
   isManualSlotValue,
   normalizeOptionalText,
   overlayFollowsNote,
   sizeClassForRecordLengths,
   tickAnchorRadiusFactor
 } from '../services/track-slot-display.js';
-import { askTrackHide, featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility, trackRowsText } from './track-slot-edits.js';
+import { askTrackHide, featureSlotEdits, placingRowSetters, stackRowEdits, trackLayoutWithVisibility, trackRowNumbers } from './track-slot-edits.js';
 import { draftDrawsDepth } from '../services/track-legend-rows.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { drawsOneCircle } from '../services/one-circle-layout.js';
@@ -117,7 +119,16 @@ import {
   tickLabelLayoutFromSides,
   normalizeGapText
 } from '../services/circular-track-slot-model.js';
-/** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
+/** @import { CircularTrackSlot, DefaultCircularTrackSlotsOptions } from '../services/circular-track-slot-model.js' */
+/**
+ * What a stack built from a preset draws besides the simple controls: the Overview button's stack draws no features
+ * row and Overview's GC content width (app/overview-preset.js).
+ * @typedef {Pick<DefaultCircularTrackSlotsOptions, 'showFeatures' | 'gcWidth'>} CircularStackControls
+ */
+/**
+ * Builds the stack of a Circular track preset into `drawing` (Reset to preset), with its comparison ring rows.
+ * @typedef {(drawing: DrawingState, preset: unknown, controls?: CircularStackControls) => void} RebuildCircularStack
+ */
 /** @import { FeatureDensityRowEdit } from '../services/feature-density-tracks.js' */
 /** @import { OverlaySlotReference, TrackSlotRow } from '../services/track-slot-validation.js' */
 /**
@@ -154,7 +165,7 @@ const STACK_ENTRY_SLOT = 'slot';
  * @property {() => string} title the title of the dialog that asks before hiding
  * @property {(count: number) => string} description the dialog text: the custom stack rows the hide turns off
  * @property {() => string} hide the dialog's hide button
- * @property {(rows: string) => string} hideWith the dialog's hide button when it also turns off `rows`, the stack rows that reach the track
+ * @property {(rows: readonly number[]) => string} hideWith the dialog's hide button when it also turns off `rows`, the numbers of the stack rows that reach the track
  * @property {() => string} keep the dialog's cancel button
  * @property {() => string} hiddenBy the note on a stack row that the control hides
  */
@@ -166,7 +177,7 @@ const SUPPRESS_TEXT_BY_RENDERER = {
       'Your custom track stack has {count} GC content track. Hiding GC content turns that track off.',
       'Your custom track stack has {count} GC content tracks. Hiding GC content turns those tracks off.'),
     hide: () => t('Hide GC content'),
-    hideWith: (rows) => t('Hide GC content and turn off {rows}', { rows }),
+    hideWith: (rows) => tn(rows.length, 'Hide GC content and turn off Track row {rows}', 'Hide GC content and turn off Track rows {rows}', { rows: trackRowNumbers(rows) }),
     keep: () => t('Keep GC content'),
     hiddenBy: () => t('Hidden by Hide GC Content')
   },
@@ -176,7 +187,7 @@ const SUPPRESS_TEXT_BY_RENDERER = {
       'Your custom track stack has {count} GC skew track. Hiding GC skew turns that track off.',
       'Your custom track stack has {count} GC skew tracks. Hiding GC skew turns those tracks off.'),
     hide: () => t('Hide GC skew'),
-    hideWith: (rows) => t('Hide GC skew and turn off {rows}', { rows }),
+    hideWith: (rows) => tn(rows.length, 'Hide GC skew and turn off Track row {rows}', 'Hide GC skew and turn off Track rows {rows}', { rows: trackRowNumbers(rows) }),
     keep: () => t('Keep GC skew'),
     hiddenBy: () => t('Hidden by Hide GC Skew')
   }
@@ -197,12 +208,6 @@ const PRESET_LABELS = {
 // gbdraw/diagrams/circular/presets.py): its width and gaps. Its radius is the
 // layout's own result, so a row shows none until it is drawn (OV-1712).
 const AUTO_SLOT_SIZES = MODE_PROFILE_DATA.autoSizes.circularSlots;
-const ANNOTATION_MARK_OPTIONS = Object.freeze([
-  'line',
-  'bracket',
-  'band',
-  'highlight'
-]);
 
 /** @param {unknown} preset */
 const formatPresetName = (preset) => tm(PRESET_LABELS[normalizeCircularTrackPreset(preset)] || PRESET_LABELS.tuckin);
@@ -695,8 +700,9 @@ const circularGeometryShortcutsForState = (drawing) => ({
  * The rows Reset and Reset to preset build: the Region Annotation sets' rows
  * first, as Python places a set without a stack (D-35), then the preset's.
  * @param {DrawingState} drawing @param {string} preset A normalized preset.
+ * @param {CircularStackControls} [controls] What the stack draws besides the simple controls (Overview's).
  */
-const presetTemplateSlots = (drawing, preset) => {
+const presetTemplateSlots = (drawing, preset, controls = {}) => {
   // One Depth row per loaded Depth series; Show Depth is not an input (TK-10).
   const depthTrackCount = circularAvailableDepthTrackCount(drawing);
   return [
@@ -709,9 +715,20 @@ const presetTemplateSlots = (drawing, preset) => {
       showSkew: !drawing.form.suppress_skew,
       showTicks: drawing.form.show_scale !== false,
       preset,
-      featureDensityTrackIds: featureDensityTrackIds(drawing.adv)
+      featureDensityTrackIds: featureDensityTrackIds(drawing.adv),
+      ...controls
     }), circularGeometryShortcutsForState(drawing))
   ];
+};
+
+/**
+ * The stack Reset to preset builds for `preset` (normalized), placed about the index its rows read as.
+ * @param {DrawingState} drawing @param {string} preset @param {CircularStackControls} [controls]
+ */
+const circularPresetStack = (drawing, preset, controls = {}) => {
+  const templateSlots = presetTemplateSlots(drawing, preset, controls);
+  const axisIndex = inferLegacyAxisIndexFromFeature(normalizeCircularTrackSlots(templateSlots, drawing.adv.nt, preset), preset);
+  return { axisIndex, slots: applyCircularTrackOrderPlacements(templateSlots, drawing.adv.nt, preset, axisIndex) };
 };
 
 /**
@@ -947,8 +964,8 @@ export const createCircularTrackSlotEditor = ({
         (key !== 'to_slot' || String(candidate.id).trim() !== String(slot?.params?.anchor_slot || '').trim())
       ))
       .map((/** @type {CircularTrackSlot} */ candidate) => ({
-        id: String(candidate.id).trim(),
-        label: t('{id} · {renderer}', { id: String(candidate.id).trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
+        id: candidate.id.trim(),
+        label: t('{id} · {renderer}', { id: candidate.id.trim(), renderer: circularTrackRendererLabel(candidate.renderer) })
       }))
   );
 
@@ -1052,15 +1069,15 @@ export const createCircularTrackSlotEditor = ({
   const setCircularAnnotationMarkSelected = (slot, mark, checked) => {
     const sessionBusy = state.sessionOperationAvailability?.();
     if (sessionBusy) return sessionBusy;
-    if (!slot || slot.renderer !== 'annotations' || !ANNOTATION_MARK_OPTIONS.includes(mark)) return;
+    if (!slot || slot.renderer !== 'annotations' || !isAnnotationMark(mark)) return;
     slot.params = cloneParams(slot.params);
     const current = Array.isArray(slot.params.marks) && slot.params.marks.length > 0
       ? Array.from(new Set(slot.params.marks.map((value) => String(value).trim().toLowerCase())))
-      : ANNOTATION_MARK_OPTIONS.slice();
+      : [...ANNOTATION_MARKS];
     const next = checked
       ? Array.from(new Set([...current, mark]))
       : current.filter((value) => value !== mark);
-    if (next.length === 0 || next.length === ANNOTATION_MARK_OPTIONS.length) delete slot.params.marks;
+    if (next.length === 0 || next.length === ANNOTATION_MARKS.length) delete slot.params.marks;
     else slot.params.marks = next;
   };
 
@@ -1262,22 +1279,17 @@ export const createCircularTrackSlotEditor = ({
     if (orderSeriesByRingRows(drawing.circularConservation.series, drawing.adv.circular_track_slots)) syncConservationSlots(drawing);
   };
 
-  /** @param {DrawingState} drawing @param {unknown} preset */
-  const resetSlotsToPreset = (drawing, preset) => {
+  /**
+   * Reset to preset: the stack `preset` builds, with the comparison ring rows. The Overview button builds its stack
+   * here with its `controls` (app/overview-preset.js).
+   * @type {RebuildCircularStack}
+   */
+  const resetSlotsToPreset = (drawing, preset, controls = {}) => {
     const normalizedPreset = normalizeCircularTrackPreset(preset);
-    const templateSlots = presetTemplateSlots(drawing, normalizedPreset);
-    drawing.adv.circular_track_slots_axis_index = inferLegacyAxisIndexFromFeature(
-      normalizeCircularTrackSlots(templateSlots, drawing.adv.nt, normalizedPreset),
-      normalizedPreset
-    );
-    const normalized = applyCircularTrackOrderPlacements(
-      templateSlots,
-      drawing.adv.nt,
-      normalizedPreset,
-      drawing.adv.circular_track_slots_axis_index
-    );
+    const { axisIndex, slots } = circularPresetStack(drawing, normalizedPreset, controls);
+    drawing.adv.circular_track_slots_axis_index = axisIndex;
     drawing.form.track_type = normalizedPreset;
-    drawing.adv.circular_track_slots.splice(0, drawing.adv.circular_track_slots.length, ...normalized);
+    drawing.adv.circular_track_slots.splice(0, drawing.adv.circular_track_slots.length, ...slots);
     syncConservationSlots(drawing);
   };
 
@@ -1641,7 +1653,7 @@ export const createCircularTrackSlotEditor = ({
         title: texts.title(),
         // "Your custom track stack has..." is not the drawing's state when the stack is off.
         ...(stackInUse ? { description: texts.description(hidden.length) } : {}),
-        action: numbers.length ? texts.hideWith(trackRowsText(numbers)) : texts.hide(),
+        action: numbers.length ? texts.hideWith(numbers) : texts.hide(),
         keep: texts.keep()
       }),
       label: ownEntry(SUPPRESS_CONTROL_LABEL_BY_RENDERER, renderer) || msg('Hide track'),
@@ -2079,7 +2091,8 @@ export const createCircularTrackSlotEditor = ({
     circularTrackSlotOptionsSummary,
     circularDrawingDinucleotide,
     circularTrackRendererLabel,
-    // The three entries below take the drawing their caller holds.
+    // The four entries below take the drawing their caller holds.
+    resetSlotsToPreset,
     normalizeCircularTrackSlots: refreshSlots,
     syncCircularConservationSlots: syncConservationSlots,
     changeCircularDepthSources,
@@ -2133,7 +2146,6 @@ export const createCircularTrackSlotEditor = ({
     circularTrackGlobalIssues,
     circularAnnotationAnchorOptions,
     circularAnnotationAnchorIsKnown,
-    annotationTrackMarkOptions: ANNOTATION_MARK_OPTIONS,
     circularAnnotationMarkSelected,
     circularAnnotationLaneGapValue: (/** @type {CircularTrackSlot | null | undefined} */ slot) => circularAnnotationNumberValue(slot, 'lane_gap_px', 3),
     circularAnnotationPaddingValue: (/** @type {CircularTrackSlot | null | undefined} */ slot) => circularAnnotationNumberValue(slot, 'padding_px', 2),

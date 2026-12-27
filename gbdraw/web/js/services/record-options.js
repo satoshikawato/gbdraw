@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { LinearSeqWindow } from './drawing/inputs.js' */
 import { circularRecordsOff, circularRecordsToDraw, recordOrderRows, recordSelectorNumber } from './record-draw-selection.js';
-import { pythonStrip } from './genbank-header.js';
+import { pythonStrip } from '../utils/python-spaces.js';
 /** @import { NamedCardRecords } from './record-draw-selection.js' */
 /** @import { CircularListRecord } from './record-discovery.js' */
 /** @import { CircleLengths, CircleLengthsDraft } from './one-circle-layout.js' */

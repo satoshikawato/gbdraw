@@ -105,6 +105,8 @@ export const createAuxiliaryFileImports = (reactive, store) => {
  *   importSpecificRules: (text: string, options?: { drawing?: DrawingState, isCurrent?: () => boolean }) => Promise<number | false>,
  *   removeImportedSpecificRules: (drawing: DrawingState) => Promise<unknown>
  * }} featureActions The feature editor's label reaction and the rule owner's import of a rules TSV and its Remove.
+ * @property {RulePreparation['checkWhitelist']} checkWhitelist Python's check of a Label whitelist's text (R7),
+ *   which decides the keyword regexes of a Whitelist file at its import.
  * @property {{ refreshDiagramDragAffordances: () => void }} legendLayout
  *   The Legend layout owner's drag affordances.
  * @property {{
@@ -147,6 +149,56 @@ const withImportFailure = (failures, drawing, failure, drawings) => {
   return Object.freeze(Object.fromEntries(failure && drawing ? [...kept, [drawing.id, failure]] : kept));
 };
 
+/**
+ * Applies the text of an auxiliary file to the drawing it was chosen in;
+ * false rejects the file.
+ * @callback FileImportApply
+ * @param {DrawingState} drawing
+ * @param {string} text
+ * @param {() => boolean} isCurrent
+ * @returns {unknown}
+ */
+
+/**
+ * Shows Python's refusal of an auxiliary file (an `evaluateRules` error)
+ * while the file's import is still current; false rejects the file.
+ * @param {WebState['errorLog']} errorLog
+ * @param {() => boolean} isCurrent
+ * @param {Parameters<typeof normalizeUserFacingError>[0]} error
+ * @returns {false}
+ */
+const refuseImport = (errorLog, isCurrent, error) => {
+  if (isCurrent()) errorLog.value = normalizeUserFacingError(error, { operation: 'evaluateRules', stage: 'rule-validation' });
+  return false;
+};
+
+/**
+ * The import of a parsed table, as its slice writer takes it; a parse error
+ * rejects the file. With `check` (Python's check of the file's text), the
+ * write waits for it, and a refusal rejects the file with Python's error.
+ * @param {WebState['errorLog']} errorLog
+ */
+const tableImports = (errorLog) =>
+  /**
+   * @template T
+   * @param {(text: string) => T} parse
+   * @param {(drawing: DrawingState, table: T) => void} write
+   * @param {((text: string) => Promise<unknown>) | null} [check]
+   * @returns {FileImportApply}
+   */
+  (parse, write, check = null) => (drawing, text, isCurrent) => {
+    /** @type {T} */
+    let table;
+    try {
+      table = parse(text);
+      if (!check) return write(drawing, table);
+    } catch (e) {
+      errorLog.value = normalizeUserFacingError(e, { stage: 'request-validation' });
+      return false;
+    }
+    return check(text).then(() => (isCurrent() ? write(drawing, table) : false), (e) => refuseImport(errorLog, isCurrent, e));
+  };
+
 /** @param {WatchersOptions} options */
 export const setupWatchers = ({
   state,
@@ -157,6 +209,7 @@ export const setupWatchers = ({
   onMounted,
   legendActions,
   featureActions,
+  checkWhitelist,
   legendLayout,
   resultsManager,
   runLabelReflow,
@@ -365,30 +418,7 @@ export const setupWatchers = ({
   const bindCard = (drawing, key, file) => bindInputFile(state.inputFiles, drawing.slices.inputs, key, file);
   /** @type {Promise<unknown>} */
   let fileImportApplications = Promise.resolve();
-  /**
-   * Applies the text of an auxiliary file to the drawing it was chosen in;
-   * false rejects the file.
-   * @callback FileImportApply
-   * @param {DrawingState} drawing
-   * @param {string} text
-   * @param {() => boolean} isCurrent
-   * @returns {unknown}
-   */
-  /**
-   * A parsed table, as its slice writer takes it; a parse error rejects the file.
-   * @template T
-   * @param {(text: string) => T} parse
-   * @param {(drawing: DrawingState, table: T) => void} write
-   * @returns {FileImportApply}
-   */
-  const tableImport = (parse, write) => (drawing, text) => {
-    try {
-      write(drawing, parse(text));
-    } catch (e) {
-      errorLog.value = normalizeUserFacingError(e, { stage: 'request-validation' });
-      return false;
-    }
-  };
+  const tableImport = tableImports(errorLog);
   // OV-1280 (D-19), R16-4: Remove on a card, and a file that replaces the
   // card's file, take back what the card's file put into its drawing, through
   // that drawing's slices; `fileImports` is a setting its owners write.
@@ -425,8 +455,7 @@ export const setupWatchers = ({
         const importedCount = await featureActions.importSpecificRules(text, { drawing, isCurrent });
         if (importedCount === false) return false;
       } catch (e) {
-        if (isCurrent()) errorLog.value = normalizeUserFacingError(e, { operation: 'evaluateRules', stage: 'rule-validation' });
-        return false;
+        return refuseImport(errorLog, isCurrent, e);
       }
     },
     qualifier_priority: tableImport(parsePriorityRules, (drawing, { rules }) => {
@@ -435,10 +464,12 @@ export const setupWatchers = ({
       importPriorityRows(rows, rules);
       replacePriorityRules(drawing.slices.labelTables, rows);
     }),
+    // Python reads the keyword regexes (OV-4622): the file is taken only when
+    // Python's check of its text takes it, and a refusal names the file line.
     whitelist: tableImport(parseWhitelistRules, (drawing, { rules }) => {
       removeImport.whitelist(drawing);
       replaceWhitelistRules(drawing.slices.labelTables, [...drawing.manualWhitelist, ...markedRows(rules, 'whitelist')]);
-    }),
+    }, checkWhitelist),
     blacklist: tableImport(parseBlacklistWords, (drawing, { words }) => {
       removeImport.blacklist(drawing);
       const { text, imported } = withImportedBlacklistWords(drawing.manualBlacklist.value, words);

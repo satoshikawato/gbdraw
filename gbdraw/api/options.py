@@ -48,6 +48,7 @@ from gbdraw.analysis.protein_colinearity import (
     OrthogroupGraphResult,
     normalize_orthogroup_membership_mode,
 )
+from gbdraw.analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS, LosatpMatchExtent
 from gbdraw.comparisons.losat_runtime import (
     AUTOMATIC_LOSAT_BIN,
     COMPARISON_LOSAT_PROGRAMS,
@@ -1084,7 +1085,9 @@ class LosatSearchOptions:
     ``tlosatx``: empty uses the runtime default table (1) for every record, one
     value applies to every record input, otherwise one value (or ``None``) per
     record input. ``pairs`` lists explicit ``(query, subject)`` record indexes;
-    ``None`` compares adjacent rows.
+    ``None`` compares adjacent rows. ``losatp_match_extent`` applies to
+    ``losatp_mode="pairwise"``: ``cds`` (default) draws each match over both
+    whole CDSs, ``hsp`` each HSP over the CDS bases of its aligned residues.
     """
 
     program: LosatProgram
@@ -1093,6 +1096,8 @@ class LosatSearchOptions:
     losatn_task: LosatnTask | None = None
     record_gencodes: Sequence[int | None] = ()
     losatp_max_hits: int = 5
+    # Keyword-only, so the positional order of the released fields stays.
+    losatp_match_extent: LosatpMatchExtent = field(default="cds", kw_only=True)
     losatp_max_target_seqs: int | None = None
     losatp_member_max_hits: int | None = None
     runtime: LosatRuntimeOptions = field(default_factory=LosatRuntimeOptions)
@@ -1151,6 +1156,7 @@ class LosatSearchOptions:
             "losatp_max_hits",
             _validate_positive_int(self.losatp_max_hits, field_name="losatp_max_hits"),
         )
+        self._validate_losatp_match_extent()
         for name in ("losatp_max_target_seqs", "losatp_member_max_hits"):
             object.__setattr__(
                 self,
@@ -1162,11 +1168,26 @@ class LosatSearchOptions:
                 ),
             )
 
+    def _validate_losatp_match_extent(self) -> None:
+        """The check of ``losatp_match_extent`` that the CLI and both Python APIs reach: a value outside
+        ``LOSATP_MATCH_EXTENTS``, or ``hsp`` with a searching mode other than Pairwise, is refused. Mode ``"none"``
+        keeps the settings of the search whose results a request stores (``_resolved_losat_search``), so the
+        request checks it against the mode of those results (``LinearDiagramOptions``)."""
+
+        if self.losatp_match_extent not in LOSATP_MATCH_EXTENTS:
+            raise ValidationError(
+                "losatp_match_extent must be one of: " + ", ".join(LOSATP_MATCH_EXTENTS) + ".",
+                diagnostic={"code": "COMPARISON_INPUT", "reason": "CHOICE", "field": "losatp_match_extent"},
+            )
+        if self.losatp_mode != "none":
+            _require_pairwise_match_extent(self.losatp_match_extent, str(self.losatp_mode))
+
     def _validate_nucleotide(self) -> None:
         if self.losatp_mode is not None:
             raise self._option_program_error("losatp_mode")
         for name, default in (
             ("losatp_max_hits", 5),
+            ("losatp_match_extent", "cds"),
             ("losatp_max_target_seqs", None),
             ("losatp_member_max_hits", None),
         ):
@@ -1223,6 +1244,20 @@ def _normalize_record_pairs(
     return tuple(normalized)
 
 
+def _require_pairwise_match_extent(extent: str, mode: str) -> None:
+    """Refuse ``hsp`` with a LOSATP ``mode`` other than Pairwise: ``hsp`` draws each HSP of a Pairwise match.
+
+    ``mode`` is a search's mode, or for a marker of mode ``"none"`` the mode of the results the request stores.
+    """
+
+    if extent == "hsp" and mode != "pairwise":
+        raise ValidationError(
+            "LOSATP match extent hsp applies only to --losatp_mode pairwise (Python: losatp_mode='pairwise'), "
+            f"not {mode}.",
+            diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "field": "losatp_mode"},
+        )
+
+
 def losatp_analysis_mode(search: LosatSearchOptions | None) -> str:
     """Return the protein-analysis mode a LOSAT search requests.
 
@@ -1232,6 +1267,20 @@ def losatp_analysis_mode(search: LosatSearchOptions | None) -> str:
     if search is None or search.program != "losatp":
         return LOSATP_NO_SEARCH_MODE
     return LOSATP_MODE_WIRE[str(search.losatp_mode)]
+
+
+def stored_protein_result_mode(options: LinearDiagramOptions) -> LosatpMode:
+    """Return the mode of the protein results a Linear request stores.
+
+    Collinear blocks make them collinear, else similarity groups make them similarity groups; tables alone are
+    Pairwise. The Web reads a Session's stored results the same way (``storedProteinResultMode``).
+    """
+
+    if options.collinearity_blocks is not None:
+        return "collinear"
+    if options.orthogroups is not None:
+        return "similarity_groups"
+    return "pairwise"
 
 
 @dataclass(frozen=True)
@@ -1451,8 +1500,8 @@ class _ModeDiagramOptions:
                 )
 
 
-CircularRecordOrder: TypeAlias = Literal["file", "length"]
-_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length")
+CircularRecordOrder: TypeAlias = Literal["file", "length", "reference"]
+_CIRCULAR_RECORD_ORDERS: tuple[CircularRecordOrder, ...] = ("file", "length", "reference")
 
 
 @dataclass(frozen=True)
@@ -1460,15 +1509,20 @@ class CircularRecordOrderOptions:
     """How the records of one Circular figure (one circle or a Multi-Record Canvas) are ordered.
 
     ``by="file"`` keeps the file order; ``by="length"`` draws the longest record first (its drawn length, so a
-    cropped record counts its crop), records of the same length in file order. The planner resolves it once into
-    the layout's ``multi_record_positions``; the planned request and its Session carry the positions, not this.
-    ``input_ordered`` says the input already gave the records their order (a records table's ``order`` column,
-    which the table reader consumes into the record order); the planner then refuses ``by="length"`` as it refuses
-    record positions or grid rows.
+    cropped record counts its crop), records of the same length in file order. ``by="reference"`` orders and
+    orients the records against the reference genome in ``reference`` (its files, FASTA, GenBank or DDBJ) by the
+    hits of ``reference_hits`` (a BLAST outfmt 6/7 table of the drawn records against it;
+    :func:`gbdraw.analysis.record_order.decide_reference_order`). The planner resolves the option once into the
+    layout's ``multi_record_positions`` and each record's reverse flag; the planned request and its Session carry
+    those, not this. ``input_ordered`` says the input already gave the records their order (a records table's
+    ``order`` column, which the table reader consumes into the record order); the planner then refuses an order
+    other than ``file`` as it refuses record positions or grid rows.
     """
 
     by: CircularRecordOrder = "file"
     input_ordered: bool = False
+    reference: tuple[str, ...] = ()
+    reference_hits: str | None = None
 
     def __post_init__(self) -> None:
         if self.by not in _CIRCULAR_RECORD_ORDERS:
@@ -1478,6 +1532,27 @@ class CircularRecordOrderOptions:
             )
         if not isinstance(self.input_ordered, bool):
             raise ValidationError("record_order input_ordered must be a boolean.", diagnostic={"code": "INPUT_INVALID"})
+        if self.reference is None:
+            raise ValidationError("record_order reference must be a sequence.", diagnostic={"code": "INPUT_INVALID"})
+        _validate_sequence_elements(self.reference, field_name="record_order reference", element_type=str)
+        object.__setattr__(self, "reference", tuple(self.reference))
+        if not all(self.reference) or not (
+            self.reference_hits is None or (isinstance(self.reference_hits, str) and self.reference_hits)
+        ):
+            raise ValidationError(
+                "record_order reference and reference_hits must be file paths.", diagnostic={"code": "INPUT_INVALID"}
+            )
+        if self.by == "reference" and not self.reference:
+            raise ValidationError(
+                "record_order reference needs the files of the order reference genome.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        if self.by != "reference" and (self.reference or self.reference_hits is not None):
+            raise ValidationError(
+                f"An order reference and its hits table order records only with record_order reference, not "
+                f"{self.by}.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
 
 
 @dataclass(frozen=True)
@@ -1936,6 +2011,9 @@ class LinearDiagramOptions(_ModeDiagramOptions):
                 "losat_search must be LosatSearchOptions or None.",
                 diagnostic={"code": "COMPARISON_INPUT"},
             )
+        search = self.losat_search
+        if search is not None and search.program == "losatp" and search.losatp_mode == "none":
+            _require_pairwise_match_extent(search.losatp_match_extent, stored_protein_result_mode(self))
         object.__setattr__(
             self,
             "collinearity_unit_mode",

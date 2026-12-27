@@ -3,7 +3,8 @@ import {
   DIAGRAM_HELPER_OPERATIONS,
   runDiagramHelperOperation
 } from './diagram-generation.js';
-import { genbankHeaderIds, pythonStrip, scanGenBankHeader } from './genbank-header.js';
+import { genbankHeaderIds, scanGenBankHeader } from './genbank-header.js';
+import { pythonStrip } from '../utils/python-spaces.js';
 import { ORGANISM_NAME_RULE, STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
 import { sha256Hex, textToBytes } from './byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';

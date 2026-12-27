@@ -268,6 +268,32 @@ def test_derived_settings_are_validated_once(settings: dict[str, object], messag
         normalize_derived_losatp_settings(**settings)  # type: ignore[arg-type]
 
 
+def test_the_protein_result_modes_have_one_analysis_owner() -> None:
+    """The analysis tuples own the protein mode spellings; the API table, the mode Literals and the
+    ``--losatp_mode`` choices are pinned to them. The API table keeps its own order: the generated request schema
+    (``session_request_codec``) and the generated mode map of the Web's Source recipe (``PROTEIN_COMPARISON_FLAGS``,
+    from ``describe_protein_comparison_flags``) read it."""
+    from typing import get_args
+
+    from gbdraw.analysis.protein_artifacts import DerivedLosatpMode
+    from gbdraw.analysis.protein_colinearity import PROTEIN_BLASTP_MODES, PROTEIN_RESULT_MODES, ProteinBlastpMode
+    from gbdraw.api.options import LOSATP_MODE_WIRE, LOSATP_NO_SEARCH_MODE, LosatpMode
+    from gbdraw.comparisons.losat_jobs import LosatpSpecMode
+    from gbdraw.linear import _LOSATP_MODES
+
+    assert PROTEIN_BLASTP_MODES == (LOSATP_NO_SEARCH_MODE, *PROTEIN_RESULT_MODES)
+    assert set(LOSATP_MODE_WIRE.values()) == set(PROTEIN_BLASTP_MODES)
+    assert get_args(ProteinBlastpMode) == PROTEIN_BLASTP_MODES
+    assert get_args(DerivedLosatpMode) == PROTEIN_RESULT_MODES
+    assert get_args(LosatpSpecMode) == PROTEIN_RESULT_MODES
+    assert _LOSATP_MODES == get_args(LosatpMode)
+    assert tuple(sorted(LOSATP_MODE_WIRE[mode] for mode in _LOSATP_MODES)) == tuple(sorted(PROTEIN_RESULT_MODES))
+    for mode in PROTEIN_RESULT_MODES:
+        assert normalize_derived_losatp_settings(mode=f" {mode.upper()} ").mode == mode
+    with pytest.raises(ValueError, match="Unsupported LOSATP blastp mode"):
+        normalize_derived_losatp_settings(mode=LOSATP_NO_SEARCH_MODE)
+
+
 def test_unset_settings_take_the_defaults() -> None:
     # The Web adapter turns JS null, undefined, and blank text into None
     # (tests/test_api_request_render.py); the owner reads only None as unset.

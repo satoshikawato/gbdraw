@@ -13,11 +13,22 @@ from typing import Mapping, Sequence, TypedDict
 
 from gbdraw.analysis.feature_density import FeatureDensityTrack
 from gbdraw.annotations.models import AnnotationOptions
-from gbdraw.api.input_summary import InputWarning, log_input_summary
+from gbdraw.api.input_summary import (
+    InputWarning,
+    RecordInputSummary,
+    log_input_summary,
+    records_without_features_line,
+)
 from gbdraw.api.options import ColorOptions, DepthTrackInput
 from gbdraw.api.request_render import RequestRenderResult
 from gbdraw.api.requests import RenderOutputRequest
-from gbdraw.cli_utils.common import cli_font_family, feature_density_tracks_from_args, handle_output_formats
+from gbdraw.cli_utils.common import (
+    GC_SERIES_OPTION_LEAVES,
+    cli_font_family,
+    feature_density_tracks_from_args,
+    handle_output_formats,
+)
+from gbdraw.core.typed_list import split_typed_list
 from gbdraw.features.overrides import log_feature_identity_notices
 from gbdraw.features.shapes import FeatureShape
 from gbdraw.labels.label_style import LabelStyleMode
@@ -93,36 +104,28 @@ def label_style_overrides(args: argparse.Namespace, *, mode: LabelStyleMode) -> 
 def label_filtering_override(
     filtering: Mapping[str, object], label_blacklist: str | Sequence[str] | None
 ) -> dict[str, object]:
-    """``labels.filtering`` of the config, with the keywords of ``--label_blacklist`` (comma-separated) when given."""
+    """``labels.filtering`` of the config, with the keywords of ``--label_blacklist`` (a typed list) when given."""
 
     override = dict(filtering)
     if label_blacklist is not None:
         override["blacklist_keywords"] = (
-            [keyword.strip() for keyword in label_blacklist.split(",") if keyword.strip()]
+            split_typed_list(label_blacklist)
             if isinstance(label_blacklist, str)
             else label_blacklist
         )
     return override
 
 
-def gc_content_overrides(args: argparse.Namespace, *, gc_content_mode: str | None) -> dict[str, object]:
-    """``objects.gc_content``: the mode as the command resolves it, then the axis, its ticks and its labels."""
+def gc_series_overrides(args: argparse.Namespace, *, gc_content_mode: str | None) -> dict[str, object]:
+    """``objects.gc_content`` and ``objects.gc_skew``: the leaf of each option (``GC_SERIES_OPTION_LEAVES``), with the
+    mode as the command resolves it and the large tick interval falling back on its alias,
+    --gc_content_tick_interval."""
 
-    large_tick_interval = args.gc_content_large_tick_interval
-    return {
-        "objects.gc_content.mode": gc_content_mode,
-        "objects.gc_content.min_percent": args.gc_content_min_percent,
-        "objects.gc_content.max_percent": args.gc_content_max_percent,
-        "objects.gc_content.show_axis": args.gc_content_show_axis,
-        "objects.gc_content.show_ticks": args.gc_content_show_ticks,
-        "objects.gc_content.axis_labels": args.gc_content_axis_labels,
-        # --gc_content_tick_interval is the alias the large interval falls back on.
-        "objects.gc_content.large_tick_interval": (
-            large_tick_interval if large_tick_interval is not None else args.gc_content_tick_interval
-        ),
-        "objects.gc_content.small_tick_interval": args.gc_content_small_tick_interval,
-        "objects.gc_content.tick_font_size": args.gc_content_tick_font_size,
-    }
+    overrides: dict[str, object] = {path: getattr(args, dest) for dest, path in GC_SERIES_OPTION_LEAVES.items()}
+    overrides[GC_SERIES_OPTION_LEAVES["gc_content_mode"]] = gc_content_mode
+    if args.gc_content_large_tick_interval is None:
+        overrides["objects.gc_content.large_tick_interval"] = args.gc_content_tick_interval
+    return overrides
 
 
 def depth_overrides(args: argparse.Namespace) -> dict[str, object]:
@@ -243,16 +246,19 @@ def log_render_notices(rendered_items: Sequence[RequestRenderResult]) -> None:
     One call is one run or one Session drawing: a warning of one input is logged once in it, also when its Results
     share the input (one comparison file every Result of a batch reads) or a Result reads it twice (one file given
     twice); a later Result's warning of that input that reads otherwise (another drawn region at another scale) is
-    logged too.
+    logged too. The records drawn without a ``features`` slot share one INFO line after the Results' lines.
     """
 
     warned: set[InputWarning] = set()
+    without_features: list[RecordInputSummary] = []
     for rendered_item in rendered_items:
         for warning in rendered_item.annotation_warnings:
             logger.warning("%s: %s/%s record #%s (%s): %s", warning.code,
                 warning.set_id, warning.annotation_id, warning.record_index + 1,
                 warning.record_id, warning.message)
         log_feature_identity_notices(rendered_item.feature_identity_notices)
-        log_input_summary(rendered_item.input_summary, warned=warned)
+        log_input_summary(rendered_item.input_summary, warned=warned, records_without_features=without_features)
         if rendered_item.linear_metadata is not None and rendered_item.linear_metadata.wrap is not None:
             logger.info("%s", rendered_item.linear_metadata.wrap.message)
+    if (line := records_without_features_line(without_features)) is not None:
+        logger.info("%s", line)

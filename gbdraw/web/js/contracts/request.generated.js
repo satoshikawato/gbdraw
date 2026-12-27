@@ -70,6 +70,7 @@
  * @property {'exactly_one' | 'first' | 'all'} cardinality
  * @property {CanonicalRecordDisplayOptions} display
  * @property {CanonicalRecordWindow[]} windows
+ * @property {string[]} [sourceRecordIds]
  */
 /**
  * @typedef {object} CanonicalRequestOutput
@@ -478,6 +479,7 @@
  * @property {string | null} ncbiBlastpBin
  * @property {number | null} losatpThreads
  * @property {number} proteinBlastpMaxHits
+ * @property {'cds' | 'hsp'} [proteinBlastpMatchExtent]
  * @property {number | null} proteinBlastpCandidateLimit
  * @property {'anchor_core_v1'} orthogroupMembershipMode
  * @property {number | null} orthogroupMemberMaxHits

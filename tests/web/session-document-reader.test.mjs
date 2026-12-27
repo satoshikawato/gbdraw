@@ -139,10 +139,16 @@ test('the input files are read before the dialog: a resource or binding that can
   }
 });
 
+// OV-4226: the names are a list of whole names (`names`), never one English-joined text cut at a length; the dialog
+// words the list (utils/load-repairs.js).
 test('the legacy files of a Session 40+ are named with the inputs they held (A6c)', () => {
-  const document = { ...fixture(V44), files: { c_gb: { name: 'phage.gb', data: 'x' }, linearSeqs: [{ gff: { name: 'phage.gff' } }] } };
+  const long = `${'a'.repeat(70)}.gb`;
+  const document = {
+    ...fixture(V44),
+    files: { c_gb: { name: 'phage.gb', data: 'x' }, linearSeqs: [{ gff: { name: 'phage.gff' } }, { gb: { name: long } }] }
+  };
   const [repair] = readSessionDocument(document).repairs;
-  assert.deepEqual([repair.code, repair.path, repair.label], ['session-field-dropped', 'files', 'phage.gb, phage.gff']);
+  assert.deepEqual([repair.code, repair.path, repair.names, repair.label], ['session-field-dropped', 'files', ['phage.gb', 'phage.gff', long], undefined]);
 });
 
 test('a committed Result set is read as far as it can be restored before the dialog (A7b, A7g, A9, A19, A20)', () => {

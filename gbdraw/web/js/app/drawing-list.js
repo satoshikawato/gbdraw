@@ -5,13 +5,15 @@
 // adds or deletes a drawing shows the drawing shown after it, and its Undo the
 // drawing shown before (R16-2). A step that takes a drawing out holds it, its
 // Result slot, and (through the router) its History, for its Undo (R16-3).
-import { allocateDrawingId, copyDrawingName, defaultDrawingName, drawingNamesProblem } from '../services/drawing-view.js';
+import {
+  allocateDrawingId, copyDrawingName, defaultDrawingName, drawingNamesProblem, shownDrawingName, shownModeName
+} from '../services/drawing-view.js';
 import { projectInputReplacement } from '../services/drawing/inputs.js';
 import { diagnosticError, normalizeUserFacingError } from '../utils/error-normalization.js';
 import { errorText } from '../utils/error-text.js';
-import { fillText, msg, t, tm } from '../utils/i18n.js';
+import { msg, t } from '../utils/i18n.js';
 
-/** @import { CopyNamePhrase, DrawingId } from '../services/drawing-view.js' */
+/** @import { DrawingId } from '../services/drawing-view.js' */
 /** @import { ModeProfileName } from '../mode-profiles.js' */
 /** @import { DrawingState, DrawingTab } from '../state.js' */
 /** @import { ProjectListStep } from '../services/history.js' */
@@ -88,30 +90,6 @@ import { fillText, msg, t, tm } from '../utils/i18n.js';
 /** @param {string} operation @param {string} reason @param {DrawingId} drawingId */
 const listError = (operation, reason, drawingId) => diagnosticError(
   'INPUT_INVALID', { field: 'drawing', reason, drawingId }, { stage: 'drawing-list', operation }
-);
-
-/** The UI language's word for each mode, for a default name in the bar. */
-const MODE_LABELS = Object.freeze({ circular: msg('Circular'), linear: msg('Linear') });
-
-/**
- * A drawing's name as its tab shows it: a default name ("Circular", "Linear
- * 2") in the UI language, any other name as stored. A default name stays
- * stored in English. The tab's label and a copy's name read it (OV-2477).
- * @param {DrawingTab} tab @param {ModeProfileName} mode
- * @returns {string}
- */
-const shownDrawingName = ({ id, name }, mode) => (
-  name === defaultDrawingName(mode, id) ? defaultDrawingName(mode, id, tm(MODE_LABELS[mode])) : name
-);
-
-/**
- * A copy's name phrase in the UI language, stored as made (Owner D-35):
- * "<name> copy", then "<name> copy 2" in English. A stored name is filled
- * without the isolates a shown text gets in a right-to-left language.
- * @type {CopyNamePhrase}
- */
-const copyNamePhrase = (name, number) => (
-  number > 1 ? fillText(t('{name} copy {number}'), { name, number }) : fillText(t('{name} copy'), { name })
 );
 
 /** @type {HeldDrawing} What a drawing with no slot holds. */
@@ -212,7 +190,7 @@ export const createDrawingList = ({
     const index = tabIndexOf('duplicateDrawing', sourceId);
     const { mode } = drawingOf(sourceId);
     return addNewDrawing('Duplicate drawing', mode, (drawingId) => copyDrawing(sourceId, drawingId), null,
-      () => copyDrawingName(shownDrawingName(tabs[index], mode), tabs.map((tab) => tab.name), copyNamePhrase));
+      () => copyDrawingName(shownDrawingName(tabs[index], mode), tabs.map((tab) => tab.name)));
   };
 
   /**
@@ -584,7 +562,7 @@ export const createDrawingBar = ({
         canDelete: all.length > 1
       };
     });
-    if (!bar.some((tab) => tab.mode === 'linear')) bar.push({ kind: 'offer', mode: 'linear', label: tm(MODE_LABELS.linear) });
+    if (!bar.some((tab) => tab.mode === 'linear')) bar.push({ kind: 'offer', mode: 'linear', label: shownModeName('linear') });
     return bar;
   };
 

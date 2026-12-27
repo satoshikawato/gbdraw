@@ -115,9 +115,12 @@ def _axis_ink(axis: ScalarAxis, place: CircularTrackPlace) -> list[CircularInk]:
 
 def circular_series_ink(plot: NumericSeriesPlot, place: CircularTrackPlace) -> tuple[CircularInk, ...]:
     """What ``draw_circular_series`` paints with the same arguments: the area between the baseline and the line,
-    with half its stroke (a ``line`` series: the line and half its stroke); a deviation series also its baseline
-    (with a stroke); a band series its frame when it shows and its axis, the labels measured in the figure's font
-    as they are written."""
+    with half its stroke (a ``line`` series of either kind: the line and half its stroke, no baseline); a deviation
+    area also its baseline (with a stroke); a band series its frame when it shows and its axis, the labels measured
+    in the figure's font as they are written. A deviation series that draws nothing (``NumericSeriesPlot.draws``:
+    its windows all lie on its baseline) inks its baseline without width: the ring's place, which the layout reads
+    (the tick labels next to it keep their margin from it, and the definition-line notice), while
+    ``draw_circular_series`` paints nothing there, so the other rings stay where they are."""
 
     if plot.samples is None:
         return ()
@@ -126,18 +129,25 @@ def circular_series_ink(plot: NumericSeriesPlot, place: CircularTrackPlace) -> t
         return ()
     pad = stroke_pad_px(plot.paint.stroke, plot.paint.stroke_width)
     record_len = place.record_len
+    if plot.samples.style == "line":
+        along = CircularInkProfile.along(line.positions, line.radii, record_length=record_len, pad_px=pad)
+        return (along, *_band_inks(plot, place))
     if plot.samples.deviation is not None:
         base = float(place.radius) * float(place.norm_factor)
         area = CircularInkProfile.between(line.positions, line.radii, record_length=record_len, base_px=base, pad_px=pad)
         # The baseline closes along the record's own arc (``circle_unit_turns``), the whole circle for a record alone.
         baseline = CircularInkRing(RadialBand(base - pad, base + pad), *circle_unit_turns(place.record_transform))
         return (area, baseline) if pad > 0 else (area,)
-    inks: list[CircularInk] = [
-        CircularInkProfile.along(line.positions, line.radii, record_length=record_len, pad_px=pad)
-        if plot.samples.style == "line"
-        else CircularInkProfile.between(line.positions, line.radii, record_length=record_len,
-                                        base_px=line.baseline_radius, pad_px=pad)
-    ]
+    area = CircularInkProfile.between(
+        line.positions, line.radii, record_length=record_len, base_px=line.baseline_radius, pad_px=pad
+    )
+    return (area, *_band_inks(plot, place))
+
+
+def _band_inks(plot: NumericSeriesPlot, place: CircularTrackPlace) -> tuple[CircularInk, ...]:
+    """The ink of a band series' frame, when it shows, and of its axis (none for a deviation series)."""
+
+    inks: list[CircularInk] = []
     if plot.frame is not None:
         inks.extend(_frame_ink(plot.frame, place))
     if plot.axis is not None:
@@ -244,9 +254,11 @@ def draw_circular_series(
 ) -> Group:
     """Draw ``plot`` into ``group``: the band background, the series path (and its part below the baseline), the
     band border, and the axis, which a record of a shared circle draws once or each record draws (the axis's
-    rule)."""
+    rule). A series that draws nothing (``NumericSeriesPlot.draws``) adds nothing: a flat deviation series without a
+    stroke that shows would add only a fill of no height, which rasterizes as a faint ring."""
 
-    if plot.samples is None:
+    # ``draws`` implies samples; the second test only narrows the type.
+    if not plot.draws or plot.samples is None:
         return group
     desc = circular_series_path_desc(plot.samples, place)
     if not desc:

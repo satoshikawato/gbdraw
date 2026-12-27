@@ -250,6 +250,40 @@ def font_pair_kerning_table(font) -> Dict[tuple[str, str], int]:
 # ------------------------------------------------------------------
 _SVG_SPACE_RUN = re.compile(" +")
 
+# The characters XML 1.0 forbids in a document (production 2, ``Char``): the C0 controls but tab, line feed and
+# carriage return, a lone surrogate, U+FFFE and U+FFFF. XML has no escape for them, and a browser refuses a file that
+# holds one. The Web reads this pattern from the generated contracts (``XML_FORBIDDEN_CHARACTER_PATTERN``).
+XML_FORBIDDEN_CHARACTER_PATTERN = r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]"
+_XML_FORBIDDEN_CHARACTER = re.compile(XML_FORBIDDEN_CHARACTER_PATTERN)
+
+
+def xml_safe_text(text: str) -> str:
+    """``text`` with each character XML 1.0 forbids read as a space (OV-4561): the one rule for text gbdraw draws.
+
+    The SVG writer (``gbdraw.render.group_content.element_text``) applies it to every element it writes, text and
+    attributes alike, and measurement (``collapse_svg_white_space``) before it measures, so a name holding a word
+    processor's line break (U+000B) is drawn, measured and keyed (``data-legend-key``) with a space.
+    """
+
+    # Every forbidden character is a control, a surrogate or a noncharacter, none printable: a printable text (all
+    # markup but a multi-line text) is passed by one C loop, about eight times faster than the pattern's search.
+    if text.isprintable():
+        return text
+    return _XML_FORBIDDEN_CHARACTER.sub(" ", text)
+
+
+def xml_safe_json(json_text: str) -> str:
+    """A JSON text with each character XML forbids written as its JSON escape ``\\uXXXX`` (OV-4561).
+
+    For data a Result embeds (the interactive metadata), not text it draws: the value the JSON reads as stays
+    exact, and the document stays well-formed. ``json.dumps`` escapes the C0 controls itself and writes a lone
+    surrogate, U+FFFE and U+FFFF as they are, always inside a string, where the escape means the same character.
+    """
+
+    if json_text.isprintable():
+        return json_text
+    return _XML_FORBIDDEN_CHARACTER.sub(lambda match: f"\\u{ord(match.group()):04x}", json_text)
+
 
 def collapse_svg_white_space(text: str) -> str:
     """Collapse white space as an SVG renderer draws ``text``.
@@ -258,8 +292,10 @@ def collapse_svg_white_space(text: str) -> str:
     breaks into spaces and runs of spaces into one. Leading and trailing
     spaces are kept: callers also measure the styled fragments (``tspan``) of
     one text, and a renderer drops spaces only at the ends of the whole text.
+    A character XML forbids is written as a space (``xml_safe_text``) and
+    collapses as one.
     """
-    spaced = text.replace("\r\n", " ").translate({0x09: 0x20, 0x0A: 0x20, 0x0D: 0x20})
+    spaced = xml_safe_text(text).replace("\r\n", " ").translate({0x09: 0x20, 0x0A: 0x20, 0x0D: 0x20})
     return _SVG_SPACE_RUN.sub(" ", spaced)
 
 
@@ -1036,6 +1072,13 @@ def create_text_element(
 
 
 def parse_mixed_content_text(input_text: str) -> List[Dict[str, Union[str, bool, None]]]:
+    """The styled parts of a Species, record name, subtitle or plot title with ``<i>`` markup, in drawing order.
+
+    A character XML forbids reads as a space first (``xml_safe_text``, OV-4561), so the parse succeeds as it does
+    for the text that is drawn, and a text that is no markup falls back to the run it is drawn as.
+    """
+
+    input_text = xml_safe_text(input_text)
     parts: List[Dict[str, Union[str, bool, None]]] = []
     try:
         wrapped_text: str = f"<root>{input_text}</root>"
@@ -1060,22 +1103,25 @@ def parse_mixed_content_text(input_text: str) -> List[Dict[str, Union[str, bool,
 TextRunStyle = Literal["normal", "italic"]
 TextRun = tuple[str, TextRunStyle]
 
-# The markup user text drawn in a Legend caption or a region label may use (OV-2760, OV-2808): non-empty
-# ``<i>...</i>`` runs, lower case and not nested, with no other ``<``, ``>`` or ``&`` and no character XML rewrites
-# or refuses (a carriage return, the other control characters but tab and line feed, a lone surrogate, U+FFFE,
-# U+FFFF). In this subset the XML parse and a plain split give the same runs, so the Web
-# (services/legend-layout.js ``legendCaptionRuns``) needs no XML parser.
-_MARKUP_CHARACTER = r"[^<>&\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]"
-_ITALIC_MARKUP = re.compile(rf"{_MARKUP_CHARACTER}*(?:<i>{_MARKUP_CHARACTER}+</i>{_MARKUP_CHARACTER}*)+")
+# The markup user text drawn in a Legend caption or a region label may use (OV-2760, OV-2808), read after
+# ``xml_safe_text``: non-empty ``<i>...</i>`` runs, lower case and not nested, with no other ``<``, ``>`` or ``&``
+# and no carriage return (XML rewrites it). In this subset the XML parse and a plain split give the same runs, so the
+# Web (services/legend-layout.js ``legendCaptionRuns``, which reads this pattern from the generated contracts)
+# needs no XML parser.
+_MARKUP_CHARACTER = r"[^<>&\r]"
+ITALIC_MARKUP_PATTERN = rf"{_MARKUP_CHARACTER}*(?:<i>{_MARKUP_CHARACTER}+</i>{_MARKUP_CHARACTER}*)+"
+_ITALIC_MARKUP = re.compile(ITALIC_MARKUP_PATTERN)
 
 
 def italic_markup_runs(text: str) -> tuple[TextRun, ...]:
     """The styled runs user text (a Legend caption, a region label) is drawn and measured as, in drawing order.
 
     A text in the italic subset gives the runs ``parse_mixed_content_text`` (the owner of ``<i>`` markup in
-    Species, record names and plot titles) reads from it; any other text is one literal upright run.
+    Species, record names and plot titles) reads from it; any other text is one literal upright run. A character
+    XML forbids reads as a space first (``xml_safe_text``), so ``<i>a\vb</i>`` draws italic ``a b``.
     """
 
+    text = xml_safe_text(text)
     if _ITALIC_MARKUP.fullmatch(text) is None:
         return ((text, "normal"),)
     return tuple(
@@ -1088,11 +1134,13 @@ def italic_markup_runs(text: str) -> tuple[TextRun, ...]:
 __all__ = [
     "FontMetricsTable",
     "FontVerticalMetrics",
+    "ITALIC_MARKUP_PATTERN",
     "GlyphOutline",
     "GlyphOutlines",
     "TextInk",
     "TextRun",
     "TextRunStyle",
+    "XML_FORBIDDEN_CHARACTER_PATTERN",
     "calculate_svg_bbox_dimensions",
     "collapse_runs_white_space",
     "collapse_svg_white_space",
@@ -1112,6 +1160,8 @@ __all__ = [
     "text_ink_offsets",
     "text_runs_glyph_outlines",
     "text_runs_ink_offsets",
+    "xml_safe_json",
+    "xml_safe_text",
 ]
 
 

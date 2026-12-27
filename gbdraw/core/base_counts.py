@@ -101,19 +101,24 @@ def _slice_rows(
 
     firsts = np.arange(-phase % ROW_BASES, len(values) - len(gone), ROW_BASES)
     # The ``b``-th base of the slice is byte ``b`` plus the deleted bytes before it.
-    begins = firsts + np.searchsorted(gone - np.arange(len(gone)), firsts, side="right") if len(gone) else firsts
-    cuts = np.concatenate(([0], begins)) if not len(begins) or begins[0] else begins
+    begins = firsts + (gone - np.arange(len(gone))).searchsorted(firsts, side="right") if len(gone) else firsts
+    # The first piece continues a row: the bytes before the first row that begins (none when it begins at byte 0).
+    cuts = np.concatenate(([0], begins))
     key = np.uint16 if len(cuts) <= 256 else np.intp  # a key: a byte's row in the slice, then its value
     sizes = np.empty(len(cuts), dtype=np.intp)
     np.subtract(cuts[1:], cuts[:-1], out=sizes[:-1])
     sizes[-1] = len(values) - cuts[-1]
-    keys = np.repeat(np.arange(0, len(cuts) * 256, 256, dtype=key), sizes)
+    keys = np.arange(0, len(cuts) * 256, 256, dtype=key).repeat(sizes)
     keys += values
     pieces = np.bincount(keys, minlength=len(cuts) * 256).reshape(len(cuts), 256)
     letters = np.add.reduceat(pieces[:, _LETTER_BYTES], _LETTER_COLUMNS, axis=1)
-    if len(cuts) > len(begins):
-        return begins, letters, pieces.sum(axis=0)
-    return begins, np.concatenate((np.zeros((1, 4), dtype=np.int64), letters)), pieces.sum(axis=0)
+    return begins, letters, np.add.reduce(pieces, axis=0)
+
+
+def _joined(parts: list[NDArray[np.int64]], empty: NDArray[np.int64]) -> NDArray[np.int64]:
+    """``parts`` one after another (the one part itself, uncopied), or ``empty`` when there is none."""
+
+    return parts[0] if len(parts) == 1 else np.concatenate(parts) if parts else empty
 
 
 def count_rows(data: bytes | memoryview, before: int, deleted: bytes = b"") -> CountedRows:
@@ -127,27 +132,30 @@ def count_rows(data: bytes | memoryview, before: int, deleted: bytes = b"") -> C
     """
 
     table, top, low_bases = _deletion(deleted)
-    rows = [np.zeros((1, 4), dtype=np.int64)]
+    rows: list[NDArray[np.int64]] = []  # the first slice's rows, then the rows each later slice begins
     starts: list[NDArray[np.int64]] = []
     histograms: list[NDArray[np.int64]] = []
     bases = before
     for low in range(0, len(data), SLICE_BYTES):
         values = np.frombuffer(data, dtype=np.uint8, count=min(SLICE_BYTES, len(data) - low), offset=low)
-        gone = np.flatnonzero(values <= top) if top >= 0 else np.zeros(0, dtype=np.intp)
+        gone = (values <= top).nonzero()[0] if top >= 0 else np.zeros(0, dtype=np.intp)
         begins, letters, histogram = _slice_rows(values, gone, bases)
-        if histogram[low_bases].any():  # a byte taken as deleted is a base
+        if np.count_nonzero(histogram[low_bases]):  # a byte taken as deleted is a base
             gone = gone[table[values[gone]]]
             begins, letters, histogram = _slice_rows(values, gone, bases)
-        rows[-1][-1] += letters[0]
-        if len(letters) > 1:
-            rows.append(letters[1:])
+        if not rows:
+            rows.append(letters)
+        else:  # its first row continues the last row of the slice before
+            rows[-1][-1] += letters[0]
+            if len(letters) > 1:
+                rows.append(letters[1:])
         starts.append(begins + low)
         histograms.append(histogram)
         bases += len(values) - len(gone)
     return CountedRows(  # int64 on every platform: numpy's own integers are 32 bits in Pyodide
-        (np.concatenate(rows) if len(rows) > 1 else rows[0]).astype(np.int64, copy=False),
-        (np.concatenate(starts) if starts else np.zeros(0, dtype=np.int64)).astype(np.int64, copy=False),
-        (np.stack(histograms) if histograms else np.zeros((0, 256), dtype=np.int64)).astype(np.int64, copy=False),
+        _joined(rows, np.zeros((1, 4), dtype=np.int64)).astype(np.int64, copy=False),
+        _joined(starts, np.zeros(0, dtype=np.int64)).astype(np.int64, copy=False),
+        _joined(histograms, np.zeros(0, dtype=np.int64)).reshape(-1, 256).astype(np.int64, copy=False),
         bases - before,
     )
 
@@ -174,7 +182,7 @@ class RowCounts:
     def add(self, rows: NDArray[np.int64]) -> None:
         assert self._joined is None, "rows are added before they are joined"
         if self._fresh:
-            assert not rows[0].any()  # bytes before the first base hold no letter
+            assert not np.count_nonzero(rows[0])  # bytes before the first base hold no letter
         else:
             last = np.frombuffer(self._rows, dtype=np.uint16, count=4, offset=len(self._rows) - _ROW_BYTES)
             last += rows[0].astype(np.uint16)

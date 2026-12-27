@@ -6,7 +6,10 @@ import { inputTypeSpec } from './input-types.js';
 import { depthFileSlotsFromValue } from './depth-track-state.js';
 import { resolveDisambiguatedRecordSelection } from './record-options.js';
 import { plainTextLinearRecordLabel } from './linear-comparisons.js';
-import { LOSAT_GENETIC_CODES, LOSAT_GENETIC_CODE_TEXT } from '../contracts/schema.generated.js';
+import { LOSAT_GENETIC_CODES, LOSAT_GENETIC_CODE_TEXT, LOSATP_PAIRWISE_SEARCHES } from '../contracts/schema.generated.js';
+import { losatOutfmtColumnCount } from './losat-cache.js';
+import { requireProteinBlastpMatchExtent } from './losat-normalization.js';
+/** @import { ProteinBlastpMatchExtent } from './losat-normalization.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
 import { t } from '../utils/i18n.js';
 import { losatRecordGencode } from './drawing/inputs.js';
@@ -466,15 +469,36 @@ export const nucleotideLosatArgs = ({ program, task, gencodes, searchSpace }) =>
 };
 
 /**
- * The arguments of a LOSATP search: one HSP per subject protein for Pairwise, the candidate limit, and the proteins of
- * the subject genome as the database size when Python plans one (`plan_genome_scales`, PD-OI-018 revision 6).
+ * The arguments of a LOSATP search: for Pairwise, the HSPs per subject protein its match extent searches (one for
+ * whole CDSs, every one for hsp: Python's `_PAIRWISE_SEARCH_BY_MATCH_EXTENT`); the candidate limit; and the proteins
+ * of the subject genome as the database size when Python plans one (`plan_genome_scales`, PD-OI-018 revision 6).
  * Generate and the job estimate build them here.
- * @param {{ pairwise: boolean, candidateLimit: number | null, databaseSize: string | null }} search
+ * @param {{ pairwiseExtent: ProteinBlastpMatchExtent | null, candidateLimit: number | null,
+ *   databaseSize: string | null }} search `pairwiseExtent`: the match extent of a Pairwise search, null for another mode.
  * @returns {string[]}
  */
-export const proteinLosatArgs = ({ pairwise, candidateLimit, databaseSize }) => losatArgs([
-  ['--max-hsps-per-subject', pairwise ? 1 : null], ['--max-target-seqs', candidateLimit], ['--dbsize', databaseSize]
+export const proteinLosatArgs = ({ pairwiseExtent, candidateLimit, databaseSize }) => losatArgs([
+  ['--max-hsps-per-subject', pairwiseExtent === null ? null : LOSATP_PAIRWISE_SEARCHES[pairwiseExtent].maxHspsPerSubject],
+  ['--max-target-seqs', candidateLimit], ['--dbsize', databaseSize]
 ]);
+
+/**
+ * The LOSAT search of a drawing, which Generate and the job estimate read: `pairwiseExtent`, the match extent of a
+ * LOSATP Pairwise search (issue #2166; null for another mode or program), and `outfmt`, the `-outfmt` of its searches:
+ * a Pairwise search's is its match extent's (hsp adds the BTOP column, as Python runs it), any other search's the
+ * drawing's `outfmt` (6 when unset). The outfmt is part of each raw cache key, raw entry and source split.
+ * @param {{ pairwise: boolean, matchExtent: unknown, outfmt: unknown }} drawing `pairwise`: whether the drawing
+ *   searches LOSATP Pairwise; `matchExtent`: its draft match extent (refused unless absent or one Python reads);
+ *   `outfmt`: its draft `losat.outfmt`.
+ * @returns {{ pairwiseExtent: ProteinBlastpMatchExtent | null, outfmt: string }}
+ */
+export const losatSearchOf = ({ pairwise, matchExtent, outfmt }) => {
+  const pairwiseExtent = pairwise ? requireProteinBlastpMatchExtent(matchExtent) : null;
+  return {
+    pairwiseExtent,
+    outfmt: pairwiseExtent === null ? String(outfmt || '6') : LOSATP_PAIRWISE_SEARCHES[pairwiseExtent].outfmt
+  };
+};
 
 /** @typedef {'self' | 'within-source' | 'between-sources'} LosatSourceScope */
 /**
@@ -697,9 +721,12 @@ export const runSearchableLosatSourceJobs = async (jobs, run, options) => {
  * @param {string} text
  * @param {{ query: LosatSourceSide, subject: LosatSourceSide }} batch
  * @param {readonly { queryIndex: number, subjectIndex: number, cacheKey: K }[]} jobs
+ * @param {string} outfmt The `-outfmt` of the search, which decides its column count (`losatOutfmtColumnCount`).
  * @returns {{ cacheKey: K, text: string }[]}
  */
-export const splitLosatSourceResult = (text, batch, jobs) => {
+export const splitLosatSourceResult = (text, batch, jobs, outfmt) => {
+  const columnCount = losatOutfmtColumnCount(outfmt);
+  if (columnCount === null) throw diagnosticError('COMPARISON_INPUT', { reason: 'OUTPUT' }, { stage: 'losat' });
   /** @type {Map<string, string[]>} */
   const rows = new Map(jobs.map((job) => [`${job.queryIndex}:${job.subjectIndex}`, []]));
   for (const line of String(text).split(/\r?\n/)) {
@@ -707,7 +734,7 @@ export const splitLosatSourceResult = (text, batch, jobs) => {
     const columns = line.split('\t');
     const query = batch.query.ids.get(columns[0]);
     const subject = batch.subject.ids.get(columns[1]);
-    if (columns.length !== 12 || !query || !subject) {
+    if (columns.length !== columnCount || !query || !subject) {
       throw new Error('LOSAT source result contains malformed or unrecognized record endpoints.');
     }
     const target = rows.get(`${query.index}:${subject.index}`);

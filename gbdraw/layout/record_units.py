@@ -26,6 +26,10 @@ from gbdraw.layout.record_coordinates import CirclePlace, RecordDisplayTransform
 from gbdraw.layout.record_labels import record_map_span
 from gbdraw.layout.record_transform import bind_record_transforms
 
+# The mark after the name of a record or window drawn reverse-complemented: the record band of one circle, a Linear
+# window's list line, the windows ``gbdraw locate`` reports.
+REVERSE_MARK = " (−)"
+
 
 @dataclass(frozen=True)
 class RecordUnit:
@@ -197,4 +201,13 @@ def circle_units(units: Sequence[RecordUnit], *, gap_degrees: float, min_length_
     return CircleUnits(placed, hidden, gap_bp, lengths)
 
 
-__all__ = ["CircleUnits", "RecordUnit", "circle_lengths", "circle_units", "left_off_circle", "record_units", "units_longest_first"]
+__all__ = [
+    "CircleUnits",
+    "REVERSE_MARK",
+    "RecordUnit",
+    "circle_lengths",
+    "circle_units",
+    "left_off_circle",
+    "record_units",
+    "units_longest_first",
+]

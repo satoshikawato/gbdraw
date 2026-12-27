@@ -244,10 +244,6 @@ export const createLinearSourceRemovalDialog = ({
     if (restoreFocus) void restoreLinearSourceRemovalFocus();
     else linearSourceRemovalReturnFocus.value = null;
   };
-  const focusLinearSourceRemovalDialog = async () => {
-    await nextTick();
-    /** @type {HTMLElement | null} */ (document.querySelector('[data-linear-source-removal-primary]'))?.focus();
-  };
   // A folded card takes the focus on its header line and stays folded.
   /** @param {number} sourceIndex */
   const focusLinearSourceAfterRemoval = async (sourceIndex) => {
@@ -266,7 +262,6 @@ export const createLinearSourceRemovalDialog = ({
     linearSourceRemovalDialog.origin = origin;
     linearSourceRemovalDialog.open = true;
     linearSourceRemovalReturnFocus.value = returnFocus;
-    void focusLinearSourceRemovalDialog();
     return true;
   };
   const cancelLinearSourceRemoval = () => closeLinearSourceRemovalDialog();

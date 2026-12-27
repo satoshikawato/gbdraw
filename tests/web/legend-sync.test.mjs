@@ -126,9 +126,30 @@ assert.match(
 );
 assert.doesNotMatch(sessionLegendSyncSource, /initPyodide|addLegendEntry|removeLegendEntry/);
 [appSetupSource, editorIntentSource, resultBinderSource].forEach((source) => assert.doesNotMatch(source, /restoreLoadedSessionLegendEntries/));
-assert.match(configSource, /const entries = normalizeSessionLegendEntries\(legend\.entries, 'entries', legendLoad\)/);
-assert.match(configSource, /entries: entries\.filter\(\(entry\) => entry\.dormant !== true\)/);
-assert.match(configSource, /deletedEntries: normalizeSessionLegendEntries\(legend\.deletedEntries, 'deletedEntries', legendLoad\)/);
+// Load reads a stored Legend's listed, dormant and deleted rows through one owner, which a Gallery publication's
+// rebuilt request also reads them through (`readStoredLegendRows`).
+assert.match(
+  configSource,
+  /const \{ entries, dormantEntries, deletedEntries \} = readStoredLegendRows\(legend, \{/
+);
+assert.doesNotMatch(configSource, /entry\.dormant !== true|dormant: _dormant|normalizeSessionLegendEntries/);
+const sessionRequestSource = await readFile(join(tempRoot, 'services', 'session-request.js'), 'utf8');
+assert.match(sessionRequestSource, /const rows = readStoredLegendRows\(legend, \{/);
+const { readStoredLegendRows } = await import(pathToFileURL(join(repoRoot, 'gbdraw', 'web', 'js', 'services', 'stored-legend-rows.js')));
+const storedRow = (key, fields = {}) => ({ caption: key, originalCaption: key, featureIds: [], ...fields });
+assert.deepEqual(
+  readStoredLegendRows({
+    entries: [storedRow('a'), storedRow('b', { dormant: true }), storedRow('c', { dormant: false }), storedRow('a', { caption: 'A' })],
+    dormantEntries: [storedRow('d')],
+    deletedEntries: [storedRow('e')]
+  }, { repairs: null, path: 'legend', captionRows: false, inventory: new Set(['a', 'b', 'c', 'd', 'e']), overrides: {} }),
+  {
+    // A later entry of a row is dropped (the first is kept); a dormant row loses its mark.
+    entries: [storedRow('a'), storedRow('c', { dormant: false })],
+    dormantEntries: [storedRow('d'), storedRow('b')],
+    deletedEntries: [storedRow('e')]
+  }
+);
 
 const rules = [
   { feat: 'CDS', qual: 'gene', val: 'a', color: '#112233', cap: 'Shared' },
@@ -881,6 +902,20 @@ const mockLegendEntry = (caption, color, x) => {
   }, ['CDS', '#111111'], ['tRNA', '#222222']);
   actions.extractLegendEntries();
   assert.deepEqual(named(), [['CDS', 'CDS'], ['tRNA', 'tRNA']]);
+  // OV-4816: a Generate under Legend position none draws no Legend; each rename waits in the drawing, as for a row
+  // the Result leaves out (OV-120), so the Generate that draws the Legend again names the rows so.
+  const gcRenamed = { caption: 'GC pct', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
+  redraw([cds, gcRenamed, skewRenamed], { inventory: ['CDS', 'GC content', 'GC skew (+)'] });
+  state.svgContainer.value = { querySelector: () => new MockElement('svg') };
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(state.dormantLegendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]),
+    [['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'Legend none keeps the renames');
+  state.svgContainer.value = { querySelector: () => svg };
+  featureLegend.children.forEach((entry) => { entry.parentElement = null; });
+  featureLegend.children = [];
+  [['CDS', '#111111'], ['GC content', '#a1a1a1'], ['GC skew (+)', '#6dded3']].forEach(([caption, color], index) => row(caption, color, index));
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(named(), [['CDS', 'CDS'], ['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'the Legend back names the rows');
 }
 
 {

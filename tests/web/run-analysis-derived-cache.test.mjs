@@ -261,6 +261,22 @@ assert.equal(Object.hasOwn(cachedPayload, 'cache'), false);
   assert.equal(reuseParalogs(3, 3), true, 'the same paralog links reuse');
   assert.equal(reuseParalogs(3, 2), false, 'changed paralog links decline Similarity groups reuse');
 
+  // Issue #2166: a Pairwise result drawn with another match extent searched with another outfmt and HSP count, so a
+  // changed extent declines reuse; a stored marker without the setting drew whole CDSs.
+  const reuseExtent = (committedSettings, matchExtent) => {
+    const pairwise = [{ ...marker, settings: committedSettings }, { kind: 'precomputedProteinComparison' }];
+    return canReuseResolvedProteinArtifacts({
+      canonicalComparisons: pairwise,
+      committedSession: { ...sessionWith(null), renderRequest: { ...sessionWith(null).renderRequest, comparisons: pairwise } },
+      sequences: [{ uid: 'a', region_record_id: '', windows: [] }], gridRows: [null],
+      active: { ...active(''), mode: 'pairwise', maxHits: 5, matchExtent }
+    });
+  };
+  assert.equal(reuseExtent({}, 'cds'), true, 'an absent stored extent reads as cds');
+  assert.equal(reuseExtent({}, 'hsp'), false, 'hsp declines the reuse of a cds result');
+  assert.equal(reuseExtent({ proteinBlastpMatchExtent: 'hsp' }, 'hsp'), true, 'the same extent reuses');
+  assert.equal(reuseExtent({ proteinBlastpMatchExtent: 'hsp' }, 'cds'), false, 'cds declines the reuse of an hsp result');
+
   // A stored Collinear comparison without the inference flag ran with inference on,
   // whatever a new comparison starts with.
   const reuseWithoutStoredInference = (inferOrthogroups) => {
@@ -323,7 +339,7 @@ assert.equal(Object.hasOwn(cachedPayload, 'cache'), false);
     canonicalComparisons: comparisons, committedSession, sequences, gridRows,
     active: {
       featureVisibility: '', mode: 'pairwise', candidateLimit: null, bitscore: 50, evalue: 1e-2, identity: 0,
-      alignmentLength: 0, maxHits: 5
+      alignmentLength: 0, maxHits: 5, matchExtent: 'cds'
     }
   });
   assert.equal(reuse([1, 2, 3]), true, 'the same rows reuse');

@@ -13,6 +13,7 @@ import pytest
 
 from gbdraw import cli, read_genbank, session_io
 from gbdraw.analysis.depth import parse_depth_tsv
+from tests.utils.depth_runs import dense
 from gbdraw.exceptions import InputFileError, ParseError
 from gbdraw.io import input_text
 from gbdraw.io.comparisons import read_comparison_table
@@ -55,7 +56,7 @@ def test_gzip_tables_read_as_the_plain_ones(tmp_path: Path) -> None:
     gzip_depths = parse_depth_tsv(_gzipped(depth, tmp_path / "depth.tsv.gz")).depths
     plain_depths = parse_depth_tsv(str(depth)).depths
     assert list(gzip_depths) == list(plain_depths)
-    assert all(np.array_equal(gzip_depths[name], plain_depths[name]) for name in plain_depths)
+    assert all(np.array_equal(dense(gzip_depths[name]), dense(plain_depths[name])) for name in plain_depths)
 
 
 def test_the_bytes_tell_gzip_from_plain_not_the_name(tmp_path: Path) -> None:

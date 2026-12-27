@@ -166,9 +166,9 @@ const editFill = async (page, recordKey, featureId) => {
 
 const editLabel = async (page, recordKey, featureId, text) => {
   const popup = await openPopup(page, recordKey, featureId);
-  const input = popup.getByLabel('Label text', { exact: true });
+  const input = popup.getByRole('textbox', { name: 'Label Text', exact: true });
   await input.fill(text);
-  await popup.getByLabel('Label visibility', { exact: true }).selectOption('on');
+  await popup.getByRole('combobox', { name: 'Label Visibility', exact: true }).selectOption('on');
   await expect(input).toHaveValue(text);
   await popup.getByRole('button', { name: 'Apply Label', exact: true }).click();
   await settled(page);

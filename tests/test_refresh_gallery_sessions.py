@@ -1056,7 +1056,7 @@ def test_multi_record_gallery_sessions_are_built_from_their_declared_commands(
     ]
     assert inputs
     for value in inputs:
-        assert (example.command_cwd / value).is_file(), value
+        assert example.command_input(value).is_file(), value
 
 
 def _declared_input_files(example: gallery_assets_module.GallerySessionExample) -> list[Path]:
@@ -1064,9 +1064,9 @@ def _declared_input_files(example: gallery_assets_module.GallerySessionExample) 
     files = []
     for flag, value in zip(args, args[1:]):
         if flag in {"--gbk", "--gff", "--fasta"}:
-            files.append(example.command_cwd / value)
+            files.append(example.command_input(value))
         elif flag == "--records_table":
-            table = example.command_cwd / value
+            table = example.command_input(value)
             with table.open(encoding="utf-8", newline="") as handle:
                 files.extend(
                     table.parent / row[column]
@@ -1277,7 +1277,8 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
 
     The command names its input by file name, so it runs in the directory that
     holds the input; the published Session binds both records of the file by
-    record ID and draws the figure of the declared command.
+    record ID and draws the figure of the declared command. The qualifier
+    priority table the command reads keeps the name of its file.
     """
 
     from tools.prepare_interactive_gallery_assets import VNIG_COMMAND
@@ -1291,6 +1292,9 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
     for position in ("#3@2", "#4@2", "#5@2", "#6@2"):
         index = argv.index(position)
         del argv[index - 1 : index + 1]
+    qualifier_priority = tmp_path / "qp.tsv"
+    qualifier_priority.write_text("CDS\tgene,old_locus_tag\n", encoding="utf-8")
+    argv += ["--qualifier_priority", str(qualifier_priority)]
     command = shlex.join(argv)
     declared = tmp_path / "stage" / "declared.gbdraw"
     declared.parent.mkdir()
@@ -1320,6 +1324,8 @@ def test_declared_circular_command_refresh_keeps_one_file_as_one_resource(
         for resource_id, resource in session["resources"].items()
         if resource["kind"] == "genbank"
     ] == ["record-1-genbank"]
+    table_id = session["renderRequest"]["diagramOptions"]["qualifierPriorityTable"]["resourceId"]
+    assert session["webFiles"]["resourceOriginalNames"][table_id] == "qp.tsv"
 
 
 def test_gallery_refresh_refuses_a_session_27_44(

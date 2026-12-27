@@ -264,9 +264,14 @@ def test_the_command_line_and_the_web_plan_search_with_the_args_of_the_shared_ca
     paths = {"LAMBDA": LAMBDA, "DE3": DE3, "DE3A": left, "DE3B": right}
     table = ["--records_table", str(_table(tmp_path, [row.format(**paths) for row in case["table"]]))]
     if case["program"] == "blastp":
-        _sizes, session = _run_losatp(tmp_path, table, mode=case["mode"])
+        _sizes, session = _run_losatp(
+            tmp_path, [*table, "--losatp_match_extent", case["matchExtent"]], mode=case["mode"]
+        )
     else:
         _spaces, session = _run(tmp_path, table, program=_PROGRAMS[case["program"]])
     entries = session["losatCache"]["entries"]
     assert sorted(entry["args"] for entry in entries) == sorted(args for *_pair, args in case["expected"]["args"])
+    if case["program"] == "blastp":
+        # The outfmt is part of each raw cache key: the Web searches with the same one (issue #2166).
+        assert {entry["outfmt"] for entry in entries} == {case["expected"]["outfmt"]}
     assert web_genome_scales(captured[0], tmp_path / "web") == case["reply"]

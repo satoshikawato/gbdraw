@@ -3,7 +3,8 @@
 // whether the scale styling and the ruler on the axis apply, the clicked
 // feature's color-rule Legend groups and the feature types a visibility rule
 // suggests, whether the Label settings show, the template's names for the
-// members of the shown drawing, and the default color grid's groups. The
+// members of the shown drawing, the default color grid's groups, and the
+// color the GC content negative color field shows. The
 // composition root passes the state and the owners' readers as ports.
 import { linearAxisRulerApplies } from '../mode-profiles.js';
 import { SETTINGS_SLICE } from '../services/drawing/settings.js';
@@ -12,6 +13,7 @@ import { displayedLegendRowContext } from '../services/feature-visibility.js';
 import { colorRuleLegendGroups, groupLegendRowKeys, ruleFillsOf } from '../services/specific-color-rules.js';
 import { COMPARISON_COLOR_KEYS } from '../utils/color-utils.js';
 import { toRaw } from '../utils/vue-raw.js';
+import { resolveGcContentNegativeColorValue } from './track-slot-colors.js';
 /** @import { DrawingState, WebState } from '../state.js' */
 /** @import { CircularTrackSlot } from '../services/circular-track-slot-model.js' */
 
@@ -98,7 +100,8 @@ export const createFeatureChoiceReaders = ({ state, shownLegendName }) => {
  */
 
 /**
- * Registers the `labelSettingsShown` and `defaultColorGroups` computeds; the
+ * Registers the `labelSettingsShown`, `defaultColorGroups` and
+ * `gcContentNegativeColorValue` computeds; the
  * root calls it where they stood. Each call of `drawingMember` creates one
  * computed, so the root creates this before its return calls it.
  * @param {ShownDrawingMemberPorts} ports
@@ -150,5 +153,12 @@ export const createShownDrawingMembers = ({ state, linearComparisonGlobalAction,
     const primary = keys.filter((key) => key === 'default' || drawn.has(key));
     return { primary, more: keys.filter((key) => !drawn.has(key) && key !== 'default') };
   });
-  return { labelSettingsShown, drawingMember, defaultColorGroups };
+  // The GC content negative color field: the drawing's own color, else the
+  // track's; null (no color input) until the palette file has loaded.
+  const gcContentNegativeColorValue = computed(() => {
+    const drawing = state.activeDrawing();
+    return resolveGcContentNegativeColorValue({ negativeColor: drawing.adv.gc_content_negative_color,
+      currentColors: drawing.currentColors, paletteDefinitions: state.paletteDefinitions, selectedPalette: drawing.selectedPalette });
+  });
+  return { labelSettingsShown, drawingMember, defaultColorGroups, gcContentNegativeColorValue };
 };

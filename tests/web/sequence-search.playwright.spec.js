@@ -313,7 +313,7 @@ test('Circular: a search colour edit applies at once and keeps a Legend colour e
     });
     expect((await legend()).CDS).toBe('#7b2cbf');
     const section = page.locator('[data-setting="region-annotations"]');
-    const fill = section.locator('input[aria-label="Annotation fill color"]').last();
+    const fill = section.getByLabel('Color', { exact: true }).last();
     await reveal(fill);
     await fill.scrollIntoViewIfNeeded();
     await fill.fill('#00aa55');

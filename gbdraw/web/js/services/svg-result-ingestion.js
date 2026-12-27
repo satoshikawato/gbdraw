@@ -33,6 +33,7 @@ import {
   pythonLegendKey,
   pythonLegendRows,
   pythonOrderedLegendRows,
+  resultSvgRoot,
   savedRowStroke,
   styledLegendCaptions,
   recordedGroupOrder,
@@ -45,12 +46,13 @@ import { isCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-re
 import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames } from './legend-row-names.js';
 import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
-import { sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
+import { htmlWrittenAsXml, sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
 import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
-import { samePaint } from '../utils/color-utils.js';
+import { browserColorSpelling, cssTrim, samePaint } from '../utils/color-utils.js';
+import { decodeAttributeText } from './svg-transform.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { collectRenderedFeatureIdentitiesFromSvgRoot } from './session-feature-metadata.js';
 import { overrideKeyTargets } from './feature-identity.js';
@@ -78,7 +80,7 @@ const text = (value) => String(value ?? '').trim();
 
 /**
  * The root of a parsed Result SVG: `parseSanitizedSvg` admits only a document
- * whose root element is an `<svg>`.
+ * whose root element is an `<svg>` in the SVG namespace (`resultSvgRoot`).
  * @typedef {SVGSVGElement} SvgResultRoot
  */
 
@@ -237,11 +239,28 @@ const text = (value) => String(value ?? '').trim();
  * }} CurrentGeneratedAdmissionOptions
  */
 
-/** @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan }} CurrentSessionAdmissionOptions */
+/**
+ * The checks a drawing's display runs on a saved Result it shows (OV-4564): Load runs them on each Result
+ * it admits, after the plan's transforms (`runDisplayChecks`), so a set its drawing cannot show is dropped and listed
+ * before the dialog (A20) instead of failing once the drawing is opened. The display reads the Result's Legend rows
+ * by key (the mutation index's `legends()`, which `reconcileMountedResult` reads) and reads its composition
+ * (`bindsComposition`: the binding and each target's leading translate, `readComposition`, where
+ * `mountBindsComposition` says the mount of a Result of `sourceClass` binds it; null where Load has no composition
+ * root port).
+ * @typedef {{ bindsComposition: ((svg: SvgResultRoot, sourceClass: string) => void) | null }} SavedResultDisplayChecks
+ */
 
 /**
+ * `displayChecks` null: a Result Load shows only until it admits its set again (the stored figure).
+ * @typedef {SvgAdmissionRuntime & { mutationPlan: SvgMutationPlan, displayChecks: SavedResultDisplayChecks | null }} CurrentSessionAdmissionOptions
+ */
+
+/**
+ * `displayChecks` null: a Result whose display Load does not check (a History checkpoint's, which the display showed
+ * already; the stored figure's, which Load admits again with the checks).
  * @typedef {SvgAdmissionRuntime & {
- *   transformSvg?: SvgResultTransform | null
+ *   transformSvg?: SvgResultTransform | null,
+ *   displayChecks: SavedResultDisplayChecks | null
  * }} LegacyImportAdmissionOptions
  */
 
@@ -420,15 +439,9 @@ const parseSanitizedSvg = (
   if (typeof parser !== 'function') {
     throw new Error('SVG parsing is unavailable.');
   }
-  const document = new parser().parseFromString(content, 'image/svg+xml');
-  if (
-    document?.querySelector?.('parsererror')
-    || String(document?.documentElement?.localName || '').toLowerCase() !== 'svg'
-  ) {
-    throw new Error('The diagram engine returned malformed SVG content.');
-  }
-  // `localName` is `svg` above; the parser types the root of any document as an HTMLElement.
-  return /** @type {SvgResultRoot} */ (/** @type {unknown} */ (document.documentElement));
+  const svg = resultSvgRoot(content, parser);
+  if (!svg) throw new Error('The diagram engine returned malformed SVG content.');
+  return svg;
 };
 
 /**
@@ -935,6 +948,11 @@ const keepPaintAttribute = (index, element, name) => {
 // edit's width in the edit's spelling, live and after Generate.
 /** @param {string} name @param {string} left @param {string} right */
 const sameWrittenValue = (name, left, right) => (name === 'fill' || name === 'stroke' ? samePaint(left, right) : left === right);
+// A value as the executor writes it: a color in the spelling Python writes for
+// it, one a browser draws (`browserColorSpelling`), so a live edit draws
+// at once what Generate draws; any other value as written.
+/** @param {string} name @param {string} value */
+const writtenValue = (name, value) => (name === 'fill' || name === 'stroke' ? browserColorSpelling(value) : value);
 
 // Two values of one attribute that draw the same: a color in any spelling of
 // it (`samePaint`), a stroke width as a number ("2" and Python's "2.0"), any
@@ -950,8 +968,10 @@ const sameAttributeValue = (name, left, right) => {
 
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
-// recorded one (`sameWrittenValue`) writes Python's spelling and drops the
-// record, so an element at Python's value is as Python drew it (OV-3951); any
+// recorded one (`sameWrittenValue`) writes Python's spelling (`writtenValue`:
+// a Result an older gbdraw drew may hold a color only CairoSVG reads as
+// written) and drops the record, so an element at Python's value is as Python
+// drew it; any
 // other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
 // whether the pass changed the Result.
@@ -966,12 +986,12 @@ const setPaintAttribute = (index, element, name, value) => {
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
   const current = element.getAttribute(name);
-  const requested = value === null ? null : String(value);
+  const requested = value === null ? null : writtenValue(name, String(value));
   // '' records that Python drew no attribute.
   const back = recorded !== null && (recorded === '' || requested === null
     ? (recorded || null) === requested
     : sameWrittenValue(name, recorded, requested));
-  const next = back ? recorded || null : requested;
+  const next = back ? (recorded ? writtenValue(name, recorded) : null) : requested;
   if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
   if (back) element.removeAttribute(base);
   else if (recorded === null) element.setAttribute(base, current ?? '');
@@ -1314,7 +1334,7 @@ const applyLegendOperations = (index, operations, {
         const swatch = legendSwatch(entry);
         if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
         // The editor row's own color is its drawn fill; Python drew none.
-        const recolored = setAttributeIfDifferent(swatch, 'fill', color);
+        const recolored = setAttributeIfDifferent(swatch, 'fill', writtenValue('fill', color));
         const unrecorded = removeAttributeIfPresent(swatch, resultBaseAttribute('fill'));
         setAddedRowIdentity(entry, caption, name);
         if (setAttributeIfDifferent(entry, 'data-legend-owner', 'direct-editor') || recolored || unrecorded) index.changed = true;
@@ -1341,7 +1361,7 @@ const applyLegendOperations = (index, operations, {
       setAddedRowIdentity(row, caption, name);
       const swatch = legendSwatch(row);
       if (!swatch) throw new Error('Current SVG has no Legend swatch template.');
-      swatch.setAttribute('fill', color);
+      swatch.setAttribute('fill', writtenValue('fill', color));
       row.setAttribute('data-legend-owner', ifAbsent ? SPECIFIC_COLOR_FILE_OWNER : 'direct-editor');
       moveLegendEntryToAnchor(row, xPos, yPos);
       const later = new Set(operations.legendAdds.slice(addIndex + 1).map((add) => add.caption));
@@ -1881,6 +1901,60 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * @typedef {{ transform: SvgResultTransform, applies: (content: unknown) => boolean }} LegacyResultNormalization
  */
 
+// A Result an older gbdraw drew may hold a fill or stroke a browser drops: an
+// rgb() or rgba() spelling only CairoSVG reads, or a color with a space around
+// it that neither CSS nor the sanitizer takes (U+0085), as a Default colors
+// file gave it. Both admissions write each such value of the DOM they build,
+// after the sanitizer, as the executor writes it (`writtenValue`): a value
+// whose browser spelling differs from it without its CSS whitespace. A paint a
+// browser draws, or one outside the colors Python writes (`url(#g)`), stays as
+// it is, and so do the records of Python's paint (`data-gbdraw-base-fill`), so a
+// color set back returns in the spelling Python writes. No Result this gbdraw
+// writes holds one.
+/** @param {string} value */
+const undrawnPaint = (value) => {
+  const read = cssTrim(value);
+  return browserColorSpelling(read) !== read;
+};
+// A stored attribute value as the DOM of its sanitized text holds it, a model
+// of how the sanitizer reads an attribute: an older sanitizer stored a
+// no-break space as `&nbsp;` (`htmlWrittenAsXml`); DOMPurify's HTML parser
+// decodes the references (`decodeAttributeText`), trims each attribute value
+// with JavaScript's trim (U+00A0, U+3000 and U+FEFF too) and writes the
+// document as HTML, which writes a tab, line feed or carriage return it decoded
+// from a character reference (`&#10;`) as the character; the XML parse reads
+// each as a space (tests/web/svg-result-load-paints.playwright.spec.js compares
+// it with DOMPurify).
+/** @param {string} text */
+export const sanitizedAttributeValue = (text) => decodeAttributeText(htmlWrittenAsXml(text)).trim().replace(/\r\n?|[\t\n]/g, ' ');
+const STORED_PAINT = /(?<![\w:-])(?:fill|stroke)="([^"]*)"/gi;
+/**
+ * Whether the Result's text holds a paint its admitted DOM holds in a spelling
+ * a browser drops: each distinct stored fill and stroke value, read once.
+ * @param {unknown} content
+ */
+const holdsUndrawnPaint = (content) => {
+  const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
+  return [...written].some((value) => undrawnPaint(sanitizedAttributeValue(value)));
+};
+/** @param {SvgResultRoot} svg @returns {boolean} */
+const respellUndrawnPaints = (svg) => {
+  /** @type {Map<string, boolean>} Each distinct value, read once. */
+  const undrawn = new Map();
+  let changed = false;
+  for (const element of svg.querySelectorAll('[fill],[stroke]')) {
+    for (const name of ['fill', 'stroke']) {
+      const value = element.getAttribute(name);
+      if (value === null) continue;
+      if (!undrawn.has(value)) undrawn.set(value, undrawnPaint(value));
+      if (!undrawn.get(value)) continue;
+      element.setAttribute(name, writtenValue(name, value));
+      changed = true;
+    }
+  }
+  return changed;
+};
+
 /**
  * The plan a current Session's Results are admitted with at Load: none, or,
  * for each Result the legacy normalization applies to, that normalization;
@@ -1890,7 +1964,9 @@ const nameSavedRuleRows = (svg, edits, rendered) => {
  * for each Result the records of Python's key on the rows a Session
  * renamed without one (`recordSavedLegendKeys`); and for each Result whose
  * text shows a color ID while the Session has captioned color rules, the names
- * of its rule rows (`nameSavedRuleRows`).
+ * of its rule rows (`nameSavedRuleRows`); and for each Result that holds a
+ * paint its sanitized DOM holds in a spelling a browser drops, that paint as
+ * Python writes it (`respellUndrawnPaints`).
  * @param {readonly { content?: unknown }[]} results
  * @param {FeatureCatalogAdmission} catalogAdmission
  * @param {SavedResultEdits | null} edits
@@ -1915,8 +1991,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
   const recordsLabels = (/** @type {{ content?: unknown }} */ result, /** @type {number} */ resultIndex) => (
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
+  const undrawnPaints = results.map((result) => holdsUndrawnPaint(result?.content));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
-    && !results.some(recordsLabels)) {
+    && !results.some(recordsLabels) && !undrawnPaints.includes(true)) {
     return createEmptySvgMutationPlan(results.length);
   }
   const savedEdits = /** @type {SavedResultEdits} */ (edits);
@@ -1928,7 +2005,9 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
       // normalization comes first, then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
       // shows, so they come before the key records. The names read Python's
-      // fills and the renamed rows, so they come last.
+      // fills and the renamed rows, so they come after them; the paints a
+      // browser cannot read are written in its spelling after every reader
+      // of the saved paint.
       const transforms = [
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
         ...(rekeyed.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeyed)] : []),
@@ -1941,7 +2020,8 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
           : []),
         ...(recordsLabels(result, resultIndex)
           ? [(/** @type {SvgResultRoot} */ svg) => recordLabelSourceTexts(svg, labelSources.get(resultIndex) ?? new Map())]
-          : [])
+          : []),
+        ...(undrawnPaints[resultIndex] ? [respellUndrawnPaints] : [])
       ];
       return transforms.length > 0
         ? Object.freeze({ ...freezeEmptyOperations(), callerTransforms: Object.freeze(transforms) })
@@ -1951,10 +2031,27 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
 };
 
 /**
+ * Runs a saved Result's display checks (`SavedResultDisplayChecks`) on its root, after the plan's transforms. It
+ * throws for a Result its drawing cannot show. Checks that are missing (an omitted option, read as `undefined`) fail
+ * with a TypeError at the first read, and so does a `bindsComposition` that is neither a function nor null, at its
+ * call.
+ * @param {SvgResultRoot} svg
+ * @param {SavedResultDisplayChecks} displayChecks
+ * @param {string} sourceClass The source class the display mounts the Result with.
+ * @param {SvgAdmissionSite} site
+ */
+const runDisplayChecks = (svg, { bindsComposition }, sourceClass, site) => {
+  // The Result as the display reads it: an index of its rows, read once, as the display's is.
+  createLazyMutationIndex(svg, site).legends();
+  if (bindsComposition !== null) bindsComposition(svg, sourceClass);
+};
+
+/**
  * @param {SvgResultCandidate} result
  * @param {CommittedSvgResultMetadata} metadata
  * @param {SvgMutationOperations | null} operations
- * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, resultIndex: number, sourceClass: string, legendRows?: readonly SvgLegendRowFacts[] | null, replaced: SvgResultEntry | null }} options
+ * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, resultIndex: number, sourceClass: string, legendRows?: readonly SvgLegendRowFacts[] | null,
+ *   replaced: SvgResultEntry | null, displayChecks: SavedResultDisplayChecks | null }} options `displayChecks`: a saved Result's (none for Generate's).
  */
 const admitCurrentResult = (
   result,
@@ -1966,7 +2063,8 @@ const admitCurrentResult = (
     resultIndex,
     sourceClass,
     legendRows,
-    replaced
+    replaced,
+    displayChecks
   }
 ) => {
   const phase = sourceClass;
@@ -1978,22 +2076,28 @@ const admitCurrentResult = (
   // Label DOM identity is reconstructed by the one mounted-preview Label binder.
   // Keep its intent in the plan, but do not require transient mounted hooks on a
   // detached Worker SVG before PreviewRuntime has installed the candidate.
-  if (!hasDetachedOperations(operations)) {
+  const edited = hasDetachedOperations(operations) ? operations : null;
+  if (!edited && displayChecks === null) {
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
 
   const svg = parseSanitizedSvg(sanitized, parser);
   recordStructuralMetric('applicationSvgParseCount', 1, { phase, resultIndex });
-  const index = createLazyMutationIndex(svg, { phase, resultIndex });
-  applyFeatureOperations(index, operations);
-  const rowsChanged = [applyLegendOperations(index, operations, {
-    mayBeAbsent: (caption) => legendRowMayBeAbsent(legendRows, resultIndex, caption)
-  }), nameLegendRows(svg)].includes(true);
-  // Every transform runs; one that returns false changed nothing.
-  const transformed = operations.callerTransforms
-    .map((transform) => transform(svg, { result: admitted, resultIndex }) !== false).includes(true);
+  let changed = false;
+  if (edited) {
+    const index = createLazyMutationIndex(svg, { phase, resultIndex });
+    applyFeatureOperations(index, edited);
+    const rowsChanged = [applyLegendOperations(index, edited, {
+      mayBeAbsent: (caption) => legendRowMayBeAbsent(legendRows, resultIndex, caption)
+    }), nameLegendRows(svg)].includes(true);
+    // Every transform runs; one that returns false changed nothing.
+    const transformed = edited.callerTransforms
+      .map((transform) => transform(svg, { result: admitted, resultIndex }) !== false).includes(true);
+    changed = index.changed || rowsChanged || transformed;
+  }
+  if (displayChecks !== null) runDisplayChecks(svg, displayChecks, sourceClass, { phase, resultIndex });
   // A Result the plan leaves as it is keeps its bytes (OV-345).
-  if (!index.changed && !rowsChanged && !transformed) {
+  if (!changed) {
     return commitCatalogBackedResult(admitted, metadata, replaced);
   }
   const content = serializeAdmittedSvg(svg, { phase, resultIndex });
@@ -2005,7 +2109,8 @@ const admitCurrentResult = (
 /**
  * @param {SvgResultSource} source
  * @param {SvgMutationPlan | undefined} mutationPlan `requireCurrentMutationPlan` throws when it is missing.
- * @param {SvgAdmissionRuntime & { replacedResults?: readonly SvgResultEntry[] | null }} [options]
+ * @param {SvgAdmissionRuntime & { replacedResults?: readonly SvgResultEntry[] | null, displayChecks: SavedResultDisplayChecks | null }} options
+ *   `displayChecks`: a saved Result's (`SavedResultDisplayChecks`); none for a Result Generate drew.
  */
 const admitCatalogBackedResults = (
   source,
@@ -2014,8 +2119,9 @@ const admitCatalogBackedResults = (
     sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
     parser = globalThis.DOMParser || globalThis.window?.DOMParser,
     selectedFeatureTypes = null,
-    replacedResults = null
-  } = {}
+    replacedResults = null,
+    displayChecks
+  }
 ) => {
   const { results, catalogAdmission, sourceClass, legendRows } = source;
   requireAlignedCatalogAdmission(catalogAdmission, results);
@@ -2034,7 +2140,7 @@ const admitCatalogBackedResults = (
     // `requireAlignedCatalogAdmission` above throws for a null admission.
     metadataFromCatalogAdmission(/** @type {FeatureCatalogAdmission} */ (catalogAdmission), resultIndex, sourceClass, featureTypes, legendRows),
     currentResultOperations(plan, resultIndex),
-    { sanitizer, parser, resultIndex, sourceClass, legendRows, replaced: replacedResults?.[resultIndex] ?? null }
+    { sanitizer, parser, resultIndex, sourceClass, legendRows, replaced: replacedResults?.[resultIndex] ?? null, displayChecks }
   ));
   recordSessionLifecycleEvent('svg.admission-completed', {
     phase: sourceClass,
@@ -2081,12 +2187,14 @@ export const admitCurrentGeneratedResults = (
     requireAlignedCatalogAdmission(catalogAdmission, generationResponse.results),
     normalizeLegendRowFacts(generationResponse.metadata?.legendRows, generationResponse.results)
   );
-  return admitCatalogBackedResults(source, mutationPlan, { sanitizer, parser, selectedFeatureTypes, replacedResults });
+  return admitCatalogBackedResults(source, mutationPlan, { sanitizer, parser, selectedFeatureTypes, replacedResults, displayChecks: null });
 };
 
 /**
  * @param {SvgResultSource} source
- * @param {Partial<CurrentSessionAdmissionOptions>} [options] Admission throws when the plan is missing.
+ * @param {CurrentSessionAdmissionOptions} options Admission throws when the plan is missing. `displayChecks` is
+ *   required (`null`: none) and is compared with null only, so a Result admitted without it fails with a TypeError at
+ *   the first read instead of skipping the checks.
  */
 export const admitCurrentSessionResults = (
   source,
@@ -2094,17 +2202,21 @@ export const admitCurrentSessionResults = (
     mutationPlan,
     sanitizer,
     parser,
-    selectedFeatureTypes
-  } = {}
-) => admitCatalogBackedResults(
-  requireSource(source, SVG_RESULT_SOURCE_CLASSES.CURRENT_SESSION),
-  mutationPlan,
-  { sanitizer, parser, selectedFeatureTypes }
-);
+    selectedFeatureTypes,
+    displayChecks
+  }
+) => {
+  return admitCatalogBackedResults(
+    requireSource(source, SVG_RESULT_SOURCE_CLASSES.CURRENT_SESSION),
+    mutationPlan,
+    { sanitizer, parser, selectedFeatureTypes, displayChecks }
+  );
+};
 
 /**
  * @param {SvgResultCandidate} result
- * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number, selectedFeatureTypes: readonly string[] | null }} options
+ * @param {{ sanitizer?: SvgSanitizer, parser?: typeof DOMParser, transformSvg?: SvgResultTransform | null, sourceClass: string, resultIndex: number,
+ *   selectedFeatureTypes: readonly string[] | null, displayChecks: SavedResultDisplayChecks | null }} options
  */
 const ingestSvgResult = (
   result,
@@ -2114,7 +2226,8 @@ const ingestSvgResult = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes
+    selectedFeatureTypes,
+    displayChecks
   }
 ) => {
   if (isCommittedSvgResult(result)) return result;
@@ -2128,7 +2241,10 @@ const ingestSvgResult = (
     resultIndex
   });
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
+  respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
+  // The root as its committed text reads: the display's checks run on what it will mount.
+  if (displayChecks !== null) runDisplayChecks(svg, displayChecks, sourceClass, { phase: sourceClass, resultIndex });
   const renderedFeatureIdentities = collectRenderedFeatureIdentitiesFromSvgRoot(svg);
   recordStructuralMetric('svgIdentityScanCount', 1, { phase: sourceClass, resultIndex });
   const serialized = serializeAdmittedSvg(svg, { phase: sourceClass, resultIndex });
@@ -2144,21 +2260,21 @@ const ingestSvgResult = (
  */
 /**
  * @param {SvgResultSource} source
- * @param {LegacyImportAdmissionOptions} [options]
+ * @param {LegacyImportAdmissionOptions} options `displayChecks` is required (`null`: none) and is compared with null
+ *   only, so a Result admitted without it fails with a TypeError at the first read instead of skipping the checks.
  */
-export const admitLegacyImportedResults = (
-  source,
-  {
-    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
-    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
-    transformSvg = null,
-    selectedFeatureTypes = null
-  } = {}
-) => {
+export const admitLegacyImportedResults = (source, options) => {
   const { results, sourceClass } = requireSource(
     source,
     SVG_RESULT_SOURCE_CLASSES.LEGACY_IMPORT
   );
+  const {
+    sanitizer = globalThis.DOMPurify || globalThis.window?.DOMPurify,
+    parser = globalThis.DOMParser || globalThis.window?.DOMParser,
+    transformSvg = null,
+    selectedFeatureTypes = null,
+    displayChecks
+  } = options;
   const featureTypes = resultFeatureTypes(selectedFeatureTypes);
   recordSessionLifecycleEvent('svg.admission-started', {
     phase: sourceClass,
@@ -2170,7 +2286,8 @@ export const admitLegacyImportedResults = (
     transformSvg,
     sourceClass,
     resultIndex,
-    selectedFeatureTypes: featureTypes
+    selectedFeatureTypes: featureTypes,
+    displayChecks
   }));
   recordSessionLifecycleEvent('svg.admission-completed', {
     phase: sourceClass,

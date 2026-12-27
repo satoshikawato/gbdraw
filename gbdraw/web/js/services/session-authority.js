@@ -17,8 +17,12 @@ import { diagnosticError } from '../utils/error-normalization.js';
 import { isWindowLosatFilenameEntry, normalizeLinearComparisonPlan } from './linear-comparisons.js';
 import { SESSION_ADMISSION_DESCRIPTION } from '../contracts/session-shape.generated.js';
 import { repairByDescription } from '../utils/contract-repair.js';
-import { isPlainObject } from '../utils/contract-shape.js';
-import { SESSION_PART_PATHS, loadRepair } from '../utils/load-repairs.js';
+import { isPlainObject, shapeViolations } from '../utils/contract-shape.js';
+import {
+  DRAWING_LIST_FIELD, SESSION_PART_PATHS, drawingRenamed, drawingRequestDropped, drawingResultsDropped, drawingSetIndex, drawingSetPath,
+  loadRepair
+} from '../utils/load-repairs.js';
+import { distinctDrawingNames, shownDrawingName } from './drawing-view.js';
 import {
   CANONICAL_SESSION_MIN_VERSION,
   CURRENT_ARTIFACT_SESSION_MIN_VERSION,
@@ -45,7 +49,9 @@ import {
 /** @import { AlignmentResetRequest } from './session-active-config-contract.js' */
 /** @import { ContractRepair, RepairPolicy } from '../utils/contract-repair.js' */
 /** @import { ContractShape } from '../utils/contract-shape.js' */
+/** @import { StoredRequestDropped } from './session-request.js' */
 /** @import { LoadRepair, Repaired } from '../utils/load-repairs.js' */
+/** @import { DrawingId } from './drawing-view.js' */
 
 /**
  * How code reads an unvalidated value: through its properties `K`, each of
@@ -157,9 +163,9 @@ const ARTIFACT_FEATURE_FIELDS = Object.freeze([
 ]);
 
 const SUPPORTED_SESSION_VERSION_SET = new Set(SUPPORTED_SESSION_VERSIONS);
-// The versions this reader takes (`SUPPORTED_SESSION_VERSIONS`), in words,
-// for the refusal of another version (OV-1253); session-authority.test.mjs
-// pins the text, "27–33, 39–42, 44, and 46–50" today.
+// The versions this reader takes (`SUPPORTED_SESSION_VERSIONS`), one run each,
+// for the refusal of another version (OV-1253), which lists them as the UI
+// language lists items; session-authority.test.mjs pins the runs.
 const READ_SESSION_VERSIONS = (() => {
   /** @type {[number, number][]} */
   const runs = [];
@@ -168,8 +174,7 @@ const READ_SESSION_VERSIONS = (() => {
     if (last && version === last[1] + 1) last[1] = version;
     else runs.push([version, version]);
   }
-  const words = runs.map(([first, end]) => (first === end ? String(first) : `${first}\u2013${end}`));
-  return words.length > 1 ? `${words.slice(0, -1).join(', ')}, and ${words[words.length - 1]}` : words.join('');
+  return Object.freeze(runs.map(([first, end]) => (first === end ? String(first) : `${first}\u2013${end}`)));
 })();
 const OLDEST_SESSION_VERSION = Math.min(...SUPPORTED_SESSION_VERSIONS);
 // The newest version this app reads; Save may still write an older one (SESSION_VERSION).
@@ -261,7 +266,8 @@ export const holdsNothing = (value) => value === undefined || value === null
  *   `ui.selectedResultIndex`), whose elements are never dropped one by one;
  * - `slices`: the mode slices, each a part of `modes`;
  * - `requestOwned`: fields the stored request's reader reads, absent ones
- *   included (`readSessionRequests`, K22);
+ *   included, with what the description says of them (`readSessionRequests`,
+ *   K22, `drawingRequestFault`);
  * - `readerOwnedObjects`: types whose keys and values the reader table reads
  *   (config-field-readers.js): the reader checks only that each is an object;
  * - `readerOwnedValues`: types whose values the reader table reads: the reader
@@ -298,7 +304,9 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
   }
   const fields = SESSION_PART_RULES.readerOwnedValues.includes(name)
     ? Object.fromEntries(Object.keys(shape.fields).map((field) => [field, READER_OWNED_VALUE]))
-    : shape.fields;
+    : Object.fromEntries(Object.entries(shape.fields).map(([field, value]) => [
+      field, SESSION_PART_RULES.requestOwned.includes(field) ? READER_OWNED_VALUE : value
+    ]));
   const optional = [...shape.optional, ...SESSION_PART_RULES.requestOwned.filter((field) => Object.hasOwn(fields, field) && !shape.optional.includes(field))];
   return [name, Object.freeze({ ...shape, fields: Object.freeze(fields), optional: Object.freeze(optional) })];
 })));
@@ -306,7 +314,9 @@ const SESSION_READ_TYPES = Object.freeze(Object.fromEntries(Object.entries(SESSI
 /** @type {RepairPolicy} */
 const SESSION_REPAIR_POLICY = Object.freeze({
   positionalArrays: SESSION_PART_RULES.positionalArrays,
-  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern)
+  partBoundary: (/** @type {string} */ pattern) => !pattern.includes('.') || SESSION_PART_RULES.slices.includes(pattern),
+  // A Session 51 drawing is read as the drawing of its mode (one shape per mode).
+  discriminator: (/** @type {string} */ pattern) => (pattern === `${DRAWING_LIST_FIELD}[*]` ? 'mode' : null)
 });
 
 /** @param {string} path @returns {string} */
@@ -360,7 +370,7 @@ const bandRepair = (row, stored, root) => {
       : bandHolds(root, key) && SESSION_PART_PATHS.includes(row.path) ? 'session-part-dropped' : 'session-field-dropped',
     path: row.path,
     effect: row.effect,
-    ...(inputs.length ? { label: inputs.join(', ') } : {})
+    ...(inputs.length ? { names: inputs } : {})
   });
 };
 
@@ -492,7 +502,7 @@ const readWebOnlyFields = (document, repairs) => {
  * a schema no writer wrote is dropped whole.
  * @param {unknown} webFiles The `webFiles` that holds the inventory.
  * @param {unknown} resources The Session's resources, as read.
- * @param {WebBindingInputSlot} inputSlot The input slot schema 2 holds (`webBindingInputSlot`).
+ * @param {WebBindingInputSlot | null} inputSlot The input slot schema 2 holds (`bindingInputSlotOf`).
  * @param {string} at Where `webFiles` is in the file.
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {unknown} [request] A Session 51 drawing's committed request, unvalidated (`webFileBindingFaults`).
@@ -557,7 +567,8 @@ const readSessionInputs = (document, repairs) => {
     loadRepair({ code: 'file-entry-dropped', path: `resources.${id}`, effect: 'dropped' })
   ));
   if (resources.value !== next.resources) next = { ...next, resources: resources.value };
-  const webFiles = readWebFileBindings(next.webFiles, next.resources, 'c_gb', 'webFiles', repairs);
+  const webFiles = readWebFileBindings(next.webFiles, next.resources, bindingInputSlotOf(Number(document.version), false, null),
+    'webFiles', repairs);
   if (webFiles !== next.webFiles) next = { ...next, webFiles };
   if (entries.length) {
     const read = entries.map((drawing, index) => {
@@ -598,18 +609,27 @@ export const readSessionDocument = (value) => {
   // project holds the resources every drawing names. The description drops
   // a drawing without an ID, a name or a diagram mode; two drawings of one
   // ID leave no drawing to find by its ID: the file is no Session this app
-  // reads (R2).
+  // reads (R2). A drawing whose name is blank or repeats an earlier one's
+  // loads with a free name, with a row (OV-4758, PD-OI-099).
   if (isDrawingsBand(checked)) {
     if (!drawingIdsAreUnique(checked)) throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'SESSION_FORMAT' });
+    const named = withDistinctDrawingNames(checked, repairs);
     // Each drawing's Web-only artifact fields are read as a Session 40-50's top level's.
-    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (checked).drawings);
+    const entries = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (named).drawings);
     const read = entries.map((entry, index) => (isPlainObject(entry) ? withoutArtifactWebOnlyFields(entry, drawingSetPath(index), repairs) : entry));
     const document = read.some((entry, index) => entry !== entries[index])
-      ? /** @type {SessionChecked} */ ({ ...checked, drawings: read }) : checked;
-    return { value: readSessionInputs(document, repairs), repairs };
+      ? /** @type {SessionChecked} */ ({ ...named, drawings: read }) : named;
+    const inputs = readSessionInputs(document, repairs);
+    const inputDrawings = /** @type {Record<string, unknown>[]} */ (/** @type {Record<string, unknown>} */ (inputs).drawings);
+    const comparisons = inputDrawings.map((entry, index) => (isPlainObject(entry) ? readComparisonAuthorityFields(entry, drawingSetPath(index), repairs, true) : entry));
+    return {
+      value: comparisons.some((entry, index) => entry !== inputDrawings[index]) ? /** @type {SessionChecked} */ ({ ...inputs, drawings: comparisons }) : inputs,
+      repairs
+    };
   }
+  const inputs = readSessionInputs(readWebOnlyFields(withNullRequestAsMissing(checked), repairs), repairs);
   return {
-    value: readSettingsOnlyParts(readSessionInputs(readWebOnlyFields(withNullRequestAsMissing(checked), repairs), repairs), repairs),
+    value: readSettingsOnlyParts(isAuthorityBand(inputs) ? readComparisonAuthorityFields(inputs, '', repairs, false) : inputs, repairs),
     repairs
   };
 };
@@ -623,6 +643,37 @@ export const readSessionDocument = (value) => {
 const drawingIdsAreUnique = (document) => {
   const ids = document.drawings.map((entry) => entry.id);
   return new Set(ids).size === ids.length;
+};
+
+/**
+ * A Session 51 whose drawings each have a name of their own (`_identity_problem`, gbdraw/session_drawings.py): a
+ * drawing whose name is blank or repeats an earlier drawing's gets the name `distinctDrawingNames` gives it, with one
+ * `drawing-name-replaced` row in `repairs` (OV-4758), which quotes both names as the drawing bar shows them
+ * (`shownDrawingName`): a name that repeats the kept one exactly as the tab of the drawing that keeps it shows it, a
+ * name that differs from it only in case as the file spells it, the loaded name as the renamed drawing's tab shows it;
+ * a blank name, which no drawing keeps, gives no stored name (OV-4773). A keeper keeps its stored name, so its loaded
+ * name is the name its tab is made from.
+ * The stored names are what the document holds. A new object where a name changes.
+ * @param {SessionChecked51} document
+ * @param {LoadRepair[]} repairs
+ * @returns {SessionChecked51}
+ */
+const withDistinctDrawingNames = (document, repairs) => {
+  // A stored ID is the drawing's identity (`drawingIdsAreUnique`).
+  const shown = (/** @type {SessionChecked51['drawings'][number]} */ drawing, /** @type {string} */ name) => (
+    shownDrawingName({ id: /** @type {DrawingId} */ (drawing.id), name }, drawing.mode));
+  const storedDrawings = document.drawings;
+  const loaded = distinctDrawingNames(storedDrawings.map(({ id, mode, name }) => ({ id: /** @type {DrawingId} */ (id), mode, name })));
+  if (storedDrawings.every((drawing, index) => loaded[index].name === drawing.name)) return document;
+  const drawings = storedDrawings.map((drawing, index) => {
+    const { name, keeper } = loaded[index];
+    if (name === drawing.name) return drawing;
+    const label = keeper === null ? null
+      : loaded[keeper].name === drawing.name ? shown(storedDrawings[keeper], drawing.name) : drawing.name;
+    repairs.push(drawingRenamed(index, label, shown(drawing, name)));
+    return { ...drawing, name };
+  });
+  return { ...document, drawings };
 };
 
 /**
@@ -723,18 +774,6 @@ const LINEAR_COMPARISON_EDGE_FIELDS = new Set([
 ]);
 
 /**
- * @param {unknown} value
- * @param {string} field
- * @param {string} message
- * @returns {void}
- */
-const assertNoOwnField = (value, field, message) => {
-  if (isPlainObject(value) && Object.prototype.hasOwnProperty.call(value, field)) {
-    throw new Error(message);
-  }
-};
-
-/**
  * @param {unknown} plan
  * @returns {Set<string>} The edge IDs.
  */
@@ -793,14 +832,30 @@ const validateLinearComparisonPlan = (plan) => {
 };
 
 /**
- * @param {SessionInput} sessionData Unvalidated Session data.
- * @param {{ load?: boolean }} [options] Load reads the plan (its readers list
- *   what they change, OV-764); Save requires it as written.
- * @returns {void}
+ * One value a Session 40-50 may not hold (`comparisonAuthorityFaults`): the
+ * keys from the document's top level to it, whether it is a field (else an
+ * entry of `webFiles.bindings.linearComparisons`), and Save's refusal.
+ * @typedef {{ readonly at: ReadonlyArray<string | number>, readonly field: boolean, readonly message: string }} ComparisonAuthorityFault
  */
-export const validateCurrentComparisonAuthority = (sessionData, { load = false } = {}) => {
+
+/**
+ * The comparison values a Session 40-50 may not hold, in the order Save
+ * refuses them: retired comparison fields (no released writer wrote one,
+ * OV-4611), a comparison file binding list that is no list, and each binding
+ * that is no object of an `id` naming a plan edge once and a `file`. Save
+ * stops at the first fault before the plan, requires the plan as written and
+ * an active edge's binding; Load reads the plan as the drawing reads it and
+ * leaves an active edge with no binding without its file (`applyFiles`).
+ * @param {SessionInput} sessionData Unvalidated Session data, or a Session 51 drawing (`drawing`).
+ * @param {{ load?: boolean, drawing?: boolean }} [options] `drawing`: the
+ *   holder is a Session 51 drawing, whose draft is at its top level and whose
+ *   bindings may hold the comparisons it adopted (`webFileBindingFaults`).
+ * @returns {ComparisonAuthorityFault[]}
+ */
+const comparisonAuthorityFaults = (sessionData, { load = false, drawing = false } = {}) => {
   // Session 46: the comparison draft is the Linear drawing's.
-  const draftConfig = versionKeepsModeSlices(Number(sessionData.version))
+  const configAt = !drawing && versionKeepsModeSlices(Number(sessionData.version)) ? ['modes', 'linear', 'config'] : ['config'];
+  const draftConfig = configAt.length > 1
     ? /** @type {UnvalidatedFields<'linear', UnvalidatedFields<'config'>>} */ (sessionData.modes)?.linear?.config
     : sessionData.config;
   /** @type {Record<string, unknown>} */
@@ -812,102 +867,145 @@ export const validateCurrentComparisonAuthority = (sessionData, { load = false }
   const bindings = /** @type {NonNullable<UnvalidatedFields<'linearSeqs' | 'linearComparisons'>>} */ (
     webFiles.bindings || {}
   );
+  /** @type {ComparisonAuthorityFault[]} */
+  const faults = [];
+  /** @param {unknown} holder @param {ReadonlyArray<string | number>} at @param {string} field @param {string} message */
+  const noOwnField = (holder, at, field, message) => {
+    if (isPlainObject(holder) && Object.hasOwn(holder, field)) faults.push({ at: [...at, field], field: true, message });
+  };
+  const bindingsAt = ['webFiles', 'bindings'];
 
-  assertNoOwnField(config, 'blastSource', 'Current sessions cannot contain config.blastSource.');
-  assertNoOwnField(config.adv, 'blastSource', 'Current sessions cannot contain config.adv.blastSource.');
-  assertNoOwnField(ui, 'blastSource', 'Current sessions cannot contain ui.blastSource.');
-  assertNoOwnField(
-    config.linearRecordLayout,
-    'comparisons',
-    'Current sessions cannot contain config.linearRecordLayout.comparisons.'
-  );
-
-  (Array.isArray(bindings.linearSeqs) ? bindings.linearSeqs : []).forEach((/** @type {unknown} */ sequence) => {
-    assertNoOwnField(
-      sequence,
-      'blast',
-      'Current sessions cannot contain per-record BLAST file bindings.'
-    );
-    assertNoOwnField(
-      sequence,
-      'losat_filename',
-      'Current sessions cannot contain per-record LOSAT filenames.'
-    );
+  noOwnField(config, configAt, 'blastSource', 'Current sessions cannot contain config.blastSource.');
+  noOwnField(config.adv, [...configAt, 'adv'], 'blastSource', 'Current sessions cannot contain config.adv.blastSource.');
+  noOwnField(ui, ['ui'], 'blastSource', 'Current sessions cannot contain ui.blastSource.');
+  noOwnField(config.linearRecordLayout, [...configAt, 'linearRecordLayout'], 'comparisons',
+    'Current sessions cannot contain config.linearRecordLayout.comparisons.');
+  (Array.isArray(bindings.linearSeqs) ? bindings.linearSeqs : []).forEach((/** @type {unknown} */ sequence, index) => {
+    ['blast', 'losat_filename'].forEach((field) => noOwnField(sequence, [...bindingsAt, 'linearSeqs', index], field,
+      field === 'blast' ? 'Current sessions cannot contain per-record BLAST file bindings.'
+        : 'Current sessions cannot contain per-record LOSAT filenames.'));
   });
   (Array.isArray(webFiles.linearRecordMetadata) ? webFiles.linearRecordMetadata : [])
-    .forEach((/** @type {unknown} */ metadata) => {
-      assertNoOwnField(
-        metadata,
-        'losatFilename',
-        'Current sessions cannot contain per-record LOSAT filename metadata.'
-      );
-      assertNoOwnField(
-        metadata,
-        'losat_filename',
-        'Current sessions cannot contain per-record LOSAT filename metadata.'
-      );
+    .forEach((/** @type {unknown} */ metadata, index) => {
+      ['losatFilename', 'losat_filename'].forEach((field) => noOwnField(metadata, ['webFiles', 'linearRecordMetadata', index],
+        field, 'Current sessions cannot contain per-record LOSAT filename metadata.'));
     });
-  // Only a Session 51 drawing binds the comparisons its draft adopted (`webFileBindingFaults` checks them).
-  if (!versionHoldsDrawings(Number(sessionData.version))) {
-    assertNoOwnField(
-      bindings,
-      'linearCanonicalComparisons',
-      'Current sessions cannot bind comparison artifacts outside the committed request.'
-    );
+  // Only a Session 51 drawing binds the comparisons its draft adopted (`webFileBindingFaults` checks them). Load drops
+  // a Session 40-50's list here, also one of schema 1 bindings (OV-4537).
+  if (!drawing && !versionHoldsDrawings(Number(sessionData.version))) {
+    noOwnField(bindings, bindingsAt, 'linearCanonicalComparisons',
+      'Current sessions cannot bind comparison artifacts outside the committed request.');
   }
+  const listAt = [...bindingsAt, 'linearComparisons'];
+  if (Object.prototype.hasOwnProperty.call(bindings, 'linearComparisons') && !Array.isArray(bindings.linearComparisons)) {
+    faults.push({ at: listAt, field: true, message: 'Current comparison file bindings must be an array.' });
+  }
+  if (!load && faults.length) return faults;
 
   const hasWebComparisonDraft = Object.prototype.hasOwnProperty.call(
     config,
     'linearRecordLayout'
   ) || Object.prototype.hasOwnProperty.call(config, 'linearComparisonPlan');
-  if (
-    Object.prototype.hasOwnProperty.call(bindings, 'linearComparisons')
-    && !Array.isArray(bindings.linearComparisons)
-  ) {
-    throw new Error('Current comparison file bindings must be an array.');
-  }
   /** @type {unknown[]} */
   const bindingEntries = Array.isArray(bindings.linearComparisons) ? bindings.linearComparisons : [];
-  if (!hasWebComparisonDraft && bindingEntries.length === 0) return;
+  if (!hasWebComparisonDraft && bindingEntries.length === 0) return faults;
 
   // Load reads the plan as the drawing reads it; Save requires it as written.
   const edges = load ? normalizeLinearComparisonPlan(config.linearComparisonPlan).edges : null;
   const edgeIds = edges ? new Set(edges.map(({ id }) => id)) : validateLinearComparisonPlan(config.linearComparisonPlan);
   /** @type {Set<string>} */
   const boundIds = new Set();
-  bindingEntries.forEach((binding) => {
+  bindingEntries.forEach((binding, index) => {
+    /** @param {string} message */
+    const entryFault = (message) => { faults.push({ at: [...listAt, index], field: false, message }); };
     if (!isPlainObject(binding)) {
-      throw new Error('Each current comparison file binding must be an object.');
+      entryFault('Each current comparison file binding must be an object.');
+      return;
     }
     const unknown = Object.keys(binding).filter((field) => !['id', 'file'].includes(field));
     if (unknown.length > 0) {
-      throw new Error(
-        `Current comparison file binding duplicates plan metadata: ${unknown.join(', ')}`
-      );
+      entryFault(`Current comparison file binding duplicates plan metadata: ${unknown.join(', ')}`);
+      return;
     }
     const id = typeof binding.id === 'string' ? binding.id.trim() : '';
     if (!id || !edgeIds.has(id)) {
-      throw new Error('Current comparison file binding must reference a plan edge ID.');
+      entryFault('Current comparison file binding must reference a plan edge ID.');
+      return;
     }
     if (boundIds.has(id)) {
-      throw new Error(`Current comparison file binding is duplicated: ${id}.`);
+      entryFault(`Current comparison file binding is duplicated: ${id}.`);
+      return;
     }
     // Load drops a file binding it cannot read (`readSessionInputs`) and the
     // Files apply leaves that edge with no file and none active, as the pair
     // card's Remove does (`setComparisonEdgeFile`, OV-899).
     if (!isPlainObject(binding.file) && !(load && binding.file === null)) {
-      throw new Error('Each current comparison file binding requires a file resource binding.');
+      entryFault('Each current comparison file binding requires a file resource binding.');
+      return;
     }
     boundIds.add(id);
   });
+  // Load leaves an active edge with no binding with no file and none active
+  // (`withStoredComparisonPlan`, `applyFiles`), as above.
+  if (load) return faults;
   // `validateLinearComparisonPlan` above proved the plan's edges: objects with a string `id` and a boolean `fileActive`.
-  (edges ?? /** @type {{ edges: { id: string, fileActive: boolean }[] }} */ (config.linearComparisonPlan).edges).forEach((edge) => {
+  /** @type {{ edges: { id: string, fileActive: boolean }[] }} */ (config.linearComparisonPlan).edges.forEach((edge, index) => {
     if (edge.fileActive && !boundIds.has(edge.id)) {
-      throw new Error(
-        `Active comparison file is missing its Web file binding: ${edge.id}.`
-      );
+      faults.push({ at: [...configAt, 'linearComparisonPlan', 'edges', index, 'fileActive'], field: true,
+        message: `Active comparison file is missing its Web file binding: ${edge.id}.` });
     }
   });
+  return faults;
+};
+
+/**
+ * Save's check of a Session 40-50's comparison values: the first
+ * `comparisonAuthorityFaults` fault is refused.
+ * @param {SessionInput} sessionData Unvalidated Session data.
+ * @param {{ load?: boolean }} [options] Load reads the plan (its readers list
+ *   what they change, OV-764); Save requires it as written.
+ * @returns {void}
+ */
+export const validateCurrentComparisonAuthority = (sessionData, options = {}) => {
+  const [first] = comparisonAuthorityFaults(sessionData, options);
+  if (first) throw new Error(first.message);
+};
+
+/**
+ * The comparison values of a Session 40-50 or of a Session 51 drawing that
+ * `comparisonAuthorityFaults` finds at Load, each dropped with a row
+ * (OV-4611): no released writer wrote one, and Load reads the drawing
+ * without it. A new object where dropped.
+ * @template {Record<string, unknown>} T
+ * @param {T} holder The document, or a Session 51 drawing (`drawing`).
+ * @param {string} at Where the holder is in the file.
+ * @param {LoadRepair[]} repairs Collects the rows.
+ * @param {boolean} drawing The holder is a Session 51 drawing.
+ * @returns {T}
+ */
+const readComparisonAuthorityFields = (holder, at, repairs, drawing) => {
+  const faults = comparisonAuthorityFaults(/** @type {SessionInput} */ (holder), { load: true, drawing });
+  if (!faults.length) return holder;
+  /** @type {Record<string, unknown>} */
+  const next = { ...holder };
+  new Set(faults.map(({ at }) => String(at[0]))).forEach((key) => { next[key] = JSON.parse(JSON.stringify(next[key])); });
+  const places = faults.map(({ at: keys }) => `${at}${webFileBindingPath(keys)}`);
+  // A file binding the bindings reader could not read at or under a dropped place is listed once, at that place.
+  const kept = repairs.filter(({ path }) => !places.some((place) => path === place || path.startsWith(`${place}.`) || path.startsWith(`${place}[`)));
+  repairs.splice(0, repairs.length, ...kept);
+  /** @type {Map<unknown[], number[]>} */
+  const removed = new Map();
+  faults.forEach(({ at: keys, field }, index) => {
+    repairs.push(loadRepair({ code: field ? 'session-field-dropped' : 'file-entry-dropped', path: places[index], effect: 'dropped' }));
+    // `comparisonAuthorityFaults` reached the value through these keys: each one holds an object or a list.
+    /** @type {unknown} */
+    const parent = keys.slice(0, -1).reduce((holder, key) => /** @type {Record<string | number, unknown>} */ (holder)[key], /** @type {unknown} */ (next));
+    const last = /** @type {string | number} */ (keys.at(-1));
+    if (field) delete /** @type {Record<string | number, unknown>} */ (parent)[last];
+    else removed.set(/** @type {unknown[]} */ (parent), [...(removed.get(/** @type {unknown[]} */ (parent)) ?? []), Number(last)]);
+  });
+  removed.forEach((indices, list) => { [...indices].sort((a, b) => b - a).forEach((index) => list.splice(index, 1)); });
+  return /** @type {T} */ (next); // only fields and entries no writer wrote were dropped
 };
 
 /**
@@ -958,6 +1056,18 @@ export const hasBiologicalSessionInputs = (files = {}) => (
  */
 const isWebDraftVersion = (version, older) => typeof version === 'number'
   && (older.includes(version) || (versionKeepsModeSlices(version) && !versionHoldsDrawings(version)));
+
+/**
+ * The input slot a Session's schema 2 inventory holds (`webBindingInputSlot`), or null for a Session whose writers
+ * wrote schema 1 only (27-40, 43, 45; `_validate_web_file_bindings` in gbdraw/session_io.py): no writer gave it a
+ * schema 2 inventory, which Load drops with a row and Save refuses (`webFileBindingFaults`, OV-4641).
+ * @param {number} version
+ * @param {boolean} drawingView The inventory is a Session 51 drawing's.
+ * @param {unknown} mode The view's `ui.mode`.
+ * @returns {WebBindingInputSlot | null}
+ */
+const bindingInputSlotOf = (version, drawingView, mode) => (
+  versionHoldsDrawings(version) || isWebDraftVersion(version, [41, 42, 44]) ? webBindingInputSlot(drawingView, mode) : null);
 
 /**
  * @param {SessionInput | null | undefined} data
@@ -1285,7 +1395,7 @@ const committedResultSetFaults = (set, version, storedSchema = storedRequestSche
   const expectedCatalogSchema = FEATURE_CATALOG_SCHEMA_BY_SESSION_VERSION[Number(version)] ?? 3;
   if (featureCatalog !== null && (!isPlainObject(featureCatalog) || featureCatalog.schema !== expectedCatalogSchema)) {
     faults.push({ kind: 'catalog' });
-  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null && faults[0]?.kind !== 'results') {
+  } else if (Array.isArray(results) && results.length > 0 && featureCatalog === null) {
     faults.push({ kind: 'catalog-null' });
   }
   return faults;
@@ -1302,35 +1412,97 @@ const refuseFirstFault = ([fault]) => {
   throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
 };
 
-/**
- * The field of a Session 51 that holds its drawings (a file path, not the
- * app's drawing list).
- */
-const DRAWING_LIST_FIELD = /** @type {const} */ ('drawings');
-/**
- * Where a Session 51 holds a drawing's Result set: the prefix of its paths,
- * written as the description reader writes a list member's (`list[i].`).
- * @typedef {`${typeof DRAWING_LIST_FIELD}[${number}].`} DrawingSetPath
- */
+/** @typedef {import('../utils/load-repairs.js').DrawingSetPath} DrawingSetPath */
 /**
  * Where a committed Result set is in a Session: the top level or the other
  * mode's set of a Session 27-50, or a Session 51 drawing's (the prefix of its
  * paths).
  * @typedef {'' | 'otherModeResult.' | DrawingSetPath} ResultSetPath
  */
-/** @param {number} index @returns {DrawingSetPath} */
-export const drawingSetPath = (index) => `${DRAWING_LIST_FIELD}[${index}].`;
-/** The index of the Session 51 drawing whose set is at `at`, else null. @param {ResultSetPath} at */
-export const drawingSetIndex = (at) => {
-  const matched = /^drawings\[(\d+)\]\.$/.exec(at);
-  return matched ? Number(matched[1]) : null;
+export { drawingSetIndex, drawingSetPath };
+/**
+ * The name a Load row of a Session 51 drawing quotes: its name as loaded,
+ * which `withDistinctDrawingNames` made a name of its own (OV-4758), as the
+ * drawing bar shows it (`shownDrawingName`: a default name in the UI language
+ * of the Load). Display text only: a drawing is found by its ID or its place in
+ * `drawings`. Every row that names a drawing takes the name here.
+ * @param {unknown} drawing The drawing as loaded.
+ * @returns {string}
+ */
+export const loadedDrawingName = (drawing) => {
+  const { id, mode, name } = /** @type {Session51['drawings'][number]} */ (drawing);
+  return shownDrawingName({ id: /** @type {DrawingId} */ (id), name }, mode);
+};
+/**
+ * The Load row of the set at `at` whose request Load cannot read, kept
+ * (`request-dropped`) or left out (`other-result-set-dropped`): a Session 51
+ * drawing's names the drawing (`drawingRequestDropped`, OV-4772) and says
+ * whether its input files go with the request (a drawing that saves none of
+ * its own, no `webFiles.bindings`, as the CLI and the Python API write it, had
+ * them named by its request alone); a Session 46-50 stored set's names its
+ * request's mode. Every producer of the two rows asks here.
+ * @param {'request-dropped' | 'other-result-set-dropped'} code
+ * @param {string} path Where in the request.
+ * @param {ResultSetPath} at @param {unknown} set
+ * @returns {LoadRepair}
+ */
+export const requestDroppedRow = (code, path, at, set) => {
+  if (drawingSetIndex(at) !== null) {
+    const { webFiles } = /** @type {NonNullable<UnvalidatedFields<'webFiles', UnvalidatedFields<'bindings'>>>} */ (set);
+    return drawingRequestDropped(code, path, loadedDrawingName(set), !isPlainObject(webFiles?.bindings));
+  }
+  const mode = code === 'other-result-set-dropped'
+    ? /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode : undefined;
+  return loadRepair({ code, path, effect: 'dropped', ...(mode === 'circular' || mode === 'linear' ? { mode } : {}) });
+};
+/**
+ * The drawing shapes of the admission description, one per mode (a Session
+ * 51's `drawings`; the reader picks a drawing's by its `mode`).
+ * @type {readonly Extract<ContractShape, { kind: 'object' }>[]}
+ */
+const ADMITTED_DRAWINGS = (() => {
+  const { types } = SESSION_ADMISSION_DESCRIPTION;
+  /** @param {ContractShape} shape @returns {ContractShape} */
+  const resolved = (shape) => (shape.kind === 'ref' ? resolved(types[shape.name]) : shape);
+  const band = SESSION_ADMISSION_DESCRIPTION.bands.find(({ minVersion }) => versionHoldsDrawings(minVersion));
+  const root = band ? resolved(types[band.root]) : null;
+  const list = root?.kind === 'object' ? resolved(root.fields[DRAWING_LIST_FIELD]) : null;
+  const drawings = list?.kind === 'array' ? resolved(list.items) : null;
+  return /** @type {Extract<ContractShape, { kind: 'object' }>[]} */ (
+    (drawings?.kind === 'union' ? drawings.options : []).map(resolved).filter((shape) => shape.kind === 'object'));
+})();
+/**
+ * Load: why a Session 51 drawing's stored request is not one its drawing
+ * holds by the admission description (a drawing holds a request of its own
+ * mode, `_checked_drawing`), as the request reader says so, or null. The
+ * description repair leaves the request to its reader (`requestOwned`), which
+ * leaves it out with what depends on it (`readResultSetRequest`), as a
+ * request it cannot read: the drawing stays with its settings. A set that is
+ * no drawing's, and a drawing without a request, have none.
+ * @param {SessionInput} set
+ * @param {ResultSetPath} at
+ * @returns {StoredRequestDropped | null}
+ */
+export const drawingRequestFault = (set, at) => {
+  const { mode, renderRequest } = /** @type {NonNullable<UnvalidatedFields<'mode' | 'renderRequest'>>} */ (set);
+  if (drawingSetIndex(at) === null || renderRequest == null) return null;
+  const drawing = ADMITTED_DRAWINGS.find(({ fields }) => {
+    const tag = fields.mode;
+    return tag?.kind === 'literal' && tag.values.includes(/** @type {string} */ (mode));
+  });
+  const shape = drawing?.fields.renderRequest;
+  if (!shape) return null;
+  const [found] = shapeViolations(renderRequest, shape, SESSION_ADMISSION_DESCRIPTION.types, `${at}renderRequest`);
+  return found ? { kind: 'request-dropped', path: found.path, reason: found.reason } : null;
 };
 /**
  * Load: a committed Result set as far as it can be restored (A7b, A9, A19,
  * A20). Results that cannot be read are dropped with the members that name
  * them (positional: rule 6); an absent editor state reads as an empty one; a
  * stale receipt reads as none, with a row; a catalog that cannot be read is
- * dropped, and the Results stay without one (`feature-recovery-failed`).
+ * dropped, and the Results stay without one (`feature-recovery-failed`). A
+ * set that loses its Results lists no catalog: no Result is left for one to
+ * describe, and no preview stays (OV-4770).
  * @param {SessionInput} set
  * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
  * @param {ResultSetPath} at
@@ -1354,13 +1526,39 @@ const readCommittedResultSet = (set, faults, at, repairs) => {
     editorState.alignmentResetReceipt = null;
   }
   if (kinds.has('catalog') || kinds.has('catalog-null')) {
-    repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    if (!kinds.has('results')) {
+      repairs.push(loadRepair({ code: 'feature-recovery-failed', path: `${at}editorState.featureCatalog`, effect: 'dropped' }));
+    }
     editorState.featureCatalog = null;
   }
   if (!kinds.has('results')) return { ...set, editorState };
-  repairs.push(loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' }));
+  // A Session 51 drawing's row names the drawing (`storedResultSets`: the set at a drawing's place is its entry).
+  const drawingIndex = drawingSetIndex(at);
+  repairs.push(drawingIndex === null
+    ? loadRepair({ code: 'session-part-dropped', path: `${at}results`, effect: 'dropped' })
+    : drawingResultsDropped(drawingIndex, loadedDrawingName(set)));
   return /** @type {SessionInput} */ (withoutResultSetMembers({ ...set, results: [], editorState }));
 };
+
+/**
+ * Load: the set of a Session 51 drawing Load does not open, without its
+ * Results: a stored drawing's Results load only with their catalog and the
+ * checks of its display, so a fault of its set other than a receipt (one
+ * Save refuses, A20, or a catalog that does not describe them) leaves them
+ * out, with what names them, as `readCommittedResultSet` leaves out the
+ * opened drawing's unreadable Results. The drawing keeps its request, which
+ * names its input files and the settings its draft does not hold: it loads
+ * them as it does with its Results (OV-4629). Its catalog is not listed
+ * (`readCommittedResultSet`).
+ * @param {SessionInput} set
+ * @param {readonly ResultSetFault[]} faults Of `set` (`committedResultSetFaults`).
+ * @param {ResultSetPath} at
+ * @param {LoadRepair[]} repairs Collects the rows.
+ * @returns {SessionInput}
+ */
+export const readDrawingSetWithoutResults = (set, faults, at, repairs) => readCommittedResultSet(set, [
+  ...faults, { kind: 'results' }
+], at, repairs);
 
 /**
  * @param {SessionInput} set
@@ -1520,11 +1718,7 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
     const { at, set } = stored;
     const faults = [...storedSetFaults(stored, data, version, storedSchemas), ...uncomposed(at)];
     if (faults.some(({ kind }) => kind === 'request')) {
-      const mode = /** @type {UnvalidatedFields<'renderRequest', UnvalidatedFields<'mode'>>} */ (set)?.renderRequest?.mode;
-      repairs.push(loadRepair({
-        code: 'other-result-set-dropped', path: `${at}renderRequest`, effect: 'dropped',
-        ...(mode === 'circular' || mode === 'linear' ? { mode } : {})
-      }));
+      repairs.push(requestDroppedRow('other-result-set-dropped', `${at}renderRequest`, at, set));
       data = withStoredResultSet(data, at, null);
     } else if (faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
       repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
@@ -1543,15 +1737,14 @@ export const readSessionAuthorityParts = (sessionData, version, storedSchemas, r
  * Load: one drawing's committed Result set of a Session 51, read after its
  * request (`readSessionRequests`) as `readSessionAuthorityParts` reads a
  * Session 46-50's: the drawing Load projects keeps what can be restored of
- * its set, as the top-level set does; any other drawing's set is dropped on
- * a fault of its own (`session-part-dropped`), as the other mode's set is.
- * Null drops the set (the drawing stays).
+ * its set, as the top-level set does; any other drawing's set loads without
+ * its Results on a fault of its own (`readDrawingSetWithoutResults`).
  * @param {{ at: ResultSetPath, projected: boolean, set: SessionInput }} stored
  * @param {number} version
  * @param {unknown} storedSchema The schema the file stored for the set's request (RK-1).
  * @param {LoadRepair[]} repairs Collects the rows.
  * @param {readonly ResultSetPath[]} [uncomposedSets]
- * @returns {SessionInput | null}
+ * @returns {SessionInput}
  */
 export const readDrawingResultSetParts = ({ at, projected, set }, version, storedSchema, repairs, uncomposedSets = []) => {
   /** @type {ResultSetFault[]} */
@@ -1560,8 +1753,7 @@ export const readDrawingResultSetParts = ({ at, projected, set }, version, store
     ...(uncomposedSets.includes(at) ? [/** @type {ResultSetFault} */ ({ kind: 'results' })] : [])
   ];
   if (!projected && faults.some(({ kind }) => !['receipt', 'receipt-missing'].includes(kind))) {
-    repairs.push(loadRepair({ code: 'session-part-dropped', path: at.slice(0, -1), effect: 'dropped' }));
-    return null;
+    return readDrawingSetWithoutResults(set, faults, at, repairs);
   }
   return withReadRunNotices(readCommittedResultSet(set, faults, at, repairs));
 };
@@ -1670,7 +1862,7 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
   const bindings = validateWebFileBindings(
     /** @type {UnvalidatedFields<'bindings'>} */ (sessionData.webFiles),
     /** @type {UnvalidatedFields<string, UnvalidatedFields<keyof RawSessionResourceDescriptor>>} */ (sessionData.resources),
-    webBindingInputSlot(versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
+    bindingInputSlotOf(Number(version), versionHoldsDrawings(Number(version)), /** @type {UnvalidatedFields<'mode'>} */ (sessionData.ui)?.mode),
     sessionData.renderRequest
   );
   // A Linear record the Session turns OFF names a bound record card (record-selection D-05).
@@ -1683,11 +1875,6 @@ export const validateSessionAuthorityInventory = (sessionData, version, storedSc
     if (/** @type {unknown[]} */ (linearRecordsOff).some((uid) => !boundUids.has(uid))) {
       throw diagnosticError('INPUT_INVALID', { field: 'schema', reason: 'FIELDS' });
     }
-  }
-  // A drawings-layout drawing's one-drawing view holds its bindings (gbdraw/session_io.py).
-  if (bindings?.schema === 2
-    && !(versionHoldsDrawings(Number(version)) || isWebDraftVersion(Number(version), [41, 42, 44]))) {
-    throw new Error(`Web binding schema 2 requires session version 41, 42, 44, or ${MODE_SCOPED_SESSION_VERSION} and later.`);
   }
   if (Number(version) < CANONICAL_SESSION_MIN_VERSION) return;
   if (Number(version) >= CURRENT_AUTHORITY_SESSION_MIN_VERSION) {
@@ -1880,8 +2067,10 @@ export const storedResultSets = (data) => {
 /**
  * `data` with its set at `at` replaced by `set`; a null `set` leaves a stored
  * set out (the projected set of a Session 27-50 is never left out). A Session
- * 50 drawing whose set is left out stays, without its set: no request, no
- * Results, and none of the set's catalog, run metadata or invocation.
+ * 51 drawing whose set is left out (its request cannot be read) stays,
+ * without its set: no request, no Results, and none of the set's catalog,
+ * run metadata or invocation. One whose request reads keeps it when its
+ * Results are left out (`readDrawingSetWithoutResults`).
  * @template {SessionInput} T
  * @param {T} data @param {ResultSetPath} at @param {SessionInput | null} set
  * @returns {T}

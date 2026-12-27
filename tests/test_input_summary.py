@@ -567,6 +567,120 @@ def test_the_cli_replay_names_an_older_sessions_records_as_web_load_does(tmp_pat
     assert _record_names(lines) == _LOADED_RECORD_NAMES[fixture]
 
 
+# The CLI Sessions of the ``linear_tables`` case written by Sessions 39 (first-parent ``main``; it binds its tables
+# only in ``cliInvocation.fileBindings``) to 44, and the file each table option read: the request's table refs, by
+# option. The README of tests/fixtures/sessions names the writer of each.
+_CLI_TABLE_SESSIONS = [
+    f"cli-linear-tables.{version}.gbdraw-session.json.gz" for version in ("v39", "v40-early", "v40", "v41", "v42", "v44")
+]
+_CLI_TABLE_FILES = {
+    ("colors", "defaultColors"): "default_colors.tsv",
+    ("colors", "colorTable"): "colors.tsv",
+    ("labelWhitelistTable",): "whitelist.tsv",
+    ("qualifierPriorityTable",): "priority.tsv",
+}
+
+
+@pytest.mark.parametrize("fixture", _CLI_TABLE_SESSIONS)
+def test_an_older_cli_session_names_each_table_by_the_file_the_cli_read(fixture: str) -> None:
+    """A CLI Session 31-44 bound the file of each table option (``-d``, ``-t``, ``--label_whitelist``,
+    ``--qualifier_priority``) in ``cliInvocation.fileBindings``; Python's move to the current writer names the table
+    the request reads by that file, which Web Load, a Save and a Gallery publication show, not by its resource ID."""
+
+    from gbdraw.session import upgrade_session_document
+
+    document = upgrade_session_document(_SESSIONS / fixture).document.to_dict()
+    options = document["drawings"][0]["renderRequest"]["diagramOptions"]
+    names = document["webFiles"]["resourceOriginalNames"]
+    expected: dict[str, str] = {}
+    for path, name in _CLI_TABLE_FILES.items():
+        ref = options
+        for key in path:
+            ref = ref[key]
+        expected[ref["resourceId"]] = name
+    assert {resource_id: names.get(resource_id) for resource_id in expected} == expected
+
+
+def test_a_cli_session_names_a_table_as_its_file_card_names_the_file_the_command_read(tmp_path: Path) -> None:
+    """A table option's file keeps the name it was given ("my priority.tsv"), as its File card shows it, not the
+    name its CLI file binding stores sanitized for a file path ("my_priority.tsv"): one file, one name."""
+
+    from tests.utils.session_files import read_session_payload
+
+    (tmp_path / "my priority.tsv").write_text("CDS\tproduct\n", encoding="utf-8")
+    run = _gbdraw("circular", "--gbk", str(QUERY), "--qualifier_priority", "my priority.tsv", "-o", "out", "-f", "svg",
+                  "--session_output", "s.gbdraw", cwd=tmp_path)
+    assert run.returncode == 0, run.stderr[-2000:]
+    payload = read_session_payload(tmp_path / "s.gbdraw")
+    drawing = payload["drawings"][0]
+    table_id = drawing["renderRequest"]["diagramOptions"]["qualifierPriorityTable"]["resourceId"]
+    assert [binding["name"] for binding in drawing["cliInvocation"]["fileBindings"][1:]] == ["my_priority.tsv"]
+    assert (payload["webFiles"]["resourceOriginalNames"][table_id],
+            drawing["webFiles"]["bindings"]["qualifier_priority"]["name"]) == ("my priority.tsv", "my priority.tsv")
+
+
+@pytest.mark.parametrize(
+    ("argument", "binding", "card", "shown"),
+    [
+        # The File card holds the file the command read, under the name it was given.
+        ("my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0004", "name": "my priority.tsv"}, "my priority.tsv"),
+        ("C:\\data\\my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0004", "name": "my priority.tsv"},
+         "my priority.tsv"),
+        # v0.14.5 sanitized "優先.tsv" to "tsv" for the binding; the card still holds the command's file.
+        ("in/優先.tsv", "tsv", {"resourceId": "resource-0004", "name": "優先.tsv"}, "優先.tsv"),
+        # The File card holds another file (picked after the command): it names the card only, also when its name
+        # sanitizes as the command's file does.
+        ("my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0005", "name": "B.tsv"}, "my_priority.tsv"),
+        ("my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0005", "name": "my?priority.tsv"},
+         "my_priority.tsv"),
+        # No File card (a CLI Session 39 or older): the CLI file binding is the one name stored.
+        ("my priority.tsv", "my_priority.tsv", None, "my_priority.tsv"),
+        ("C:my priority.tsv", "my_priority.tsv", {"resourceId": "resource-0004", "name": "my priority.tsv"},
+         "my priority.tsv"),
+        ("in/a\\b.tsv", "b.tsv", {"resourceId": "resource-0004", "name": "a\\b.tsv"}, "a\\b.tsv"),
+    ],
+)
+def test_a_cli_table_is_named_by_its_file_card_only_when_the_card_holds_the_file_the_command_read(
+    argument: str, binding: str, card: dict[str, str] | None, shown: str,
+) -> None:
+    from gbdraw.session_migration import cli_table_file_names
+
+    session = {
+        "cliInvocation": {
+            "args": ["--gbk", "q.gb", "--qualifier_priority", argument],
+            "fileBindings": [{"argIndex": 3, "slot": "files.qualifier_priority", "name": binding}],
+        },
+        "renderRequest": {"diagramOptions": {"qualifierPriorityTable": {"resourceId": "qualifier-priority-table"}}},
+        "webFiles": {"bindings": {"schema": 2, "qualifier_priority": card}},
+    }
+    assert cli_table_file_names(session) == {"qualifier-priority-table": shown}
+
+
+@pytest.mark.parametrize(
+    ("card", "shown"),
+    [({"resourceId": "resource-0004", "name": "b c.tsv"}, "b c.tsv"), (None, "b_c.tsv")],
+)
+def test_a_cli_table_given_twice_is_named_by_the_file_the_command_read_last(
+    card: dict[str, str] | None, shown: str,
+) -> None:
+    """argparse keeps the last value of a repeated table option, and the CLI writer binds the File card to that file."""
+
+    from gbdraw.session_migration import cli_table_file_names
+
+    session = {
+        "cliInvocation": {
+            "args": ["--gbk", "q.gb", "--qualifier_priority", "a.tsv", "--qualifier_priority", "b c.tsv"],
+            "fileBindings": [
+                {"argIndex": 3, "slot": "files.qualifier_priority", "name": "a.tsv"},
+                {"argIndex": 5, "slot": "files.qualifier_priority", "name": "b_c.tsv"},
+            ],
+        },
+        "renderRequest": {"diagramOptions": {"qualifierPriorityTable": {"resourceId": "qualifier-priority-table"}}},
+        "webFiles": {"bindings": {"schema": 2, "qualifier_priority": card}},
+    }
+    assert cli_table_file_names(session) == {"qualifier-priority-table": shown}
+
+
 _RESOURCE_ID_PREFIX_VECTORS = json.loads(
     (ROOT / "tests" / "fixtures" / "resource-id-prefix-vectors.json").read_text(encoding="utf-8")
 )["cases"]

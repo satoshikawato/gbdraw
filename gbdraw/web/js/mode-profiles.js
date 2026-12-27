@@ -3,6 +3,7 @@ import { MODE_PROFILE_DATA } from './mode-profiles.generated.js';
 import { diagnosticError } from './utils/error-normalization.js';
 import { DECIMAL_NUMBER_PATTERN } from './utils/optional-positive-number.js';
 import { textChoice } from './utils/field-reading.js';
+/** @import { CanonicalFeatureDensityTrack } from './contracts/request.generated.js' */
 
 /**
  * The shape of the generated `MODE_PROFILE_DATA` (tools/generate_mode_profiles.py)
@@ -13,6 +14,16 @@ import { textChoice } from './utils/field-reading.js';
  * @typedef {'none' | 'halo' | 'box'} LabelProtection
  * @typedef {'deviation' | 'percent'} GcContentMode
  * @typedef {'depth' | 'conservation' | 'regions'} OneCircleRefusedInput
+ * @typedef {{ value: number, unit: 'factor' | 'px' }} GcSize A GC content track size: a factor of the radius
+ *   (Circular) or px (Linear).
+ * @typedef {{
+ *   configOverrides: Record<string, string | boolean>,
+ *   featureDensityTracks: CanonicalFeatureDensityTrack[],
+ *   gcSizeShare: number,
+ *   usualGcSize: GcSize
+ * }} OverviewPresetData The Overview preset of one mode (Python's `OVERVIEW_PRESETS`, gbdraw/api/overview.py):
+ *   its config values, its feature density tracks as a Session writes them, and the share of the GC content
+ *   track's usual size (packaged config) that it draws the track at.
  * @typedef {{
  *   comparison: { alignmentLength: number, bitscore: number, evalue: number, identity: number },
  *   labelStyle: { line: LabelLine, protection: LabelProtection, italicGeneLabels: boolean },
@@ -30,6 +41,7 @@ import { textChoice } from './utils/field-reading.js';
  *   modes: Record<ModeProfileName, ModeProfile>,
  *   oneCircleConfigOverrides: { 'canvas.show_skew': boolean, 'objects.gc_content.mode': GcContentMode },
  *   oneCircleRefusals: Record<OneCircleRefusedInput, string>,
+ *   overviewPresets: Record<ModeProfileName, OverviewPresetData>,
  *   version: number
  * }} ModeProfileData
  * @typedef {{ bitscore: number, evalue: string, identity: number, alignment_length: number }} ComparisonFilters
@@ -103,6 +115,27 @@ export const readGcContentMode = textChoice(GC_CONTENT_MODES, /** @type {GcConte
 export const MODE_DEFAULT_FEATURE_TYPES = Object.freeze([.../** @type {ModeProfileData} */ (MODE_PROFILE_DATA).featureTypes]);
 /** The packaged text font list (config.toml `objects.text.font_family`). */
 export const PACKAGED_FONT_FAMILY = /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).defaultFontFamily;
+
+/**
+ * The Overview preset of a mode: what the Web's Overview action writes.
+ * @param {unknown} mode
+ * @returns {Readonly<OverviewPresetData>}
+ */
+export const overviewPreset = (mode) => /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).overviewPresets[normalizeMode(mode)];
+
+/**
+ * The size the Overview preset gives the GC content track: `given` (Linear: the GC height the drawing's field holds,
+ * in px), which wins as a value the user wrote does, else its share of the packaged usual size. Python's Overview
+ * request draws the same (gbdraw/api/overview.py `overview_tracks`; tests/web/overview-preset-data.test.mjs compares
+ * them).
+ * @param {unknown} mode
+ * @param {number | null} [given]
+ * @returns {GcSize}
+ */
+export const overviewGcSize = (mode, given = null) => {
+  const { gcSizeShare, usualGcSize } = overviewPreset(mode);
+  return { value: given ?? usualGcSize.value * gcSizeShare, unit: usualGcSize.unit };
+};
 
 /** @param {unknown} mode */
 export const modeProfile = (mode) => /** @type {ModeProfileData} */ (MODE_PROFILE_DATA).modes[normalizeMode(mode)];

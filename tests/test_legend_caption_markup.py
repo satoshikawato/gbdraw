@@ -58,6 +58,11 @@ DANIO = "<i>Danio rerio</i> (zebrafish)"
         ("<i>a", (("<i>a", "normal"),)),
         ("a</i>", (("a</i>", "normal"),)),
         ("1 < 2", (("1 < 2", "normal"),)),
+        ("<i>a\r</i>", (("<i>a\r</i>", "normal"),)),
+        # A character XML forbids reads as a space first (OV-4561), as in tests/web/legend-caption-runs.test.mjs.
+        ("<i>a\ud800</i>", (("a ", "italic"),)),
+        ("<i>a\u000bb</i> c\ufffe", (("a b", "italic"), (" c ", "normal"))),
+        ("a\u000c<b>", (("a <b>", "normal"),)),
     ],
 )
 def test_caption_runs_follow_the_italic_subset(caption: str, runs: tuple[tuple[str, str], ...]) -> None:

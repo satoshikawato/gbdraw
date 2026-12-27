@@ -14,7 +14,7 @@ from pandas import DataFrame
 from gbdraw.core.numeric import parse_ascii_float, parse_ascii_integer
 from gbdraw.exceptions import ValidationError, stated_diagnostic
 from gbdraw.io.record_select import parse_record_selector
-from gbdraw.io.table_text import read_table_lines, table_invalid_diagnostic
+from gbdraw.io.table_text import read_table_lines, strip_table_cell, table_invalid_diagnostic
 
 from .models import (
     AnnotationSet,
@@ -23,6 +23,7 @@ from .models import (
     HatchStyle,
     RegionAnnotation,
     RegionAnnotationStyle,
+    duplicate_annotation_id,
     parse_feature_selector,
 )
 
@@ -72,7 +73,7 @@ def _text(row: pd.Series, column: str) -> str:
     value = row.get(column, "")
     if value is None or pd.isna(value):
         return ""
-    return str(value).strip()
+    return strip_table_cell(str(value))
 
 
 def _error(
@@ -288,7 +289,8 @@ def _target(
 
 
 def _validate_header(columns) -> list[str]:
-    header = [str(column).strip().lstrip("\ufeff").strip() for column in columns]
+    # A header cell loses the spaces and the U+FEFF at both ends, as the Web reads it (``table-codec.js``).
+    header = [strip_table_cell(str(column)) for column in columns]
     missing = ANNOTATION_TABLE_REQUIRED_COLUMNS - set(header)
     if missing:
         raise ValidationError(
@@ -362,6 +364,10 @@ def _annotation_sets(
                 legend_label=_text(row, "legend_label") or None,
             ),
         )
+        if any(item.id == annotation_id for item in grouped.get(set_id, ())):
+            # AnnotationSet's own refusal, at this row as every model refusal of a row, so a later line's error does
+            # not come first (OV-4647).
+            raise _row_error(row_number, duplicate_annotation_id(annotation_id, set_id))
         grouped.setdefault(set_id, []).append(annotation)
 
     sets = tuple(AnnotationSet(id=set_id, annotations=tuple(items)) for set_id, items in grouped.items())
@@ -387,11 +393,16 @@ def read_annotation_table(
         # the row by its line in the file.
         reader = csv.reader(read_table_lines(str(path)), delimiter="\t", quoting=csv.QUOTE_NONE)
         rows = ((line, row) for line, row in enumerate(reader, start=1) if any(cell.strip() for cell in row))
-        header = _validate_header(next(rows, (1, []))[1])
-        values = []
-        row_numbers = []
+        first = next(rows, None)
+        if first is None:  # An empty file, or one of only comments and blank lines, holds no annotations (the Web's).
+            return ()
+        header = _validate_header(first[1])
+        values: list[list[str]] = []
+        row_numbers: list[int] = []
         for row_number, row in rows:
             if len(row) != len(header):
+                if values:  # The rows above, whose refusal comes first: lines are checked in file order (OV-4647).
+                    _annotation_sets(pd.DataFrame(values, columns=header), row_numbers, mode=mode)
                 raise ValidationError(
                     f"Annotation table row {row_number}: expected {len(header)} columns, got {len(row)}.",
                     diagnostic=table_invalid_diagnostic(row_number, column_count=len(header)),

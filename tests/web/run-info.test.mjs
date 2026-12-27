@@ -26,7 +26,7 @@ const {
   buildSourceRecipe,
   quoteShellArg,
   reproducibilityLabel,
-  shownRunInfoNoteParts,
+  shownRunInfoNotes,
   summarizeLosatRuntimes
 } = await import(pathToFileURL(modulePath));
 const { adoptCurrentSessionResources, createSessionResourceFileView, fileBackedDescriptor } = await import(
@@ -2390,7 +2390,7 @@ test('Run Info states the LOSAT E-value scale only when LOSAT comparisons are pr
   const without = buildRunInfo({ mode: 'linear', sourceRecipe: recipe });
   assert(!without.reproducibility.notes.includes(LOSAT_EVALUE_SCALE_NOTE));
   // A Result made before stored the database note, which stays true of it and is still shown.
-  assert.deepEqual(shownRunInfoNoteParts([{ text: LOSAT_DATABASE_SCOPE_NOTE }]), [{ text: LOSAT_DATABASE_SCOPE_NOTE }]);
+  assert.deepEqual(shownRunInfoNotes([{ text: LOSAT_DATABASE_SCOPE_NOTE }]), [LOSAT_DATABASE_SCOPE_NOTE]);
 });
 
 // PD-OI-018 revision 6 (OV-3319): a Circular Result with LOSAT rings states the rings' scale, the reference genome
@@ -2404,7 +2404,7 @@ test('Run Info states the similarity ring E-value scale of a Circular Result wit
   assert.match(LOSAT_RING_EVALUE_SCALE_NOTE, /with every record of those files counted, drawn or not/);
   assert.doesNotMatch(LOSAT_RING_EVALUE_SCALE_NOTE, /CLI/);
   assert(!buildRunInfo({ mode: 'circular', sourceRecipe: recipe }).reproducibility.notes.includes(LOSAT_RING_EVALUE_SCALE_NOTE));
-  assert.deepEqual(shownRunInfoNoteParts([{ text: LOSAT_RING_EVALUE_SCALE_NOTE }]), [{ text: LOSAT_RING_EVALUE_SCALE_NOTE }]);
+  assert.deepEqual(shownRunInfoNotes([{ text: LOSAT_RING_EVALUE_SCALE_NOTE }]), [LOSAT_RING_EVALUE_SCALE_NOTE]);
 });
 
 test('Run Info lists the search runtime of Web, CLI and unrecorded raw entries (D9/D10)', () => {
@@ -2496,7 +2496,7 @@ test('OV-1678: in Simplified Chinese the Run info shows its notes, files descrip
 // ui-copy-diet (2026-11-02): the Run info keeps every note; the tab shows only the notes a reader acts on, and
 // says what a Source recipe helper needs in one line.
 test('the Run info tab shows the notes a reader acts on, from the stored notes', async () => {
-  const { errorText } = await import(pathToFileURL(join(tempDir, 'js', 'utils', 'error-text.js')));
+  const { setUiLocale, SOURCE_LOCALE } = await import(pathToFileURL(join(tempDir, 'js', 'utils', 'i18n.js')));
   const helper = (count) => buildRunInfo({
     mode: 'linear',
     args: ['--gbk', '/seq_0.gb', '/seq_1.gb', ...Array.from({ length: count }, (_, index) => ['-b', `/blast_${index}.txt`]).flat()],
@@ -2511,18 +2511,40 @@ test('the Run info tab shows the notes a reader acts on, from the stored notes',
   for (const count of [1, 2]) {
     const stored = helper(count);
     assert.equal(stored.notes.length, 3, 'the stored notes keep the helper and Session restore notes');
-    assert.deepEqual(shownRunInfoNoteParts(stored.noteParts).map((part) => errorText([part])), [
+    assert.equal(stored.noteParts[0].params.count, count, 'the stored note carries its file count');
+    assert.deepEqual(shownRunInfoNotes(stored.noteParts), [
       count === 1
-        ? 'Needs pair_0.tsv from "Download reproducibility files"'
-        : 'Needs pair_0.tsv, pair_1.tsv from "Download reproducibility files"',
+        // One counted sentence (tn) whose forms name the class noun, so every language words one, two or more files.
+        ? 'Needs the file pair_0.tsv from "Download reproducibility files"'
+        : 'Needs the files pair_0.tsv, pair_1.tsv from "Download reproducibility files"',
       LOSAT_EVALUE_SCALE_NOTE
     ]);
   }
+  // Polish has a form for two to four: the stored count chooses it, and the names are listed as Polish lists items.
+  const other = 'Needs the files {files} from "Download reproducibility files"';
+  try {
+    await setUiLocale('pl', async () => ({ default: { 'Needs the file {files} from "Download reproducibility files"': 'Wymaga pliku {files}',
+      [other]: { few: 'Wymagane są pliki {files}', many: 'Wymaganych jest plików {files}', other: 'Wymaganych jest plików {files}' } } }));
+    const [two] = shownRunInfoNotes(helper(2).noteParts);
+    assert.equal(two, 'Wymagane są pliki pair_0.tsv, pair_1.tsv');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+  // OV-4224: past three names the list ends in how many more, one list of the UI language (`listWithMoreText`): the
+  // German list pattern and the one "more" pair every capped list shares, no sentence glued from a fragment.
+  assert.equal(shownRunInfoNotes(helper(5).noteParts)[0],
+    'Needs the files pair_0.tsv, pair_1.tsv, pair_2.tsv, and 2 more from "Download reproducibility files"');
+  try {
+    await setUiLocale('de', async () => ({ default: { [other]: 'Braucht {files}', '{count} more': '{count} weitere' } }));
+    assert.equal(shownRunInfoNotes(helper(5).noteParts)[0], 'Braucht pair_0.tsv, pair_1.tsv, pair_2.tsv und 2 weitere');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
   const plain = buildRunInfo({ mode: 'circular', args: ['--gbk', '/seq.gb'], fileMetadata: { '/seq.gb': { name: 'seq.gb', kind: 'uploaded' } } });
   assert.deepEqual(plain.reproducibility.notes, ['The Source recipe can be rerun with the uploaded file names shown here.']);
-  assert.deepEqual(shownRunInfoNoteParts(plain.reproducibility.noteParts), []);
+  assert.deepEqual(shownRunInfoNotes(plain.reproducibility.noteParts), []);
   const unread = { text: 'Some browser virtual paths could not be mapped to visible file names, so this command is only an approximation.' };
-  assert.deepEqual(shownRunInfoNoteParts([{ text: 'Source recipe unavailable: {reason}', params: { reason: { text: 'x' } } }, unread]), [unread]);
+  assert.deepEqual(shownRunInfoNotes([{ text: 'Source recipe unavailable: {reason}', params: { reason: { text: 'x' } } }, unread]), [unread.text]);
 });
 
 test('the download description counts its helper files', () => {
@@ -3006,14 +3028,13 @@ const proteinResources = async (names) => Object.fromEntries(await Promise.all(n
   resource('genbank', `${name}.gbk`, await readFile(join(repoRoot, 'tests', 'test_inputs', `${name}.gbk`), 'utf8'))
 ])));
 // The settings the CLI writes for `--losat losatp` without other options, as the Web writes them.
+// What `gbdraw linear --losat losatp` writes without a setting option: an optional setting at its default (the match
+// extent cds) holds no key.
 const defaultProteinSettings = () => evaluatePython([
-  'from gbdraw.linear import describe_protein_comparison_flags',
-  'result = {}',
-  'for row in describe_protein_comparison_flags()["settings"]:',
-  '    if row["parameter"] is None:',
-  '        result[row["setting"]] = row["cliDefault"]',
-  '    else:',
-  '        result.setdefault(row["setting"], {"kind": "lossless", "parameters": {}})["parameters"][row["parameter"]] = row["cliDefault"]'
+  'from gbdraw.api.options import LinearDiagramOptions, LosatSearchOptions',
+  'from gbdraw.session_request_codec import _encode_protein_settings',
+  'result = _encode_protein_settings(LinearDiagramOptions(',
+  '    losat_search=LosatSearchOptions(program="losatp", losatp_mode="pairwise")))'
 ].join('\n'), {});
 const proteinSession = async ({ names, comparisons, extraResources = {} }) => canonical({
   mode: 'linear',
@@ -3043,6 +3064,34 @@ test('the Source recipe of a LOSATP Pairwise Generate runs the search with its c
   assert.deepEqual(comparisonFields(cli, 'generatedProteinComparison', ['mode', 'pairs', 'settings']), [
     { mode: 'pairwise', pairs: [{ queryRecordIndex: 0, subjectRecordIndex: 1 }], settings }
   ]);
+});
+
+test('the Source recipe of a LOSATP Pairwise Generate gives its match extent only when it is hsp', async () => {
+  const defaults = await defaultProteinSettings();
+  assert.equal(Object.hasOwn(defaults, 'proteinBlastpMatchExtent'), false);
+  for (const [settings, extentArgs] of [
+    [defaults, []],
+    [{ ...defaults, proteinBlastpMatchExtent: 'hsp' }, ['--losatp_match_extent', 'hsp']]
+  ]) {
+    const session = await proteinSession({
+      names: ['BGC0000708', 'BGC0000709'],
+      extraResources: { 'comparison-protein-1': resource('canonical-tsv', 'comparison-protein-1.tsv', 'query\n') },
+      comparisons: [
+        { kind: 'precomputedProteinComparison', resourceId: 'comparison-protein-1', encoding: 'canonicalTsv',
+          queryRecordIndex: 0, subjectRecordIndex: 1 },
+        { kind: 'generatedProteinComparison', mode: 'none', pairs: [], settings }
+      ]
+    });
+    const recipe = await buildSourceRecipe(session);
+    assert.equal(recipe.available, true, recipe.unavailableReason);
+    const at = recipe.args.indexOf('--losatp_match_extent');
+    assert.deepEqual(at < 0 ? [] : recipe.args.slice(at, at + 2), extentArgs);
+    await assertCliParserAccepts(recipe);
+    const cli = await cliComparisonsOf(session, recipe, `losatp pairwise extent ${extentArgs.length}`);
+    assert.deepEqual(comparisonFields(cli, 'generatedProteinComparison', ['mode', 'pairs', 'settings']), [
+      { mode: 'pairwise', pairs: [{ queryRecordIndex: 0, subjectRecordIndex: 1 }], settings }
+    ]);
+  }
 });
 
 test('the Source recipe of a loaded CLI -b Session gives its BLAST table', async () => {
@@ -3189,4 +3238,55 @@ test('a protein result without its search stays without a Source recipe, with a 
   assert.equal(recipe.available, false);
   assert.equal(recipe.unavailableReason,
     'Source recipe unavailable: a saved protein comparison result without its search has no current CLI projection.');
+});
+
+// The GC content and GC skew series leaves of a request are written as the options that set them,
+// in both modes, and the CLI reads the recipe to the config the Web's leaves give (CLI = Web).
+const GC_SERIES_VALUES = Object.freeze({
+  'objects.gc_content.style': ['--gc_content_style', 'line'],
+  'objects.gc_content.negative_color': ['--gc_content_negative_color', '#ff0000'],
+  'objects.gc_content.baseline': ['--gc_content_baseline', 45.5],
+  'objects.gc_skew.style': ['--gc_skew_style', 'line'],
+  'objects.gc_skew.baseline': ['--gc_skew_baseline', -0.02]
+});
+
+test('the GC series leaves have their CLI flags in the Source recipe, read back to the same config', async () => {
+  for (const [mode, gallery] of [['circular', circularGallerySession], ['linear', linearGallerySession]]) {
+    const session = structuredClone(gallery);
+    const overrides = session.renderRequest.diagramOptions.configOverrides;
+    for (const [leaf, [, value]] of Object.entries(GC_SERIES_VALUES)) overrides[leaf] = value;
+    const recipe = await buildSourceRecipe(session);
+    assert.equal(recipe.available, true, recipe.unavailableReason);
+    for (const [leaf, [flag, value]] of Object.entries(GC_SERIES_VALUES)) {
+      assert.equal(recipe.args[recipe.args.indexOf(flag) + 1], String(value), `${mode}: ${leaf} ${JSON.stringify(recipe.args)}`);
+    }
+    await assertCliParserAccepts(recipe);
+    const stated = { ...overrides };
+    // A baseline given as a word reads back too.
+    overrides['objects.gc_content.baseline'] = 'mean';
+    const worded = await buildSourceRecipe(session);
+    assert.equal(worded.args[worded.args.indexOf('--gc_content_baseline') + 1], 'mean', mode);
+    for (const each of [recipe, worded]) {
+      const [cli, web] = await evaluatePython([
+        'from gbdraw.circular import _get_args as circular_args',
+        'from gbdraw.linear import _get_args as linear_args',
+        'from gbdraw.cli_utils.diagram_run import gc_series_overrides',
+        'from gbdraw.config.models import GbdrawConfig',
+        'from gbdraw.config.modify import modify_config_dict',
+        'from gbdraw.config.toml import load_config_toml',
+        'args = (linear_args if payload["mode"] == "linear" else circular_args)(payload["args"])',
+        'cli = {k: v for k, v in gc_series_overrides(args, gc_content_mode=args.gc_content_mode).items() if v is not None}',
+        'def objects(overrides):',
+        '    config = GbdrawConfig.from_dict(modify_config_dict(load_config_toml("gbdraw.data", "config.toml"), overrides))',
+        '    return [repr(config.objects.gc_content), repr(config.objects.gc_skew)]',
+        'web = {k: v for k, v in payload["overrides"].items() if k.startswith(("objects.gc_content.", "objects.gc_skew."))}',
+        'result = [objects(cli), objects(web)]'
+      ].join('\n'), {
+        mode,
+        args: each.args.map((token) => each.fileMetadata.get(token)?.name || token),
+        overrides: each === recipe ? stated : { ...overrides }
+      });
+      assert.deepEqual(cli, web, mode);
+    }
+  }
 });
