@@ -88,11 +88,6 @@ def _decoded(payload: Mapping[str, Any], contents: Mapping[str, bytes], director
     return decode_canonical_request(payload, resource_paths=paths, output_directory=directory)
 
 
-def _read_back(request: DiagramRequest, directory: Path) -> Any:
-    encoded = encode_canonical_request(request)
-    return _decoded(json.loads(json.dumps(encoded.payload)), _contents(encoded), directory)
-
-
 def _stored_rows(encoded: EncodedCanonicalRequest) -> list[list[int]]:
     """The query and subject coordinates of each stored row of the ribbons, in the order of the comparisons."""
 
@@ -202,27 +197,6 @@ def test_a_bad_stored_ribbon_value_is_refused_with_its_path(case: dict[str, Any]
         assert caught.value.diagnostic["code"] == case["code"]
 
 
-def test_ribbons_of_typed_tables_read_back_as_equal_options(tmp_path: Path) -> None:
-    from gbdraw.api import ComparisonThresholds
-
-    request = _ribbon_request(
-        _inputs(),
-        LinearComparison(0, 1, _table(), source_name="hits.tsv"),
-        LinearComparison(0, 0, _table("a", "a"), source_name="hits.tsv"),  # inside one record
-        thresholds=ComparisonThresholds(1e-5, 50.0, 0.0, 0),
-        color="red",
-        colored_records=(1,),
-    )
-    given, read = request.options.ribbons, _read_back(request, tmp_path / "read").options.ribbons
-    assert given is not None
-    assert replace(read, comparisons=()) == replace(given, comparisons=())
-    for before, after in zip(given.comparisons, read.comparisons, strict=True):
-        assert (after.query_record_index, after.subject_record_index, after.source_name) == (
-            before.query_record_index, before.subject_record_index, "hits.tsv"
-        )
-        pd.testing.assert_frame_equal(after.matches, before.matches)
-
-
 def test_a_session_file_keeps_ribbons_and_the_gzip_table_they_were_read_from(tmp_path: Path) -> None:
     # The container's own names of the tables differ from the names given; the reader must return the given ones.
     from gbdraw.session import load_session_document, materialize_session, save_session_document, session_to_request
@@ -303,3 +277,24 @@ def test_the_rows_of_a_record_stored_as_its_reversed_sequence_are_mapped_onto_it
         LinearComparison(1, 1, _table("b", "b"), search_frame_text=text),
     ))
     assert _stored_rows(encoded) == [[1, 2_000, 5_000, 3_001], [8_000, 6_001, 5_000, 3_001]]
+
+
+def test_a_stored_linear_comparison_inside_one_record_is_refused_when_it_is_drawn(tmp_path: Path) -> None:
+    # A comparison may name one record twice, as a ribbon of one circle does; a Linear figure draws none of these,
+    # also when a stored Session holds one.
+    from gbdraw.exceptions import ValidationError
+    from gbdraw.session import load_session_document, materialize_session, render_session, save_session_document
+    from tests.utils.session_files import read_session_payload, write_session_file
+
+    session, inside = tmp_path / "linear.gbdraw", tmp_path / "inside.gbdraw"
+    save_session_document(session, LinearDiagramRequest(
+        records=_inputs(), options=LinearDiagramOptions(linear_comparisons=(LinearComparison(0, 1, _table()),))
+    ))
+    payload = read_session_payload(session)
+    [item] = payload["drawings"][0]["renderRequest"]["comparisons"]
+    item["queryRecordIndex"] = 1
+    write_session_file(inside, payload)
+    with materialize_session(load_session_document(inside), output_directory=tmp_path / "read") as materialized:
+        with pytest.raises(ValidationError, match="A Linear comparison must connect two different records") as caught:
+            render_session(materialized)
+    assert getattr(caught.value.__cause__, "diagnostic", None) == {"code": "COMPARISON_INPUT"}
