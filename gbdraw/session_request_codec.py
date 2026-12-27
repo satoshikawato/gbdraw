@@ -111,7 +111,7 @@ from gbdraw.session_legacy_values import (
 from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.query import FeatureQuery
-from gbdraw.features.selector_values import fold_qualifier_key
+from gbdraw.features.selector_values import find_specific_color_rule, fold_qualifier_key
 from gbdraw.session_contract import SESSION_ID_RE
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.features.placement import (
@@ -225,7 +225,9 @@ from .api.requests import (
     _with_legacy_similarity_alignment,
     drawn_identity_of,
 )
+from .features.colors import build_specific_color_rules
 from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern, feature_instances
+from .layout.record_transform import detected_topology, drawn_circular
 from .layout.record_placement import record_row_number
 from .layout.similarity_alignment import (
     SIMILARITY_ALIGNMENT_PLAN_SCHEMA,
@@ -1733,7 +1735,9 @@ def _written_units(
     positions after the first of each record, whose windows are written on the first (D-01).
 
     ``file_units`` are the units their file writes, ``crops`` the records written as the record they were cut from.
-    A record written as several records names each by its first unit's own key; else by the record's key."""
+    Each record of units is written with the record's key, as before, unless another written record holds that key:
+    a record written whole or a unit written alone under its own key, or an earlier record of units of it (in
+    request order); then with its first unit's own key."""
 
     sources: dict[int, tuple[str, object]] = {
         **{position: ("file", (origins[position].source_paths, origins[position].source_record_index))
@@ -1745,13 +1749,18 @@ def _written_units(
         members[0]: members for members in _written_unit_groups(records, identities, rows, sources, named)
     }
     absorbed = {position for members in unit_groups.values() for position in members[1:]}
-    written = [identities[position] for position in range(len(records)) if position not in absorbed]
-    unit_key = {
-        first: str(identities[first]) if written.count(identities[first]) == 1
-        else given_record_key(records[first], first)
-        for first in [*file_units, *unit_groups]
-        if first not in absorbed
+    firsts = {first for first in [*file_units, *unit_groups] if first not in absorbed}
+    # The keys of the other written records, each written with the key it was given.
+    held = {
+        given_record_key(records[position], position)
+        for position in range(len(records))
+        if position not in absorbed and position not in firsts
     }
+    unit_key: dict[int, str] = {}
+    for first in sorted(firsts):
+        key = str(identities[first])
+        unit_key[first] = key = given_record_key(records[first], first) if key in held else key
+        held.add(key)
     return unit_groups, unit_key, absorbed
 
 
@@ -1783,14 +1792,26 @@ def _written_places(
 
 
 def _unit_fields(record: RecordInput) -> tuple[object, ...]:
-    """What a unit of a record with windows keeps when it is written as one window of that record: all but its
-    key, its orientation and column, which its window holds (``_record_of_units``), and its subtitle, which a row of
-    windows does not draw (``plan_row_windows`` shows the row's name and each window's label)."""
+    """What a given-back unit of a record with windows keeps when it is written as one window of that record: all
+    but its key, its orientation and column, which its window holds (``_record_of_units``); its subtitle, which a row
+    of windows does not draw, and its label, which ``_unit_labels_kept`` compares (``plan_row_windows`` shows the
+    row's name and each window's label); and its topology option, of which the topology it draws counts
+    (``drawn_circular``; a unit keeps the topology its record states)."""
 
+    unit = cast(InMemoryRecordSource, record.source).record
     return (
-        replace(record.presentation, reverse_complement=False, grid_column=None, subtitle=None),
-        record.display, record.cardinality, record.selector,
+        replace(record.presentation, reverse_complement=False, grid_column=None, subtitle=None, label=None),
+        drawn_circular(record.display.is_circular, detected_topology(unit, "memory")),
+        record.display.start_coordinate, record.cardinality, record.selector,
     )
+
+
+def _unit_labels_kept(units: Sequence[RecordInput]) -> bool:
+    """Whether ``units`` (in request order), written as one record with the first one's label, draw the labels they
+    draw side by side: a row of windows draws one name, its first label, and another label only where it differs
+    from that name (``plan_row_windows``), so every label given is the first unit's."""
+
+    return {unit.presentation.label for unit in units} - {None} <= {units[0].presentation.label}
 
 
 def _written_unit_groups(
@@ -1805,7 +1826,8 @@ def _written_unit_groups(
 
     ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout places a
     record's units together). Units of one record (``identities``) in a row are written as that record when it keeps
-    all they draw: they draw one source, differ only in what a row of windows does not draw apart (``_unit_fields``),
+    all they draw: they draw one source, differ only in what a row of windows does not draw apart (``_unit_fields``,
+    ``_unit_labels_kept``),
     no edit is bound to their own keys (``named``), and the replay draws each row in the plan's order
     (``_in_drawing_order``). Records are counted by their first unit, so a record given between units of one record
     keeps its record index; the unit indexes that move are checked by ``_refuse_moved_units``. Two copies of a
@@ -1848,8 +1870,9 @@ def _written_unit_groups(
                 ("one of them is not a window cut from that record", given),
                 ("they draw different records",
                  given and all(same_source(positions[0], position, side_by_side) for position in positions[1:])),
-                ("they differ in label, topology, start coordinate or record selection",
-                 len({_unit_fields(records[position]) for position in positions}) == 1),
+                ("they draw different labels or topologies, or differ in start coordinate or record selection",
+                 not given or len({_unit_fields(records[position]) for position in positions}) == 1
+                 and _unit_labels_kept([records[position] for position in positions])),
                 ("edits name their own keys", not named.intersection(
                     given_record_key(records[position], position) for position in positions
                 )),
@@ -2011,7 +2034,8 @@ _INSTANCE_SPELLINGS = (_instance_suffix, _instance_pattern_suffix)
 class _DrawnInstance(NamedTuple):
     """A feature instance a renamed record draws (``WrittenKeys``): live, and as the Session writes it."""
 
-    feature_type: str
+    feature: SeqFeature
+    record_id: str  # the ID of the drawn record, which the feature's stable hash reads
     live_key: str  # the key its record is drawn with live
     written_key: str  # the key its record is written with
     live: str
@@ -2034,37 +2058,47 @@ def _renamed_instances(
         for feature in record.features:
             if (instance := instance_of(feature)) is not None:
                 found.append(_DrawnInstance(
-                    str(feature.type or ""), live, written_key, instance, instance[: -len(live)] + written_key
+                    feature, str(record.id), live, written_key, instance, instance[: -len(live)] + written_key
                 ))
     return found
 
 
 def _written_hash_values(row: Mapping[str, object], renamed: WrittenKeys, instances: Sequence[_DrawnInstance]) -> list[str]:
     """The values a ``hash`` color row is written with, so that it colors on replay the features it colors live
-    (``instances``; a hash row must match a feature's whole instance, ``iter_specific_color_rules``).
+    (``instances``). Whether a value colors a feature is decided as the renderer decides it
+    (``find_specific_color_rule``): it is searched in the feature's stable hash, which no record key changes, and
+    matched to the feature's whole instance.
 
-    A value that names an instance of a renamed record in an exact spelling (the instance or its exact pattern) is
-    written once for each key whose records hold a feature it colors live, in that spelling; any other value is
-    kept. A row that would still color other features is refused."""
+    A value that colors on replay the features it colors live is kept. Else a value that names an instance of a
+    renamed record in an exact spelling (the instance or its exact pattern) is written once for each key whose
+    records hold a feature it colors live, in that spelling. A row that would still color other features is
+    refused."""
+
+    def colored(values: Sequence[str], replayed: bool) -> set[int]:
+        rules = build_specific_color_rules(DataFrame([{**row, "value": value} for value in values]))
+        return {
+            index for index, item in enumerate(instances)
+            if find_specific_color_rule(
+                item.feature, rules, item.record_id, instance=item.replayed if replayed else item.live
+            ) is not None
+        }
 
     value = str(row["value"])
-    feature_type = str(row["feature_type"])
-    pattern = re.compile(value, re.IGNORECASE)
-    typed = [item for item in instances if feature_type in ("*", item.feature_type)]
-    colored = {index for index, item in enumerate(typed) if pattern.fullmatch(item.live)}
-    values = [value]
+    live = colored([value], replayed=False)
+    if colored([value], replayed=True) == live:
+        return [value]
     spelled = next(
         ((record_key, spell) for record_key in renamed for spell in _INSTANCE_SPELLINGS
          if value.endswith(spell(record_key))),
         None,
     )
+    values = [value]
     if spelled is not None:
         record_key, spell = spelled
-        holding = {typed[index].written_key for index in colored if typed[index].live_key == record_key}
+        holding = {instances[index].written_key for index in live if instances[index].live_key == record_key}
         stem = value[: -len(spell(record_key))]
         values = [stem + spell(key) for key in renamed[record_key] if key in holding] or values
-    written = [re.compile(each, re.IGNORECASE) for each in values]
-    if colored != {index for index, item in enumerate(typed) if any(each.fullmatch(item.replayed) for each in written)}:
+    if colored(values, replayed=True) != live:
         _refuse_unwritable("Its color table names features by a pattern that the keys of the written records change.")
     return values
 
@@ -2110,8 +2144,9 @@ def _refuse_moved_units(request: DiagramRequest, written: Sequence[int]) -> None
     ``written`` is the place among the written records of each request record's record (``_encode_records``). A
     record given between units of one record written as that record is drawn after its windows in the replay, so
     the drawn records after its place move: a comparison, a pair of adjacent records (BLAST and protein tables, a
-    LOSAT search), a per-record Depth source or genetic code, and generated orthogroups or collinear blocks would
-    bind to other records."""
+    LOSAT search), a per-record Depth source, and generated orthogroups or collinear blocks would bind to other
+    records. Genetic codes need no check: they belong to a TLOSATX search, which the encoder refuses unresolved, as
+    every search but LOSATP, before this runs."""
 
     if all(earlier <= later for earlier, later in zip(written, written[1:])):
         return  # every request record keeps its order, so every drawn record keeps its place
@@ -2128,8 +2163,6 @@ def _refuse_moved_units(request: DiagramRequest, written: Sequence[int]) -> None
             if search.pairs is None:
                 named_all.append("its LOSAT search compares adjacent records")
             pairs += [(int(query), int(subject)) for query, subject in search.pairs or ()]
-            if len(search.record_gencodes) > 1:
-                per_record.append(search.record_gencodes)
         if options.orthogroups is not None or options.collinearity_blocks is not None:
             named_all.append("its orthogroups or collinear blocks name records by their place")
     for track in canonical_depth_tracks(options, record_count=len(request.records)) or ():
@@ -2159,7 +2192,7 @@ def _refuse_moved_units(request: DiagramRequest, written: Sequence[int]) -> None
     if any(place in moved for pair in pairs for place in pair):
         reasons.append("its comparisons name records by their place")
     if any(not same(entry(values, place), entry(values, order[place])) for values in per_record for place in moved):
-        reasons.append("its per-record Depth sources or genetic codes name records by their place")
+        reasons.append("its per-record Depth sources name records by their place")
     if reasons:
         _refuse_unwritable(
             "A record given between windows of one record is drawn after them when they are written as that record, "

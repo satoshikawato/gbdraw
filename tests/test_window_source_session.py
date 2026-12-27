@@ -1515,6 +1515,45 @@ def _circular_zoom(tmp_path: Path) -> CircularDiagramRequest:
     ), tmp_path)
 
 
+def _side_by_side(units: list[SeqRecord], tmp_path: Path, labels: tuple[str | None, ...] = (), **fields: object) -> LinearDiagramRequest:
+    """``units`` given back side by side in one row as ``a``, ``b``, ``c``, each with its label in ``labels`` (none
+    when ``None`` or left out); ``fields`` are the request's own."""
+
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(label=label))
+            for unit, key, label in zip(units, "abc", (*labels, *[None] * len(units))[: len(units)])
+        ),
+        output=_output(tmp_path),
+        **{"options": LinearDiagramOptions(config_overrides=_TRACKS), "layout": LinearMultiRecordOptions(), **fields},  # type: ignore[arg-type]
+    )
+
+
+def _topology_option_on_first(tmp_path: Path) -> LinearDiagramRequest:
+    """Units ``a`` and ``b`` of the linear record ``w`` side by side, ``a`` drawn linear by its option and ``b`` by
+    its record's topology: both draw linear."""
+
+    from gbdraw.api.requests import RecordDisplayOptions
+
+    request = _side_by_side(_given_units(tmp_path), tmp_path)
+    first = replace(request.records[0], display=RecordDisplayOptions(is_circular=False))
+    return replace(request, records=(first, *request.records[1:]))
+
+
+def _two_plannings_in_rows(tmp_path: Path) -> LinearDiagramRequest:
+    """Units ``a`` and ``b`` of one planning of ``w`` side by side in row 1, and the first unit of another planning
+    of ``w`` as ``c`` in row 2."""
+
+    units = [*_given_units(tmp_path), _given_units(tmp_path)[0]]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(grid_row=row))
+            for unit, key, row in zip(units, "abc", (1, 1, 2), strict=True)
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path), layout=LinearMultiRecordOptions(),
+    )
+
+
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
 # Units of separate plannings (OV-4836) and of one planning (OV-4837) in rows of their own, with what names them by
 # their own key; units side by side that cannot be written as one record; a whole record beside its window; two
@@ -1542,6 +1581,20 @@ _WRITTEN_UNITS = {
         options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(d), layout=LinearMultiRecordOptions(),
     ), "refuse"),
     "one-row-override": (lambda d: _with_override_on_b(_given_units(d), d), "refuse"),
+    # A row of windows draws one name, its first label, and another label only where it differs from that name: units
+    # labelled only on the first, or alike, draw as their record with that label; and units drawn in one topology as
+    # one record, whichever option says so.
+    "one-row-label-on-first": (lambda d: _side_by_side(_given_units(d), d, ("L1",)), "replay"),
+    "file-row-label-on-first": (lambda d: _side_by_side(_file_units(d), d, ("L1",)), "replay"),
+    "one-row-collection-label": (lambda d: _side_by_side(
+        _given_units(d), d, record_options=RecordCollectionOptions(labels=("L1",))
+    ), "replay"),
+    "three-label-on-first": (lambda d: _side_by_side(_three_units(d, file=False), d, ("L1",)), "replay"),
+    "three-label-on-first-two": (lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", "L1")), "replay"),
+    "one-row-label-on-second": (lambda d: _side_by_side(_given_units(d), d, (None, "L1")), "refuse"),
+    "three-labels-first-and-last": (lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", None, "L2")), "refuse"),
+    "one-row-topology-option-on-first": (_topology_option_on_first, "replay"),
+    "two-plannings-in-rows": (_two_plannings_in_rows, "replay"),
     "one-row-subtitles": (lambda d: LinearDiagramRequest(
         records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(subtitle=text))
                       for unit, key, text in zip(_given_units(d), "ab", ("s1", "s2"), strict=True)),
@@ -1570,6 +1623,9 @@ _WRITTEN_UNITS = {
         lambda d: _colored_lone_unit(d, pattern="({feature}|f000)@(w|x)"), "refuse"
     ),
     "lone-unit-colored-in-a-file": (lambda d: _colored_lone_unit(d, file=True), "replay"),
+    "lone-unit-colored-by-the-hash-with-an-optional-key": (
+        lambda d: _colored_lone_unit(d, pattern="{feature}(@w)?"), "replay"
+    ),
     "lone-unit-colored-by-a-plain-pattern-in-a-file": (
         lambda d: _colored_lone_unit(d, pattern="{feature}", file=True), "replay"
     ),
@@ -1645,6 +1701,48 @@ def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_th
     assert written == "feature_type\tqualifier_key\tvalue\tcolor\tcaption\n" + "".join(
         f"CDS\thash\t{feature_instance(feature, key)}\t#ff00ff\tmine\n" for key in keys
     )
+
+
+@pytest.mark.parametrize("pattern", ["{feature}(@w)?", "{feature}|{feature}@w"])
+def test_a_color_row_that_colors_by_the_stable_hash_is_written_as_given(pattern: str, tmp_path: Path) -> None:
+    """A ``hash`` row is searched in a feature's stable hash, which no record key changes, as well as matched to its
+    instance: a row that colors on replay the features it colors live is written as given, also where it names the
+    instance under the record's key, which the lone unit ``a`` is written under in place of ``w``."""
+
+    request = _colored_lone_unit(tmp_path, pattern=pattern)
+    live, replay = _replayed(request, tmp_path)
+    assert _without_record_keys(replay) == _without_record_keys(live)
+    assert request.options.colors is not None and request.options.colors.color_table is not None
+    container = read_session_container(tmp_path / "saved.gbdraw")
+    color_table = container.document["drawings"][0]["renderRequest"]["diagramOptions"]["colors"]["colorTable"]
+    with container.resource(color_table["resourceId"]).open_bytes() as stream:
+        written = stream.read().decode("utf-8").splitlines()[1:]
+    assert [line.split("\t")[2] for line in written] == list(request.options.colors.color_table["value"])
+
+
+# Each case: units the Session writes as the record they draw, as it wrote them before, and the records it writes
+# (key, number of windows, label): with the first unit's label, with the first unit's display options, and under the
+# record's key where no other written record holds it.
+_WRITTEN_RECORDS = {
+    "one-row-label-on-first": (lambda d: _side_by_side(_given_units(d), d, ("L1",)), [("w", 2, "L1")]),
+    "three-label-on-first-two": (
+        lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", "L1")), [("w", 3, "L1")]
+    ),
+    "one-row-topology-option-on-first": (_topology_option_on_first, [("w", 2, None)]),
+    "two-plannings-in-rows": (_two_plannings_in_rows, [("w", 2, None), ("c", 1, None)]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_WRITTEN_RECORDS))
+def test_units_drawn_as_their_record_are_written_as_it_under_its_key(case: str, tmp_path: Path) -> None:
+    make, written = _WRITTEN_RECORDS[case]
+    save_session_document(tmp_path / "saved.gbdraw", make(tmp_path))
+    stored = read_session_container(tmp_path / "saved.gbdraw").document["drawings"][0]["renderRequest"]["records"]
+    assert [
+        (record["recordKey"], len(record.get("windows", ())), record["presentation"].get("label")) for record in stored
+    ] == written
+    if case == "one-row-topology-option-on-first":
+        assert stored[0]["display"]["isCircular"] is False
 
 
 def _band_on(selector: str) -> LinearDiagramOptions:

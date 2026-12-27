@@ -549,8 +549,9 @@ def record_window_span(record: object) -> tuple[int, int] | None:
 def record_identity_key(record: object) -> str | None:
     """The key of the record ``record`` draws: the record's own, also for a unit that is one of its windows.
 
-    Per-record identities (feature instances, annotation and edit bindings, same-record evidence) read this key; the
-    placement of a drawn unit reads ``gbdraw_record_key``.
+    Feature instances and same-record evidence (which drawn units draw one record) read this key; feature edits and
+    feature-identity annotations bind by the key the caller gave the input (``given_record_key``), which the Session
+    writer maps to the key it writes the record with. The placement of a drawn unit reads ``gbdraw_record_key``.
     """
 
     annotations = getattr(record, "annotations", None) or {}
