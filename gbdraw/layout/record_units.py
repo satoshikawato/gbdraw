@@ -6,9 +6,10 @@ and the record's length and topology. The list belongs to no diagram mode: a Lin
 and marks from it (``gbdraw.layout.linear_row_windows``), and the Linear figure keys its record translations and the
 records the Web maps back by it.
 
-This module is the one reader of those facts on the drawing side. The record planner writes them on each drawn record
-(``gbdraw.api.record_planning``: the window span and the record a window is one of); the transform a record is drawn
-by gives its orientation, length and topology.
+This module is the one reader of those facts on the drawing side. The record planner marks each drawn record
+(``gbdraw.api.record_planning``: whether it is a window and the record a window is one of); the record's coordinate map
+gives the source bases it shows, as its axis draws them; the transform a record is drawn by gives its orientation,
+length and topology.
 """
 
 from __future__ import annotations
@@ -20,7 +21,12 @@ from typing import Sequence
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.auto_sizes import CircleLengths
-from gbdraw.core.record_metadata import WINDOW_OF_ANNOTATION, record_identity_key, record_window_span
+from gbdraw.core.record_metadata import (
+    WINDOW_OF_ANNOTATION,
+    _drawn_source_span,
+    record_identity_key,
+    record_window_span,
+)
 from gbdraw.exceptions import ValidationError
 from gbdraw.layout.record_coordinates import CirclePlace, RecordDisplayTransform
 from gbdraw.layout.record_labels import record_map_span
@@ -71,8 +77,12 @@ def _record_unit(
     record: SeqRecord, record_index: int, transform: RecordDisplayTransform, window_index: int | None
 ) -> RecordUnit:
     window = record_window_span(record)
-    span = window
-    if span is None:
+    if window is not None:
+        # The source bases the window's crop draws, read from its coordinate map as its axis and its Session read
+        # them: the planner's span counts in the bases of the record it was cut from, which are not the source's
+        # when that record was cropped or turned in memory before planning (OV-4921).
+        span = _drawn_source_span(record)
+    else:
         low, high = sorted(record_map_span(record, len(record.seq)))
         span = (max(1, low), min(transform.length, high))
     return RecordUnit(

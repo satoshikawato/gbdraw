@@ -327,6 +327,37 @@ def test_a_window_past_the_end_of_a_circular_record_is_captioned_and_saved_as_it
 
 
 @pytest.mark.parametrize("topology", ["linear", "circular"])
+@pytest.mark.parametrize(
+    ("given", "captions"),
+    [
+        ("src:20001-80000", ["25,001-35,000", "70,001-80,000"]),
+        ("src:20001-80000:rc", ["65,001-75,000 (−)", "20,001-30,000 (−)"]),
+        ("turned", ["45,001-55,000 (−)", "1-10,000 (−)"]),
+    ],
+    ids=["cropped", "cropped-reversed", "turned"],
+)
+def test_the_windows_of_a_record_cut_or_turned_in_memory_are_captioned_in_the_coordinates_its_axis_draws(
+    topology: str, given: str, captions: list[str], tmp_path: Path
+) -> None:
+    """A window of a record cropped or reverse complemented in memory before it is planned is captioned in the source
+    coordinates the record's axis draws (its coordinate map), as its Session writes the window, so the replay
+    captions it alike (OV-4921); the window is still given in the record's own bases, and a window past the crop's
+    end is captioned as the crop cut it (OV-4861)."""
+
+    from gbdraw.io.record_select import reverse_records
+
+    if given == "turned":
+        record = reverse_records((_record("src", topology),), True)[0]
+    else:
+        longer = SeqRecord(Seq(_sequence(5)[:20_000] + _sequence(3) + _sequence(6)[:20_000]), id="src", name="src")
+        longer.annotations = {"topology": topology, "molecule_type": "DNA"}
+        record = apply_region_specs([longer], parse_region_specs([given]))[0]
+    live, replay = _replayed(_two_windows(InMemoryRecordSource(record), tmp_path, "src:50001-70000"), tmp_path)
+    assert re.findall(r">src:([^<]+)<", live) == captions
+    assert replay == live
+
+
+@pytest.mark.parametrize("topology", ["linear", "circular"])
 @pytest.mark.parametrize("given", ["in-memory", "resolved-units", "collection-region", "cropped-before"])
 def test_a_comparisons_table_names_a_window_past_the_record_end_as_requested_or_as_cut(
     topology: str, given: str, tmp_path: Path
