@@ -14,6 +14,7 @@ from typing import Any
 
 from Bio import SeqIO
 
+from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.comparisons.losat_runtime import (
     LosatRuntime,
     LosatSearchArgs,
@@ -129,12 +130,9 @@ def _load_record(spec: RecordSpec):
     return record
 
 
-def _render_fasta(spec: RecordSpec) -> bytes:
+def _render_fasta(spec: RecordSpec) -> LosatFasta:
     record = _load_record(spec)
-    sequence = str(record.seq).upper()
-    lines = [f">{record.id}"]
-    lines.extend(sequence[index : index + 60] for index in range(0, len(sequence), 60))
-    return ("\n".join(lines) + "\n").encode("ascii")
+    return losat_fasta(record.id, record.seq)
 
 
 def _retained(row: tuple[str, ...]) -> bool:
@@ -189,8 +187,8 @@ def _run_once(spec: ComparisonSpec, runtime: LosatRuntime) -> bytes:
 
     return run_losat_search(
         "tlosatx",
-        _render_fasta(spec.query).decode("ascii"),
-        _render_fasta(HUMAN).decode("ascii"),
+        _render_fasta(spec.query),
+        _render_fasta(HUMAN),
         options=LosatSearchArgs(
             query_gencode=spec.query.genetic_code,
             db_gencode=HUMAN.genetic_code,
@@ -222,7 +220,7 @@ def build(*, write: bool) -> dict[str, dict[str, Any]]:
             raise ValueError(f"frozen output differs: {spec.filename}")
     for spec in COMPARISONS:
         filename = COMPARISON_FASTA_FILENAMES[spec.query.record_id]
-        payload = _render_fasta(spec.query)
+        payload = _render_fasta(spec.query).text().encode("ascii")
         destination = OUTPUT_ROOT / filename
         if write:
             destination.parent.mkdir(parents=True, exist_ok=True)

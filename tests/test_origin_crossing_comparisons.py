@@ -543,7 +543,7 @@ def test_the_worker_nucleotide_fasta_of_a_window_across_the_origin_is_the_cli_se
     [unit] = crop_then_reverse_records([subject], parse_region_specs(["600-250:origin"]), [False], **IN_MEMORY)[0][0]
     sequence = "".join(extracted["fasta"].splitlines()[1:])
     assert sequence == str(subject.seq[599:] + subject.seq[:250])
-    assert sequence == "".join(losat_search_frame_fasta(unit).splitlines()[1:])
+    assert sequence == "".join(losat_search_frame_fasta(unit).text().splitlines()[1:])
 
 
 # The record's display option decides whether it is circular, else the topology its file states (D-28): the Worker

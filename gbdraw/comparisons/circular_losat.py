@@ -33,15 +33,14 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.analysis.conservation import ConservationSearchResult
 from gbdraw.api.options import CircularDiagramOptions, LosatSearchOptions
 from gbdraw.api.requests import FastaInputSource, GenBankInputSource, GffFastaInputSource, RecordInputSource
+from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.comparisons.losat_jobs import (
     LOSAT_OUTFMT,
     NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
     PerFileWarning,
     genome_file_names,
     genome_search_spaces,
-    losat_fasta_text,
     nucleotide_losat_cache_key,
-    sha256_text,
 )
 from gbdraw.comparisons.losat_runtime import (
     LOSAT_PROGRAMS,
@@ -57,7 +56,7 @@ from gbdraw.core.record_metadata import _read_coord_map, _record_source_start
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparison_sequences import ComparisonGenome, comparison_file_stem
 from gbdraw.io.filenames import given_file_name
-from gbdraw.io.genome import read_sequence_file_records, record_sequence_text, source_genome_length
+from gbdraw.io.genome import has_record_sequence, read_sequence_file_records, source_genome_length
 
 logger = logging.getLogger(__name__)
 
@@ -75,15 +74,7 @@ def ring_losat_filename(source_name: str, program: str) -> str:
     return cleaned.strip("_") or "gbdraw_session"
 
 
-def _fasta_ids(fasta: str) -> set[str]:
-    return {
-        line[1:].split()[0]
-        for line in fasta.splitlines()
-        if line.startswith(">") and line[1:].split()
-    }
-
-
-def _validated_rows(text: str, *, query_ids: set[str], subject_ids: set[str]) -> str:
+def _validated_rows(text: str, *, query_ids: frozenset[str], subject_ids: frozenset[str]) -> str:
     for line_number, line in enumerate(re.split(r"\r?\n", str(text)), start=1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
@@ -101,7 +92,7 @@ def _validated_rows(text: str, *, query_ids: set[str], subject_ids: set[str]) ->
     return text
 
 
-def comparison_query_fasta(comparison: ComparisonGenome, *, ordinal: int) -> str:
+def comparison_query_fasta(comparison: ComparisonGenome, *, ordinal: int) -> LosatFasta:
     """LOSAT query FASTA of one comparison genome: every record of every file, Web FASTA layout.
 
     The CLI ring search and the Web worker helper
@@ -119,9 +110,7 @@ def comparison_query_fasta(comparison: ComparisonGenome, *, ordinal: int) -> str
                 "field": "comparison_sequence",
             },
         )
-    return "".join(
-        losat_fasta_text(record.id, str(record.seq)) for record in comparison.records
-    )
+    return LosatFasta.concat(losat_fasta(record.id, record.seq) for record in comparison.records)
 
 
 @dataclass(frozen=True)
@@ -272,7 +261,7 @@ def ring_search_spaces(
     )
 
 
-def ring_subject_fasta(records: Iterable[SeqRecord]) -> str:
+def ring_subject_fasta(records: Iterable[SeqRecord]) -> LosatFasta:
     """LOSAT subject FASTA of the rings: each record that has a sequence, Web FASTA layout.
 
     A record without a sequence (a CON record) is left out. The Web's
@@ -280,12 +269,8 @@ def ring_subject_fasta(records: Iterable[SeqRecord]) -> str:
     subject hash and the raw cache keys are the same on both surfaces.
     """
 
-    fasta = "".join(
-        losat_fasta_text(str(record.id), sequence)
-        for record in records
-        if (sequence := record_sequence_text(record)) is not None
-    )
-    if not fasta:
+    fasta = LosatFasta.concat(losat_fasta(record.id, record.seq) for record in records if has_record_sequence(record))
+    if not fasta.entries:
         raise ValidationError(
             "The reference of the similarity rings has no record with a sequence.",
             diagnostic={
@@ -443,8 +428,8 @@ def resolve_circular_conservation_losat(
     # The subject database: the whole subject-side source files (D-25).
     subject_records = ring_subject_records(subject_sources)
     subject_fasta = ring_subject_fasta(subject_records)
-    subject_hash = sha256_text(subject_fasta)
-    subject_ids = _fasta_ids(subject_fasta)
+    subject_hash = subject_fasta.digest()
+    subject_ids = subject_fasta.ids
     reference_gencodes = tuple(search.record_gencodes)
     reference_gencode = (
         reference_gencodes[0]
@@ -466,7 +451,7 @@ def resolve_circular_conservation_losat(
     results: list[ConservationSearchResult] = []
     for index, comparison in enumerate(comparison_files):
         query_fasta = query_fastas[index]
-        query_hash = sha256_text(query_fasta)
+        query_hash = query_fasta.digest()
         args = search_args(index)
         cache_args = losat_cache_args(spec, args)
         key = nucleotide_losat_cache_key(
@@ -499,7 +484,7 @@ def resolve_circular_conservation_losat(
                     threads=runtime.threads,
                     runtime_callback=runtime_records.append,
                 ),
-                query_ids=_fasta_ids(query_fasta),
+                query_ids=query_fasta.ids,
                 subject_ids=subject_ids,
             )
             entry: dict[str, object] = {

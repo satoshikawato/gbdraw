@@ -34,6 +34,7 @@ from gbdraw.analysis.protein_colinearity import (
     parse_losatp_outfmt6,
     validate_protein_raw_entry_references,
 )
+from gbdraw.comparisons.losat_fasta import LosatFasta, fasta_text
 from gbdraw.comparisons.losat_runtime import (
     LOSAT_PROGRAMS,
     LosatRuntime,
@@ -396,8 +397,8 @@ def test_tlosatx_search_records_the_runtime(tmp_path: Path) -> None:
 
     text = run_losat_search(
         "tlosatx",
-        ">query_a\nATGAAA\n",
-        ">subject_b\nATGAAA\n",
+        fasta_text(">query_a\nATGAAA\n"),
+        fasta_text(">subject_b\nATGAAA\n"),
         options=LosatSearchArgs(query_gencode=11, db_gencode=4),
         losat_bin=str(binary),
         threads=2,
@@ -427,8 +428,8 @@ def test_ncbi_runtime_record_has_its_version(tmp_path: Path) -> None:
 
     run_losat_search(
         "losatn",
-        ">q\nACGT\n",
-        ">s\nACGT\n",
+        fasta_text(">q\nACGT\n"),
+        fasta_text(">s\nACGT\n"),
         options=LosatSearchArgs(task="megablast"),
         ncbi_blast_bin=str(binary),
         runtime_callback=records.append,
@@ -459,7 +460,7 @@ def test_each_search_logs_one_info_line_naming_its_backend(
     def search() -> list[str]:
         caplog.clear()
         with caplog.at_level(logging.INFO, logger=runtime_module.__name__):
-            run_losat_search("losatp", ">q\nM\n", ">s\nM\n", runtime_callback=records.append)
+            run_losat_search("losatp", fasta_text(">q\nM\n"), fasta_text(">s\nM\n"), runtime_callback=records.append)
         return [
             record.getMessage()
             for record in caplog.records
@@ -501,9 +502,9 @@ def test_losatp_cache_records_runtime_outside_the_key_and_round_trips(
         "cli": "v1",
     }
 
-    def fake_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> pd.DataFrame:
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
-        subject_id = subject_fasta.splitlines()[0][1:].split()[0]
+    def fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> pd.DataFrame:
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
+        subject_id = subject_fasta.text().splitlines()[0][1:].split()[0]
         raw_text = f"{query_id}\t{subject_id}\t90\t3\t0\t0\t1\t3\t1\t3\t1e-20\t200\n"
         kwargs["raw_output_callback"](raw_text)
         kwargs["runtime_callback"](dict(runtime_record))
@@ -597,8 +598,8 @@ def _lambda_de3() -> tuple[str, str]:
 def _native_search(program: str, query: str, subject: str, options, *, threads: int = 1) -> str:
     return run_losat_search(
         program,
-        query,
-        subject,
+        fasta_text(query),
+        fasta_text(subject),
         options=options,
         losat_bin=_native_losat_bin(),
         threads=threads,

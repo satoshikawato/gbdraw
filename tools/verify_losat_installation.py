@@ -28,6 +28,7 @@ from gbdraw import cli as gbdraw_cli
 from gbdraw import losat_setup as setup
 from gbdraw.analysis import collinearity, protein_colinearity as protein
 from gbdraw.comparisons import losat_runtime
+from gbdraw.comparisons.losat_fasta import fasta_text
 
 
 def runtime_identity(expected_mode: str) -> dict:
@@ -334,7 +335,9 @@ def main() -> None:
             if setup.setup_losat() != installed:
                 raise ValueError("Managed setup did not preserve the selected LOSAT executable")
         raw = []
-        hits = protein.run_losatp_blastp(query_path.read_text(), subject_path.read_text(), threads=1, raw_output_callback=raw.append)
+        # The smoke files enter as written: the expected output SHA-256 pins the bytes LOSAT reads.
+        hits = protein.run_losatp_blastp(fasta_text(query_path.read_text()), fasta_text(subject_path.read_text()),
+                                         threads=1, raw_output_callback=raw.append)
         digest = hashlib.sha256(raw[0].encode()).hexdigest()
         if digest != smoke["expected_output_sha256"]:
             raise ValueError(f"Public binary BLASTP output differs: {digest}")

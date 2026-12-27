@@ -13,6 +13,7 @@ from pathlib import Path
 from Bio import SeqIO
 import pytest
 
+from gbdraw.comparisons.losat_fasta import fasta_text
 from gbdraw.comparisons.losat_jobs import (
     LosatBatch,
     losat_search_frame_fasta,
@@ -48,8 +49,8 @@ def test_fasta_extraction_matches_web(case: dict) -> None:
         records = apply_region_specs(records, parse_region_specs([case["regionSpec"]]))
     fasta = losat_search_frame_fasta(records[0])
     expected = case["expected"]
-    assert fasta == expected["fasta"]
-    assert sha256_text(fasta) == expected["hash"]
+    assert fasta.text() == expected["fasta"]
+    assert fasta.digest() == sha256_text(expected["fasta"]) == expected["hash"]
     assert records[0].id == expected["recordId"]
 
 
@@ -58,7 +59,7 @@ def test_search_frame_undoes_a_display_reverse_complement() -> None:
     record = next(SeqIO.parse(StringIO(case["text"]), "genbank"))
     reversed_record = record.reverse_complement(id=record.id)
     reversed_record.annotations["gbdraw_coord_step"] = -1
-    assert losat_search_frame_fasta(reversed_record) == case["expected"]["fasta"]
+    assert losat_search_frame_fasta(reversed_record).text() == case["expected"]["fasta"]
 
 
 def _build_args(case: dict):
@@ -88,7 +89,7 @@ def _plan(case: dict) -> tuple[LosatBatch, ...]:
     return prepare_losat_batches(
         jobs,
         uids=[record["uid"] for record in records],
-        record_fasta=lambda index: records[index]["fasta"],
+        record_fasta=lambda index: fasta_text(records[index]["fasta"]),
     )
 
 
@@ -202,7 +203,7 @@ def test_losatp_jobs_and_raw_keys_match_web(case: dict) -> None:
             build_args=lambda _query, _subject: case["args"],
         ),
         uids=[record["uid"] for record in records],
-        record_fasta=lambda index: records[index]["fasta"],
+        record_fasta=lambda index: fasta_text(records[index]["fasta"]),
         protein=True,
     )
     assert [

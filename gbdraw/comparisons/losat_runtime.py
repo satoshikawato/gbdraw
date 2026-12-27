@@ -26,6 +26,7 @@ import tempfile
 from types import MappingProxyType
 from typing import Callable, Literal, Mapping, Sequence, TypedDict, cast
 
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_jobs import LosatOutfmt, losat_entry_filename
 from gbdraw.exceptions import ValidationError
 
@@ -704,8 +705,8 @@ def _run_losat_subprocess(
 
 def run_losat_search(
     program: str | LosatProgram,
-    query_fasta: str,
-    subject_fasta: str,
+    query_fasta: LosatFasta,
+    subject_fasta: LosatFasta,
     *,
     options: LosatSearchArgs = LosatSearchArgs(),
     losat_bin: str | None = None,
@@ -714,6 +715,9 @@ def run_losat_search(
     runtime_callback: LosatRuntimeCallback | None = None,
 ) -> str:
     """Run one search and return its raw output text (``options.outfmt``).
+
+    Each side's FASTA is written to its input file in binary, a span at a time:
+    the file holds exactly the bytes its digest (the raw-cache identity) hashed.
 
     ``runtime_callback`` receives the runtime record after a successful search.
     """
@@ -726,8 +730,9 @@ def run_losat_search(
         query_suffix, subject_suffix = spec.fasta_suffixes
         query_path = temp_path / f"query{query_suffix}"
         subject_path = temp_path / f"subject{subject_suffix}"
-        query_path.write_text(query_fasta, encoding="utf-8")
-        subject_path.write_text(subject_fasta, encoding="utf-8")
+        for path, fasta in ((query_path, query_fasta), (subject_path, subject_fasta)):
+            with open(path, "wb") as handle:
+                fasta.write(handle)
 
         command = build_losat_command(
             runtime,

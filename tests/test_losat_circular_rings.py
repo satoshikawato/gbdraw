@@ -663,9 +663,9 @@ def _subject_file(tmp_path: Path, *, name: str = "subject.gb", con: bool = True,
 
 
 def _expected_database(*record_ids: str) -> str:
-    from gbdraw.comparisons.losat_jobs import losat_fasta_text
+    from gbdraw.comparisons.losat_fasta import losat_fasta
 
-    return "".join(losat_fasta_text(record_id, _SUBJECT_SEQUENCES[record_id]) for record_id in record_ids)
+    return "".join(losat_fasta(record_id, _SUBJECT_SEQUENCES[record_id]).text() for record_id in record_ids)
 
 
 @pytest.fixture
@@ -678,7 +678,7 @@ def captured_ring_searches(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, s
     searches: list[tuple[str, str]] = []
 
     def fake_search(_spec, query_fasta, subject_fasta, **_kwargs):
-        searches.append((query_fasta, subject_fasta))
+        searches.append((query_fasta.text(), subject_fasta.text()))
         return ""
 
     monkeypatch.setattr(circular_losat_module, "run_losat_search", fake_search)

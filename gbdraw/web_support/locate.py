@@ -413,7 +413,10 @@ def locate_web_search_plan(
         "search": LOSAT_PROGRAMS[plan.program].search,
         "cacheArgs": list(plan.cache_args),
         "jobs": [
-            {"fileKey": job.file_key, "queryFasta": job.query_fasta, "subjectFasta": job.subject_fasta, "rawKey": job.raw_key}
+            {
+                "fileKey": job.file_key, "queryFasta": job.query_fasta.text(), "subjectFasta": job.subject_fasta.text(),
+                "rawKey": job.raw_key,
+            }
             for job in plan.jobs
         ],
     }

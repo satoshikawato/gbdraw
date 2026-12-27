@@ -1,0 +1,1 @@
+- Performance: LOSAT and BLAST+ comparisons of large genomes use less memory: gbdraw writes each genome's sequence to the search input a part at a time instead of building it whole in memory first. The search results and the saved search results in a Session stay the same.

@@ -22,6 +22,7 @@ from typing import Any, Callable, Hashable, Mapping, Sequence, cast
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api.options import LinearDiagramOptions, LosatSearchOptions
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_jobs import (
     LOSAT_OUTFMT,
     NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
@@ -33,7 +34,6 @@ from gbdraw.comparisons.losat_jobs import (
     nucleotide_losat_cache_key,
     plan_losat_jobs,
     prepare_losat_batches,
-    sha256_text,
     source_file_name,
     split_losat_batch_result,
 )
@@ -282,10 +282,10 @@ def resolve_linear_nucleotide_losat(
             ncbi_blast_bin=runtime.ncbi_blast_executable,
         )
 
-    # FASTA extraction once per record (CW-02).
-    fasta_by_record: dict[int, str] = {}
+    # One FASTA value per record (CW-02); its digest is computed once.
+    fasta_by_record: dict[int, LosatFasta] = {}
 
-    def record_fasta(index: int) -> str:
+    def record_fasta(index: int) -> LosatFasta:
         if index not in fasta_by_record:
             fasta_by_record[index] = losat_search_frame_fasta(records[index].record)
         return fasta_by_record[index]
@@ -304,8 +304,8 @@ def resolve_linear_nucleotide_losat(
             pair: nucleotide_losat_cache_key(
                 program=spec.search,
                 args=batch.job.args,
-                query_hash=sha256_text(record_fasta(pair[0])),
-                subject_hash=sha256_text(record_fasta(pair[1])),
+                query_hash=record_fasta(pair[0]).digest(),
+                subject_hash=record_fasta(pair[1]).digest(),
                 search_context=batch.search_context,
             )
             for pair in batch.job.specs
@@ -345,8 +345,8 @@ def resolve_linear_nucleotide_losat(
                     "outfmt": LOSAT_OUTFMT,
                     "args": list(batch.job.args),
                     **({"searchContext": batch.search_context} if batch.search_context else {}),
-                    "queryCanonicalHash": sha256_text(record_fasta(query)),
-                    "subjectCanonicalHash": sha256_text(record_fasta(subject)),
+                    "queryCanonicalHash": record_fasta(query).digest(),
+                    "subjectCanonicalHash": record_fasta(subject).digest(),
                 }
                 searched[pair] = (entry, runtime_records[0] if runtime_records else None)
         for pair, text in split.items():
