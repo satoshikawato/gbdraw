@@ -471,6 +471,14 @@ def cli_input_record_key(index: int) -> str:
 
     return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
 
+
+def given_record_key(record_input: RecordInput, index: int) -> str:
+    """The key record input ``index`` (from 0) is given with: its own ``record_key``, else
+    :func:`cli_input_record_key`. The planner keys the records the input draws by it, and a request's feature
+    overrides, placements and feature-identity annotations name the input by it."""
+
+    return record_input.record_key or cli_input_record_key(index)
+
 _SOURCE_BINDING_COLUMNS = frozenset(
     f"{role}_{name}" for role in ("query", "subject") for name in ("feature_index", "feature_svg_id")
 )
@@ -2412,7 +2420,7 @@ def _pending_records(
             else record_input.source_record_ids or tuple(str(record.id) for record in raw_records)
         )
         expands = len(source_indexes) > 1
-        base_key = record_input.record_key or cli_input_record_key(input_index)
+        base_key = given_record_key(record_input, input_index)
         for position, source_record_index in enumerate(source_indexes):
             source_record = raw_records[source_record_index]
             if not held:  # a reader plans only the records it read with a sequence (``read_source_records``)

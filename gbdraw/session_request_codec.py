@@ -88,7 +88,12 @@ from gbdraw.config.models.objects import DEFAULT_SCALAR_AXIS_LABELS
 from gbdraw.config.models.root import read_stored_font_size, style_leaf_domain
 from gbdraw.config.toml import load_config_toml
 from gbdraw.api.config import apply_config_overrides
-from gbdraw.api.record_planning import ResolvedRecordCollection, _source_details, cli_input_record_key
+from gbdraw.api.record_planning import (
+    ResolvedRecordCollection,
+    _source_details,
+    cli_input_record_key,
+    given_record_key,
+)
 from gbdraw.core.sequence import CDS_FRAME_QUALIFIERS, FivePrimeCut, cds_frame_qualifiers_before_five_prime_cut
 from gbdraw.core.typed_list import split_typed_list
 from gbdraw.io.input_text import GZIP_ERRORS, is_gzip_file, open_input_text, read_input_bytes
@@ -1743,7 +1748,7 @@ def _written_units(
     written = [identities[position] for position in range(len(records)) if position not in absorbed]
     unit_key = {
         first: str(identities[first]) if written.count(identities[first]) == 1
-        else records[first].record_key or cli_input_record_key(first)
+        else given_record_key(records[first], first)
         for first in [*file_units, *unit_groups]
         if first not in absorbed
     }
@@ -1846,7 +1851,7 @@ def _written_unit_groups(
                 ("they differ in label, topology, start coordinate or record selection",
                  len({_unit_fields(records[position]) for position in positions}) == 1),
                 ("edits name their own keys", not named.intersection(
-                    records[position].record_key or cli_input_record_key(position) for position in positions
+                    given_record_key(records[position], position) for position in positions
                 )),
             ) if not holds]
             if not faults:
@@ -1970,7 +1975,7 @@ def _written_options(
     # The live records, read once and only by a check that needs them.
     drawn = cache(partial(resolve_request_records, request))
     given = {
-        record.record_key or cli_input_record_key(position): written_key
+        given_record_key(record, position): written_key
         for position, (record, written_key) in enumerate(zip(request.records, written_keys, strict=True))
     }
     options = _with_unit_keys(
@@ -2305,7 +2310,7 @@ def _encode_record(
         raise CanonicalRequestEncodingError(f"Unsupported record source at index {index}.")
 
     return {
-        "recordKey": record.record_key or cli_input_record_key(index - 1),
+        "recordKey": given_record_key(record, index - 1),
         "cardinality": record.cardinality.value,
         "display": _encode_record_display(record.display),
         "source": source_payload,

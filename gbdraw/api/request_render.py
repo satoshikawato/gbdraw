@@ -246,10 +246,10 @@ from .record_planning import (
     _source_details,
     _source_key,
     alignment_record_keys,
-    cli_input_record_key,
     comparison_record_bindings,
     decide_linear_wrap,
     effective_record_presentation,
+    given_record_key,
     has_source_bound_results,
     project_similarity_alignment_centers,
     project_source_bound_results,
@@ -1817,7 +1817,7 @@ def _coerce_resolved_collection(
                 source_record_id=str(record.id),
                 source_kind=source_kind,
                 source_paths=source_paths,
-                record_key=record_input.record_key or cli_input_record_key(index),
+                record_key=given_record_key(record_input, index),
                 cardinality=record_input.cardinality,
                 selector=record_input.selector,
                 region=None,
@@ -3452,10 +3452,7 @@ def _derived_compact_resource(
 def _request_record_instance_keys(request: DiagramRequest) -> tuple[str, ...]:
     """The record instance key of each drawn record (the Web's record keys)."""
 
-    return tuple(
-        record_input.record_key or cli_input_record_key(index)
-        for index, record_input in enumerate(request.records)
-    )
+    return tuple(given_record_key(record_input, index) for index, record_input in enumerate(request.records))
 
 
 def _request_derived_settings(
