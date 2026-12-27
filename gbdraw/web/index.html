@@ -9742,7 +9742,7 @@
                                             <div class="min-w-0 space-y-1">
                                                 <div dir="auto" class="font-semibold text-slate-700 break-words">{{ member.recordId || recordGroup.recordLabel }}</div>
                                                 <div class="break-words">
-                                                    <span dir="ltr" class="font-mono">{{ orthogroupMemberRangeText(member, true) }}<template v-if="member.strand"> ({{ member.strand }})</template></span><template v-if="member.displayProteinId"> · <span dir="ltr" class="font-mono">{{ member.displayProteinId }}</span></template><template v-if="member.product || member.note"> · {{ member.product || member.note }}</template>
+                                                    <span dir="ltr" class="font-mono">{{ orthogroupMemberRangeText(member) }}<template v-if="member.strand"> ({{ member.strand }})</template></span><template v-if="member.displayProteinId"> · <span dir="ltr" class="font-mono">{{ member.displayProteinId }}</span></template><template v-if="member.product || member.note"> · {{ member.product || member.note }}</template>
                                                 </div>
                                             </div>
                                             <action-menu class="shrink-0" label="FASTA" :title="t('FASTA of {member}', { member: member.displayProteinId || member.recordId || t('this member') })" :aria-label="t('FASTA of {member}', { member: member.displayProteinId || member.recordId || t('this member') })"

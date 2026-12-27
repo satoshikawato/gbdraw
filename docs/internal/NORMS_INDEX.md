@@ -663,6 +663,7 @@ under "Cited ids without a record".
   - `tests/web/scale-visibility.playwright.spec.js`
   - `tests/web/session-active-mode.playwright.spec.js`
   - `tests/web/session-loading-feedback.playwright.spec.js`
+  - `tests/web/session-save-lifecycle.playwright.spec.js`
   - `tests/web/setting-application.test.mjs`
   - `tests/web/settings-only-session.playwright.spec.js`
   - `tests/web/similarity-alignment-actions.test.mjs`

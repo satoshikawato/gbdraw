@@ -298,6 +298,81 @@ test('a title edit in Circular is undone in Linear', async () => {
   assert.equal(state.sessionTitle.value, original);
 });
 
+// OV-4898 (R15-23): naming the Session in the Save dialog is the same project
+// step as a rename: it is undone from either drawing, and one Undo of a later
+// drawing step leaves the title.
+test('a title named in the Save dialog is one project step, and a later drawing step is undone without it', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  const circular = modeDrawing(state, 'circular');
+  if (state.activeDrawingId.value !== 'circular') app.selectDrawing('circular');
+  state.sessionTitle.value = '';
+  await history.runUndoable('Circular prefix', () => { circular.form.prefix = 'before-save'; });
+  const before = history.timeline().undo.length;
+  const saving = app.saveSessionWithTitle();
+  for (let i = 0; i < 20 && !app.choicePrompt.show; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(app.choicePrompt.show, true, 'Save asks for the title');
+  app.choicePrompt.field.value = 'named at save';
+  app.resolveChoicePrompt('ok');
+  assert.equal((await saving)?.status, 'saved', 'the Save that names the Session saves');
+  assert.equal(state.sessionTitle.value, 'named at save');
+  assert.equal(history.timeline().undo.length - before, 1, 'naming at Save adds one step');
+  assert.equal(history.timeline().undo[0]?.label, 'Rename Session');
+  assert.equal(await history.hasChangesSinceSavePoint(), false, 'the save point follows the naming step');
+
+  assert.deepEqual(app.selectDrawing('linear'), { status: 'ok' });
+  assert.equal(app.canUndoHistory.value, true, 'the title step is a project step');
+  assert.deepEqual(app.selectDrawing('circular'), { status: 'ok' });
+  await history.runUndoable('Circular prefix', () => { circular.form.prefix = 'after-save'; });
+  await app.undoHistory();
+  assert.deepEqual({ prefix: circular.form.prefix, title: state.sessionTitle.value },
+    { prefix: 'before-save', title: 'named at save' }, 'one Undo undoes only the later Circular step');
+});
+
+// OV-4898: a new step empties Redo, so naming the Session at Save empties the
+// Redo of every drawing, as a rename does (PD-OI-090). When a Load begins while
+// the dialog is open, the History refuses the step: Save then saves nothing and
+// the title stays, as a refused rename renames nothing.
+test('naming the Session at Save empties Redo, and a refused naming step saves nothing', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  const circular = modeDrawing(state, 'circular');
+  if (state.activeDrawingId.value !== 'circular') app.selectDrawing('circular');
+  /** @param {string} title */
+  const askedSave = async (title) => {
+    const saving = app.saveSessionWithTitle();
+    // The field of a closed dialog stays set: wait for this Save's own dialog to open.
+    for (let i = 0; i < 20 && !(app.choicePrompt.show && app.choicePrompt.field); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    const { field } = app.choicePrompt;
+    assert.ok(app.choicePrompt.show && field && app.choicePrompt.title === 'Save Session', 'Save asks for the title');
+    field.value = title;
+    return { saving, answer: () => app.resolveChoicePrompt('ok') };
+  };
+
+  await history.runUndoable('Circular prefix', () => { circular.form.prefix = 'redo-before-save'; });
+  await app.undoHistory();
+  // Cleared after the Undo, which restores the title of its snapshot.
+  state.sessionTitle.value = '';
+  assert.equal(app.canRedoHistory.value, true);
+  const named = await askedSave('emptied redo');
+  named.answer();
+  assert.equal((await named.saving)?.status, 'saved');
+  assert.equal(app.canRedoHistory.value, false, 'the naming step empties Redo');
+
+  state.sessionTitle.value = '';
+  const undoCount = history.timeline().undo.length;
+  const refused = await askedSave('refused');
+  state.sessionImportPending.value = true;
+  try {
+    refused.answer();
+    assert.equal((await refused.saving)?.status, 'busy', 'Save saves nothing');
+  } finally { state.sessionImportPending.value = false; }
+  assert.equal(state.sessionTitle.value, '', 'the title stays');
+  assert.equal(history.timeline().undo.length, undoCount, 'no step');
+});
+
 // A3 review M1, R15-23: a checkpoint Undo restores what its drawing owns. The
 // Session title and Auto Reflow edits made later in Linear are project steps,
 // undone before the older Circular step, and the Linear input type stays.
