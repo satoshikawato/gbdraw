@@ -982,7 +982,7 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
     try:
         try:
             with open_input_text(depth_path, encoding="utf-8") as handle, _read_rows(
-                handle, form, form.read_columns, chunksize=_CHUNK_ROWS
+                handle, form, form.read_columns
             ) as reader:
                 while True:
                     reached += _CHUNK_ROWS
@@ -1020,8 +1020,11 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
     _raise_first_failed_check(failed, bed=form.stacks)
 
 
-def _read_rows(handle: TextIO, form: _DepthForm, columns: tuple[str, ...], **options: int) -> TextFileReader:
-    """pandas' reader of the columns ``columns`` of ``form`` from ``handle``, each as its ``_COLUMN_DTYPES`` type."""
+def _read_rows(
+    handle: TextIO, form: _DepthForm, columns: tuple[str, ...], rows: int | None = None
+) -> TextFileReader:
+    """pandas' reader of the columns ``columns`` of ``form`` from ``handle``, each as its ``_COLUMN_DTYPES`` type,
+    ``_CHUNK_ROWS`` rows at a time up to ``rows`` (all when None)."""
 
     # A BED score of ``.`` is no score; nothing else reads as missing there but an empty reference name.
     missing = {"keep_default_na": False, "na_values": {"reference_name": [""], "depth": ["."]}} if form.stacks else {}
@@ -1033,10 +1036,10 @@ def _read_rows(handle: TextIO, form: _DepthForm, columns: tuple[str, ...], **opt
         usecols=[index for index, column in enumerate(form.columns) if column in columns],
         skiprows=form.skiprows,
         dtype={column: _COLUMN_DTYPES[column] for column in columns},
-        iterator=True,
+        chunksize=_CHUNK_ROWS,
+        nrows=rows,
         **missing,
         **EXACT_FLOAT_READ_OPTIONS,
-        **options,
     )
 
 
@@ -1049,20 +1052,28 @@ def _coordinates_not_held(path: Path, form: _DepthForm, rows: int) -> list[str]:
     int64's largest as uint64, 3.1 refuses it). Only a refusal reads the file again, and no further than ``rows``.
     """
 
-    held = []
-    for column in (column for column in form.read_columns if column in _COORDINATES):
-        with open_input_text(path, encoding="utf-8") as handle, _read_rows(handle, form, (column,)) as reader:
-            try:
-                with np.errstate(invalid="ignore"):
-                    values = reader.read(rows)[column]
-            except _READ_ERRORS:
-                raise
-            except (OverflowError, ValueError):
-                held.append(column)
-                continue
-        if values.dtype != np.int64:
-            held.append(column)
-    return held
+    return [
+        column for column in form.read_columns if column in _COORDINATES and not _holds_positions(path, form, column, rows)
+    ]
+
+
+def _holds_positions(path: Path, form: _DepthForm, column: str, rows: int) -> bool:
+    """Whether the reader can hold every value of ``column`` in the first ``rows`` rows as a position."""
+
+    try:
+        with (
+            open_input_text(path, encoding="utf-8") as handle,
+            _read_rows(handle, form, (column,), rows) as reader,
+            np.errstate(invalid="ignore"),
+        ):
+            return all(read[column].dtype == np.int64 for read in reader)
+    except _READ_ERRORS:
+        raise
+    except pd.errors.ParserError:
+        # Rows pandas cannot split into columns (an unclosed quote): no value of this column.
+        return True
+    except (OverflowError, ValueError):
+        return False
 
 
 def _not_positions(columns: list[str]) -> str:
