@@ -142,7 +142,6 @@ from gbdraw.io.comparisons import comparison_table_text, read_comparison_table
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 from gbdraw.core.record_metadata import (
     location_on_one_turn,
-    RecordContent,
     RecordOrigin,
     held_record_origin,
     record_identity_key,
@@ -229,12 +228,13 @@ from .api.requests import (
     RecordPresentation,
     RenderOutputRequest,
     _LegacySimilarityAlignment,
+    INSTANCE_SPELLINGS,
     _with_legacy_similarity_alignment,
-    drawn_identity_of,
+    drawn_identities_of,
 )
 from .api.diagram import linear_sample_windows, linear_shown_tracks
 from .features.colors import build_specific_color_rules
-from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern, feature_instances
+from .features.ids import feature_instances
 from .tracks.linear import parse_linear_track_slots
 from .layout.record_coordinates import RecordDisplayTransform
 from .layout.linear_row_windows import plan_row_windows
@@ -1509,7 +1509,7 @@ def _encode_records(
     edits bound to a unit's own key, and the windows its samples are ``sampled``
     with); else each is a record of its own.
     ``origins`` are the records' held origins, ``identities`` the key of the
-    record each draws (``drawn_record_identity``), read once by the caller.
+    record each draws (``drawn_record_identities``), read once by the caller.
     """
 
     groups: dict[tuple[str, ...], list[int]] = {}
@@ -1659,17 +1659,14 @@ def _held_origins_and_identities(
     records: Sequence[RecordInput],
 ) -> tuple[dict[int, RecordOrigin], list[str | None]]:
     """By position, where the planner read each record, while the record is unchanged since (OV-2923), read once per
-    save; and the key of the record each draws (``drawn_identity_of``), read from those origins."""
+    save; and the key of the record each draws (``drawn_identities_of``), read from those origins."""
 
     origins = {
         position: origin
         for position, record in enumerate(records)
         if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
     }
-    identities = [
-        drawn_identity_of(record, lambda: origins[position].window_of if position in origins else None)
-        for position, record in enumerate(records)
-    ]
+    identities = list(drawn_identities_of(records, [origins.get(position) for position in range(len(records))]))
     return origins, identities
 
 
@@ -1993,21 +1990,13 @@ def _written_unit_groups(
     refused: written apart, the replay would draw them as several records.
     """
 
-    contents: dict[int, RecordContent] = {}  # one content of each record cut from, built when first compared
-
-    def content(source: SeqRecord) -> RecordContent:
-        found = contents.get(id(source))
-        if found is None:
-            found = contents[id(source)] = RecordContent(source)
-        return found
-
     def same_source(first: int, other: int, side_by_side: bool) -> bool:
         (kind, source), (other_kind, other_source) = sources[first], sources[other]
         if kind != other_kind or kind == "file":
             return kind == other_kind and source == other_source
-        return source is other_source or (
-            side_by_side and content(cast(SeqRecord, source)).same_as(content(cast(SeqRecord, other_source)))
-        )
+        # Units of one record were cut from one record, the same object or a copy (the planner's
+        # ``windows_of_one_record``); a copy is written as that record only side by side.
+        return source is other_source or side_by_side
 
     # Each group that can be written as one record, and whether the plan draws two of its units next to each other.
     groups: dict[tuple[int, ...], bool] = {}
@@ -2176,21 +2165,6 @@ def _written_key(record_key: str, renamed: WrittenKeys) -> str:
     return keys[0]
 
 
-def _instance_suffix(record_key: str) -> str:
-    """How a feature instance ends (``feature_instance``)."""
-
-    return FEATURE_INSTANCE_SEPARATOR + record_key
-
-
-def _instance_pattern_suffix(record_key: str) -> str:
-    """How the exact pattern of a feature instance ends (``exact_value_pattern``)."""
-
-    return exact_value_pattern(_instance_suffix(record_key))[1:]
-
-
-_INSTANCE_SPELLINGS = (_instance_suffix, _instance_pattern_suffix)
-
-
 class _DrawnInstance(NamedTuple):
     """A feature instance a renamed record draws (``WrittenKeys``): live, and as the Session writes it."""
 
@@ -2256,7 +2230,7 @@ def _respelled_hash_value(
     records hold a feature it colors live, in that spelling. Else ``value`` alone."""
 
     spelled = next(
-        ((record_key, spell) for record_key in renamed for spell in _INSTANCE_SPELLINGS
+        ((record_key, spell) for record_key in renamed for spell in INSTANCE_SPELLINGS
          if value.endswith(spell(record_key))),
         None,
     )

@@ -119,8 +119,11 @@ from .prepared import (
     prepared_resource_identity,
 )
 from .requests import (
+    CLI_RECORD_KEY_PREFIX as CLI_RECORD_KEY_PREFIX,
     CircularBatchOutputPolicy,
     InputPlace,
+    cli_input_record_key,
+    given_record_key,
     expanded_record_key,
     window_unit_key,
     FastaInputSource,
@@ -134,6 +137,8 @@ from .requests import (
     RecordInputSource,
     RecordPresentation,
     RenderOutputRequest,
+    source_details as _source_details,
+    windows_of_one_record,
 )
 
 logger = logging.getLogger(__name__)
@@ -370,7 +375,7 @@ class ResolvedRecordProvenance:
     def translation_key(self) -> str:
         """The key of the source record while this unit is still a window of it (``window_of``, from this plan or
         the one before), else this unit's own key: record translations, Similarity alignment plan coverage and
-        anchors, and the anchors of alignment candidates name the unit by it, as ``drawn_record_identity`` of its
+        anchors, and the anchors of alignment candidates name the unit by it, as ``drawn_record_identities`` of its
         planned input does. The windows of one record move as one (D-50). Unlike ``record_identity_key``, a unit
         given back unchanged under a key of its own answers with its source record's key; an edited unit is a
         record of its own."""
@@ -466,28 +471,6 @@ class ResolvedRecordCollection:
         object.__setattr__(self, "displays", tuple(displays))
         object.__setattr__(self, "transforms", tuple(transforms))
 
-
-# The record key of the n-th record input when it names none (`record-<n>`),
-# and the separator before the source record number of each record an ALL
-# input expands to (`<key>:<k>`). The Web Source recipe names a CLI record by
-# them (gbdraw/web/js/contracts/schema.generated.js).
-CLI_RECORD_KEY_PREFIX = "record-"
-
-
-def cli_input_record_key(index: int) -> str:
-    """The record key of record input ``index`` (from 0) when it names none, ``record-<index + 1>``: the key the
-    planner gives each record it draws (alone, or before ":<k>" for one of several records of its file), the uid of
-    the CLI's File card ``index``, and the key a request decoder gives a record that stores none (schema 1)."""
-
-    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
-
-
-def given_record_key(record_input: RecordInput, index: int) -> str:
-    """The key record input ``index`` (from 0) is given with: its own ``record_key``, else
-    :func:`cli_input_record_key`. The planner keys the records the input draws by it, and a request's feature
-    overrides, placements and feature-identity annotations name the input by it."""
-
-    return record_input.record_key or cli_input_record_key(index)
 
 _SOURCE_BINDING_COLUMNS = frozenset(
     f"{role}_{name}" for role in ("query", "subject") for name in ("feature_index", "feature_svg_id")
@@ -1712,21 +1695,6 @@ def _source_key(source: RecordInputSource) -> tuple[object, ...]:
     return (kind, *paths)
 
 
-def _source_details(
-    source: RecordInputSource,
-) -> tuple[RecordSourceKind, tuple[str, ...]]:
-    """The one reading of a record source: its kind and the paths of its files, in resource order."""
-    if isinstance(source, GenBankInputSource):
-        return "genbank", (str(source.path),)
-    if isinstance(source, GffFastaInputSource):
-        return "gff_fasta", (str(source.gff_path), str(source.fasta_path))
-    if isinstance(source, FastaInputSource):
-        return "fasta", (str(source.fasta_path),)
-    if isinstance(source, InMemoryRecordSource):
-        return "memory", ()
-    raise ValidationError("Unsupported record input source.")
-
-
 class SourceFileContents:
     """The content of record source files, compared across drawings: the one owner of "these records read the same
     file" (a paste's duplicates, the Similarity alignment's source fingerprints).
@@ -2441,14 +2409,21 @@ def _pending_records(
     places = numbered_places([
         InputPlace.of(record_input, len(source_indexes)) for record_input, (*_, source_indexes) in zip(inputs, selections)
     ])
+    # A record planned before and unchanged since is still the record of the file it was read from (OV-2923), and a
+    # window of the record its origin names; units of one key cut from different records are records apart, each
+    # under the key of its first unit (OV-4838, ``windows_of_one_record``).
+    origins = [
+        held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
+        for record_input in inputs
+    ]
+    windows_of = windows_of_one_record(inputs, origins).window_of
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
         raw_records = parsed.records
         file_length = None if held else sum(_uncropped_length(record) for record in raw_records)
         selector = record_input.selector
         presentation, input_windows = _placed_input(record_input, place)
         source_kind, source_paths = ("memory", ()) if held else _source_details(record_input.source)
-        # A record planned before and unchanged since is still the record of the file it was read from (OV-2923).
-        origin = held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
+        origin = origins[input_index]
         # A record a Session holds without its file keeps the IDs of the file's records (OV-4329): one tuple per input.
         source_record_ids = (
             origin.source_record_ids if origin
@@ -2492,7 +2467,7 @@ def _pending_records(
                 source_record_id_unique=id_unique,
                 source_kind=origin.source_kind if origin else source_kind,
                 source_paths=origin.source_paths if origin else source_paths,
-                origin_window_of=origin.window_of if origin else None,
+                origin_window_of=windows_of[input_index],
                 record_key=record_key,
                 cardinality=record_input.cardinality,
                 selector=selector,

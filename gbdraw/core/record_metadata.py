@@ -78,15 +78,15 @@ def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     return None
 
 
-def held_window_of(record: SeqRecord) -> str | None:
-    """The key of the record whose window ``record`` draws, while the planner's origin of it holds; else ``None``
-    (D-01). The held origin is the one owner of this answer for a record given again: an edited window is a record of
-    its own, whatever ``WINDOW_OF_ANNOTATION`` it still carries. Only an origin that names a window is compared with
-    the record, so a record that is no window reads no content."""
+def held_window_origin(record: SeqRecord) -> RecordOrigin | None:
+    """The planner's origin of ``record`` when it names the record whose window ``record`` draws (``window_of``) and
+    still holds; else ``None`` (D-01). The held origin is the one owner of this answer for a record given again: an
+    edited window is a record of its own, whatever ``WINDOW_OF_ANNOTATION`` it still carries. Only an origin that
+    names a window is compared with the record, so a record that is no window reads no content."""
 
     origin = (getattr(record, "annotations", None) or {}).get(RECORD_ORIGIN_ANNOTATION)
     if isinstance(origin, RecordOrigin) and origin.window_of is not None and origin.content.holds_for(record):
-        return origin.window_of
+        return origin
     return None
 
 
@@ -756,7 +756,7 @@ def region_frame(record: SeqRecord) -> RecordSourceFrame | None:
     ``None`` only when the frame is the identity (a whole record: its map starts at base 1 forward and its source is
     the record itself), whose regions name its own bases. A forward cut from base 1 has a frame too: its regions name
     the same bases, but a feature its edge cuts gives the part it draws. Which record a unit is a window of is
-    :func:`held_window_of` (D-01), not this. The one owner of this answer: region drawing reads it."""
+    :func:`held_window_origin` (D-01), not this. The one owner of this answer: region drawing reads it."""
 
     frame = record_source_frame(record)
     return None if frame == (1, 1, len(record)) else frame

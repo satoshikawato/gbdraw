@@ -41,6 +41,7 @@ from gbdraw.api.requests import GenBankInputSource, RecordCollectionOptions, Rec
 from gbdraw.session_container import read_session_container
 from gbdraw.io.regions import RecordWindow
 from gbdraw.core.record_metadata import held_record_origin
+from gbdraw.exceptions import ValidationError
 from gbdraw.layout.similarity_alignment import (
     AlignmentAnchorIdentity, AlignmentDecisionStatus, AlignmentRecordDecision, AlignmentResolutionRationale,
     SimilarityAlignmentPlan,
@@ -1695,6 +1696,234 @@ def _labelled_row(tmp_path: Path, labels: tuple[str | None, str | None, str | No
     )
 
 
+def _two_genomes_without_keys(tmp_path: Path) -> list[SeqRecord]:
+    """A window of each of two genomes, each planned in a request of its own without a record key, so both units are
+    windows of ``record-1``."""
+
+    units = []
+    for index, seed in enumerate((3, 7)):
+        request = _two_windows(InMemoryRecordSource(_record(f"genome{index}", "linear", seed=seed)), tmp_path,
+                               "src:40001-52000")
+        request = replace(request, records=(replace(request.records[0], record_key=None),))
+        units.append(copy.deepcopy(resolve_request(request).records[index].source.record))  # type: ignore[union-attr]
+    return units
+
+
+def _given_without_keys(units: list[SeqRecord], tmp_path: Path, **fields: object) -> LinearDiagramRequest:
+    return LinearDiagramRequest(
+        records=tuple(RecordInput(InMemoryRecordSource(unit)) for unit in units), output=_output(tmp_path),
+        **{"options": LinearDiagramOptions(config_overrides=_TRACKS), "layout": LinearMultiRecordOptions(), **fields},  # type: ignore[arg-type]
+    )
+
+
+def _windows_of_genomes(tmp_path: Path, *windows: tuple[int, ...]) -> list[SeqRecord]:
+    """The units of ``w`` given back from two genomes each planned in a request of its own: ``windows`` are the
+    windows taken of each genome, in request order."""
+
+    return [
+        _unit_planned_apart(_record("src", "linear", seed=seed), index, tmp_path)
+        for seed, indexes in zip((3, 7), windows, strict=False) for index in indexes
+    ]
+
+
+def _keyed_units(units: list[SeqRecord], tmp_path: Path, **fields: object) -> LinearDiagramRequest:
+    """``units`` keyed ``u1``, ``u2``, ... in request order."""
+
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(unit), record_key=f"u{index}") for index, unit in enumerate(units, 1)
+        ),
+        output=_output(tmp_path),
+        **{"options": LinearDiagramOptions(config_overrides=_TRACKS), "layout": LinearMultiRecordOptions(), **fields},  # type: ignore[arg-type]
+    )
+
+
+def _own_record_beside(units: list[SeqRecord], tmp_path: Path, seed: int = 9, **fields: object) -> LinearDiagramRequest:
+    """A record keyed ``w`` (``_record("src", "linear", seed=seed)``: seed 3 is the record the units of
+    ``_windows_of_genomes`` were cut from first) beside ``units``, keyed ``u1``, ``u2``, ... (OV-4924)."""
+
+    keyed = _keyed_units(units, tmp_path, **fields)
+    own = RecordInput(InMemoryRecordSource(_record("src", "linear", seed=seed)), record_key="w")
+    return replace(keyed, records=(own, *keyed.records))
+
+
+def _instance_colours(record_key: str, tmp_path: Path, file: bool = False) -> LinearDiagramOptions:
+    """Options with a colour row for a feature instance of the record ``record_key``, in its exact pattern, given
+    inline or as a colour table file."""
+
+    import pandas as pd
+
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    table = pd.DataFrame(
+        [("CDS", "hash", exact_value_pattern(feature_instance("src:CDS:x", record_key)), "#ff00ff", "rule")],
+        columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+    )
+    path = tmp_path / "colors.tsv"
+    table.to_csv(path, sep="\t", header=False, index=False)
+    colors = ColorOptions(color_table_file=str(path)) if file else ColorOptions(color_table=table)
+    return LinearDiagramOptions(config_overrides=_TRACKS, colors=colors)
+
+
+# Units whose held origins name one key: cut from two records (two genomes, or one record edited between its
+# plannings), and, as a guard, cut from one record in two plannings. Each: the request, the rows it draws, and the
+# gap marks between windows of one record.
+_ONE_KEY_UNITS = {
+    "two-genomes": (lambda d: _units_request(_two_records_under_one_key(d), d), 2, 0),
+    "two-genomes-without-keys": (lambda d: _given_without_keys(_two_genomes_without_keys(d), d), 2, 0),
+    "edited-between": (lambda d: _units_request(_edited_between(d), d), 2, 0),
+    "one-record-planned-apart": (lambda d: _units_request(_apart(d), d), 1, 1),
+    # The windows of one genome stay one record, with its gap mark, beside the other genome's units.
+    "two-windows-and-one": (lambda d: _keyed_units(_windows_of_genomes(d, (0, 1), (1,)), d), 2, 1),
+    "two-windows-each": (lambda d: _keyed_units(_windows_of_genomes(d, (0, 1), (0, 1)), d), 2, 2),
+    # A record keyed w beside units of w cut from another genome: they are not its windows (OV-4924).
+    "own-record-beside-two-windows-of-another": (lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d), 2, 1),
+    "own-record-beside-a-window-of-another": (lambda d: _own_record_beside(_windows_of_genomes(d, (1,)), d), 2, 0),
+    # The same with no keys: the record given first draws under record-1, which the unit planned alone names.
+    "keyless-record-beside-a-window-of-another": (
+        lambda d: _given_without_keys([_record("src", "linear", seed=9), *_two_genomes_without_keys(d)[1:]], d), 2, 0
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ONE_KEY_UNITS))
+def test_units_of_one_key_cut_from_different_records_draw_as_records_of_their_own(case: str, tmp_path: Path) -> None:
+    """Units of one key are windows of one record only when they were cut from one record (OV-4838): two genomes
+    planned apart under one key draw a row each, live and on replay, the windows of each still one record with a gap
+    mark between them, as two plannings of one record still draw one row of two windows."""
+
+    make, rows, gaps = _ONE_KEY_UNITS[case]
+    live, replay = _replayed(make(tmp_path), tmp_path)
+    assert live.count('data-gbdraw-row-mark="gap"') == gaps
+    slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
+    assert len({re.findall(r"translate\([^,]*,([^)]*)\)", slot)[-1] for slot in slots}) == rows
+    assert _without_record_keys(replay) == _without_record_keys(live)
+
+
+_ONE_KEY_REFUSED = {
+    "two-genomes-translated": (
+        lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(w=30.0)), "unknown=['w']"
+    ),
+    "edited-between-translated": (
+        lambda d: _units_request(_edited_between(d), d, layout=_translations(w=30.0)), "unknown=['w']"
+    ),
+    "two-genomes-without-keys-translated": (
+        lambda d: _given_without_keys(_two_genomes_without_keys(d), d, layout=_translations(**{"record-1": 30.0})),
+        "stable record keys",
+    ),
+    "two-windows-and-one-translated": (
+        lambda d: _keyed_units(_windows_of_genomes(d, (0, 1), (1,)), d, layout=_translations(w=30.0)), "unknown=['w']"
+    ),
+    "own-record-beside-units-of-another-translated": (
+        lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d, layout=_translations(w=30.0)),
+        "missing=['u1']",
+    ),
+    "two-genomes-coloured-by-the-key": (
+        lambda d: _units_request(_two_records_under_one_key(d), d, options=_instance_colours("w", d)), "colour row"
+    ),
+    "own-record-beside-units-of-another-coloured-by-the-key": (
+        lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d, options=_instance_colours("w", d)),
+        "colour row",
+    ),
+    "two-genomes-planned": (
+        lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(a=0.0, b=0.0),
+                                 similarity_alignment=_plan_for_w(d)), "plan record coverage"
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ONE_KEY_REFUSED))
+def test_a_key_that_two_records_answered_to_is_refused_with_a_code_when_built(case: str, tmp_path: Path) -> None:
+    """A translation or plan that names a key two different records answered to is refused with a code when the
+    request is built, never applied to one of them (OV-4838)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+
+    make, message = _ONE_KEY_REFUSED[case]
+    with pytest.raises(ValidationError, match=re.escape(message)) as caught:
+        make(tmp_path)
+    assert stated_diagnostic(caught.value)["code"] == "INPUT_INVALID"
+
+
+def test_a_colour_file_naming_a_key_two_records_answered_to_is_refused_with_a_code(tmp_path: Path) -> None:
+    """A colour table file whose row names a feature instance of a key that units of two genomes answered to is
+    refused with a code once the file is read, as the same rows given inline are when the request is built: the key
+    no longer draws one record (OV-4838). A Session is not written from it either: its replay would lose the colour."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    request = _units_request(_two_records_under_one_key(tmp_path), tmp_path, options=_instance_colours("w", tmp_path, file=True))
+    with pytest.raises(ValidationError, match="colour row") as caught:
+        render_request(request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
+    with pytest.raises(SessionConversionError, match="colour row"):
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert not (tmp_path / "saved.gbdraw").exists()
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["planned-apart", "beside-the-record"])
+def test_windows_of_one_record_keep_its_key_and_its_colour_rows(own: bool, tmp_path: Path) -> None:
+    """Units of ``w`` cut from one record, given alone or beside that record keyed ``w``, draw as its windows in one
+    row with gap marks between them, as they did before (OV-4924), and a colour row naming an instance of ``w`` is
+    kept."""
+
+    units = _windows_of_genomes(tmp_path, (0, 1))
+    options = _instance_colours("w", tmp_path)
+    request = _own_record_beside(units, tmp_path, seed=3, options=options) if own else _keyed_units(units, tmp_path, options=options)
+    render_request(request)
+    live = (tmp_path / "live.svg").read_text()
+    assert live.count('data-gbdraw-row-mark="gap"') == (2 if own else 1)
+    slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
+    assert len({re.findall(r"translate\([^,]*,([^)]*)\)", slot)[-1] for slot in slots}) == 1
+
+
+def test_units_apart_under_a_key_another_record_draws_are_refused_with_a_code(tmp_path: Path) -> None:
+    """Units of ``w`` cut from two genomes draw apart, each record under the key of its first unit; when that key
+    is the key another record draws under (here units of ``u1`` cut from a third genome), the request is refused with
+    a code, not drawn as windows of one record (OV-4838)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+
+    units = _windows_of_genomes(tmp_path, (0, 1), (1,))
+    planning = _two_windows(InMemoryRecordSource(_record("src", "linear", seed=11)), tmp_path, "src:40001-52000")
+    planning = replace(planning, records=(replace(planning.records[0], record_key="u1"),))
+    third = [copy.deepcopy(record.source.record) for record in resolve_request(planning).records]  # type: ignore[union-attr]
+    request = _keyed_units(units, tmp_path)
+    request = replace(request, records=(*request.records, *(
+        RecordInput(InMemoryRecordSource(unit), record_key=f"c{index}") for index, unit in enumerate(third, 1)
+    )))
+    with pytest.raises(ValidationError, match="another record of the request draws under") as caught:
+        render_request(request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+
+
+def test_pasting_a_window_under_a_key_the_drawing_has_is_refused_with_a_code(tmp_path: Path) -> None:
+    """A window of ``w`` given back under the key ``w`` and pasted whole into an aligned drawing whose record ``w`` is
+    another genome is refused with a code: the pasted record draws under ``w`` (the record it is a window of), and
+    the key would name two records (OV-4838). Given back under another key, the pasted whole unit gets a window of
+    its own and draws under its own key (``_record_input``), so nothing is refused."""
+
+    from gbdraw.api.region_drawing import RegionSelection, paste_region_request
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+
+    unit = _unit_planned_apart(_record("src", "linear"), 0, tmp_path)
+    source = replace(_units_request([unit], tmp_path), records=(RecordInput(InMemoryRecordSource(unit), record_key="w"),))
+    target = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(_record("other", "linear", seed=9)), record_key="w"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
+        layout=_translations(w=30.0),
+    )
+    with pytest.raises(ValidationError, match="already has") as caught:
+        paste_region_request(source, [RegionSelection("w", 5001, 15000)], target)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+    other_key = _units_request([unit], tmp_path)
+    pasted = paste_region_request(other_key, [RegionSelection("a", 5001, 15000)], target).request
+    assert drawn_record_identities(pasted.records) == ("w", "a")
+
+
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
 # Units of separate plannings (OV-4836) and of one planning (OV-4837) in rows of their own, with what names them by
 # their own key; units side by side that cannot be written as one record; a whole record beside its window; two
@@ -1789,11 +2018,8 @@ _WRITTEN_UNITS = {
     )), "refuse"),
     "zoom": (lambda d: _zoom(d, rows=False), "refuse"),
     "zoom-rows": (lambda d: _zoom(d, rows=True), "replay"),
-    "two-records-one-key": (lambda d: _units_request(_two_records_under_one_key(d), d), "refuse"),
-    "two-records-one-key-translated": (
-        lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(w=30.0)), "refuse"
-    ),
-    "edited-between-translated": (lambda d: _units_request(_edited_between(d), d, layout=_translations(w=30.0)), "refuse"),
+    "two-records-one-key": (lambda d: _units_request(_two_records_under_one_key(d), d), "replay"),
+    "edited-between": (lambda d: _units_request(_edited_between(d), d), "replay"),
     "lone-unit-colored": (_colored_lone_unit, "replay"),
     "lone-unit-colored-by-its-own-key": (lambda d: _colored_lone_unit(d, "a"), "refuse"),
     "lone-unit-colored-by-a-key-spelled-Hash": (lambda d: _colored_lone_unit(d, qualifier="Hash"), "replay"),
@@ -1843,9 +2069,6 @@ def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refu
         assert _without_record_keys(replay) == _without_record_keys(live)
         return
     render_request(request)
-    if case.startswith("two-records"):
-        # Today's live figure draws the two records as windows of one (OV-4838); the Session cannot say so.
-        assert (tmp_path / "live.svg").read_text().count('data-gbdraw-row-mark="gap"') == 1
     with pytest.raises(SessionConversionError, match="cannot hold this drawing") as caught:
         save_session_document(tmp_path / "saved.gbdraw", request)
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}

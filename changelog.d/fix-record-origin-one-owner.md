@@ -62,3 +62,16 @@
   comparisons cannot be drawn on its rows, such as a comparison between two
   records drawn in one row, is refused with the message the drawing gives. Such a
   Session was written and could not be drawn.
+- Fixed: In the Python API, windows of two different records that were planned
+  in separate requests under the same key, or under no key, are drawn as two
+  records when given back together, and a Session saved from them draws the
+  same figure. The windows of each record are still drawn together as that
+  record. They were all drawn as windows of one record in one row. A record
+  translation, Similarity alignment plan or pasted region that names that key
+  is refused with a message.
+- Fixed: In the Python API, a record given beside windows that were cut from
+  another record under the key that record is drawn with is drawn as a record
+  of its own, and those windows are drawn as the other record. They were all
+  drawn as windows of one record in one row. A colour row that names a feature
+  under a key that now draws more than one record, given in the request or in
+  a colour table file, is refused with a message.

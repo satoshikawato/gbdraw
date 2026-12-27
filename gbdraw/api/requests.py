@@ -6,8 +6,8 @@ They intentionally do not parse session documents or expose CLI argument names.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import contextmanager
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -16,8 +16,11 @@ from typing import Iterator, Literal, Mapping, NamedTuple, Sequence, TypeAlias, 
 
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.core.record_metadata import held_window_of
+from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
+from gbdraw.core.record_metadata import RecordContent, RecordOrigin, RecordSourceKind, held_window_origin
 from gbdraw.exceptions import ValidationError
+from gbdraw.features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern
+from gbdraw.features.selector_values import fold_qualifier_key
 from gbdraw.features.source import SourceFeatureCatalog
 from gbdraw.io.record_select import RecordSelector
 from gbdraw.io.regions import RecordWindow, RegionSpec
@@ -33,6 +36,7 @@ from gbdraw.render.output_paths import is_windows_reserved_filename_component
 from .options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
+    ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
     LinearRecordTranslation,
@@ -566,6 +570,81 @@ def expanded_record_key(card_key: str, position: int) -> str:
     return f"{card_key}{EXPANDED_RECORD_KEY_SEPARATOR}{position}"
 
 
+# The record key of the n-th record input when it names none (`record-<n>`). The Web Source recipe names a CLI
+# record by it and by ``EXPANDED_RECORD_KEY_SEPARATOR`` (gbdraw/web/js/contracts/schema.generated.js, read from
+# ``gbdraw.api.record_planning``).
+CLI_RECORD_KEY_PREFIX = "record-"
+
+
+def cli_input_record_key(index: int) -> str:
+    """The record key of record input ``index`` (from 0) when it names none, ``record-<index + 1>``: the key the
+    planner gives each record it draws (alone, or before ":<k>" for one of several records of its file), the uid of
+    the CLI's File card ``index``, and the key a request decoder gives a record that stores none (schema 1)."""
+
+    return f"{CLI_RECORD_KEY_PREFIX}{index + 1}"
+
+
+def given_record_key(record_input: RecordInput, index: int) -> str:
+    """The key record input ``index`` (from 0) is given with: its own ``record_key``, else
+    :func:`cli_input_record_key`. The planner keys the records the input draws by it, and a request's feature
+    overrides, placements and feature-identity annotations name the input by it."""
+
+    return record_input.record_key or cli_input_record_key(index)
+
+
+def _instance_suffix(record_key: str) -> str:
+    """How a feature instance of the record ``record_key`` ends (``feature_instance``)."""
+
+    return FEATURE_INSTANCE_SEPARATOR + record_key
+
+
+def _instance_pattern_suffix(record_key: str) -> str:
+    """How the exact pattern of a feature instance of the record ``record_key`` ends (``exact_value_pattern``)."""
+
+    return exact_value_pattern(_instance_suffix(record_key))[1:]
+
+
+# The exact spellings of a ``hash`` colour row that names a feature instance: the instance, or its exact pattern. The
+# one owner of "this row names an instance of record K": the Session writer rewrites such a row for a renamed record,
+# and a Linear request refuses one that names a split key (:func:`windows_of_one_record`).
+INSTANCE_SPELLINGS: tuple[Callable[[str], str], ...] = (_instance_suffix, _instance_pattern_suffix)
+
+
+def _refuse_colour_rows_of_split_keys(records: Sequence[RecordInput], colors: ColorOptions | None) -> None:
+    """Refuse a colour table whose ``hash`` row names a feature instance of a key that units of different records
+    answered to (``UnitRecords.split_keys``): the key draws no longer one record, so the row would colour another
+    record's features, or none (OV-4838). Read only when a row names an instance and a record is a window given back."""
+
+    table = None if colors is None else colors.color_table
+    if table is None or table.empty or not {"qualifier_key", "value"} <= set(table.columns):
+        return
+    values = [
+        str(value) for qualifier_key, value in zip(table["qualifier_key"], table["value"], strict=True)
+        if fold_qualifier_key(qualifier_key) == "hash" and FEATURE_INSTANCE_SEPARATOR in str(value)
+    ]
+    if not values or not any(
+        isinstance(record_input.source, InMemoryRecordSource)
+        and WINDOW_SOURCE_ANNOTATION in record_input.source.record.annotations
+        for record_input in records
+    ):
+        return
+    origins = [
+        held_window_origin(record_input.source.record)
+        if not record_input.windows and isinstance(record_input.source, InMemoryRecordSource) else None
+        for record_input in records
+    ]
+    split = windows_of_one_record(records, origins).split_keys
+    named = sorted(
+        key for key in split if any(value.endswith(spell(key)) for value in values for spell in INSTANCE_SPELLINGS)
+    )
+    if named:
+        raise ValidationError(
+            f"A colour row names a feature instance of record {named[0]!r}, which windows of different records "
+            "were given under; name the instance by the key each record is drawn with.",
+            diagnostic={"code": "INPUT_INVALID", "field": "value"},
+        )
+
+
 class InputPlace(NamedTuple):
     """Where one record input stands in a Linear grid before its records expand: its row, its column (a record drawn
     whole or in one window), the columns of its windows (a record drawn in several), and how many records it draws."""
@@ -614,7 +693,7 @@ def window_unit_key(record_key: str, window_index: int, window_count: int) -> st
     return record_key if window_count == 1 else f"{record_key}{WINDOW_UNIT_KEY_SEPARATOR}{window_index + 1}"
 
 
-# The drawn record key (``drawn_record_identity``) of each record input one request planning has answered, by the
+# The drawn record key (``drawn_record_identities``) of each record input one request planning has answered, by the
 # input's id, with the input itself so that id stays its own. Set only for the length of one planning
 # (:func:`drawn_record_keys_held`): an answer never outlives the planning that holds it.
 _HELD_DRAWN_RECORD_KEYS: ContextVar[dict[int, tuple[RecordInput, str | None]] | None] = ContextVar(
@@ -622,36 +701,174 @@ _HELD_DRAWN_RECORD_KEYS: ContextVar[dict[int, tuple[RecordInput, str | None]] | 
 )
 
 
-def drawn_record_identity(record_input: RecordInput) -> str | None:
-    """The key of the record ``record_input`` draws: its own key, or, for an in-memory record that is still one of
-    several windows of a record, that record's key, as its held origin says (``held_window_of``, D-01). A planned
-    unit (a projected request) and a unit given again unchanged read the same answer; an edited unit, and a unit
-    given with windows of its own, are records of their own, as the planner draws them
-    (``ResolvedRecordProvenance.translation_key``). Inside one planning, the answer that planning holds for the input
-    (:func:`drawn_record_keys_held`). A collection region is resolved only with the records it selects: the
+def drawn_record_identities(records: Sequence[RecordInput]) -> tuple[str | None, ...]:
+    """The key of the record each of ``records`` draws: its own key, or, for an in-memory record that is still one of
+    several windows of a record, that record's key, as its held origin says (``held_window_origin``, D-01), while that
+    key names windows cut from one record, else the key of the first unit cut from its record
+    (:func:`windows_of_one_record`). A planned unit (a projected request) and a unit given again unchanged read the
+    same answer; an edited unit and a unit given with windows of its own are records of their own, as the planner
+    draws them (``ResolvedRecordProvenance.translation_key``). Inside one planning, the answer that planning holds for each
+    input (:func:`drawn_record_keys_held`). A collection region is resolved only with the records it selects: the
     request leaves the coverage of a unit it may select to its plan (``LinearDiagramRequest``).
 
     Record translations and a Similarity alignment plan are keyed by it: the windows of a record move as one (D-50).
     """
 
-    held = (_HELD_DRAWN_RECORD_KEYS.get() or {}).get(id(record_input))
-    if held is not None and held[0] is record_input:
-        return held[1]
-    source = record_input.source
-    return drawn_identity_of(
-        record_input, lambda: held_window_of(source.record) if isinstance(source, InMemoryRecordSource) else None
+    held_keys = _HELD_DRAWN_RECORD_KEYS.get() or {}
+    held = [
+        found if (found := held_keys.get(id(record_input))) is not None and found[0] is record_input else None
+        for record_input in records
+    ]
+    # Read by position: a record of units apart takes the key of its first unit, by its place (``given_record_key``).
+    origins = [
+        held_window_origin(record_input.source.record)
+        if found is None and not record_input.windows and isinstance(record_input.source, InMemoryRecordSource) else None
+        for record_input, found in zip(records, held, strict=True)
+    ]
+    return tuple(
+        key if found is None else found[1]
+        for found, key in zip(held, drawn_identities_of(records, origins), strict=True)
     )
 
 
-def drawn_identity_of(record_input: RecordInput, window_of: Callable[[], str | None]) -> str | None:
-    """:func:`drawn_record_identity` of ``record_input`` without the answer a planning holds: ``window_of`` reads the
-    record its held origin names it a window of (``None``: none), for a caller that read the held origin once itself.
-    It is asked only for an input without windows of its own: one with windows is a record of its own."""
+def drawn_identities_of(
+    records: Sequence[RecordInput], origins: Sequence[RecordOrigin | None]
+) -> tuple[str | None, ...]:
+    """:func:`drawn_record_identities` of ``records`` without the answers a planning holds: ``origins`` are their held
+    origins (``None``: none), for a caller that read them once itself. An input with windows of its own is a record
+    of its own."""
 
-    if record_input.windows:
-        return record_input.record_key
-    record_key = window_of()
-    return record_key if record_key is not None else record_input.record_key
+    return tuple(
+        record_input.record_key if record_input.windows or window_of is None else window_of
+        for record_input, window_of in zip(records, windows_of_one_record(records, origins).window_of, strict=True)
+    )
+
+
+class UnitRecords(NamedTuple):
+    """Which record each of a request's record inputs is a window of (:func:`windows_of_one_record`)."""
+
+    # By request position, the key of the record the input is a window of, or ``None``: a record of its own.
+    window_of: tuple[str | None, ...]
+    # The keys that units of different records answered to: no key the caller names here addresses one record.
+    split_keys: frozenset[str]
+
+
+class _CutSource(NamedTuple):
+    """One record that units of one key were cut from, and the positions of those units."""
+
+    record: SeqRecord | None  # the record cut from; ``None`` for a record of the request read from files
+    paths: tuple[str, ...]  # the files of a record of the request read from files
+    units: list[int]
+    # The position of the record of the request drawn under the key, when the units may be its windows (OV-4924).
+    own: int | None
+
+
+def source_details(source: RecordInputSource) -> tuple[RecordSourceKind, tuple[str, ...]]:
+    """The one reading of a record source: its kind and the paths of its files, in resource order."""
+    if isinstance(source, GenBankInputSource):
+        return "genbank", (str(source.path),)
+    if isinstance(source, GffFastaInputSource):
+        return "gff_fasta", (str(source.gff_path), str(source.fasta_path))
+    if isinstance(source, FastaInputSource):
+        return "fasta", (str(source.fasta_path),)
+    if isinstance(source, InMemoryRecordSource):
+        return "memory", ()
+    raise ValidationError("Unsupported record input source.")
+
+
+def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[RecordOrigin | None]) -> UnitRecords:
+    """The key of the record each of ``records`` is a window of, as its held origin (``origins``) names it (D-01),
+    or ``None``: a record of its own; and the keys units of different records answered to.
+
+    The one owner of "the same source record" for units given back (OV-4838): units whose origins name one key are
+    windows of one record when they were cut from one record, the same object or the same content
+    (``RecordContent.same_as``, read once per record cut from, and only where a key's units were cut from several
+    objects). A record of the request drawn under that key (its own ``record_key``) is one more record they may be
+    cut from (OV-4924): the units cut from it (its object or content; for a record read from files, units read from
+    the same files) stay its windows. A key whose units were cut from several records no longer names one record:
+    the units cut from each other record are drawn and saved as a record of their own, under the key of the first
+    of them (``given_record_key``, in request order), the windows of one record still drawn as one; the record drawn
+    under the key keeps it. Such a key is split (``UnitRecords.split_keys``): a record translation or Similarity
+    alignment plan that names it for the units is refused where the request's keys are checked, and a colour row
+    naming an instance of it at the request's build (``LinearDiagramRequest``). A record of units apart whose key is
+    drawn by another record is refused. An input with windows of its own is a record of its own and keeps its
+    origin's answer, which its own windows replace."""
+
+    answers = [None if origin is None else origin.window_of for origin in origins]
+    cut_from: dict[str, list[_CutSource]] = {}
+    contents: dict[int, RecordContent] = {}
+
+    def content(source: SeqRecord) -> RecordContent:
+        found = contents.get(id(source))
+        if found is None:
+            found = contents[id(source)] = RecordContent(source)
+        return found
+
+    def matching(sources: Sequence[_CutSource], record: SeqRecord) -> _CutSource | None:
+        return next((source for source in sources if source.record is record), None) or next(
+            (source for source in sources if source.record is not None
+             and content(record).same_as(content(source.record))), None
+        )
+
+    for position, (record_input, key) in enumerate(zip(records, answers, strict=True)):
+        if key is None or record_input.windows:
+            continue
+        stored = cast(InMemoryRecordSource, record_input.source).record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+        if not isinstance(stored, WindowSource):
+            continue
+        sources = cut_from.setdefault(key, [])
+        found = matching(sources, stored.record)
+        if found is None:
+            sources.append(_CutSource(stored.record, (), [position], None))
+        else:
+            found.units.append(position)
+    # A record drawn under a key that units name (OV-4924): the units cut from it stay its windows. The key is the
+    # one it is drawn under (``given_record_key``), so a record given without one is read as the writer reads it.
+    for position, (record_input, answer) in enumerate(zip(records, answers, strict=True)):
+        key = given_record_key(record_input, position)
+        if key not in cut_from or (answer is not None and not record_input.windows):
+            continue
+        sources = cut_from[key]
+        source = record_input.source
+        if isinstance(source, InMemoryRecordSource):
+            found = matching(sources, source.record)
+            own = [found] if found is not None else []
+        else:
+            paths = source_details(source)[1]
+            own = [item for item in sources if cast(RecordOrigin, origins[item.units[0]]).source_paths == paths]
+        units = sorted(unit for item in own for unit in item.units)
+        sources[:] = [_CutSource(None, (), units, position), *(item for item in sources if all(item is not mine for mine in own))]
+    # Each unit of a key cut from several records: the key of the first unit of its record, or none when it is the
+    # only one, or not known to be cut from one of them; the units of the record drawn under the key keep it.
+    apart: dict[int, str | None] = {}
+    groups: list[list[int]] = []
+    split = frozenset(key for key, sources in cut_from.items() if len(sources) > 1)
+    for key in split:
+        grouped = [source.units for source in cut_from[key] if source.own is None and len(source.units) > 1]
+        kept = {unit for source in cut_from[key] if source.own is not None or len(source.units) > 1 for unit in source.units}
+        loose = [
+            position for position, (record_input, answer) in enumerate(zip(records, answers, strict=True))
+            if answer == key and not record_input.windows and position not in kept
+        ]
+        apart.update(dict.fromkeys(loose))
+        groups.extend([position] for position in loose)
+        for units in grouped:
+            apart.update(dict.fromkeys(units, given_record_key(records[units[0]], units[0])))
+            groups.append(units)
+    window_of = tuple(apart.get(position, answer) for position, answer in enumerate(answers))
+    drawn = [
+        given_record_key(record_input, position) if record_input.windows or answer is None else answer
+        for position, (record_input, answer) in enumerate(zip(records, window_of, strict=True))
+    ]
+    for group in groups:
+        key = drawn[group[0]]
+        if any(drawn[position] == key for position in set(range(len(records))) - set(group)):
+            raise ValidationError(
+                f"Units cut from different records drawn under the record key {answers[group[0]]!r} would draw as "
+                f"a record keyed {key!r}, which another record of the request draws under; give them other keys.",
+                diagnostic={"code": "INPUT_INVALID", "field": "records"},
+            )
+    return UnitRecords(window_of, split)
 
 
 @contextmanager
@@ -688,12 +905,12 @@ def hold_planned_record_keys(records: Sequence[RecordInput], keys: Sequence[str 
 
 def default_record_translations(records: Sequence[RecordInput]) -> tuple[LinearRecordTranslation, ...]:
     """The record translations of ``records`` drawn where they are: one at the base position per record they draw,
-    in drawing order, keyed by its drawn key (:func:`drawn_record_identity`; the windows of a record move as one,
+    in drawing order, keyed by its drawn key (:func:`drawn_record_identities`; the windows of a record move as one,
     D-50). The one owner of the translations a request that gives none is drawn and stored with; records without a
     stable key take none (a request with translations refuses them). Inside :func:`drawn_record_keys_held`, the
     request built of ``records`` reads the keys read here."""
 
-    keys = [drawn_record_identity(record_input) for record_input in records]
+    keys = drawn_record_identities(records)
     hold_planned_record_keys(records, keys)
     return tuple(LinearRecordTranslation(record_key=key) for key in dict.fromkeys(keys) if key is not None)
 
@@ -1153,7 +1370,7 @@ class LinearDiagramRequest:
         init=False,
         repr=False,
     )
-    # The key each record input draws (``drawn_record_identity``), read when the request was built with record
+    # The key each record input draws (``drawn_record_identities``), read when the request was built with record
     # translations or a Similarity alignment plan; empty otherwise. Only a planning of this request reads it again
     # (:func:`drawn_record_keys_held`).
     _drawn_record_keys: tuple[str | None, ...] = field(default=(), init=False, repr=False, compare=False)
@@ -1211,6 +1428,7 @@ class LinearDiagramRequest:
                 "placement is supported only by circular multi-record requests."
             )
         _validate_linear_placements(records, layout=self.layout)
+        _refuse_colour_rows_of_split_keys(records, self.options.colors)
         translations = (
             self.layout.record_translations if self.layout is not None else ()
         )
@@ -1222,12 +1440,13 @@ class LinearDiagramRequest:
         if translations or plan is not None:
             # None keys are rejected just below.
             # The windows of one record share its key (D-50).
-            drawn_keys = tuple(drawn_record_identity(record) for record in records)
+            drawn_keys = drawn_record_identities(records)
             object.__setattr__(self, "_drawn_record_keys", drawn_keys)
             record_keys = cast("tuple[str, ...]", tuple(dict.fromkeys(drawn_keys)))
             if any(record_key is None for record_key in record_keys):
                 raise ValidationError(
-                    "Similarity alignment and record translations require stable record keys."
+                    "Similarity alignment and record translations require stable record keys.",
+                    diagnostic={"code": "INPUT_INVALID"},
                 )
             # A collection region makes each record it selects a record of its own, and which it selects is known
             # once the records are read: a unit still a window of another record draws under the key its plan gives

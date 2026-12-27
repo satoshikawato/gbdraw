@@ -67,7 +67,7 @@ from gbdraw.api.requests import (
     RecordPresentation,
     RenderOutputRequest,
     default_record_translations,
-    drawn_record_identity,
+    drawn_record_identities,
 )
 from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
 from gbdraw.auto_sizes import (
@@ -874,7 +874,7 @@ def _record_input(
             bool(item.region and item.region.reverse_complement), item.presentation.reverse_complement
         )
     # The windows of one record share its row in source order (D-01; the planner places them). A whole record that
-    # draws under another record's key gets its one window to draw under its own (``drawn_record_identity``).
+    # draws under another record's key gets its one window to draw under its own (``drawn_record_identities``).
     whole = region.whole and not (own_key and item.translation_key != item.record_identity_key)
     windows = () if whole else tuple(RecordWindow(start, end, reverse) for start, end in region.spans)
     return RecordInput(
@@ -1398,7 +1398,7 @@ def paste_region_request(
         source.options.colors if edits == "edits" else None,
         target.options.colors,
         kept,
-        lambda: _drawn_record_keys(added),
+        lambda: drawn_record_identities(added),
     )
     units = sum(len(region.spans) for region in kept)
     pasted_options = _pasted_options(target.options, rows, colors, len(target_collection.records), units, len(added))
@@ -1686,13 +1686,6 @@ def _carried_colors(
     return replace(target or ColorOptions(), color_table=merged, color_table_file=None)
 
 
-def _drawn_record_keys(records: Sequence[RecordInput]) -> tuple[str | None, ...]:
-    """The key each of ``records`` draws its features under (:func:`drawn_record_identity`, the key the planner draws
-    it under, read from the input without a request or a load): a record still a window of another (a unit given back
-    whole) draws under that record's key, any other record under its own."""
-    return tuple(drawn_record_identity(record) for record in records)
-
-
 def _derived_colors(colors: ColorOptions | None, derived: DerivedRecords) -> ColorOptions | None:
     """The source's colors for ``derived``, with the rows that name a feature by its instance renamed to the key it
     draws under there where that key is another (OV-4920)."""
@@ -1702,8 +1695,9 @@ def _derived_colors(colors: ColorOptions | None, derived: DerivedRecords) -> Col
 def _derived_keys(derived: DerivedRecords) -> tuple[str | None, ...]:
     """The key each region of ``derived`` draws its features under in the derived drawing, None where it is the key
     it draws them under in the source (a whole unit still a window of another record draws under that record's key in
-    both; part of it draws under its own key, OV-4920)."""
-    keys = _drawn_record_keys(derived.records)
+    both; part of it draws under its own key, OV-4920), as the planner draws it (``drawn_record_identities``, read
+    from the inputs without a request or a load)."""
+    keys = drawn_record_identities(derived.records)
     return tuple(
         None if keys[region.index] == region.item.translation_key else keys[region.index] for region in derived.regions
     )
@@ -1721,6 +1715,14 @@ def _unmoved(
     unmoved = default_record_translations(added)
     keys = [translation.record_key for translation in unmoved]
     if layout is not None and layout.record_translations:
+        # A pasted window of a record draws under that record's key (D-50); a record of the drawing with that key
+        # would move with it, and may be another record (OV-4838): the key would not name one record.
+        if taken := sorted(set(keys) & {translation.record_key for translation in layout.record_translations}):
+            raise ValidationError(
+                f"The pasted region draws under the record key {taken[0]!r}, which a record of the drawing already has; "
+                "give that record another key before pasting.",
+                diagnostic={"code": "INPUT_INVALID", "field": "records"},
+            )
         layout = replace(layout, record_translations=(*layout.record_translations, *unmoved))
     if not isinstance(plan, SimilarityAlignmentPlan):
         return layout, plan

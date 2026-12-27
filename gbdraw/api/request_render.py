@@ -287,7 +287,7 @@ from .requests import (
     RecordPresentation,
     RenderOutputRequest,
     default_record_translations,
-    drawn_record_identity,
+    drawn_record_identities,
     drawn_record_keys_held,
     hold_planned_record_keys,
     with_record_copies,
@@ -1876,7 +1876,7 @@ def _materialized_record_inputs(
                 display=provenance.display,
             )
         )
-    # The planning in progress reads the planner's key of each, not the records' content (``drawn_record_identity``).
+    # The planning in progress reads the planner's key of each, not the records' content (``drawn_record_identities``).
     hold_planned_record_keys(materialized, [provenance.translation_key for provenance in collection.provenance])
     return tuple(materialized)
 
@@ -2001,7 +2001,7 @@ def _request_unit_rows(request: LinearDiagramRequest) -> tuple[int, ...]:
 
     return drawn_unit_rows(
         [record_input.presentation.grid_row for record_input in request.records],
-        [drawn_record_identity(record_input) for record_input in request.records],
+        drawn_record_identities(request.records),
     )
 
 
@@ -2017,7 +2017,7 @@ class LinearRecordRows:
 
 def linear_record_rows(request: LinearDiagramRequest, identities: Sequence[str | None]) -> LinearRecordRows | None:
     """The positions of ``request``'s records in each row, in drawing order, as its plan places them: by grid row,
-    else one row per drawn record (``drawn_unit_rows``, by each record's ``identities``, ``drawn_record_identity``),
+    else one row per drawn record (``drawn_unit_rows``, by each record's ``identities``, ``drawn_record_identities``),
     each row by ``grid_placement_order``; or by the row positions the layout names, as the drawing resolves them
     (``_unit_positions``, ``resolve_record_row_positions``) where each record is held in memory and draws one unit.
     ``None`` for row positions of other records, which only their loaded records resolve."""
@@ -2052,7 +2052,7 @@ def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOpti
     units are one, and the positions stay as given.
     """
 
-    keys = [drawn_record_identity(record_input) for record_input in request.records]
+    keys = drawn_record_identities(request.records)
     if len(set(keys)) == len(keys):
         return layout
     records = [cast(InMemoryRecordSource, record_input.source).record for record_input in request.records]
@@ -2070,7 +2070,7 @@ def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOpti
 def _with_window_layout(request: LinearDiagramRequest) -> LinearDiagramRequest:
     """A projected request whose windows share rows has a Linear layout, the default one when it set none (D-01)."""
 
-    keys = [drawn_record_identity(record_input) for record_input in request.records]
+    keys = drawn_record_identities(request.records)
     if request.layout is not None or len(set(keys)) == len(keys):
         return request
     return replace(request, layout=LinearMultiRecordOptions())
@@ -2085,7 +2085,7 @@ def _windows_share_rows(
     keeps its layout (one record per row).
     """
 
-    keys = [drawn_record_identity(record_input) for record_input in request.records]
+    keys = drawn_record_identities(request.records)
     if layout is None or len(set(keys)) == len(keys):
         return layout
     rows = _request_unit_rows(request)
