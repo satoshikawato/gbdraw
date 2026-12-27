@@ -231,14 +231,29 @@ const labelBefore = (control) => {
   }
   return null;
 };
-/** The captions of a control: the <label> around it, the one whose `for` names its id, and, when no <label> wraps it, the caption just before it. @param {HtmlNode} control */
+/**
+ * The template an element is written in: the x-template of a component that holds it, or else the root of its parse
+ * (the page outside every x-template). Each is its own scope of ids, since each instance of a component renders its
+ * own elements: circular-measure-input and depth-track-index-input both write `:id="controlId"`, and in each the
+ * `controlId` its caller passes names its own input. Whether two instances of one component get two ids (each caller
+ * passing its own `controlId`) is not read here.
+ * @param {HtmlNode} node @returns {HtmlNode}
+ */
+const scopeOf = (node) => {
+  let outer = node.parent;
+  while (outer?.parent && !isXTemplate(outer)) outer = outer.parent;
+  return outer ?? node;
+};
+/** The captions of a control: the <label> around it, the one of its own template (`scopeOf`) whose `for` names its id, and, when no <label> wraps it, the caption just before it. @param {HtmlNode} control */
 const labelsOf = (control) => {
   const labels = [];
   for (let node = control.parent; node; node = node.parent) if (node.tag === 'label') { labels.push(node); break; }
   const wrapped = labels.length > 0;
   const id = control.attrs.id ?? null;
   const boundId = control.attrs[':id'] ?? null;
-  labels.push(...all.filter((label) => label.tag === 'label' && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for'] === boundId))));
+  const scope = scopeOf(control);
+  labels.push(...all.filter((label) => label.tag === 'label' && scopeOf(label) === scope
+    && ((id !== null && label.attrs.for === id) || (boundId !== null && label.attrs[':for'] === boundId))));
   const before = wrapped ? null : labelBefore(control);
   if (before) labels.push(before);
   return [...new Set(labels)];
@@ -422,8 +437,8 @@ test('every element named with aria-label, :aria-label or aria-labelledby keeps 
 // that carries aria-label, :aria-label, aria-labelledby or :aria-labelledby) is linked only by a link a browser makes:
 // - a <label> with no `for` or `:for` wraps it, it is the first labelable element in that label (no button, input,
 //   meter, output, progress, select or textarea before it), and the label shows text;
-// - exactly one element of the page has its `id` (or its `:id` expression), and a <label> whose `for` is that id (or
-//   whose `:for` is that expression) shows text and is not shown apart from it: no v-if, v-else-if, v-else or v-show on
+// - exactly one element of its own template (`scopeOf`) has its `id` (or its `:id` expression), and a <label> of that
+//   template whose `for` is that id (or whose `:for` is that expression) shows text and is not shown apart from it: no v-if, v-else-if, v-else or v-show on
 //   the label or on an element around it that does not also hold the control;
 // - its aria-labelledby (or :aria-labelledby), read by `labelledByOf` as the first test reads it, names elements each the
 //   only one of the page with its id, none of which is shown apart from it and one of which shows a static text.
@@ -514,19 +529,6 @@ const shownApart = (node, control) => {
   for (let inner = node; inner && !around.has(inner); inner = inner.parent) if (conditional(inner)) return true;
   return false;
 };
-/**
- * The template an element is written in: the x-template of a component that holds it, or else the root of its parse
- * (the page outside every x-template). Each is its own scope of ids, since each instance of a component renders its
- * own elements: circular-measure-input and depth-track-index-input both write `:id="controlId"`, and in each the
- * `controlId` its caller passes names its own input. Whether two instances of one component get two ids (each caller
- * passing its own `controlId`) is not read here.
- * @param {HtmlNode} node @returns {HtmlNode}
- */
-const scopeOf = (node) => {
-  let outer = node.parent;
-  while (outer?.parent && !isXTemplate(outer)) outer = outer.parent;
-  return outer ?? node;
-};
 /** The elements written in each template, by the template. @type {WeakMap<HtmlNode, HtmlNode[]>} */
 const scopeElements = new WeakMap();
 /** @param {HtmlNode} scope @returns {HtmlNode[]} */
@@ -542,14 +544,16 @@ const onlyElementWith = (name, value, scope) => {
   return found.length === 1 && shownOnce(found[0], name, value) ? found[0] : null;
 };
 /**
- * The <label>s of a parsed page whose `for` names no element of their own template (`scopeOf`), several, or every row
- * of a v-for (`onlyElementWith`): a `for` is matched with an `id`, a `:for` with an `:id` written alike.
+ * The <label>s of a parsed page whose `for` names no element of their own template (`scopeOf`), several, every row
+ * of a v-for (`onlyElementWith`), or an element no <label> can label (`isLabelable`): a `for` is matched with an `id`,
+ * a `:for` with an `:id` written alike.
  * @param {HtmlNode} page @returns {HtmlNode[]}
  */
 const labelsNamingNotOne = (page) => descendants(page).filter((label) => {
   if (label.tag !== 'label' || !('for' in label.attrs || ':for' in label.attrs)) return false;
   const [attribute, name] = 'for' in label.attrs ? ['for', 'id'] : [':for', ':id'];
-  return onlyElementWith(name, label.attrs[attribute].trim(), scopeOf(label)) === null;
+  const named = onlyElementWith(name, label.attrs[attribute].trim(), scopeOf(label));
+  return named === null || !isLabelable(named);
 });
 /** How a control is linked to its caption, or null. @param {HtmlNode} control @returns {string | null} */
 const linkOf = (control) => {
@@ -590,23 +594,26 @@ test('no help tip sits inside a <label>', () => {
 });
 
 // A <label for> names exactly one element (`labelsNamingNotOne`): its `for` is the `id`, or its `:for` the `:id`, of
-// one element of its own template, shown once (in a v-for, an `:id` that reads a loop variable). A `for` that names no
-// element, several, or every row of a v-for sends a click on the caption and a screen reader's name to no field or to
-// another row's. The `for` and the `id` are written in one form, so the link is seen where it is written (the GC
-// Content Negative Color caption's `:for` was an expression and its input's id static: the link held, but no check
-// could see it). Not seen: an `:id` whose loop variable takes one value in several rows (as in the linked check), a
-// static id of a component's template that two instances render, and the templates components.js writes as strings.
-// A caption and a field written in two templates are refused, even where the component renders once.
+// one labelable element of its own template, shown once (in a v-for, an `:id` that reads a loop variable). A `for`
+// that names no element, several, every row of a v-for or an element no <label> can label (a <p>) sends a click on the
+// caption and a screen reader's name to no field or to another row's. The `for` and the `id` are written in one form,
+// so the link is seen where it is written (the GC Content Negative Color caption's `:for` was an expression and its
+// input's id static: the link held, but no check could see it). Not seen: an `:id` whose loop variable takes one value
+// in several rows (as in the linked check), a static id of a component's template that two instances render, the
+// templates components.js writes as strings, and the same id written a second time in the other form (`id="a"` and
+// `:id="'a'"`) or in another template. A caption and a field written in two templates are refused, even where the
+// component renders once.
 test('every <label for> or :for of index.html names exactly one element of its own template', () => {
   assert.deepEqual(labelsNamingNotOne(root).map((label) => `line ${lineOf(label.at)}`), []);
 });
-test('a <label for> that names no element, two, every row of a v-for or an element of another template is refused', () => {
+test('a <label for> that names no element, two, every row of a v-for, an element of another template or one no label can label is refused', () => {
   /** @param {string} page */
   const refused = (page) => labelsNamingNotOne(parse(page)).length;
   assert.equal(refused('<label for="a">A</label><input id="b">'), 1);
   assert.equal(refused('<label for="a">A</label><input id="a"><select id="a"></select>'), 1);
   assert.equal(refused('<div v-for="row in rows"><label for="a">A</label><input id="a"></div>'), 1);
   assert.equal(refused('<label for="a">A</label><script type="text/x-template" id="t"><input id="a"></script>'), 1);
+  assert.equal(refused('<label for="a">A</label><p id="a"></p>'), 1);
   assert.equal(refused('<div v-for="row in rows"><label :for="`a-${row.id}`">A</label><input :id="`a-${row.id}`"></div>'), 0);
   assert.equal(refused(['t1', 't2'].map((id) => `<script type="text/x-template" id="${id}"><label :for="controlId">A</label>`
     + '<input :id="controlId"></script>').join('')), 0);
