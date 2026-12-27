@@ -623,8 +623,9 @@ or `no-jspi`) and the `PYTHON_HELPERS` source the runtime ran. A user's Worker t
 kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
 address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
-request, and writes the entry once the reply of its first request has been
-posted (the first figure is returned), replacing an entry of another key. With no usable entry (none, another
+request, and writes the entry once the reply of its first run that drew a
+figure has been posted (the first figure is returned; a helper's reply, a run
+that drew nothing and a canceled run start no write), replacing an entry of another key. With no usable entry (none, another
 key, damaged) the boot is cold, without a message, and writes a new entry when
 there is room; when there is no room, nothing is written. After a restore fails,
 the entry is deleted and the page's later Workers boot cold without making one
@@ -643,8 +644,10 @@ metric: `snapshot`, `cold`, or `cold after snapshot error: <reason>`.
 working fallback, so a snapshot that stops restoring fails CI instead of
 silently costing time; its kept-snapshot case (the page's `PYODIDE_SNAPSHOT_URL`
 set to null) requires `cold` on the first load and `snapshot` after a reload. A case that asserts the cold boot (the wheel request)
-calls `forceColdPyodideBoot(page)`, which aborts only the served snapshot's
-requests; the page then replaces the Worker with one whose source is `none`.
+calls `forceColdPyodideBoot(page)`, which aborts the served snapshot's requests
+and the wheel's sidecar, so neither source is used: a served page replaces its
+first Worker with one whose source is `none`; any other page's Worker boots cold
+and keeps no copy.
 
 To run specs locally with a snapshot, prepare the wheel, build the snapshot
 outside the repository, and set the variable with a free port: Playwright

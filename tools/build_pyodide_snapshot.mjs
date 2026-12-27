@@ -38,8 +38,8 @@ export const buildPyodideSnapshotKey = async (sidecarPath) => {
  * the boot (finishSnapshotBoot), then the check that every requirement of
  * every installed distribution is installed, so a dependency the recipe
  * misses fails the build, not a later Generate. The check runs after the
- * capture (it reads installed metadata only), so the snapshot holds what the
- * Worker keeps and none of the modules the check imports.
+ * capture (it reads installed metadata only), so the check cannot change what
+ * is captured.
  * @param {import('../gbdraw/web/js/workers/pyodide-snapshot.js').PyodideRuntime & {
  *   runPythonAsync: (source: string) => Promise<unknown>,
  *   runPython: (source: string, options: { globals: unknown }) => unknown,

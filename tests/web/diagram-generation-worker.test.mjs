@@ -686,9 +686,11 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 // captures the runtime at the end of the boot (after one Python call that runs
 // the helpers and a garbage collection), before the page's fonts replay and
 // before any request reaches Python, so the snapshot holds no input, file
-// name, Session or font. The entry is written once the reply of the first
-// request after the boot is posted (the first figure is returned), and the
-// requests behind it do not wait for the write.
+// name, Session or font. The entry is written once the first figure is
+// returned: after the reply of the first run that drew one is posted. A
+// helper's reply, a run that drew nothing (`results.error`) and a canceled
+// run, whose reply is dropped, start no write; the requests behind the write
+// do not wait for it.
 {
   const { createHash } = await import('node:crypto');
   const offline = 'http://127.0.0.1:9';
@@ -697,12 +699,13 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
   const font = { identity: createHash('sha256').update(fontBytes).digest('hex'), label: 'A font', bytes: fontBytes };
   const settle = async () => { for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
   const original = { fetch: globalThis.fetch, onmessage: self.onmessage, postMessage: self.postMessage };
-  // The kept entry's put ends when the test lets it.
-  let endWrite = () => {};
-  const writeEnds = new Promise((resolve) => { endWrite = resolve; });
-  /** Boots a fresh Worker instance and returns its events. */
+  // What Python's render returns for the next run: a figure, or nothing drawn.
+  let nextRunDraws = true;
+  /** Boots a fresh Worker instance; returns its events and the function that ends its kept entry's put. */
   const bootFreshWorker = async (instance) => {
     const events = [];
+    let endWrite = () => {};
+    const writeEnds = new Promise((resolve) => { endWrite = resolve; });
     globalThis.fetch = async (url) => {
       if (String(url) === runtimeInputsUrl) return new Response(`${'a'.repeat(64)}\n`);
       return new Response('wheel');
@@ -712,9 +715,19 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       delete: async () => true,
       open: async () => ({ put: async () => { events.push('cache write'); await writeEnds; events.push('cache written'); } })
     } });
-    const FS = new Proxy({ analyzePath: () => ({ exists: true }), readdir: () => [] }, {
+    // A request's workspace (/gbdraw-web-<kind>-<id>) is gone after its request; the rest exists.
+    const FS = new Proxy({ analyzePath: (path) => ({ exists: !/^\/gbdraw-web-[a-z-]+-\d+$/.test(String(path)) }), readdir: () => [] }, {
       get: (target, name) => target[name] ?? ((path) => { if (String(path).includes('fonts')) events.push('font file'); })
     });
+    const pythonGlobals = {
+      call_web_json_helper: (name) => {
+        if (name === 'register_web_fonts_json') events.push('font registered in Python');
+        return name === 'register_web_fonts_json' ? JSON.stringify({ fonts: [] }) : 'null';
+      },
+      run_canonical_request_wrapper: () => (nextRunDraws
+        ? { results: [], metadata: new TextEncoder().encode('{}') }
+        : { error: { code: 'INPUT_INVALID', operation: 'generate', stage: 'render' } })
+    };
     const pyodide = {
       loadPackage: async () => {},
       pyimport: () => ({ install: async () => {} }),
@@ -724,10 +737,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       },
       runPython: (code) => (code.includes('get_web_runtime_capabilities') ? '{}' : undefined),
       setInterruptBuffer: () => {},
-      globals: { get: () => (name) => {
-        if (name === 'register_web_fonts_json') events.push('font registered in Python');
-        return name === 'register_web_fonts_json' ? JSON.stringify({ fonts: [] }) : 'null';
-      } },
+      globals: { get: (name) => pythonGlobals[name] },
       loadedPackages: {},
       _api: { sitePackages: '/site-packages' },
       _module: {
@@ -737,7 +747,10 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       makeMemorySnapshot: () => { events.push('capture'); return new Uint8Array(16); }
     };
     globalThis.__FAKE_LOAD_PYODIDE__ = async (options) => { events.push(`loadPyodide makeSnapshot=${options._makeSnapshot === true}`); return pyodide; };
-    self.postMessage = (message) => { if (message.type !== 'init-progress') events.push(`${message.type} reply ${message.ok}`); };
+    self.postMessage = (message) => {
+      if (message.type === 'init-progress' || message.type === 'progress') return;
+      events.push(`${message.type} reply ${message.ok}${message.results?.error ? ', drew nothing' : ''}`);
+    };
     await import(`../../gbdraw/web/js/workers/diagram-generation-worker.js?kept=${instance}`);
     self.onmessage({ data: {
       type: 'init', id: `kept-${instance}`, pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls: [],
@@ -749,23 +762,48 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       await new Promise((resolve) => (i < 50 ? setImmediate(resolve) : setTimeout(resolve, 1)));
     }
     await settle();
-    return events;
-  };
-  try {
-    const events = await bootFreshWorker(1);
     assert.deepEqual(events, [
       'loadPyodide makeSnapshot=true', 'helpers and collection', 'capture', 'font file', 'font registered in Python',
       'init reply true'
     ]);
-    self.onmessage({ data: { type: 'ping', id: 'first' } });
+    return { events, endWrite };
+  };
+  /** Posts `message` and returns the events it added once its replies are posted. */
+  const after = async (events, ...messages) => {
+    const before = events.length;
+    messages.forEach((data) => self.onmessage({ data }));
+    for (let i = 0; i < 2000 && events.length - before < messages.length; i += 1) {
+      await new Promise((resolve) => (i < 50 ? setImmediate(resolve) : setTimeout(resolve, 1)));
+    }
     await settle();
-    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write']);
-    self.onmessage({ data: { type: 'ping', id: 'second' } });
+    return events.slice(before);
+  };
+  const run = (requestId) => ({ type: 'run', requestId, payload: {
+    request: {}, resourceManifest: [], stagedResources: [], retainedResourceTokens: []
+  } });
+  try {
+    // A helper first (a FASTA's record list, a feature click in a loaded Session): no write until a run draws.
+    const first = await bootFreshWorker(1);
+    assert.deepEqual(await after(first.events, { type: 'helper', requestId: 1, operation: 'checkExportLimit', payload: {} }),
+      ['helper reply true']);
+    assert.deepEqual(await after(first.events, run(2)), ['run reply true', 'cache write']);
+    // The requests behind the write do not wait for it, and it starts once.
+    assert.deepEqual(await after(first.events, { type: 'ping', id: 'behind the write' }), ['ping reply true']);
+    first.endWrite();
     await settle();
-    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write', 'ping reply true']);
-    endWrite();
+    assert.deepEqual(first.events.slice(-1), ['cache written']);
+
+    // A first run that drew nothing (labels that do not fit), then a canceled run: no write; the next drawn figure starts it.
+    const second = await bootFreshWorker(2);
+    nextRunDraws = false;
+    assert.deepEqual(await after(second.events, run(1)), ['run reply true, drew nothing']);
+    nextRunDraws = true;
+    assert.deepEqual(await after(second.events, run(2), { type: 'cancel', id: 'cancel the run', through: 2 }), ['cancel reply true']);
+    assert.deepEqual(await after(second.events, run(3)), ['run reply true', 'cache write']);
+    assert.deepEqual(await after(second.events, run(4)), ['run reply true']);
+    second.endWrite();
     await settle();
-    assert.deepEqual(events.slice(6), ['ping reply true', 'cache write', 'ping reply true', 'cache written']);
+    assert.deepEqual(second.events.filter((event) => event.startsWith('cache')), ['cache write', 'cache written']);
   } finally {
     globalThis.fetch = original.fetch;
     self.onmessage = original.onmessage;

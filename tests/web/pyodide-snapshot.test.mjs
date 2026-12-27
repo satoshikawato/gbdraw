@@ -167,9 +167,9 @@ test('a failed capture returns no snapshot and its error, and a failed helper ru
 
 // The builder captures through the same recipe (one runner call, the helpers
 // and the collection), then checks the installed requirements: the check
-// reads installed metadata only, so the runtime it captured is the one the
-// Worker keeps (no metadata or packaging modules). A capture that fails, or a
-// missing requirement, fails the build.
+// reads installed metadata only and runs after the capture, so the check
+// cannot change what is captured. A capture that fails, or a missing
+// requirement, fails the build.
 test('the snapshot builder captures the Worker recipe, then checks the requirements, and fails on a failed capture', async () => {
   const { captureBuilderSnapshot } = await import('../../tools/build_pyodide_snapshot.mjs');
   const events = [];

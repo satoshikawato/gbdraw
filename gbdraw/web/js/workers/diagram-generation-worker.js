@@ -464,23 +464,23 @@ const RUNTIME_PREPARATION_STEPS = Object.freeze([
   msg('Preparing diagram runtime (first use): step {step} of {total}, starting gbdraw...')
 ]);
 
-// Messages other than init this Worker has handled: the kept write starts
-// once one has (keepKeptSnapshot).
-let handledRequests = 0;
+// Whether this Worker has returned a figure: a `run` reply with `ok: true`
+// and no `results.error` has been posted. The kept write waits for it
+// (keepKeptSnapshot).
+let figureReturned = false;
 // The snapshot this Worker's cold boot made, until keepKeptSnapshot hands it
-// to the write. It is the one reference to the capture: the write builds its
-// body from it, and the parts are garbage once that body exists.
+// to the write. It is the one reference to the capture: the write streams its
+// body from it.
 let snapshotToKeep = null;
 
-// The queue step after each message's reply and settleHeap: once a request
-// has ended (its figure or answer is returned), it starts the write of the
-// snapshot this Worker made. The write does not hold the queue, so no request
-// waits for it. The page initializes the Worker only for a request it posts
-// next (services/diagram-generation.js), so the capture waits for that reply;
-// a Worker whose request never comes (superseded, or canceled after the init)
-// holds it until its next request ends or it is terminated, and writes none.
+// The queue step after each message's reply and settleHeap: once the first
+// figure is returned, it starts the write of the snapshot this Worker made. A
+// helper's reply, a run that drew nothing and a canceled run, whose reply is
+// dropped, start none. The write does not hold the queue, so no request waits
+// for it. A Worker that has drawn no figure holds the capture until it draws
+// one; one terminated before that writes none.
 const keepKeptSnapshot = () => {
-  if (handledRequests === 0 || snapshotToKeep === null) return;
+  if (!figureReturned || snapshotToKeep === null) return;
   const snapshot = snapshotToKeep;
   snapshotToKeep = null;
   keepPyodideSnapshot(snapshot);
@@ -1961,7 +1961,6 @@ const runFeatureExtraction = async ({
 
 const handleWorkerMessage = async (data) => {
   const { id, requestId, type } = data;
-  if (type !== 'init') handledRequests += 1;
   try {
     if (type === 'init') {
       interruptBuffer = data.interruptBuffer instanceof Uint8Array ? data.interruptBuffer : null;
@@ -2036,6 +2035,7 @@ const handleWorkerMessage = async (data) => {
       { requestId, type: 'run', ok: true, results },
       collectGenerationResultTransferList(results)
     );
+    if (!results?.error) figureReturned = true;
   } catch (error) {
     const serialized = serializeError(error, {
       operation: type === 'run' ? 'generate' : type === 'feature-extraction' ? 'feature-extraction' : data.operation,
