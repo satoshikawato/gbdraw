@@ -3186,9 +3186,16 @@ export const createAppSetup = () => {
 
   // The title is part of the History snapshot: naming the Session, in the
   // Rename or the Save dialog, is its own project step (PD-OI-090).
-  /** @param {string} title */
-  const nameSession = (title) => history.runUndoable(
-    msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) }
+  // `runUndoable` returns what the step's function returns (nothing here) or
+  // the History's refusal when a Session operation holds it.
+  /**
+   * @param {string} title
+   * @returns {Promise<import('../state.js').SessionBusy | undefined>}
+   */
+  const nameSession = async (title) => /** @type {import('../state.js').SessionBusy | undefined} */ (
+    await history.runUndoable(
+      msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) }
+    )
   );
 
   const editSessionTitle = async () => {
@@ -3223,8 +3230,7 @@ export const createAppSetup = () => {
         title = normalizeSessionTitle(input);
         // A step the History refuses (a Load began while the dialog was open)
         // names nothing, so Save saves nothing, as Rename then renames nothing.
-        const refused = await nameSession(title);
-        if (refused?.status === 'busy') return refused;
+        return (await nameSession(title)) ?? title;
       }
       return title;
     },
