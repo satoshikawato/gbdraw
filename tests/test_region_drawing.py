@@ -2114,16 +2114,18 @@ def _sixty_kb_record(record_id: str = "w") -> SeqRecord:
     return record
 
 
-def _given_back_unit(tmp_path: Path, windows: tuple[RecordWindow, ...] | None = None) -> SeqRecord:
+def _given_back_unit(
+    tmp_path: Path, windows: tuple[RecordWindow, ...] | None = None, record: SeqRecord | None = None
+) -> SeqRecord:
     """The first unit ``resolve_request`` gives back for windows 5001-15000 and 40001-52000 of a 60 kb record (or for
-    ``windows``): still a window of that record when there are several, drawing its bases 5001-15000."""
+    ``windows`` of ``record``): still a window of that record when there are several, drawing its bases 5001-15000."""
 
     import copy
 
     from gbdraw.api import InMemoryRecordSource, resolve_request
 
     planned = resolve_request(_unit_request(tmp_path, [RecordInput(
-        InMemoryRecordSource(_sixty_kb_record()), record_key="w",
+        InMemoryRecordSource(record or _sixty_kb_record()), record_key="w",
         windows=windows or (RecordWindow(5001, 15000), RecordWindow(40001, 52000)),
     )]))
     return copy.deepcopy(planned.records[0].source.record)  # type: ignore[union-attr]
@@ -2262,3 +2264,197 @@ def test_an_annotation_of_a_cut_record_is_kept_by_the_region_that_holds_it(kind:
     [marks] = derived.request.options.annotations.sets
     assert [item.id for item in marks.annotations] == ["in-span"]
     assert _drawn_source_spans(derived.request, tmp_path) == {(11001, 14000)}
+
+
+def _circular_sixty_kb_record() -> SeqRecord:
+    record = _sixty_kb_record()
+    record.annotations["topology"] = "circular"
+    return record
+
+
+def _cut_record(kind: str, tmp_path: Path) -> SeqRecord:
+    """A record of ``kind`` (``_record_of_kind``), or a unit given back reversed, or one drawing 45001..15000 across
+    the origin of a circular 60 kb record."""
+
+    if kind == "reversed-unit":
+        return _given_back_unit(tmp_path, (RecordWindow(5001, 15000, True), RecordWindow(40001, 52000, True)))
+    if kind == "across-origin":
+        return _given_back_unit(
+            tmp_path, (RecordWindow(45001, 15000), RecordWindow(20001, 22000)), _circular_sixty_kb_record()
+        )
+    return _record_of_kind(kind, tmp_path)
+
+
+def _source_feature(request: DiagramRequest, record_key: str, source_start: int) -> tuple[str, str]:
+    """The biological feature ID and stable hash of the feature of ``record_key`` that starts at ``source_start``
+    (0-based) in the record the source feature catalog reads (the source of a cut record)."""
+
+    collection = resolve_request_records(request)
+    item = next(item for item in collection.provenance if item.record_identity_key == record_key)
+    entry = next(entry for entry in item.source_feature_catalog if entry.location_parts[0][0] == source_start)
+    return entry.biological_feature_id, entry.stable_feature_id
+
+
+_FEATURE_KINDS = (*CUT_RECORDS, "reversed-unit", "across-origin", "reversed-whole", "whole")
+
+
+@pytest.mark.parametrize("operation", ["derive", "paste"])
+@pytest.mark.parametrize("kind", _FEATURE_KINDS)
+def test_a_feature_of_a_cut_record_draws_the_bases_it_spans_in_the_source(
+    kind: str, operation: str, tmp_path: Path
+) -> None:
+    """The feature catalog of a cut record holds the bases of the record it was cut from, and a region chosen by
+    feature reads them as a region given by coordinates does: the feature at 6001-7000 of a record drawing
+    5001-15000 draws 6001-7000, not its own bases 6001-7000 (11001-12000 of the source), and the feature at
+    12001-13000 is drawn, not refused as outside its 10,000 bases. A whole record reads its own bases (guard)."""
+
+    from gbdraw.api.region_drawing import FeatureRegionSelection, paste_region_request
+
+    source = _unit_request(tmp_path, [_held(_cut_record(kind, tmp_path), "a")])
+    target = _unit_request(tmp_path, [_held(_sixty_kb_record("other"), "x")])
+    for start in (6000, 12000):
+        selection = [FeatureRegionSelection("a", _source_feature(source, "a", start)[0])]
+        if operation == "derive":
+            drawn = _drawn_source_spans(derive_region_request(source, selection).request, tmp_path)
+        else:
+            drawn = _drawn_source_spans(paste_region_request(source, selection, target).request, tmp_path) - {(1, 60000)}
+        assert drawn == {(start + 1, start + 1000)}
+
+
+@pytest.mark.parametrize(("spec", "margin", "drawn"), [
+    ("w:6501-15000", 0, (6501, 7000)),
+    ("w:6501-15000", 500, (6501, 7500)),
+    ("w:6501-15000:rc", 500, (6501, 7500)),
+    ("w:4001-6500", 500, (5501, 6500)),
+])
+def test_a_feature_cut_by_the_edge_of_a_record_draws_the_part_the_record_draws(
+    spec: str, margin: int, drawn: tuple[int, int], tmp_path: Path
+) -> None:
+    """A feature that the record's edge cuts gives the part of it the record draws, and the margin around it stops at
+    the bases the record draws: chosen on a record drawing 6501-15000, the feature at 6001-7000 draws 6501-7000."""
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+    from gbdraw.api.region_drawing import FeatureRegionSelection
+
+    record = apply_region_specs([_sixty_kb_record()], parse_region_specs([spec]))[0]
+    source = _unit_request(tmp_path, [_held(record, "a")])
+    selection = [FeatureRegionSelection("a", _source_feature(source, "a", 6000)[0])]
+    derived = derive_region_request(source, selection, margin=margin).request
+    assert _drawn_source_spans(derived, tmp_path) == {drawn}
+
+
+def _edited_cut_source(kind: str, tmp_path: Path) -> tuple[LinearDiagramRequest, str, str]:
+    """A drawing of the cut record ``kind`` with a label on the features at 6001-7000 and 12001-13000, an identity
+    annotation on the first, and a color row naming the first by its stable hash; with the two feature IDs."""
+
+    from pandas import DataFrame
+
+    from gbdraw.api import ColorOptions
+
+    record = _cut_record(kind, tmp_path)
+    plain = _unit_request(tmp_path, [_held(record, "a")])
+    (first, stable), (second, _stable) = (_source_feature(plain, "a", start) for start in (6000, 12000))
+    table = DataFrame([("CDS", "hash", stable, "#ff00ff", "mine")],
+                      columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    source = _unit_request(
+        tmp_path, [_held(record, "a")],
+        feature_overrides=(FeatureOverride("a", first, label_text="FIRST"), FeatureOverride("a", second, label_text="SECOND")),
+        annotations=AnnotationOptions(sets=(AnnotationSet(id="marks", annotations=(
+            RegionAnnotation("on-first", FeatureIdentitySpan("a", first)),
+        )),)),
+        colors=ColorOptions(color_table=table),
+    )
+    return source, first, second
+
+
+@pytest.mark.parametrize("kind", [*CUT_RECORDS, "reversed-unit", "across-origin"])
+def test_a_region_of_a_cut_record_keeps_the_edits_of_the_features_it_draws(kind: str, tmp_path: Path) -> None:
+    """A region given in the source bases a cut record draws keeps the label, identity annotation and color of the
+    features it draws, read in those bases: region 5501-8500 keeps those of the feature at 6001-7000, and region
+    11501-14000 carries only the label of the feature at 12001-13000, which it draws."""
+
+    from gbdraw.api.region_drawing import paste_region_request
+
+    source, first, second = _edited_cut_source(kind, tmp_path)
+    target = _unit_request(tmp_path, [_held(_sixty_kb_record("other"), "x")])
+    for (start, end), feature, label, annotated in (((5501, 8500), first, "FIRST", True), ((11501, 14000), second, "SECOND", False)):
+        derived = derive_region_request(source, [RegionSelection("a", start, end)])
+        assert [(row.biological_feature_id, row.label_text) for row in derived.request.options.feature_overrides] == [
+            (feature, label)
+        ]
+        [marks] = derived.request.options.annotations.sets
+        assert [item.id for item in marks.annotations] == (["on-first"] if annotated else [])
+        assert ("ANNOTATIONS_OUTSIDE" in [item.kind for item in derived.not_carried]) is not annotated
+        pasted = paste_region_request(source, [RegionSelection("a", start, end)], target).request
+        assert [row.label_text for row in pasted.options.feature_overrides] == [label]
+        colors = pasted.options.colors
+        rows = [] if colors is None or colors.color_table is None else colors.color_table["color"].tolist()
+        assert rows == (["#ff00ff"] if annotated else [])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_region_across_the_cut_of_a_whole_turn_crop_is_refused_as_crossing_it(reverse: bool, tmp_path: Path) -> None:
+    """A crop of a whole circular record from 30001 round to 30000 draws every base, cut between 30000 and 30001: a
+    region across that cut is refused with words that say so, not as outside the bases it draws."""
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+
+    spec = "w:30001-30000:origin" + (":rc" if reverse else "")
+    record = apply_region_specs([_circular_sixty_kb_record()], parse_region_specs([spec]))[0]
+    source = _unit_request(tmp_path, [_held(record, "a")])
+    with pytest.raises(ValidationError, match=r"runs across the cut between bases 30000 and 30001") as refusal:
+        derive_region_request(source, [RegionSelection("a", 29000, 31000)])
+    assert "outside" not in str(refusal.value)
+    assert refusal.value.diagnostic == {"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"}
+
+
+@pytest.mark.parametrize(("start", "end"), [(5001, 15000), (5501, 8500)])
+def test_a_pasted_unit_keeps_the_color_of_a_feature_named_by_the_key_it_draws_under(
+    start: int, end: int, tmp_path: Path
+) -> None:
+    """A unit given back while it is still a window of record ``w`` draws its features as instances of ``w``, and a
+    color row names them so (OV-4863). Pasted whole, it still draws under ``w``; pasted in part, under its new key:
+    either way the pasted rows name its features by the key it draws under there, and they keep their color."""
+
+    from pandas import DataFrame
+
+    from gbdraw.api import ColorOptions
+    from gbdraw.api.region_drawing import paste_region_request
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    unit = _given_back_unit(tmp_path)
+    plain = _unit_request(tmp_path, [_held(unit, "a")])
+    first, _stable = _source_feature(plain, "a", 6000)
+    table = DataFrame([("CDS", "hash", exact_value_pattern(feature_instance(first, "w")), "#ff00ff", "mine")],
+                      columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    source = _unit_request(tmp_path, [_held(unit, "a")], colors=ColorOptions(color_table=table))
+    render_request(source)
+    assert "#ff00ff" in (tmp_path / "live.svg").read_text()
+    target = _unit_request(tmp_path, [_held(_sixty_kb_record("other"), "x")])
+    pasted = paste_region_request(source, [RegionSelection("a", start, end)], target).request
+    render_request(pasted)
+    assert "#ff00ff" in (tmp_path / "live.svg").read_text()
+
+
+@pytest.mark.parametrize(("start", "end"), [(5001, 15000), (5501, 8500), (6001, 7000)])
+def test_a_derived_part_of_a_unit_keeps_the_color_of_a_feature_named_by_the_key_it_draws_under(
+    start: int, end: int, tmp_path: Path
+) -> None:
+    """A color row names a feature of a unit still a window of record ``w`` as an instance of ``w``. A drawing of the
+    whole unit still draws under ``w``; a drawing of part of it draws under the unit's own key: either way the feature
+    keeps its color (OV-4920)."""
+
+    from pandas import DataFrame
+
+    from gbdraw.api import ColorOptions
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    unit = _given_back_unit(tmp_path)
+    plain = _unit_request(tmp_path, [_held(unit, "a")])
+    first, _stable = _source_feature(plain, "a", 6000)
+    table = DataFrame([("CDS", "hash", exact_value_pattern(feature_instance(first, "w")), "#ff00ff", "mine")],
+                      columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    source = _unit_request(tmp_path, [_held(unit, "a")], colors=ColorOptions(color_table=table))
+    derived = derive_region_request(source, [RegionSelection("a", start, end)]).request
+    render_request(derived)
+    assert "#ff00ff" in (tmp_path / "live.svg").read_text()

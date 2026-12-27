@@ -343,10 +343,11 @@ class SourceRegion:
         return tuple(piece for span in self.spans for piece in _span_pieces(span, self.length))
 
     def contains(self, location_parts: Sequence[tuple[int, int, int | None]]) -> bool:
-        """Whether a feature (0-based, end-exclusive parts) intersects the region."""
+        """Whether a feature (0-based, end-exclusive parts, in the coordinates the source feature catalog holds: the
+        source bases of a cut record, as the region is given) intersects the region."""
         return self.whole or any(
             start < span_end and end >= span_start
-            for span_start, span_end in self.pieces
+            for span_start, span_end in self.shown_pieces
             for start, end, _strand in location_parts
         )
 
@@ -619,6 +620,7 @@ def derive_from_source(
         ),
         feature_override_table=None,
         feature_override_table_file=None,
+        colors=_derived_colors(options.colors, derived),
         feature_placements=tuple(
             row
             for row in options.feature_placements
@@ -717,14 +719,19 @@ def _resolve_regions(
             )
         # The windows of the new drawing cut the input's record: an in-memory record's own bases (a crop's, not the
         # record it was cut from), a file's record whole. A region of a record cut from another names the bases of
-        # that record its axis draws (``region_frame``).
+        # that record its axis draws (``region_frame``), and so does its feature catalog: a feature gives the part
+        # of it the record draws.
         given = source.records[item.input_index].source
         held = given.record if isinstance(given, InMemoryRecordSource) else None
         frame = None if held is None else region_frame(held)
         length = len(held) if held is not None else int(item.source_length or len(collection.records[item.resolved_index]))
-        start, end = _selected_span(selection, item, length)
-        if frame is not None and isinstance(selection, RegionSelection):
-            start, end = _framed_span(selection, frame, length)
+        if frame is None:
+            start, end = _selected_span(selection, item, length)
+        else:
+            shown = _selected_span(selection, item, frame.source_length)
+            if isinstance(selection, FeatureRegionSelection):
+                shown = _drawn_part(shown, frame, length)
+            start, end = _framed_span(selection.record_key, shown, frame, length)
         if start > end and not item.is_circular:
             raise StartAfterEndRegion(selection.record_key, start, end)
         if min(start, end) < 1 or max(start, end) > length:
@@ -745,23 +752,49 @@ def _resolve_regions(
     return tuple(regions)
 
 
-def _framed_span(selection: RegionSelection, frame: RecordSourceFrame, length: int) -> tuple[int, int]:
-    """The bases of a record of ``length`` bases that a region given in ``frame`` names (``region_frame``);
+def _framed_span(
+    record_key: str, shown: tuple[int, int], frame: RecordSourceFrame, length: int
+) -> tuple[int, int]:
+    """The bases of a record of ``length`` bases that a region ``shown`` given in ``frame`` names (``region_frame``);
     a region that names a base the record does not draw, or names its bases out of order, is refused in the
     coordinates it was given in. A region across the origin of a record that draws all of its source, reversed, is
-    refused as one that ends before it starts: no window of such a record crosses that origin."""
-    start, end = frame.local_span(selection.start, selection.end)
-    if all(1 <= base <= frame.source_length for base in (selection.start, selection.end)):
+    refused as one that ends before it starts, and one across the cut of a record that draws all of its source from
+    another base as one that crosses that cut: no window of such a record crosses its own origin."""
+    start, end = frame.local_span(*shown)
+    first, last = frame.source_span(1, length)
+    if all(1 <= base <= frame.source_length for base in shown):
         if start <= end <= length:
             return start, end
-        if selection.start > selection.end and length == frame.source_length:
-            raise StartAfterEndRegion(selection.record_key, selection.start, selection.end)
-    first, last = frame.source_span(1, length)
+        if length == frame.source_length:
+            if shown[0] > shown[1]:
+                raise StartAfterEndRegion(record_key, *shown)
+            raise ValidationError(
+                f"Region {shown[0]}..{shown[1]} of {record_key!r} runs across the cut between bases {last} and "
+                f"{first}, where the record starts and ends; choose a region that does not cross it.",
+                diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"},
+            )
     raise ValidationError(
-        f"Region {selection.start}..{selection.end} of {selection.record_key!r} is outside {first}..{last}, "
-        "the bases it draws.",
+        f"Region {shown[0]}..{shown[1]} of {record_key!r} is outside {first}..{last}, the bases it draws.",
         diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "RECORD_BOUNDS"},
     )
+
+
+def _drawn_part(shown: tuple[int, int], frame: RecordSourceFrame, length: int) -> tuple[int, int]:
+    """The part of the source span ``shown`` (1-based, start after end across the origin of the source) that a record
+    of ``length`` bases in ``frame`` draws: a feature cut by the record's edge gives the bases the record draws of
+    it. A feature the record draws in two parts, at both of its ends, gives the whole record, the one window that
+    draws both; one the record does not draw stays as it is, for :func:`_framed_span` to refuse."""
+    size = frame.source_length
+    first = frame.source_span(1, length)[0]
+    start, end = ((base - first) % size for base in shown)  # offsets from the record's first base, in source order
+    if start > end:  # the span reaches the record's first base from before it
+        start, end = (0, length - 1) if start < length else (0, min(end, length - 1))
+    elif start < length:
+        end = min(end, length - 1)
+    else:
+        return shown
+    low, high = ((first - 1 + offset) % size + 1 for offset in (start, end))
+    return low, high
 
 
 def _with_margin(start: int, end: int, margin: int, length: int) -> tuple[int, int]:
@@ -1350,10 +1383,11 @@ def paste_region_request(
     )
     rename = dict(zip((record.record_key for record in carried.records), keys, strict=True))
     rows = tuple(replace(row, record_key=rename[row.record_key]) for row in carried.options.feature_overrides)
-    colors = _pasted_colors(
+    colors = _carried_colors(
         source.options.colors if edits == "edits" else None,
         target.options.colors,
-        [(region, rename[region.item.record_identity_key]) for region in kept],
+        kept,
+        lambda: _drawn_record_keys(added),
     )
     units = sum(len(region.spans) for region in kept)
     pasted_options = _pasted_options(target.options, rows, colors, len(target_collection.records), units, len(added))
@@ -1586,24 +1620,29 @@ def _color_rows(colors: ColorOptions | None) -> DataFrame | None:
     return read_color_table(colors.color_table_file) if colors.color_table_file else None
 
 
-def _pasted_colors(
+def _carried_colors(
     source: ColorOptions | None,
     target: ColorOptions | None,
-    pasted: Sequence[tuple[SourceRegion, str]],
+    pasted: Sequence[SourceRegion],
+    drawn_keys: Callable[[], Sequence[str | None]],
 ) -> ColorOptions | None:
-    """The target's colors with a ``hash`` row for each feature inside a pasted region that a ``hash`` row of the
-    source colors: the row names the feature in the pasted record (its key there), with the source row's color and
-    caption, after the target's own rows. None when no such row comes along: the target's colors stay as they are.
+    """The target's colors with a ``hash`` row for each feature inside a pasted or derived region that a ``hash`` row
+    of the source colors: the row names the feature in the new record by the key it draws under there (``drawn_keys``,
+    one per region; None when it draws under the key it draws under in the source, so the source's rows, which the
+    target already has, still name it), with the source row's color and caption, after the target's own rows. None
+    when no such row comes along: the target's colors stay as they are.
 
     The source's rows are matched as the renderer matches them (``find_specific_color_rule``): a row naming the
-    feature's instance in the source record, or an older row naming its stable hash, colors it.
+    feature's instance in the source record (by the key the record draws under, ``translation_key``: a unit still
+    a window of another record draws under that record's key, OV-4863), or an older row naming its stable hash,
+    colors it.
     """
     table = _color_rows(source)
     if table is None or "qualifier_key" not in table.columns:
         return None
     hash_rules = build_specific_color_rules(table[table["qualifier_key"].map(fold_qualifier_key) == "hash"])
-    added: list[tuple[str, str, str, str, str]] = []
-    for region, key in pasted:
+    matches: list[tuple[int, str, str, str, str]] = []
+    for index, region in enumerate(pasted):
         for entry in region.item.source_feature_catalog:
             if not region.contains(entry.location_parts):
                 continue
@@ -1611,17 +1650,53 @@ def _pasted_colors(
                 SimpleNamespace(type=entry.feature_type, qualifiers={}),
                 hash_rules,
                 selector={"hash": entry.stable_feature_id},
-                instance=feature_instance(entry.biological_feature_id, region.item.record_identity_key),
+                instance=feature_instance(entry.biological_feature_id, region.item.translation_key),
             )
             if matched is not None:
-                value = exact_value_pattern(feature_instance(entry.biological_feature_id, key))
-                added.append((entry.feature_type, "hash", value, str(matched[0]), str(matched[1] or "")))
-    if not added:
+                matches.append(
+                    (index, entry.feature_type, entry.biological_feature_id, str(matched[0]), str(matched[1] or ""))
+                )
+    if not matches:
         return None
-    rows = DataFrame(added, columns=list(_COLOR_TABLE_COLUMNS))
+    keys = drawn_keys()
+    carried = [
+        (feature_type, "hash", exact_value_pattern(feature_instance(feature_id, key)), color, caption)
+        for index, feature_type, feature_id, color, caption in matches
+        if (key := keys[index]) is not None
+    ]
+    if not carried:
+        return None
+    rows = DataFrame(carried, columns=list(_COLOR_TABLE_COLUMNS))
     own = _color_rows(target)
     merged = rows if own is None else pd.concat([own, rows], ignore_index=True)
     return replace(target or ColorOptions(), color_table=merged, color_table_file=None)
+
+
+def _drawn_record_keys(records: Sequence[RecordInput]) -> tuple[str, ...]:
+    """The key each of ``records`` draws its features under, from the plan that draws it (``translation_key``): a
+    record still a window of another (a unit given back whole) draws under that record's key, any other record under
+    its own."""
+    collection = resolve_request_records(LinearDiagramRequest(records=tuple(records)))
+    keys: dict[int, str] = {}
+    for item in collection.provenance:
+        keys.setdefault(item.input_index, item.translation_key)
+    return tuple(keys[index] for index in range(len(records)))
+
+
+def _derived_colors(colors: ColorOptions | None, derived: DerivedRecords) -> ColorOptions | None:
+    """The source's colors for ``derived``, with the rows that name a feature by its instance renamed to the key it
+    draws under there where that key is another (OV-4920)."""
+    return _carried_colors(colors, colors, derived.regions, lambda: _derived_keys(derived)) or colors
+
+
+def _derived_keys(derived: DerivedRecords) -> tuple[str | None, ...]:
+    """The key each region of ``derived`` draws its features under in the derived drawing, None where it is the key
+    it draws them under in the source (a whole unit still a window of another record draws under that record's key in
+    both; part of it draws under its own key, OV-4920)."""
+    keys = _drawn_record_keys(derived.records)
+    return tuple(
+        None if keys[region.index] == region.item.translation_key else keys[region.index] for region in derived.regions
+    )
 
 
 def _unmoved(
