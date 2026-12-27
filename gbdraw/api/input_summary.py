@@ -57,7 +57,7 @@ InputWarningCode = Literal[
     "annotation_set_not_drawn",
     "comparison_record_id_repeated",
     "feature_outside_record",
-    "gff3_rows_left_out",
+    "gff_rows_left_out",
     "record_captions_overlap",
     "one_circle_input_not_drawn",
     "scale_marks_thinned",
@@ -69,7 +69,7 @@ COMPARISON_TABLE_EMPTY: InputWarningCode = "comparison_table_empty"
 ANNOTATION_SET_NOT_DRAWN: InputWarningCode = "annotation_set_not_drawn"
 COMPARISON_RECORD_ID_REPEATED: InputWarningCode = "comparison_record_id_repeated"
 FEATURE_OUTSIDE_RECORD: InputWarningCode = "feature_outside_record"
-GFF3_ROWS_LEFT_OUT: InputWarningCode = "gff3_rows_left_out"
+GFF_ROWS_LEFT_OUT: InputWarningCode = "gff_rows_left_out"
 # How many features (or GFF3 rows) left out of a record its warning names; it counts the rest.
 _FEATURES_OUTSIDE_RECORD_NAMED = 3
 RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
@@ -134,7 +134,7 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # The GFF3 rows its source record leaves out because their start is past their end (``gff3_rows_left_out``).
+    # The GFF3 rows its source record leaves out because their start is past their end (``gff_rows_left_out``).
     gff3_rows_left_out: tuple[Gff3RowLeftOut, ...] = ()
     # For a record that leaves features or GFF3 rows out, or whose source record draws its scale marks wider apart
     # than asked in one of its drawn records, the identity of its source record (``source_record_subject``), which the
@@ -300,8 +300,8 @@ def source_record_subject(
     """The identity of the source record ``record`` (drawn as ``item`` says) was read or cut from: the one key of a
     warning about a source record, which the whole record and each of its windows share, so it is written once
     (OV-4052). A record with a file is known by its place in its files; a record in memory by the digest of its source
-    record with the features left out of it (``_source_content``; ``digests`` reads each source record once): two
-    identical copies are one source record, and records whose warnings differ have other identities."""
+    record with the features and GFF3 rows left out of it (``_source_content``; ``digests`` reads each source record
+    once): two identical copies are one source record, and records whose warnings differ have other identities."""
 
     if item.source_paths:
         return _file_record_subject(item.source_record_index, "", item.source_paths)
@@ -765,7 +765,7 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         _features_outside_record_text,
     ))
     warnings.extend(_record_warnings(
-        GFF3_ROWS_LEFT_OUT,
+        GFF_ROWS_LEFT_OUT,
         [record for record in summary.records if record.gff3_rows_left_out and record.left_off_circle_under_bp is None],
         lambda record: record.source_subject,
         _gff3_rows_left_out_text,

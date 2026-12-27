@@ -186,6 +186,25 @@ const HIDE_VB = 'Record VIS1.1 (two_cds.gb), record 1 of 1, 600 bp: drew 1 featu
 // Python counts the Feature visibility of the render that drew the Result. A
 // live edit the rerender draws (a feature the Result does not draw, a Legend
 // row that goes) brings the rerender's summary, so live equals Generate.
+// A GFF3 row whose start is past its end is left out and its record names it; the page admits that warning as
+// Python sends it (its code once failed the page's admission, and Generate refused every such file).
+test('a GFF3 row whose start is past its end: the figure is drawn and the status area names the row', async ({ page }) => {
+  test.setTimeout(300000);
+  await openApp(page);
+  await page.getByLabel('GFF3 + FASTA', { exact: true }).check();
+  const rows = ['ctg1\t.\tCDS\t100\t400\t.\t+\t0\tID=a', 'ctg1\t.\tCDS\t2400\t1500\t.\t+\t0\tID=b'];
+  await circularFileInput(page, 'gff').setInputFiles([
+    { name: 'rows.gff3', mimeType: 'text/plain', buffer: Buffer.from(`##gff-version 3\n${rows.join('\n')}\n`) },
+    { name: 'rows.fasta', mimeType: 'text/plain', buffer: Buffer.from(`>ctg1\n${'ACGT'.repeat(750)}\n`) }
+  ]);
+  await page.waitForFunction(() => window.__GBDRAW_APP__.circularRecordList.length === 1);
+  await generateAndWaitForResult(page);
+
+  await expect(page.getByTestId('input-summary-notice').locator('[data-input-warning="gff_rows_left_out"]')).toHaveText(
+    'Record ctg1 (rows.gff3): left out 1 GFF3 row whose start is past its end: CDS 2400..1500 (ID b).'
+  );
+});
+
 test('a live Show and a live hide of every feature that the rerender draws: live equals Generate', async ({ page }) => {
   test.setTimeout(600_000);
   await openRecords(page, TWO_CDS);

@@ -922,6 +922,41 @@ def test_parent_is_found_on_the_child_s_own_sequence(tmp_path: Path, case: str) 
     _assert_repaired(_gff3(tmp_path, text), expected)
 
 
+_LONG = "gi|9626243|ref|NC_001416.1|"
+_TWO_SPELLINGS = {
+    "parents_on_the_long_name": f"""
+        {_LONG} . gene 191 736 . + . ID=g
+        {_LONG} . mRNA 191 736 . + . ID=m;Parent=g
+        NC_001416.1 . CDS 191 300 . + 0 ID=c;Parent=m
+        NC_001416.1 . CDS 401 736 . + 0 ID=c;Parent=m
+    """,
+    "parents_on_the_accession": f"""
+        NC_001416.1 . gene 191 736 . + . ID=g
+        NC_001416.1 . mRNA 191 736 . + . ID=m;Parent=g
+        {_LONG} . CDS 191 300 . + 0 ID=c;Parent=m
+        {_LONG} . CDS 401 736 . + 0 ID=c;Parent=m
+    """,
+    "child_rows_on_both_names": f"""
+        {_LONG} . mRNA 191 736 . + . ID=m
+        NC_001416.1 . CDS 191 300 . + 0 ID=c;Parent=m
+        NC_001416.1 . CDS 401 736 . + 0 ID=c;Parent=m
+        {_LONG} . CDS 800 900 . + 0 ID=c;Parent=m
+    """,
+    "missing_parent_named_on_both_names": f"""
+        {_LONG} . gene 1 1000 . + . ID=g
+        NC_001416.1 . CDS 191 300 . + 0 ID=c;Parent=gone
+        {_LONG} . CDS 401 736 . + 0 ID=d;Parent=gone
+    """,
+}
+
+
+@pytest.mark.parametrize("case", list(_TWO_SPELLINGS))
+def test_parent_on_another_spelling_of_the_child_s_sequence_is_found(tmp_path: Path, case: str) -> None:
+    # Review R3-2: BCBio reads "gi|...|NC_001416.1|" and "NC_001416.1" as one record (_matching_record_id), so a
+    # Parent is looked up on the record its row goes to, not by column 1 as written: the file reads as on dev.
+    _assert_equal_reads(_gff3(tmp_path, _TWO_SPELLINGS[case]))
+
+
 _JOINED = [(9, 20, 1), (49, 60, 1)]
 _SHARED_MEMBERS = {
     # the rows of CDS c name a and b; b is not on their sequence r2 (OV-4867), so they get an inferred b there; the one

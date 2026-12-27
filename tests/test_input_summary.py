@@ -11,8 +11,10 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import shutil
 import subprocess
 import sys
+import typing
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,7 +32,7 @@ from gbdraw.api import (
     RenderOutputRequest,
     render_request,
 )
-from gbdraw.api.input_summary import InputSummary, input_summary_lines, input_warnings
+from gbdraw.api.input_summary import InputSummary, InputWarningCode, input_summary_lines, input_warnings
 from gbdraw.io.comparisons import ComparisonRowTally
 from gbdraw.linear_comparison import ComparisonTableTally
 from gbdraw.io.genome import parse_gff_fasta, read_flat_file_records
@@ -350,7 +352,7 @@ def test_web_reply_names_the_gff3_rows_left_out_of_each_record(tmp_path: Path, c
     warnings = [{"code": item.code, "message": item.message} for item in input_warnings(summary)]
     assert [item["message"] for item in warnings] == messages
     assert [item["code"] for item in warnings if "GFF3 row" in item["message"] and "left out " in item["message"]] == [
-        "gff3_rows_left_out"] * sum("left out " in message for message in messages)
+        "gff_rows_left_out"] * sum("left out " in message for message in messages)
 
     document = _embedded(build_session_document(request))
     with private_web_execution():
@@ -360,6 +362,41 @@ def test_web_reply_names_the_gff3_rows_left_out_of_each_record(tmp_path: Path, c
     (web,) = reply["metadata"]["inputSummaries"]
     assert web["warnings"] == warnings
     assert web["lines"] == list(input_summary_lines(summary))
+    # The page admits the reply as sent: a warning code it refuses refuses the whole Result (review R3-1).
+    assert _page_admits(reply["metadata"]["inputSummaries"], [{"name": item["name"]} for item in reply["results"]])
+
+
+def _page_admits(summaries: list[dict], results: list[dict[str, str]]) -> list[dict]:
+    """``validateInputSummaries`` of services/input-summary.js, the page's admission of the input summaries of a
+    reply, run by node: the summaries it keeps (it throws on a reply it refuses)."""
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not available")
+    script = (
+        "import { readFileSync } from 'node:fs'; import { pathToFileURL } from 'node:url';"
+        "const { validateInputSummaries } = await import(pathToFileURL(process.argv[1]).href);"
+        "const { summaries, results } = JSON.parse(readFileSync(0, 'utf8'));"
+        "process.stdout.write(JSON.stringify(validateInputSummaries(summaries, results)));"
+    )
+    completed = subprocess.run(
+        [node, "--input-type=module", "-e", script, str(ROOT / "gbdraw/web/js/services/input-summary.js")],
+        input=json.dumps({"summaries": summaries, "results": results}), capture_output=True, text=True, timeout=120,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return json.loads(completed.stdout)
+
+
+def test_page_admits_a_warning_of_every_code_python_sends() -> None:
+    """Every ``InputWarningCode`` passes the page's admission of a warning; a code it refuses makes Generate fail for
+    every input with that warning (review R3-1: ``gff3_rows_left_out`` failed the page's ``/^[a-z_]+$/``)."""
+
+    summary = {
+        "resultIndex": 0, "resultName": "a.svg", "lines": ["Record A drew 0 features."],
+        "warnings": [{"code": code, "message": f"Warning {code}."} for code in typing.get_args(InputWarningCode)],
+        "records": [{"sourceLength": 1000, "region": None}], "linearWrap": None, "oneCircleOmitted": [],
+    }
+    assert _page_admits([summary], [{"name": "a.svg"}]) == [summary]
 
 
 _PAIR = "record #1 PROKKA01.1 and record #2 RAST0001.1"

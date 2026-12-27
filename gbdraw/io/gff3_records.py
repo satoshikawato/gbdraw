@@ -18,9 +18,10 @@ column has no attributes, a child outside each row of its parent's shared ID
 goes to the first of them, and a row whose start is past its end is left out
 and kept on its record (``Gff3RowLeftOut``), which exists for it, so the input
 summary names it; and IDs resolved within a sequence: a Parent names the
-feature of that ID on the child's sequence (column 1), as a GFF3 Parent shares
-its child's seqid, and an ID found only on another sequence is a missing parent
-there, so that IDs repeated on two sequences (per-contig gene predictions
+feature of that ID on the child's sequence (the record its column 1 goes to, so
+"gi|9626243|ref|NC_001416.1|" and "NC_001416.1" are one), as a GFF3 Parent
+shares its child's seqid, and an ID found only on another sequence is a missing
+parent there, so that IDs repeated on two sequences (per-contig gene predictions
 concatenated) stay apart, the duplicate-ID remap counts the rows of one
 sequence, and children of a missing parent get it per sequence (BCBio resolves
 IDs over the whole file and chooses the sequence of an inferred parent by
@@ -47,7 +48,7 @@ import logging
 import operator
 import re
 import urllib.parse
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, cast
 
@@ -371,12 +372,12 @@ class _Rec:
 
 
 _Base = dict[str | None, _Rec]
-_Key = tuple[str | None, str]  # a sequence id (column 1) and an ID on that sequence
-_Children = dict[_Key, list[tuple[str | None, Gff3Node]]]
+_Key = tuple[str | None, str]  # a record id (the record column 1 goes to) and an ID on that sequence
+_Children = dict[_Key, list[Gff3Node]]  # the rows that name each parent, on the parent's record
 _TopLevel = dict[_Key, list[_Located]]  # the top-level rows of each ID on each sequence
 
 
-def _matching_record_id(base: _Base, find_id: str | None) -> str | None:
+def _matching_record_id(base: Collection[str | None], find_id: str | None) -> str | None:
     if find_id in base:
         return find_id
     elif find_id and find_id.find("|") > 0:
@@ -384,7 +385,7 @@ def _matching_record_id(base: _Base, find_id: str | None) -> str | None:
             if test_id and test_id in base:
                 return test_id
     else:
-        for base_id in base.keys():
+        for base_id in base:
             if cast(str, base_id).find("|") > 0:
                 for test_id in [x.strip() for x in cast(str, base_id).split("|")[1:]]:
                     if test_id and test_id == find_id:
@@ -437,82 +438,96 @@ def _remap_id(base_id: str, parents: list[_Located], line: _Located) -> str:
     return base_id
 
 
-def _top_level(parents: list[_Located]) -> _TopLevel:
-    """The top-level rows of each ID on each sequence before the remap (BCBio's ``_identify_dup_ids``, per
+def _record_ids(base: _Base, lines: Iterable[_Located]) -> dict[str | None, str | None]:
+    """The record each sequence id of ``lines`` goes to (``_get_rec``'s match), as their records are made in the order
+    of ``lines`` after those of ``base``: one sequence spelled two ways that BCBio matches is one record."""
+
+    known: dict[str | None, None] = dict.fromkeys(base)
+    record_ids: dict[str | None, str | None] = {}
+    for line in lines:
+        if line.rec_id not in record_ids:
+            match_id = _matching_record_id(known, line.rec_id)
+            if not match_id:
+                known[line.rec_id] = None
+            record_ids[line.rec_id] = match_id or line.rec_id
+    return record_ids
+
+
+def _top_level(parents: list[_Located], record_ids: dict[str | None, str | None]) -> _TopLevel:
+    """The top-level rows of each ID on each record before the remap (BCBio's ``_identify_dup_ids``, per
     sequence)."""
 
     top_level: _TopLevel = collections.defaultdict(list)
     for parent in parents:
-        top_level[(parent.rec_id, parent.id)].append(parent)
+        top_level[(record_ids[parent.rec_id], parent.id)].append(parent)
     return dict(top_level)
 
 
-def _parent_key(top_level: _TopLevel, parent_id: str, line: _Located) -> _Key:
-    """The feature a child's Parent value names: the one of that ID on the child's sequence (a GFF3 Parent shares its
-    child's seqid; an ID only on another sequence is a missing parent on this one); among the top-level rows of the
-    ID there, the one ``_remap_id`` chooses."""
+def _parent_key(top_level: _TopLevel, parent_id: str, line: _Located, record_id: str | None) -> _Key:
+    """The feature a child's Parent value names: the one of that ID on the child's record, ``record_id`` (a GFF3
+    Parent shares its child's seqid; an ID only on another sequence is a missing parent on this one); among the
+    top-level rows of the ID there, the one ``_remap_id`` chooses."""
 
-    same_id = top_level.get((line.rec_id, parent_id))
-    return line.rec_id, parent_id if same_id is None else _remap_id(parent_id, same_id, line)
+    same_id = top_level.get((record_id, parent_id))
+    return record_id, parent_id if same_id is None else _remap_id(parent_id, same_id, line)
 
 
 @dataclass(slots=True)
 class _Placing:
     """The rows still to place, by the parent each names, and the rows placed so far; and the path being placed (the
-    keys whose children are being put and the nodes they go under), which a cycle of Parent values meets again."""
+    nodes whose children are being put), which a cycle of Parent values meets again."""
 
     children: _Children
     placed: set[Gff3Node] = field(default_factory=set)
-    open_keys: set[_Key] = field(default_factory=set)
     path: set[Gff3Node] = field(default_factory=set)
 
 
-def _add_children_to_parent(rec_id: str | None, node: Gff3Node, placing: _Placing) -> None:
-    """Put under ``node``, a feature of sequence ``rec_id``, the children that name it (each once: BCBio deletes
+def _add_children_to_parent(record_id: str | None, node: Gff3Node, placing: _Placing) -> None:
+    """Put under ``node``, a feature of record ``record_id``, the children that name it (each once: BCBio deletes
     an ID's children when they are used), each with its own children; ``placing.placed`` gains each child put.
 
     A cycle of Parent values is cut where it meets the path again (BCBio nests it without end): a child that is a
-    node above is not put again, and the children of a key being put are not put under a row of that ID below.
+    node above is not put again, and the children of a key being put are taken before, so a row of that ID below
+    gets none.
     """
 
-    key = (rec_id, node.id)
-    if key in placing.children and key not in placing.open_keys:
-        placing.open_keys.add(key)
+    children = placing.children.pop((record_id, node.id), None)
+    if children is not None:
         placing.path.add(node)
         ready: list[Gff3Node] = []
-        for child_rec_id, child in placing.children[key]:
+        for child in children:
             if child not in placing.path:
-                _add_children_to_parent(child_rec_id, child, placing)
+                _add_children_to_parent(record_id, child, placing)
                 ready.append(child)
         node.children.extend(ready)
         placing.placed.update(ready)
-        del placing.children[key]
-        placing.open_keys.remove(key)
         placing.path.remove(node)
 
 
-def _prepared_children(lines: list[_Located], top_level: _TopLevel) -> _Children:
+def _prepared_children(lines: list[_Located], top_level: _TopLevel,
+                       record_ids: dict[str | None, str | None]) -> _Children:
     children_prep: _Children = collections.defaultdict(list)
     for line in lines:
         node = _get_feature(line)
         parents = cast(list[str], line.parents)
         for pindex, pid in enumerate(parents):
-            key = _parent_key(top_level, pid, line)
+            key = _parent_key(top_level, pid, line, record_ids[line.rec_id])
             parents[pindex] = key[1]  # the remapped ID, as BCBio writes it into the Parent qualifier
             siblings = children_prep[key]
-            if not siblings or siblings[-1][1] is not node:  # a parent named twice holds the row once
-                siblings.append((line.rec_id, node))
+            if not siblings or siblings[-1] is not node:  # a parent named twice holds the row once
+                siblings.append(node)
     return dict(children_prep)
 
 
-def _add_missing_parent(base: _Base, parent_id: str, cur_children: list[tuple[str | None, Gff3Node]]) -> Gff3Node:
-    """The inferred parent of children, on their sequence."""
+def _add_missing_parent(base: _Base, key: _Key, cur_children: list[Gff3Node]) -> Gff3Node:
+    """The inferred parent ``key`` of children, on their record."""
 
-    child_strands = list(set(c[1].parts[0][2] for c in cur_children))
+    child_strands = list(set(c.parts[0][2] for c in cur_children))
     inferred_strand = child_strands[0] if len(child_strands) == 1 else None
-    start = min([c[1].parts[0][0] for c in cur_children])
-    end = max([c[1].parts[0][1] for c in cur_children])
-    line = _Located(cur_children[0][0], start, end, inferred_strand, canonical_feature_type("inferred_parent"),
+    start = min([c.parts[0][0] for c in cur_children])
+    end = max([c.parts[0][1] for c in cur_children])
+    record_id, parent_id = key
+    line = _Located(record_id, start, end, inferred_strand, canonical_feature_type("inferred_parent"),
                     parent_id, parent_id, None, {"ID": [parent_id]})
     return _add_toplevel_feature(base, line)
 
@@ -526,26 +541,28 @@ def _add_orphans(base: _Base, placing: _Placing) -> None:
     """
 
     children, placed = placing.children, placing.placed
-    placed.update(child for cur_children in children.values() if len(cur_children) > 1 for _, child in cur_children)
+    placed.update(child for cur_children in children.values() if len(cur_children) > 1 for child in cur_children)
     while len(children) > 0:
         key, cur_children = next(itertools.islice(children.items(), 1))
         if len(cur_children) == 1:
-            rec_id, child = cur_children[0]
+            child = cur_children[0]
             if child not in placed:
                 placed.add(child)
-                _get_rec(base, rec_id, child.parts[0][1]).nodes.append(child)
+                _get_rec(base, key[0], child.parts[0][1]).nodes.append(child)
             del children[key]
         else:
-            _add_children_to_parent(key[0], _add_missing_parent(base, key[1], cur_children), placing)
+            _add_children_to_parent(key[0], _add_missing_parent(base, key, cur_children), placing)
 
 
 def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> None:
-    top_level = _top_level(parents)
-    children = _prepared_children(children_lines, top_level)
+    record_ids = _record_ids(base, itertools.chain(parents, children_lines))
+    top_level = _top_level(parents, record_ids)
+    children = _prepared_children(children_lines, top_level, record_ids)
     placing = _Placing(children)
     for line in parents:
-        line.id = _remap_id(line.id, top_level[(line.rec_id, line.id)], line)
-        _add_children_to_parent(line.rec_id, _add_toplevel_feature(base, line), placing)
+        record_id = record_ids[line.rec_id]
+        line.id = _remap_id(line.id, top_level[(record_id, line.id)], line)
+        _add_children_to_parent(record_id, _add_toplevel_feature(base, line), placing)
     if children:
         _add_orphans(base, placing)
 
