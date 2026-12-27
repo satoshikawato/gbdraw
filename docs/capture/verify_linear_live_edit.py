@@ -26,6 +26,11 @@ from flows.web_capture import (  # noqa: E402
     show_drawing,
     wait_for_app_shell,
 )
+from gbdraw.session_container import read_session_container  # noqa: E402
+from gbdraw.session_drawings import (  # noqa: E402
+    active_session_drawing,
+    read_session_drawings,
+)
 from flows.how_to.interactive_sessions import (  # noqa: E402
     _load_current_session,
     _save_current_session,
@@ -242,7 +247,11 @@ def main():
             saved_path = _save_current_session(
                 page, args.output, title="lambda_de3_pending"
             )
-            saved = json.loads(gzip.decompress(saved_path.read_bytes()))
+            saved = read_session_container(saved_path)
+            saved_drawing = active_session_drawing(
+                saved.document, read_session_drawings(saved.document)
+            )
+            assert saved_drawing is not None
             after_save = checkpoint(page, "07-saved", args.output)
             same_artifact(edited, after_save)
             # Naming the saved Session changes only its existing document metadata.
@@ -250,14 +259,11 @@ def main():
             named_intent = json.loads(json.dumps(edited["intent"]))
             named_intent["ui"]["title"] = "lambda_de3_pending"
             assert after_save["intent"] == named_intent
+            resource_hashes = []
+            for resource_id in saved.resource_ids():
+                with saved.resource(resource_id).open_bytes() as stream:
+                    resource_hashes.append(hashlib.sha256(stream.read()).hexdigest())
             for receipt in json.loads(SOURCE_RECEIPT.read_text()):
-                import base64
-
-                resource_hashes = [
-                    hashlib.sha256(base64.b64decode(r["data"])).hexdigest()
-                    for r in saved["resources"].values()
-                    if "data" in r
-                ]
                 assert receipt["sourceSha256"] in resource_hashes
             fresh_capture = open_browser_capture(pw.chromium, server.base_url)
             fresh = fresh_capture.page
@@ -267,7 +273,7 @@ def main():
             loaded = checkpoint(fresh, "08-loaded", args.output)
             admitted = fresh.evaluate(
                 """async text => (await import('./js/services/svg-sanitization.js')).sanitizeSvgContent(text)""",
-                saved["results"][0]["content"],
+                saved_drawing.results[0]["content"],
             )
             assert loaded["result"] == admitted
             assert loaded["request"] == edited["request"]
