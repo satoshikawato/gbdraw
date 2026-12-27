@@ -22,7 +22,10 @@ const serialize = (node) => (typeof node === 'string' ? node : `<${node.tagName}
 globalThis.XMLSerializer = class { serializeToString(node) { return serialize(node); } };
 
 const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
-const { createEmptySvgMutationPlan, createSavedResultPlan, reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+const {
+  admitLegacyImportedResults, createEmptySvgMutationPlan, createLegacyImportResultSource, createSavedResultPlan, getCommittedSvgContent,
+  reconcileMountedResult
+} = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
 const { serializeCleanSvg } = await import('../../gbdraw/web/js/services/svg-serialization.js');
 const { popupBlockStroke } = await import('../../gbdraw/web/js/app/feature-editor/svg-actions.js');
 const { strokeColorAttributeMatches, strokeWidthAttributeMatches } = await import('../../gbdraw/web/js/app/feature-editor/color-actions.js');
@@ -100,10 +103,25 @@ test('the feature popup and a stroke edit read the drawn stroke while a group is
   assert.equal(strokeWidthAttributeMatches(elements[0], 0.5), true);
 });
 
-// gbdraw 0.11.0 to 0.14.5 wrote the highlight into the Result: a blue stroke and, in `data-og-original-*`, the
+// gbdraw 0.12.0 to 0.14.5 wrote the highlight into the Result: a blue stroke and, in `data-og-original-*`, the
 // value before it ('': none). A Session saved while a group was highlighted holds both.
+const savedPath = (id, attributes) => `<path id="${id}" data-gbdraw-feature-id="${id}" ${attributes} d="M0 0h1"/>`;
+const savedResult = (paths) => `<svg xmlns="http://www.w3.org/2000/svg"><g id="features">${paths.join('')}</g></svg>`;
+// The stroke attributes of each feature of a Result after Load's plan for a current Session.
+const strokesAfterPlan = (content, ids) => {
+  const results = [{ name: 'diagram.svg', content }];
+  const plan = createSavedResultPlan(results, { renderedFeaturesByResult: [[]] }, null);
+  assert.equal(plan.kind, 'MUTATING');
+  const svg = parse(content);
+  plan.operationsByResult[0].callerTransforms.forEach((transform) => transform(svg, { result: results[0], resultIndex: 0 }));
+  return strokesOf(svg, ids);
+};
+const strokesOf = (svg, ids) => Object.fromEntries(ids.map((id) => [id, Object.fromEntries(
+  [...svg.getElementById(id).attributes].filter(([name]) => name.includes('stroke'))
+)]));
+
 test('Load puts back the strokes a Session saved while a group was highlighted', () => {
-  const path = (id, attributes) => `<path id="${id}" data-gbdraw-feature-id="${id}" ${attributes} d="M0 0h1"/>`;
+  const path = savedPath;
   const content = '<svg xmlns="http://www.w3.org/2000/svg"><g id="features">'
     // Highlighted.
     + path('f1', 'stroke="#2563eb" stroke-width="2.4" data-og-original-stroke="#000000" data-og-original-stroke-width="0.5"')
@@ -116,20 +134,57 @@ test('Load puts back the strokes a Session saved while a group was highlighted',
     + path('f4', 'stroke="#000000" stroke-width="2.4" data-gbdraw-base-stroke="#2563eb"'
       + ' data-og-original-stroke="#000000" data-og-original-stroke-width="0.5"')
     + '</g></svg>';
-  const results = [{ name: 'diagram.svg', content }];
-  const plan = createSavedResultPlan(results, { renderedFeaturesByResult: [[]] }, null);
-  assert.equal(plan.kind, 'MUTATING');
-  const svg = parse(content);
-  plan.operationsByResult[0].callerTransforms.forEach((transform) => transform(svg, { result: results[0], resultIndex: 0 }));
-  const strokes = Object.fromEntries(['f1', 'f2', 'f3', 'f4'].map((id) => [id, Object.fromEntries(
-    [...svg.getElementById(id).attributes].filter(([name]) => name.includes('stroke'))
-  )]));
-  assert.deepEqual(strokes, {
+  assert.deepEqual(strokesAfterPlan(content, ['f1', 'f2', 'f3', 'f4']), {
     f1: { stroke: '#000000', 'stroke-width': '0.5' },
     f2: {},
     f3: { stroke: '#ff00ff', 'stroke-width': '3', 'data-gbdraw-base-stroke': '#000000', 'data-gbdraw-base-stroke-width': '0.5' },
     f4: { stroke: '#000000', 'stroke-width': '0.5' }
   });
+});
+
+// gbdraw 0.12.0 to 0.13.0 wrote Sessions 29 and 30, whose Results Load admits without a catalog
+// (`admitLegacyImportedResults`); 0.12.1 wrote the mounted figure at every Save.
+test('Load puts back the strokes of a Session admitted without a catalog that was saved while a group was highlighted', () => {
+  const content = savedResult([
+    savedPath('f1', 'stroke="#2563eb" stroke-width="2.4" data-og-original-stroke="#000000" data-og-original-stroke-width="0.5"'),
+    savedPath('f2', 'stroke="#000000" stroke-width="0.5"')
+  ]);
+  const [admitted] = admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'diagram.svg', content }]), { displayChecks: null });
+  assert.deepEqual(strokesOf(parse(getCommittedSvgContent(admitted)), ['f1', 'f2']), {
+    f1: { stroke: '#000000', 'stroke-width': '0.5' },
+    f2: { stroke: '#000000', 'stroke-width': '0.5' }
+  });
+});
+
+// Python drew the highlight's own stroke, and a stroke edit made before the highlight recorded it as Python's.
+test('Load keeps a stroke edit made before the highlight where Python drew the highlight\'s stroke', () => {
+  const content = savedResult([
+    savedPath('f1', 'stroke="#2563eb" stroke-width="2.4" data-gbdraw-base-stroke="#2563eb" data-gbdraw-base-stroke-width="2.4"'
+      + ' data-og-original-stroke="#ff0000" data-og-original-stroke-width="3"'),
+    savedPath('f2', 'stroke="#2563eb" stroke-width="2.4"')
+  ]);
+  assert.deepEqual(strokesAfterPlan(content, ['f1', 'f2']), {
+    f1: { stroke: '#ff0000', 'stroke-width': '3', 'data-gbdraw-base-stroke': '#2563eb', 'data-gbdraw-base-stroke-width': '2.4' },
+    f2: { stroke: '#2563eb', 'stroke-width': '2.4' }
+  });
+});
+
+// A stroke edit made during the highlight recorded the highlight's stroke as Python's; Clear then dropped the
+// highlight's record. Python's stroke is the one the features of the same kind that no edit reached show.
+test('Load records Python\'s stroke where an edit during the highlight recorded the highlight\'s and Clear followed', () => {
+  const content = savedResult([
+    savedPath('f1', 'stroke="#ff0000" stroke-width="3" data-gbdraw-base-stroke="#2563eb" data-gbdraw-base-stroke-width="2.4"'),
+    savedPath('f2', 'stroke="#000000" stroke-width="3" data-gbdraw-base-stroke="#2563eb"'),
+    savedPath('f3', 'stroke="#000000" stroke-width="0.5"')
+  ]);
+  assert.deepEqual(strokesAfterPlan(content, ['f1', 'f2', 'f3']), {
+    f1: { stroke: '#ff0000', 'stroke-width': '3', 'data-gbdraw-base-stroke': '#000000', 'data-gbdraw-base-stroke-width': '0.5' },
+    f2: { stroke: '#000000', 'stroke-width': '3' },
+    f3: { stroke: '#000000', 'stroke-width': '0.5' }
+  });
+  // Where every feature of the kind shows an edit, Python's stroke is not known: the record stays as saved.
+  const unknown = savedResult([savedPath('f1', 'stroke="#ff0000" stroke-width="3" data-gbdraw-base-stroke="#2563eb"')]);
+  assert.deepEqual(strokesAfterPlan(unknown, ['f1']), { f1: { stroke: '#ff0000', 'stroke-width': '3', 'data-gbdraw-base-stroke': '#2563eb' } });
 });
 
 // The identity of a feature element as the reader before featureElementSelector read it.

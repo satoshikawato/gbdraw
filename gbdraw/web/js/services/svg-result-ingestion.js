@@ -1652,6 +1652,15 @@ const pythonStrokesByKind = (index, edited, perRecord) => {
   });
   return drawnStrokes;
 };
+// Python's stroke of a feature part of `kind` (`pythonStrokesByKind`); an Auto underlay's is its own.
+/**
+ * @param {Element} element
+ * @param {string} kind
+ * @param {Map<string, { color: unknown, width: unknown } | null>} drawnStrokes
+ */
+const pythonStrokeOf = (element, kind, drawnStrokes) => (
+  isAutoFeatureUnderlay(element) ? AUTO_FEATURE_UNDERLAY_STROKE : drawnStrokes.get(kind)
+);
 
 // Sessions older than 46 (main writes 44) saved a Result with its stroke and
 // color edits drawn in but without the records of Python's values. Load
@@ -1763,9 +1772,7 @@ const recordSavedEditBases = (svg, { resultIndex, catalogAdmission, edits }) => 
   };
   stroked.forEach(([renderedId, edit]) => {
     strokeKinds(elementsOf(renderedId), perRecord).forEach(([element, kind]) => recordStroke(
-      element,
-      isAutoFeatureUnderlay(element) ? AUTO_FEATURE_UNDERLAY_STROKE : drawnStrokes.get(kind),
-      edit
+      element, pythonStrokeOf(element, kind, drawnStrokes), edit
     ));
   });
 
@@ -1937,39 +1944,94 @@ const holdsUndrawnPaint = (content) => {
   const written = new Set(Array.from(String(content ?? '').matchAll(STORED_PAINT), ([, value]) => value));
   return [...written].some((value) => undrawnPaint(sanitizedAttributeValue(value)));
 };
-// The similarity-group highlight of gbdraw 0.11.0 to this release wrote a
-// blue stroke onto the group's feature paths and the value each showed before
-// it in `data-og-original-<attribute>` ('' : none), so a Session saved while a
+// The similarity-group highlight of gbdraw 0.12.0 to 0.14.5 wrote a blue
+// stroke onto the group's feature paths and the value each showed before it
+// in `data-og-original-<attribute>` ('': none), so a Session saved while a
 // group was highlighted holds both in its Result text (OV-4840). Load puts the
-// recorded value back where the path still shows the highlight's, and where an
-// edit made during the highlight recorded the highlight's value as Python's
-// (`resultBaseAttribute`) it records the value before the highlight instead,
-// dropping the record when the edit shows that value; then it drops the
-// highlight's record.
+// recorded value back where the path still shows the highlight's (a stroke
+// edit made before the highlight, also where Python drew the highlight's own
+// value), and where an edit made during the highlight recorded the
+// highlight's value as Python's (`resultBaseAttribute`) it records the value
+// before the highlight instead, dropping the record when the edit shows that
+// value; then it drops the highlight's record.
 const SAVED_HIGHLIGHT_RECORD = 'data-og-original-';
 /** @type {Readonly<Record<'stroke' | 'stroke-width', string>>} */
 const SAVED_HIGHLIGHT_VALUES = Object.freeze({ stroke: '#2563eb', 'stroke-width': '2.4' });
-/** @param {SvgResultRoot} svg @returns {boolean} */
-const repairSavedHighlightStrokes = (svg) => {
-  const names = /** @type {('stroke' | 'stroke-width')[]} */ (Object.keys(SAVED_HIGHLIGHT_VALUES));
-  const recorded = svg.querySelectorAll(names.map((name) => `[${SAVED_HIGHLIGHT_RECORD}${name}]`).join(', '));
+const SAVED_HIGHLIGHT_NAMES = /** @type {('stroke' | 'stroke-width')[]} */ (Object.keys(SAVED_HIGHLIGHT_VALUES));
+// Whether a Result's text may hold a highlight's stroke: its record, or a
+// record of Python's stroke in the highlight's value.
+/** @param {unknown} content */
+const holdsSavedHighlight = (content) => {
+  const written = String(content ?? '');
+  return written.includes(SAVED_HIGHLIGHT_RECORD) || SAVED_HIGHLIGHT_NAMES.some((name) => (
+    written.includes(`${resultBaseAttribute(name)}="${SAVED_HIGHLIGHT_VALUES[name]}"`)
+  ));
+};
+/**
+ * @param {SvgResultRoot} svg
+ * @param {SvgAdmissionSite} site
+ * @param {boolean} perRecord Whether Python's strokes differ by record (Circular).
+ * @returns {boolean}
+ */
+const repairSavedHighlightStrokes = (svg, site, perRecord) => {
+  const recorded = svg.querySelectorAll(SAVED_HIGHLIGHT_NAMES.map((name) => `[${SAVED_HIGHLIGHT_RECORD}${name}]`).join(', '));
   for (const element of recorded) {
-    for (const name of names) {
+    for (const name of SAVED_HIGHLIGHT_NAMES) {
       const before = element.getAttribute(`${SAVED_HIGHLIGHT_RECORD}${name}`);
       if (before === null) continue;
       element.removeAttribute(`${SAVED_HIGHLIGHT_RECORD}${name}`);
       const highlight = SAVED_HIGHLIGHT_VALUES[name];
       const base = element.getAttribute(resultBaseAttribute(name));
-      if (base !== null && sameAttributeValue(name, base, highlight)) {
-        if (sameAttributeValue(name, element.getAttribute(name), before)) element.removeAttribute(resultBaseAttribute(name));
-        else element.setAttribute(resultBaseAttribute(name), before);
-      } else if (sameAttributeValue(name, element.getAttribute(name), highlight)) {
+      if (sameAttributeValue(name, element.getAttribute(name), highlight)) {
         if (before) element.setAttribute(name, before);
         else element.removeAttribute(name);
+      } else if (base !== null && sameAttributeValue(name, base, highlight)) {
+        if (sameAttributeValue(name, element.getAttribute(name), before)) element.removeAttribute(resultBaseAttribute(name));
+        else element.setAttribute(resultBaseAttribute(name), before);
       }
     }
   }
-  return recorded.length > 0;
+  return recordHighlightedPythonStrokes(svg, site, perRecord) || recorded.length > 0;
+};
+// A stroke edit made during the highlight and then the highlight's Clear left
+// the highlight's value as the record of Python's stroke and no record of the
+// highlight's. Python draws no stroke edit and one stroke for each kind of
+// feature part (`pythonStrokesByKind`, read from the parts no record marks as
+// edited): where that stroke is known and is not the highlight's, Load records
+// it instead, dropping the record when the edit shows it. A kind whose stroke
+// is not known keeps the record, and Reset of the edit draws the highlight's
+// stroke until Generate.
+/**
+ * @param {SvgResultRoot} svg
+ * @param {SvgAdmissionSite} site
+ * @param {boolean} perRecord
+ * @returns {boolean}
+ */
+const recordHighlightedPythonStrokes = (svg, site, perRecord) => {
+  /** @param {Element} element */
+  const highlightRecords = (element) => SAVED_HIGHLIGHT_NAMES.filter((name) => (
+    sameAttributeValue(name, element.getAttribute(resultBaseAttribute(name)), SAVED_HIGHLIGHT_VALUES[name])
+  ));
+  const strokeRecords = SAVED_HIGHLIGHT_NAMES.map((name) => `[${resultBaseAttribute(name)}]`).join(', ');
+  if (![...svg.querySelectorAll(strokeRecords)].some((element) => highlightRecords(element).length > 0)) return false;
+  const index = createLazyMutationIndex(svg, site);
+  const edited = [...index.features()].filter(([, parts]) => parts.some((element) => (
+    SAVED_HIGHLIGHT_NAMES.some((name) => element.hasAttribute(resultBaseAttribute(name)))
+  )));
+  const drawnStrokes = pythonStrokesByKind(index, new Set(edited.map(([renderedId]) => renderedId)), perRecord);
+  let changed = false;
+  edited.forEach(([, parts]) => strokeKinds(parts, perRecord).forEach(([element, kind]) => {
+    const drawn = pythonStrokeOf(element, kind, drawnStrokes);
+    if (!drawn) return;
+    for (const name of highlightRecords(element)) {
+      const python = name === 'stroke' ? drawn.color : drawn.width;
+      if (sameAttributeValue(name, python, SAVED_HIGHLIGHT_VALUES[name])) continue;
+      if (sameAttributeValue(name, element.getAttribute(name), python)) element.removeAttribute(resultBaseAttribute(name));
+      else element.setAttribute(resultBaseAttribute(name), text(python));
+      changed = true;
+    }
+  }));
+  return changed;
 };
 /** @param {SvgResultRoot} svg @returns {boolean} */
 const respellUndrawnPaints = (svg) => {
@@ -2028,7 +2090,7 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
     labelSources.has(resultIndex) || String(result?.content ?? '').includes(LABEL_EDITABLE_ATTRIBUTE)
   );
   const undrawnPaints = results.map((result) => holdsUndrawnPaint(result?.content));
-  const highlighted = results.map((result) => String(result?.content ?? '').includes(SAVED_HIGHLIGHT_RECORD));
+  const highlighted = results.map((result) => holdsSavedHighlight(result?.content));
   if (legacyNormalizationCount === 0 && renames.size === 0 && !needsRecords && rekeyed.size === 0 && !results.some(namesRuleRows)
     && !results.some(recordsLabels) && !undrawnPaints.includes(true) && !highlighted.includes(true)) {
     return createEmptySvgMutationPlan(results.length);
@@ -2040,15 +2102,17 @@ export const createSavedResultPlan = (results, catalogAdmission, edits, legacy =
     operationsByResult: Object.freeze(results.map((result, resultIndex) => {
       // The strokes a saved similarity-group highlight wrote are put back
       // before any reader of the saved paint. The records find a row by the
-      // key the normalized Legend shows, so the
-      // normalization comes first, then the re-key of the rows whose stored
+      // key the normalized Legend shows, so the normalization comes first,
+      // then the re-key of the rows whose stored
       // edits Load moved; the paint records find a renamed row by the key it
       // shows, so they come before the key records. The names read Python's
       // fills and the renamed rows, so they come after them; the paints a
       // browser cannot read are written in its spelling after every reader
       // of the saved paint.
       const transforms = [
-        ...(highlighted[resultIndex] ? [repairSavedHighlightStrokes] : []),
+        ...(highlighted[resultIndex]
+          ? [(/** @type {SvgResultRoot} */ svg) => repairSavedHighlightStrokes(svg, { phase: 'session-load', resultIndex }, edits?.mode === 'circular')]
+          : []),
         ...(legacy && normalizes(result) ? [legacy.transform] : []),
         ...(rekeyed.size > 0 ? [(/** @type {SvgResultRoot} */ svg) => rekeySavedRuleRows(svg, rekeyed)] : []),
         ...(needsRecords
@@ -2280,6 +2344,8 @@ const ingestSvgResult = (
     phase: sourceClass,
     resultIndex
   });
+  // Python's strokes of a Result without a catalog are read without its mode, as one set for every record.
+  repairSavedHighlightStrokes(svg, { phase: sourceClass, resultIndex }, false);
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
   respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);

@@ -570,7 +570,6 @@ export const createFeatureColorActions = ({
   // A stroke width as an override holds it, read as Load reads it.
   const normalizeStrokeWidthValue = normalizeStrokeWidth;
 
-
   /**
    * @param {ColorFeatureOrPopup | null | undefined} featureLike
    * @param {unknown} [fallbackSvgId]
