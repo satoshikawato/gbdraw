@@ -546,6 +546,27 @@ files) write the search space of the reference genome and the ring's genome (`ri
 and is searched again; a one-record pair's key is unchanged. Vectors: `tests/web/circular-ring-subject-oracle.py`,
 read by `tests/web/run-analysis-simple-path.test.mjs`, and `tests/test_ring_genome_evalue.py`.
 
+## Unreleased: request schema 10 stores ribbons between the records of one circle
+
+Request schema 10 (not on `main` yet, so its number stays) adds the optional
+`diagramOptions.ribbons` of a Circular request:
+`{comparisons, thresholds, color, colorGenome, coloredRecords, opacity,
+minLength, maxCount}`, every key written (`null` where unset). Each item of
+`comparisons` is a `nucleotideBlast` item as a Linear request writes it
+(`{kind, resourceId, queryRecordIndex, subjectRecordIndex, sourceName}`), and
+both indexes may name one record. `thresholds` is `null` or `{evalue,
+bitscore, identity, alignmentLength}`. The writer and reader are
+`_encode_ribbons` and `_decode_ribbons` in `gbdraw/session_request_codec.py`,
+and the typed owner is `CircularRibbonOptions` (`gbdraw/api/options.py`). The
+rows are stored as Session resources, and the input `blast_files` has no key,
+so opening the Session does not read the table file again. The reader refuses a
+record index past the records the request draws (where a source draws all its
+records, the planner checks it). The key is written only when ribbons are set,
+and an absent key reads as no ribbons, as every earlier request does. The
+version of Session 51 does not change (it has not reached `main`). gbdraw
+0.14.5 and earlier read request schemas up to 9 and refuse a schema-10
+request; their reader also refuses a `diagramOptions` key it does not know.
+
 ## Unreleased: request schema 10 stores feature density tracks
 
 Request schema 10 (not on `main` yet, so its number stays) adds the optional

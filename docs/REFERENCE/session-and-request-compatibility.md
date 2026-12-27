@@ -309,6 +309,12 @@ these keys is refused. The web app keeps them in each drawing's
 `one_circle_min_length` and `one_circle_record_band`, and writes them into the
 request at Generate and Save.
 
+A schema-10 Circular request may also hold ribbons between the records of one
+circle in `diagramOptions.ribbons`; the key is written only when ribbons are
+set, and a request without it has none. The BLAST table rows are stored in the
+Session, so opening it does not read the table file again. gbdraw 0.14.5 and
+earlier refuse a schema-10 request; they do not draw it without the ribbons.
+
 The Python reader (`gbdraw ... --session` and the Python API) checks a
 schema-10 request against `describe_canonical_request()`: it refuses a key
 outside it, such as an older writer's `depthTrack*` input, and a value of
