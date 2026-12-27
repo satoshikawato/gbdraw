@@ -184,6 +184,31 @@ def test_a_feature_type_cell_with_edge_spaces_still_colors_its_features(
         assert ">Red</text>" in svg
 
 
+def test_the_popup_context_reads_a_rule_type_cell_with_edge_spaces_as_the_drawing_does() -> None:
+    # RV10f N8: a color table given as a DataFrame (the Python API) is compiled into rules by the drawing and by the
+    # popup context (``build_interactive_svg_context``) through one compile, which reads each type cell trimmed
+    # (D-111), so the rule ` repeat_region ` colors the feature in both, as the rule `repeat_region` does.
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import SeqFeature, SimpleLocation
+    from Bio.SeqRecord import SeqRecord
+
+    from gbdraw.api import build_interactive_svg_context
+
+    record = SeqRecord(Seq("ATGC" * 300), id="r1", annotations={"molecule_type": "DNA"})
+    record.features = [SeqFeature(SimpleLocation(10, 310, 1), type="repeat_region", qualifiers={"product": ["A"]})]
+
+    def context_of(feature_type: str) -> object:
+        table = DataFrame(
+            [[feature_type, "product", "^A$", "#ff0000", "X"]],
+            columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+        )
+        return build_interactive_svg_context(
+            [record], selected_features_set=["CDS"], color_table=table, default_colors=load_default_colors("")
+        )
+
+    assert context_of(" repeat_region ") == context_of("repeat_region")
+
+
 @pytest.mark.parametrize("written", [" CDS", "CDS ", "\ufeffCDS\u00a0"])
 def test_a_default_color_row_with_edge_spaces_replaces_the_palette_color_of_its_type(
     written: str, tmp_path: Path

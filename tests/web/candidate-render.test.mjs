@@ -650,6 +650,49 @@ test('the rows of a rule of the type color value are its rule\'s rows by their k
   }
 });
 
+// RV10f N4: two rules of one selector draw one row, which Python names by the first (its first matching rule colors
+// every feature the second would): the live compile names the row as Python wrote it, never by the shadowed rule's
+// caption, and where Python wrote another name it shows the first rule's caption, as the next Generate draws it.
+test('the live compile names a repeated selector\'s row by its first rule, as Python draws it', () => {
+  const key = 'rule:["CDS","product","^A$"]';
+  const options = {
+    catalogAdmission: admission(),
+    manualSpecificRules: [
+      { feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'X' },
+      { feat: 'CDS', qual: 'product', val: '^A$', color: '#00aa00', cap: 'W' }
+    ],
+    legendEntries: [{ caption: key, originalCaption: key, color: '#ff0000' }],
+    originalLegendOrder: [key]
+  };
+  const renamesWhenPythonWrote = (name) => compileDirectEditorMutationPlan({ ...options, livePreview: {
+    drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: {}, drawnContext: null,
+    features: [], pythonRows: new Map([[key, { key, name, color: '#ff0000' }]])
+  } }).operationsByResult[0].legendRenames.map(({ from, to }) => [from, to]);
+  assert.deepEqual(renamesWhenPythonWrote('X'), [], 'Python wrote the first rule\'s caption: no rename');
+  assert.deepEqual(renamesWhenPythonWrote('Old'), [[key, 'X']], 'the row shows the first rule\'s caption');
+});
+
+// D-113: a live rename that keeps the row's key writes its name (`data-legend-name`) with Python's name as a record;
+// the Result then shows a Legend structure edit (`legendStructureEdited`), so a later projection with no operation
+// returns the row to Python's name, and the reconcile's reverse leaves no structure edit.
+test('a live name that keeps the row key is a Legend structure edit until the reconcile returns it', async () => {
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { reconcileMountedResult, createEmptySvgMutationPlan } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { legendStructureEdited } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="Old"><path fill="#123456" transform="translate(0, 7)"/><text transform="translate(22, 7)">Old</text></g></g></g></svg>`).documentElement;
+  const none = createEmptySvgMutationPlan(1).operationsByResult[0];
+  assert.equal(legendStructureEdited(svg), false);
+  reconcileMountedResult(svg, { ...none, legendRenames: [{ from: key, to: 'New', allowMissing: false, keepsKey: true }] });
+  const row = svg.querySelector('g[data-legend-key]');
+  assert.deepEqual([row.getAttribute('data-legend-key'), row.getAttribute('data-legend-name')], [key, 'New']);
+  assert.equal(legendStructureEdited(svg), true, 'the live name is a structure edit');
+  reconcileMountedResult(svg, none);
+  assert.equal(row.getAttribute('data-legend-name'), 'Old');
+  assert.equal(legendStructureEdited(svg), false, 'back to Python\'s name');
+});
+
 // A batch is keyed per Result at Generate, as Python keys each Result of
 // `gbdraw circular` with several records: a rule for every type of the type
 // color value draws a row per drawn type, keyed by its selector and the type

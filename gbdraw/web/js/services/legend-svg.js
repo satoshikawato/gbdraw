@@ -330,14 +330,18 @@ export const recordedLegendOrder = (svg) => {
 };
 
 // Whether a Result shows Legend structure edits (a renamed, deleted, or added
-// row, or another order), read from its records, so a Result the renderer
-// drew is laid out as Python lays the edited rows out.
+// row, or another order), read from its records: an editor row, Python's key
+// or name of a renamed row (a rename that keeps the key records the name,
+// D-113), Python's display of a deleted row, or the order record. A Result the
+// renderer drew is then laid out as Python lays the edited rows out, and a
+// projection with no operation returns such a Result to Python's rows.
 /** @param {SVGSVGElement | null | undefined} svg */
 export const legendStructureEdited = (svg) => getAllFeatureLegendGroups(svg).some((group) => (
   group.hasAttribute(LEGEND_ORDER_RECORD)
   || Boolean(group.querySelector([
     'g[data-legend-owner="direct-editor"]',
     `g[${resultBaseAttribute('data-legend-key')}]`,
+    `g[data-legend-key][${resultBaseAttribute('data-legend-name')}]`,
     `g[data-legend-key][${resultBaseAttribute('display')}]`
   ].join(', ')))
 ));
