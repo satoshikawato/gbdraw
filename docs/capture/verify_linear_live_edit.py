@@ -108,12 +108,30 @@ def source_fixtures(output):
         yield path
 
 
-def export_svg(page, output, name):
+def assert_export_is_mounted(page, output, name, shown):
+    """Export SVG and check that it writes the mounted Result ``shown``."""
     with page.expect_download() as pending:
         page.get_by_role("button", name="SVG", exact=True).click()
     path = output / f"{name}.svg"
     pending.value.save_as(path)
-    return path.read_text()
+    # The export leaves out what only the page keeps: a renamed label's
+    # source-text record and the paint bases (export.js getCurrentSvgClone,
+    # 74fa06e93; OV-4706). It strips them with the app's own owners; the rest
+    # is the mounted Result. Both sides are parsed and written by one serializer.
+    mounted_as_export, exported_as_read = page.evaluate(
+        """async ([mounted, exported]) => {
+          const { stripLabelSourceRecords } = await import('./js/services/preview-affordances.js');
+          const { stripResultBaseAttributes } = await import('./js/services/result-paint-bases.js');
+          const read = (text) => new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+          const svg = read(mounted);
+          stripResultBaseAttributes(svg);
+          stripLabelSourceRecords(svg);
+          const write = (root) => new XMLSerializer().serializeToString(root);
+          return [write(svg), write(read(exported))];
+        }""",
+        [shown["mounted"], path.read_text()],
+    )
+    assert mounted_as_export == exported_as_read
 
 
 def main():
@@ -284,8 +302,7 @@ def main():
             assert loaded["request"] == edited["request"]
             assert loaded["identity"] == edited["identity"]
             assert loaded["draft"]["adv"]["scale_font_size"] == 19
-            exported = export_svg(fresh, args.output, "current-result")
-            assert exported == loaded["mounted"]
+            assert_export_is_mounted(fresh, args.output, "current-result", loaded)
             same_artifact(loaded, checkpoint(fresh, "09-exported", args.output))
             generate_and_wait_for_result(fresh)
             final = checkpoint(fresh, "10-regenerated", args.output)
@@ -304,10 +321,7 @@ def main():
                 redone["result"] == final["result"]
                 and redone["request"] == final["request"]
             )
-            assert (
-                export_svg(fresh, args.output, "regenerated-result")
-                == redone["mounted"]
-            )
+            assert_export_is_mounted(fresh, args.output, "regenerated-result", redone)
             capture.assert_clean()
             fresh_capture.assert_clean()
             if args.capture:
