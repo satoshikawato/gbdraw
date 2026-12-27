@@ -2365,11 +2365,12 @@ def test_a_past_end_cds_translates_and_extracts_its_whole_join(tmp_path: Path) -
     (("101..110", 1), "[0:10](+)"),
     (("191..210", 1), "join{[90:100](+), [0:10](+)}"),
     (("-29..-20", 1), "[70:80](+)"),
+    (("-109..-90", 1), "join{[90:100](+), [0:10](+)}"),
     (("201..210", 1), "[200:210](+)"),
     (("51..200", 1), "[50:200](+)"),
     (("21..90", 1), "[20:90](+)"),
 ], ids=["past-plus", "past-minus", "reversed", "outside", "one-turn-on", "one-turn-on-past", "one-turn-on-reversed",
-        "two-turns-on", "longer", "inside"])
+        "one-turn-on-past-reversed", "two-turns-on", "longer", "inside"])
 def test_only_a_location_that_fits_over_the_origin_reads_as_its_join(location: tuple[str, int], expected: str) -> None:
     """``location_over_origin`` splits a part at the origin only when it fits the record over its origin, as written
     or reversed, and reads a part one turn on one turn back; a location further out than one turn or longer than the

@@ -743,11 +743,12 @@ def _on_one_turn(start: int, end: int, length: int) -> tuple[int, tuple[tuple[in
     ``length`` bases on the record's own turn: the shift, ``-length`` for a part that holds bases only past the end
     (as NCBI writes a part of a feature over the origin one turn on so the location stays in increasing order:
     ``121..130`` for ``21..30`` on 100 bp; OV-4798), ``length`` for a part that starts before the origin (a part
-    once reversed), else 0; and the part's pieces on that turn in increasing order, itself or, where it runs past the
+    once reversed), ``2 * length`` for a part that runs from before minus one turn into it (a span over the origin
+    written one turn on, once reversed), else 0; and the part's pieces on that turn in increasing order, itself or, where it runs past the
     end, the piece up to the end and the piece from the start. An empty part at the end (``[100:100]``, GenBank's
     ``100^1``) holds no base past it and stays. Up to one turn: a part further out stays outside the turn."""
 
-    shift = -length if start >= length and end > length else length if start < 0 else 0
+    shift = -length if start >= length and end > length else 2 * length if start < -length < end else length if start < 0 else 0
     low, high = start + shift, end + shift
     return shift, ((low, high),) if high <= length else ((low, length), (0, high - length))
 
