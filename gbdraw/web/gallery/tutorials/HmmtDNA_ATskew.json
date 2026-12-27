@@ -606,13 +606,13 @@
             "gc_content",
             "Dinucleotide content",
             "inside",
-            "Width: 0.1"
+            "Width: 0.1 ×R"
           ],
           [
             "gc_skew",
             "Dinucleotide skew",
             "inside",
-            "Width: 0.1"
+            "Width: 0.1 ×R"
           ]
         ]
       },
@@ -747,7 +747,7 @@
     },
     {
       "title": "Add the AT skew track",
-      "body": "Under the stack, choose Dinucleotide skew as the New circular track renderer and click Add track. Rename the new row to a_skew_2, then open its disclosure (the line below Width and Radius) and set it to AT skew with its own colors.",
+      "body": "Under the stack, choose Dinucleotide skew as the New circular track renderer and click Add track. Rename the new row to a_skew_2 and set its Width to 0.1 with the unit ×R, then open its disclosure (the line below Width and Radius) and set it to AT skew with its own colors.",
       "table": {
         "columns": [
           "Slot setting",
@@ -772,7 +772,7 @@
           ],
           [
             "Width",
-            "0.1"
+            "0.1 ×R"
           ],
           [
             "Positive skew color",
