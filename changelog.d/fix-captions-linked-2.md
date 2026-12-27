@@ -12,8 +12,13 @@
   GC Skew Width and GC Skew Radius.
 - Fixed: In the Web app's One circle layout, the Record band checkbox is named Record band; its help tip's name
   ("Help: Record band") is no longer read as part of the checkbox's name.
-- Fixed: In the Web app's Track slots editor, clicking a field's caption in a track slot row now moves focus to that
+- Fixed: In the Web app's Custom Track Slots, clicking a field's caption in a track slot row now moves focus to that
   row's field: in Linear rows, spacing, Extend to, lane gap, padding, track index, legend label (Depth, feature
   density and dinucleotide rows), feature density track and dinucleotide; in Circular rows, Extend to, lane gap,
   padding, track index, legend label (Depth, feature density and dinucleotide rows), feature density track,
   dinucleotide, inner gap and outer gap.
+- Fixed: In the Web app's Custom Track Slots, the legend label caption of a Depth row in German
+  (Legendenbeschriftung) stays inside its card, and its help icon is shown.
+- Fixed: In the Web app's Custom Track Slots, a field that holds a value (a Linear row's height or spacing, a
+  Circular row's inner gap or outer gap) no longer refers screen readers to the automatic value, which is shown only
+  while the field is empty.

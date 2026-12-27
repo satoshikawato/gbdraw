@@ -591,35 +591,48 @@ test('a Linear custom-stack row Height caption focuses its own field when two ro
   }
 });
 
-// Each track slot row's field captions name that row's own field (a `:for` built from the row's editor key): with two
-// rows of one renderer, a click on a caption in either row focuses the field of its row, in both modes and for the
-// Circular track index, whose caption its component writes.
-test('a track slot row caption focuses its own row field when two rows share a renderer', async ({ page }) => {
+// Each track slot row's field captions name that row's own field (a `:for` built from the row's editor key, never from
+// its slot id): with two rows of one renderer that share one slot id, a click on a caption in either row focuses the
+// field of its row, in both modes and for the Circular track index, whose caption its component writes. The second
+// row of each pair holds manual geometry values, so its Auto notes are not shown and its fields name none of them
+// (OV-4846).
+test('a track slot row caption focuses its own row field when two rows share a renderer and a slot id', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   for (const mode of ['linear', 'circular']) {
     await loadMode(page, mode);
     await page.evaluate(async (diagramMode) => {
       const app = window.__GBDRAW_APP__;
-      const geometry = diagramMode === 'circular'
-        ? { width: null, radius: null, inner_gap_px: null, outer_gap_px: null } : { height: '', spacing: '' };
-      app.adv[`${diagramMode}_track_slots`].push(...['regions-a', 'regions-b'].map((id) => ({ id, renderer: 'annotations',
-        enabled: true, side: 'overlay', z: -1, params: { set_id: app.annotationSets[0].id, anchor_slot: 'features', layer: 'underlay' },
-        ...geometry })), ...(diagramMode === 'circular' ? ['depth-a', 'depth-b'].map((id) => ({ id, renderer: 'depth',
-        enabled: true, params: { track_index: 0 }, ...geometry })) : []));
+      const geometry = (manual) => (diagramMode === 'circular'
+        ? { width: null, radius: null, inner_gap_px: manual ? 2 : null, outer_gap_px: manual ? 3 : null }
+        : { height: manual ? '30' : '', spacing: manual ? '4' : '' });
+      const pair = (id, renderer, params) => [false, true].map((manual) => ({ id, renderer, enabled: true, params, ...geometry(manual),
+        ...(renderer === 'annotations' ? { side: 'overlay', z: -1 } : {}) }));
+      app.adv[`${diagramMode}_track_slots`].push(
+        ...pair('shared-regions', 'annotations', { set_id: app.annotationSets[0].id, anchor_slot: 'features', layer: 'underlay' }),
+        ...(diagramMode === 'circular' ? pair('shared-depth', 'depth', { track_index: 0 }) : []));
+      await window.Vue.nextTick();
+      document.querySelectorAll('details').forEach((details) => { details.open = true; });
       await window.Vue.nextTick();
     }, mode);
     const Mode = mode === 'circular' ? 'Circular' : 'Linear';
-    const fields = [
-      ...['regions-a', 'regions-b'].map((id) => ({ field: page.getByRole('spinbutton', { name: `${Mode} track slot ${id} Lane gap`, exact: true }), caption: 'lane gap' })),
-      ...(mode === 'circular' ? ['depth-a', 'depth-b'].map((id) => ({ field: page.getByRole('spinbutton', { name: `Depth track index ${id}`, exact: true }), caption: 'track index' })) : []),
+    const rowsWith = (name) => page.locator(`#${mode}-custom-track-slots-panel [role="group"]`)
+      .filter({ has: page.getByRole('spinbutton', { name, exact: true }) });
+    const pairs = [
+      { name: `${Mode} track slot shared-regions Lane gap`, caption: 'lane gap' },
+      ...(mode === 'circular' ? [{ name: 'Depth track index shared-depth', caption: 'track index' }] : []),
     ];
-    for (const { field, caption } of fields) {
-      await expect(field).toHaveCount(1);
-      const cell = field.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " track-slot-field ")][1]');
-      await cell.locator('.track-slot-field-label label', { hasText: new RegExp(`^${caption}$`) }).click();
-      await expect(field, `${mode}: the ${caption} caption focuses its own row's field`).toBeFocused();
+    for (const { name, caption } of pairs) {
+      const rows = rowsWith(name);
+      await expect(rows).toHaveCount(2);
+      for (const index of [0, 1]) {
+        const field = rows.nth(index).getByRole('spinbutton', { name, exact: true });
+        const cell = field.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " track-slot-field ")][1]');
+        await cell.locator('.track-slot-field-label label', { hasText: new RegExp(`^${caption}$`) }).click();
+        await expect(field, `${mode} row ${index + 1}: the ${caption} caption focuses its own row's field`).toBeFocused();
+      }
     }
+    expect((await auditPage(page)).danglingDescriptions, `${mode}: aria-describedby without a target`).toEqual([]);
   }
 });
 
