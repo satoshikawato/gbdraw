@@ -1093,6 +1093,13 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
   await addColorRule(page, { feat: 'repeat_region', qual: 'note', val: '^RPT_ONE$', color: '#7b2cbf', cap: 'Shared' });
   await generate(page);
   const [starCds, literal] = ['rule:["*","locus_tag","^FL1$"]@CDS', 'rule:["repeat_region","note","^RPT_ONE$"]'];
+  // The swatch of each drawn row of the rule's caption, in the caption's order: the rule keys no longer name it.
+  const swatches = (snapshot) => snapshot.legend.filter((row) => /^(Shared|Renamed)/.test(row.caption))
+    .map((row) => [row.caption, String(row.fill).toLowerCase()]);
+  // FL1 is drawn in its type's color.
+  const [cds] = (await featureFill(page, { locus_tag: 'FL1' })).map((fill) => String(fill).toLowerCase());
+  expect(swatches(await semanticSnapshot(page)), 'the rule rows are drawn in the CDS color and the literal color')
+    .toEqual([['Shared (1)', cds], ['Shared (2)', '#7b2cbf']]);
   // Each Legend row named `Shared` or `Renamed`: its key and its shown name.
   const keys = () => page.evaluate(() => {
     const app = window.__GBDRAW_APP__;
@@ -1111,7 +1118,11 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
     .toEqual([['CDS', '#e63946', 'Shared'], ['*', 'palette', 'Shared'], ['repeat_region', '#7b2cbf', 'Shared']]);
   const recolored = await keys();
   expect(recolored, 'the recolored row is one row').toHaveLength(2);
-  await expectLiveEqualsGenerate(page, { label: 'a Legend color on the row of a rule for every type of the type color value' });
+  const colored = await expectLiveEqualsGenerate(page, { label: 'a Legend color on the row of a rule for every type of the type color value' });
+  for (const snapshot of [colored.live, colored.generated]) {
+    expect(swatches(snapshot), 'the recolored row in its new color, the literal row in its own')
+      .toEqual([['Shared (1)', '#e63946'], ['Shared (2)', '#7b2cbf']]);
+  }
   expect(await keys(), 'Generate adds no row').toEqual(recolored);
   await evaluateWithRetainedPromise(page, async (row) => {
     const app = window.__GBDRAW_APP__;
@@ -1119,7 +1130,11 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
   }, recolored.find(([key]) => key !== literal)[0]);
   await settleLive(page);
   const renamed = await keys();
-  await expectLiveEqualsGenerate(page, { label: 'a rename of the row of a rule for every type of the type color value' });
+  const renamedParity = await expectLiveEqualsGenerate(page, { label: 'a rename of the row of a rule for every type of the type color value' });
+  for (const snapshot of [renamedParity.live, renamedParity.generated]) {
+    expect(swatches(snapshot).map(([, fill]) => fill).sort(), 'the rename keeps both swatch colors')
+      .toEqual(['#7b2cbf', '#e63946']);
+  }
   expect(await keys(), 'Generate adds no row after the rename').toEqual(renamed);
 });
 
@@ -1163,6 +1178,12 @@ test('a rename of the row of a rule for every type in a batch Result that draws 
   await showResult(page, 1);
   expect(await keys(), 'R2c draws one type: one row under the caption').toEqual([[starCds, 'Shared']]);
   const before = await fills();
+  // R2c's one row of the rule is drawn in its CDS color, which the rename keeps.
+  const sharedFill = (snapshot, caption) => snapshot.legend.filter((row) => row.caption === caption).map((row) => String(row.fill).toLowerCase());
+  const [cdsColor] = sharedFill(await semanticSnapshot(page), 'Shared');
+  expect(cdsColor, 'the row is drawn in a color').toMatch(/^#[0-9a-f]{6}$/);
+  expect(Object.values(before).every((feature) => String(feature.fill).toLowerCase() === cdsColor),
+    'the row has the color of the Result\'s CDS features').toBe(true);
   await evaluateWithRetainedPromise(page, async (row) => {
     const app = window.__GBDRAW_APP__;
     await app.renameLegendEntry(app.legendEntries.findIndex((entry) => (entry.originalCaption || entry.caption) === row), 'Renamed');
@@ -1171,7 +1192,10 @@ test('a rename of the row of a rule for every type in a batch Result that draws 
   expect(await page.evaluate(() => window.__GBDRAW_APP__.manualSpecificRules.map(({ feat, color, cap }) => [feat, color, cap])),
     'a CDS rule of the type color value under the new name, before the rule as written')
     .toEqual([['CDS', 'palette', 'Renamed'], ['*', 'palette', 'Shared']]);
-  await expectLiveEqualsGenerate(page, { label: 'a rename of a one-type batch Result\'s row of a rule for every type' });
+  const batchParity = await expectLiveEqualsGenerate(page, { label: 'a rename of a one-type batch Result\'s row of a rule for every type' });
+  for (const snapshot of [batchParity.live, batchParity.generated]) {
+    expect(sharedFill(snapshot, 'Renamed'), 'the renamed row keeps the CDS color').toEqual([cdsColor]);
+  }
   expect(await keys(), 'Generate adds no row').toEqual([['rule:["CDS","product","."]', 'Renamed']]);
   expect(await fills(), 'every feature keeps its color').toEqual(before);
 });
@@ -1193,6 +1217,10 @@ test('a Legend color and a rename of one type\'s row of a named rule for every t
   const keys = () => page.evaluate(() => window.__GBDRAW_APP__.legendEntries.map((entry) => entry.originalCaption || entry.caption));
   const rrna = async () => [await featureFill(page, { product: 's-rRNA' }), await featureFill(page, { product: 'l-rRNA' })];
   const rrnaBefore = await rrna();
+  const [rrnaColor, cdsColor] = [rrnaBefore[0], await featureFill(page, { product: 'cytochrome b' })].map((fill) => String(fill).toLowerCase());
+  // The swatch of each drawn row named by the rule's caption or its rename.
+  const swatches = (snapshot) => Object.fromEntries(snapshot.legend.filter((row) => /^(Highlighted|Cytochromes)/.test(row.caption))
+    .map((row) => [row.caption, String(row.fill).toLowerCase()]));
   // The rule's row for each type, keyed by the rule and the type (Python's `rule_row_id`).
   const [rrnaRow, cdsRow] = ['rRNA', 'CDS'].map((type) => `rule:${JSON.stringify(star.slice(0, 3))}@${type}`);
   const keysBefore = await keys();
@@ -1212,7 +1240,11 @@ test('a Legend color and a rename of one type\'s row of a named rule for every t
     expect(await rules(), `${kind}: Undo restores the rule table`).toEqual([star]);
     expect(await keys(), `${kind}: Undo restores the Legend`).toEqual(keysBefore);
     await history(page, 'redo');
-    await expectLiveEqualsGenerate(page, { label: `a Legend ${kind} of the CDS row of a named * palette rule` });
+    const parity = await expectLiveEqualsGenerate(page, { label: `a Legend ${kind} of the CDS row of a named * palette rule` });
+    for (const snapshot of [parity.live, parity.generated]) {
+      expect(swatches(snapshot), `${kind}: the CDS row in its swatch, the rRNA row in its own`)
+        .toEqual(kind === 'color' ? { 'Highlighted (1)': rrnaColor, 'Highlighted (2)': '#e63946' } : { Highlighted: rrnaColor, Cytochromes: cdsColor });
+    }
     expect(await rrna(), `${kind}: the rRNA features keep their color`).toEqual(rrnaBefore);
     expect(await keys(), `${kind}: the rRNA row stays`).toContain(rrnaRow);
     // Undo the Generate step, then the edit: the next edit starts from the `*` rule alone.
@@ -1233,6 +1265,7 @@ test('a Legend color of one type\'s row of a named rule for every type of the ty
   await addColorRule(page, { feat: star[0], qual: star[1], val: star[2], color: star[3], cap: star[4] });
   await generate(page);
   const cdsRow = `rule:${JSON.stringify(star.slice(0, 3))}@CDS`;
+  const rrnaColor = String(await featureFill(page, { product: 's-rRNA' })).toLowerCase();
   const saved = testInfo.outputPath('star-palette-rule.gbdraw');
   await download(page, 'Save Session', saved, { title: '' });
   const loaded = await load(browser, saved);
@@ -1248,7 +1281,11 @@ test('a Legend color of one type\'s row of a named rule for every type of the ty
   await settleLive(loaded);
   expect(await rules(), 'the first edit after Load writes a rule for CDS before the * rule, which stays')
     .toEqual([['CDS', ...star.slice(1, 3), '#e63946', 'Highlighted'], star]);
-  await expectLiveEqualsGenerate(loaded, { label: 'a Legend color of the CDS row of a named * palette rule after Load' });
+  const loadedParity = await expectLiveEqualsGenerate(loaded, { label: 'a Legend color of the CDS row of a named * palette rule after Load' });
+  for (const snapshot of [loadedParity.live, loadedParity.generated]) {
+    expect(Object.fromEntries(snapshot.legend.filter((row) => row.caption.startsWith('Highlighted')).map((row) => [row.caption, String(row.fill).toLowerCase()])),
+      'the CDS row in the new color, the rRNA row in its own').toEqual({ 'Highlighted (1)': rrnaColor, 'Highlighted (2)': '#e63946' });
+  }
   await loaded.context().close();
 });
 
