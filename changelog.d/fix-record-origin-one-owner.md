@@ -1,7 +1,9 @@
-- Fixed: In the Python API, a Similarity alignment plan that names a Linear
-  record now applies to the windows of that record given again unchanged in a
-  new request, each under a key of its own, as record translations for that
-  record already did. Such a request was refused.
+- Fixed: In the Python API, windows of a Linear record that
+  `resolve_request()` gives back, given again unchanged in a new request each
+  under a key of its own, now take a Similarity alignment plan or alignment
+  reference for the record they were cut from, as record translations for
+  that record already did. Such a request was refused, also when the windows
+  were given to `draw_linear()`.
 - Fixed: In the Python API, a window of a Linear record that was edited before
   it was given again, or that is given again with a window of its own, is
   drawn as a record of its own and takes a record translation under its own
@@ -9,17 +11,32 @@
   only a translation for the record it was cut from, is still refused, and the
   message names the missing key.
 - Fixed: A Session saved from a Linear request that gives back windows of a
-  record taken from earlier requests now draws the figure of the request.
-  Such a Session could draw two windows from separate requests in two rows
-  where the request drew them side by side as one record, or draw windows
-  given in rows of their own as one row. It could fail to open or draw when
-  one window was given back with record translations for its record, when
-  windows in rows of their own had a comparison between them, or when a
-  region annotation named the record by its ID or as the only record. A
-  region annotation that named a record by its number (`#2`) could land on
-  another record or on none.
-- Changed: When a Session cannot hold such a drawing, for example two windows
-  of a record drawn side by side with a different label each, or a region
-  annotation that covers both windows of a record written as two records,
-  saving it is refused with a message, instead of writing a Session that draws
-  another figure.
+  record taken from earlier requests now draws the figure of the request, or
+  saving it is refused with a message. Such a Session could draw two windows
+  from separate requests in two rows where the request drew them side by side
+  as one record, draw windows given in rows of their own as one row, or color
+  features other than those a color table row colored in the request. It
+  could fail to draw when one window was given back with record translations
+  for its record, or when a feature edit or feature placement named a window
+  read from a file, and fail to open when a region annotation named the
+  record by its ID or as the only record. A region annotation that named a
+  record by its number (`#2`) could land on another record or on none.
+- Changed: When a Session cannot hold such a drawing, saving it is refused
+  with a message instead of writing a Session that draws another figure or
+  cannot be drawn. Examples are two windows of a record drawn side by side
+  with a different label each, a region annotation that covers windows of a
+  record written as two records, and windows given around another record
+  with a comparison or a per-record Depth track that names records by their
+  place.
+- Fixed: In the Python API, a region of a record cut from a larger one (a
+  window that `resolve_request()` gives back, a crop made by
+  `apply_region_specs()`, or a record reverse-complemented in memory) is read
+  in the coordinates of the record it was cut from when a drawing is derived
+  from the request or the region is pasted into another drawing, as the
+  record's axis shows them and as the documentation says. Region 6001-9000 of
+  a crop that draws 5001-15000 drew bases 11001-14000. A region outside the
+  bases such a record draws is refused when it is chosen.
+- Fixed: A window that runs past the end of a circular record, which is drawn
+  cut at the record end with a warning, is now captioned and scaled as drawn,
+  as its Session already showed it. Window 50001-70000 of a 60 kb record was
+  captioned 50,001-70,000 and took 20 kb on the scale.

@@ -167,8 +167,12 @@ ID or name, as in `session_to_request()`. Each
 `RegionSelection(record_key, start, end)` names a record of the source drawing
 and a region in source coordinates (1-based, inclusive);
 `FeatureRegionSelection(record_key, feature_id)` instead takes the span of one
-feature, by its biological feature ID in the source drawing. Several regions
-of one record become that record's windows, drawn side by side in one row;
+feature, by its biological feature ID in the source drawing. Regions of a
+record cut from a larger one (a window that `resolve_request()` gives back, a
+crop made by `apply_region_specs()`, or such a crop reverse-complemented)
+count in the coordinates of the record it was cut from, as its axis shows
+them. Several regions of one record become that record's windows, drawn side
+by side in one row;
 regions that overlap or touch after the margin are joined. `drawing` in the result is a `SessionDrawingSpec` for
 `build_session_document(drawings=...)`, and `drawing.request` draws the same
 files cut to those regions, in source order. The current Session version names
