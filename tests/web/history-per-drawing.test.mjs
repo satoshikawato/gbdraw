@@ -341,9 +341,12 @@ test('naming the Session at Save empties Redo, and a refused naming step saves n
   /** @param {string} title */
   const askedSave = async (title) => {
     const saving = app.saveSessionWithTitle();
-    for (let i = 0; i < 20 && !app.choicePrompt.field; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    // The field of a closed dialog stays set: wait for this Save's own dialog to open.
+    for (let i = 0; i < 20 && !(app.choicePrompt.show && app.choicePrompt.field); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     const { field } = app.choicePrompt;
-    assert.ok(field && app.choicePrompt.title === 'Save Session', 'Save asks for the title');
+    assert.ok(app.choicePrompt.show && field && app.choicePrompt.title === 'Save Session', 'Save asks for the title');
     field.value = title;
     return { saving, answer: () => app.resolveChoicePrompt('ok') };
   };
