@@ -185,20 +185,19 @@ export const normalizeMemberStrand = (strand) => {
  * read with `locationPartNumber`. A bound that does not read shows its stored
  * text, and when one side is empty the other shows alone, so a missing start
  * never reads as position 1 (OV-1015). The member popup, the feature popup's
- * member table and the Similarity drawer show this text.
+ * member table and the Similarity drawer show this text, in the GenBank location
+ * form: its digits are never grouped, as in every feature Location (OV-4895).
  * @param {unknown} part
- * @param {boolean} [grouped] Group the digits by thousands (`numberText`);
- *   plain digits when omitted.
  * @returns {string}
  */
-export const locationRangeText = (part, grouped = false) => {
+export const locationRangeText = (part) => {
   if (!part || typeof part !== 'object') return '';
   const fields = /** @type {Record<string, unknown>} */ (part);
   /** @param {unknown} value @param {number} shift */
   const boundText = (value, shift) => {
     const bound = locationPartNumber(value);
     if (bound === null) return String(value === null || value === undefined ? '' : value).trim();
-    return grouped ? numberText(bound + shift) : String(bound + shift);
+    return String(bound + shift);
   };
   const startText = boundText(fields.start, 1);
   const endText = boundText(fields.end, 0);
