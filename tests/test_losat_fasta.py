@@ -2,7 +2,8 @@
 
 ``tests/fixtures/losat_fasta_dev_values.json`` holds the SHA-256 and length of the
 FASTA text the string writer produced (gbdraw 0.14.5) for the inputs built here, and
-the batch hashes, search IDs and raw cache keys of a multi-record job plan. Equal
+the batch hashes, search IDs and raw cache keys of multi-record job plans (nucleotide
+and protein). Equal
 bytes keep every raw cache key, so a Session saved before still hits its entries.
 """
 
@@ -22,7 +23,11 @@ import pytest
 from Bio.Seq import Seq
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.protein_colinearity import protein_fasta
+from gbdraw.analysis.protein_colinearity import (
+    extract_web_stable_cds_proteins,
+    protein_fasta,
+    search_frame_protein_fasta,
+)
 from gbdraw.comparisons import circular_losat
 from gbdraw.comparisons import losat_jobs
 from gbdraw.comparisons import losat_runtime
@@ -188,14 +193,43 @@ def test_ring_query_fasta_writes_the_former_bytes(inputs, name: str, path: Path 
 
 def test_ring_query_refuses_a_record_without_sequence(inputs) -> None:
     tmp, _cases = inputs
-    with pytest.raises(ValidationError, match="record empty has no sequence"):
+    with pytest.raises(ValidationError) as refused:
         comparison_genome([read_comparison_sequence_file(str(tmp / "ragged.fa"))])
+    assert f"ValidationError: {refused.value}" == DEV["ring"]["query:ragged"]
 
 
 def test_ring_subject_fasta_writes_the_former_bytes(inputs) -> None:
     _tmp, cases = inputs
     fasta = circular_losat.ring_subject_fasta(list(cases["lambda"]) + list(cases["nc013668"]) + list(cases["ragged"]))
     assert [*_mark(_bytes(fasta)), sorted(fasta.ids)] == DEV["ring"]["subject"]
+
+
+def test_protein_batch_side_with_a_record_without_proteins_keeps_its_hash(inputs) -> None:
+    """A multi-record protein side writes one empty line for a record without CDS proteins (the Web's rule)."""
+
+    _tmp, cases = inputs
+    records = [SeqRecord(Seq("ATGAAATAA" * 5), id="no_cds"), cases["lambda"][0], cases["nc013668"][0]]
+    proteins = extract_web_stable_cds_proteins(records).proteins_by_record
+    assert not proteins[0]
+    jobs = losat_jobs.plan_losat_jobs(
+        source_ids=["multi", "multi", "single"],
+        specs=[(0, 2), (2, 0), (2, 1), (1, 2)],
+        build_args=lambda _query, _subject: ("-outfmt", "6"),
+    )
+    fastas = {index: search_frame_protein_fasta(record, proteins[index]) for index, record in enumerate(records)}
+    batches = losat_jobs.prepare_losat_batches(
+        jobs, uids=[f"uid-{index}-{record.id}" for index, record in enumerate(records)],
+        record_fasta=fastas.__getitem__, protein=True,
+    )
+
+    def side(value: losat_jobs.LosatBatchSide) -> list[object]:
+        assert value.hash == value.fasta.digest()
+        return [list(value.indexes), value.hash, _mark(_bytes(value.fasta)), {k: list(v) for k, v in value.ids.items()}]
+
+    found = [{"query": side(batch.query), "subject": side(batch.subject), "context": batch.search_context}
+             for batch in batches]
+    assert found == DEV["protein_batches"]
+    assert batches[0].query.fasta.text().startswith("\n>")
 
 
 def test_protein_fasta_layout() -> None:
@@ -224,7 +258,7 @@ def test_text_fasta_is_written_unchanged_and_renamed_by_header_line() -> None:
     assert fasta_text(">a\nM\n").line_ended().text() == ">a\nM\n"
 
 
-def test_join_reuses_a_single_part_and_renamed_keeps_an_unchanged_fasta() -> None:
+def test_concat_reuses_a_single_part_and_renamed_keeps_an_unchanged_fasta() -> None:
     one = losat_fasta("r1", Seq("acgt"))
     assert LosatFasta.concat([one]) is one
     assert one.renamed(lambda header: header) is one

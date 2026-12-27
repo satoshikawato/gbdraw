@@ -29,6 +29,7 @@ from gbdraw.api import (
 )
 from gbdraw.api.requests import GenBankInputSource
 from gbdraw.circular import circular_main
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_runtime import resolve_losat_runtime
 from gbdraw.exceptions import ValidationError
 from gbdraw.session_io import _session_ring_series, session_to_cli_args
@@ -954,12 +955,12 @@ def _ring_hit_spans(plan) -> list[tuple[float, float]]:
 
 
 @pytest.fixture
-def whole_file_ring_search(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def whole_file_ring_search(monkeypatch: pytest.MonkeyPatch) -> list[LosatFasta]:
     """Each ring search returns ``_WHOLE_FILE_RING_ROWS``; the list holds the subject FASTA of each search."""
 
     import gbdraw.comparisons.circular_losat as circular_losat_module
 
-    subjects: list[str] = []
+    subjects: list[LosatFasta] = []
 
     def fake_search(_spec, _query_fasta, subject_fasta, **_kwargs):
         subjects.append(subject_fasta)
@@ -973,7 +974,7 @@ def whole_file_ring_search(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 @pytest.mark.circular
 @pytest.mark.parametrize("reverse", [False, True], ids=["crop", "reverse complement crop"])
 def test_ring_rows_of_a_crop_are_a_table_of_the_cropped_record(
-    reverse: bool, tmp_path: Path, whole_file_ring_search: list[str]
+    reverse: bool, tmp_path: Path, whole_file_ring_search: list[LosatFasta]
 ) -> None:
     """The ring rows are what a search of the cropped record reports; the raw cache keeps the search output."""
 
@@ -998,7 +999,7 @@ def test_ring_rows_of_a_crop_are_a_table_of_the_cropped_record(
 
 @pytest.mark.circular
 def test_ring_rows_of_an_already_cropped_in_memory_record_planned_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole_file_ring_search: list[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole_file_ring_search: list[LosatFasta]
 ) -> None:
     """A materialized crop is searched as given; its rows land where a search of the file puts them (review N3)."""
 

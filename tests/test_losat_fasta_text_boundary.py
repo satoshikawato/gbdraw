@@ -22,9 +22,7 @@ PYTHON_HELPERS = PACKAGE / "web" / "js" / "app" / "python-helpers.js"
 
 # file::function -> number of .text() calls. Each is a reply that hands the FASTA on as a string.
 CALLERS: dict[str, int] = {
-    # Legacy raw-cache promotion compares a saved FASTA text.
-    "gbdraw/analysis/protein_colinearity.py::proteins_to_fasta": 1,
-    # An injected runner (the Web's LOSAT Wasm module) takes each side as text.
+    # A caller's runner (the ``runner=`` parameter of the Python protein search) takes each side as text.
     "gbdraw/analysis/protein_colinearity.py::_search_losatp_record_pairs": 2,
     # JSON replies to the Web page, which passes the FASTA to the LOSAT Wasm module.
     "gbdraw/web_support/comparison_sequences.py::read_comparison_sequence_json": 1,

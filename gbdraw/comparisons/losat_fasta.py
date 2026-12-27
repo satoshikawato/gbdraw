@@ -6,24 +6,27 @@ bytes is the side's identity in the raw cache (``queryCanonicalHash``,
 those bytes. It holds its records' sequences, not their text: :meth:`LosatFasta.write`
 writes the bytes to a stream and :meth:`LosatFasta.digest` hashes them, each
 reading one span of bases at a time (:func:`gbdraw.core.sequence_spans.sequence_spans`),
-so neither holds a whole record sequence. :meth:`LosatFasta.text` is the one named
-whole text, for the Web replies that hand the FASTA to the LOSAT Wasm module as a
-string; ``tests/test_losat_fasta_text_boundary.py`` lists its callers.
+so neither holds a whole record sequence given as ``Seq`` or bytes. :meth:`LosatFasta.text`
+is the one named whole text, for a caller that takes the FASTA as a string: the JSON
+replies to the Web page (which hands it to the LOSAT Wasm module) and the ``runner=``
+parameter of the Python protein search; ``tests/test_losat_fasta_text_boundary.py``
+lists its callers.
 
-FASTA that exists only as text (the LOSAT installation smoke files, a FASTA given
-literally) enters as :class:`FastaText`, whose bytes are written unchanged.
+FASTA that already exists as text and holds no record sequence enters as
+:class:`FastaText`, whose bytes are written unchanged: the LOSAT installation smoke
+files, a FASTA given literally, and the protein FASTA of CDS proteins, built once as
+text as before.
 
-Layout (the Web's ``extractLosatFastaFast`` and ``hashText`` write and hash the same
-bytes): ``>`` and the header, then the bases in lines of ``width`` (60, or 80 for
-protein FASTA), upper-cased unless the record says otherwise, each line ended by
-``\\n``; a record without bases writes one empty line.
+Layout of a :class:`FastaRecord` (the Web's ``extractLosatFastaFast`` and ``hashText``
+write and hash the same bytes): ``>`` and the header, then the bases in lines of 60,
+upper-cased, each line ended by ``\\n``; a record without bases writes one empty line.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import BinaryIO
 
@@ -38,9 +41,10 @@ _LINES_PER_SPAN = 16384
 
 @dataclass(frozen=True, eq=False)  # equality by identity: comparing fields would read whole sequences
 class FastaRecord:
-    """One ``>header`` entry. ``bases`` are read a span at a time; a ``str`` (a protein) is already whole.
+    """One ``>header`` entry. ``bases`` are read a span at a time; a ``str`` is already whole.
 
-    ``empty_line``: a record without bases writes one empty line (the nucleotide layout); protein FASTA writes none.
+    ``empty_line``: a record without bases writes one empty line. Every caller in the package keeps the defaults of
+    ``width``, ``upper`` and ``empty_line``.
     """
 
     header: str
@@ -54,7 +58,7 @@ class FastaRecord:
 
     def renamed(self, rename: Callable[[str], str]) -> FastaRecord:
         header = rename(self.header)
-        return self if header == self.header else FastaRecord(header, self.bases, self.width, self.upper, self.empty_line)
+        return self if header == self.header else replace(self, header=header)
 
     def chunks(self) -> Iterator[bytes]:
         yield b">" + self.header.encode("utf-8") + b"\n"
@@ -81,7 +85,11 @@ class FastaRecord:
 
 @dataclass(frozen=True)
 class FastaText:
-    """FASTA that exists only as text, written as given (UTF-8); each ``>`` line is a header."""
+    """FASTA that already exists as text and holds no record sequence, written as given (UTF-8).
+
+    Each ``>`` line is a header. Used for the LOSAT installation smoke files, a FASTA given literally, the protein
+    FASTA of CDS proteins (built once as text, as before), and the empty line that ends an empty batch part.
+    """
 
     text: str
 
@@ -97,29 +105,16 @@ class FastaText:
         yield self.text.encode("utf-8")
 
 
-@dataclass(frozen=True)
-class BlankLine:
-    """One empty line: a batch part that held no entry (a record without CDS proteins), or that ended without one."""
-
-    def header_lines(self) -> list[str]:
-        return []
-
-    def renamed(self, rename: Callable[[str], str]) -> BlankLine:
-        return self
-
-    def chunks(self) -> Iterator[bytes]:
-        yield b"\n"
-
-
-FastaEntry = FastaRecord | FastaText | BlankLine
-BLANK_LINE = BlankLine()
+FastaEntry = FastaRecord | FastaText
+# One empty line: it ends a batch part that held no entry (a record without CDS proteins), or that ended without one.
+_EMPTY_LINE = FastaText("\n")
 
 
 @dataclass(frozen=True, eq=False)
 class LosatFasta:
     """The FASTA of one search side, as its entries; its bytes are written and hashed, never held whole."""
 
-    entries: tuple[FastaEntry, ...] = field(default=())
+    entries: tuple[FastaEntry, ...] = ()
 
     def chunks(self) -> Iterator[bytes]:
         """The FASTA bytes, a header or a span of lines at a time."""
@@ -165,11 +160,11 @@ class LosatFasta:
 
         last = self.entries[-1] if self.entries else None
         if last is None or (isinstance(last, FastaText) and not last.text.endswith("\n")):
-            return LosatFasta((*self.entries, BLANK_LINE))
+            return LosatFasta((*self.entries, _EMPTY_LINE))
         return self
 
     def text(self) -> str:
-        """The whole FASTA text: only for the Web replies that hand it to the LOSAT Wasm module as a string."""
+        """The whole FASTA text, for a caller that takes a string: the JSON replies to the Web page and a ``runner=``."""
 
         return b"".join(self.chunks()).decode("utf-8")
 
@@ -196,8 +191,6 @@ def losat_fasta(header: object, bases: Seq | MutableSeq | bytes | str) -> LosatF
 
 
 __all__ = [
-    "BLANK_LINE",
-    "BlankLine",
     "FASTA_LINE_WIDTH",
     "FastaEntry",
     "FastaRecord",

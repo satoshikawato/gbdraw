@@ -59,7 +59,7 @@ from gbdraw.analysis.protein_hsp_bands import (
 )
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
-from gbdraw.comparisons.losat_fasta import FastaRecord, LosatFasta
+from gbdraw.comparisons.losat_fasta import FastaText, LosatFasta
 from gbdraw.comparisons.losat_jobs import (
     LOSAT_OUTFMT_EXTRA_COLUMNS,
     GenomeDatabaseSizes,
@@ -3950,18 +3950,24 @@ def extract_cds_proteins(
 
 
 def protein_fasta(proteins: Sequence[CdsProtein]) -> LosatFasta:
-    """The FASTA of CDS proteins, the LOSATP search input: ``>id label``, 80 columns, the sequence as extracted."""
+    """The FASTA of CDS proteins, the LOSATP search input: the text of :func:`proteins_to_fasta`, built once."""
 
-    return LosatFasta(tuple(
-        FastaRecord(f"{protein.protein_id} {protein.label}", protein.sequence, width=80, upper=False, empty_line=False)
-        for protein in proteins
-    ))
+    return LosatFasta((FastaText(proteins_to_fasta(proteins)),))
 
 
 def proteins_to_fasta(proteins: Sequence[CdsProtein]) -> str:
-    """The text of :func:`protein_fasta`, which legacy raw-cache promotion compares with a saved FASTA."""
+    """The FASTA text of CDS proteins: ``>id label``, 80 columns, the sequence as extracted.
 
-    return protein_fasta(proteins).text()
+    Legacy raw-cache promotion compares the hash of this text with the saved ``queryCanonicalHash``, and this
+    text with the caller's.
+    """
+
+    lines: list[str] = []
+    for protein in proteins:
+        lines.append(f">{protein.protein_id} {protein.label}")
+        sequence = protein.sequence
+        lines.extend(sequence[index : index + 80] for index in range(0, len(sequence), 80))
+    return "\n".join(lines) + ("\n" if lines else "")
 
 
 def _search_frame_order(record: SeqRecord, source_positions: Sequence[int]) -> list[int]:
@@ -7135,7 +7141,7 @@ def _search_losatp_record_pairs(
             # A side without a sequence (records without a CDS protein) has nothing to search (OV-3493).
             batch_hits = parse_losatp_outfmt6("", outfmt)
         elif runner is not None:
-            # An injected runner (the Web's LOSAT Wasm module) takes each side's FASTA as text.
+            # A caller's runner (the ``runner=`` parameter) takes each side's FASTA as text.
             batch_hits = runner(batch.query.fasta.text(), batch.subject.fasta.text())
         else:
             batch_hits = run_losatp_blastp(
