@@ -26,8 +26,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, replace
-from functools import cached_property
 from typing import BinaryIO
 
 import numpy as np
@@ -40,26 +38,28 @@ FASTA_LINE_WIDTH = 60
 _LINES_PER_SPAN = 16384
 
 
-@dataclass(frozen=True, eq=False)  # equality by identity: comparing fields would read whole sequences
+# The value classes below are plain classes with ``__slots__``, not dataclasses: defining a dataclass costs about a
+# millisecond, which every gbdraw process would pay when it imports this module.
+
+
 class FastaRecord:
     """One ``>header`` entry. ``bases`` are read a span at a time; a ``str`` is already whole.
 
-    ``empty_line``: a record without bases writes one empty line. Every caller in the package keeps the defaults of
-    ``width``, ``upper`` and ``empty_line``.
+    Compares by identity: comparing fields would read whole sequences.
     """
 
-    header: str
-    bases: Seq | MutableSeq | bytes | str
-    width: int = FASTA_LINE_WIDTH
-    upper: bool = True
-    empty_line: bool = True
+    __slots__ = ("header", "bases")
+
+    def __init__(self, header: str, bases: Seq | MutableSeq | bytes | str) -> None:
+        self.header = header
+        self.bases = bases
 
     def header_lines(self) -> list[str]:
         return f">{self.header}".splitlines()
 
     def renamed(self, rename: Callable[[str], str]) -> FastaRecord:
         header = rename(self.header)
-        return self if header == self.header else replace(self, header=header)
+        return self if header == self.header else FastaRecord(header, self.bases)
 
     def chunks(self) -> Iterator[bytes]:
         yield b">" + self.header.encode("utf-8") + b"\n"
@@ -67,20 +67,20 @@ class FastaRecord:
         for lines in self._line_spans():
             written = True
             yield lines
-        if not written and self.empty_line:
+        if not written:
             yield b"\n"
 
     def _line_spans(self) -> Iterator[bytes]:
-        width = self.width
+        width = FASTA_LINE_WIDTH
         size = width * _LINES_PER_SPAN
         if isinstance(self.bases, str):
-            letters = self.bases.upper() if self.upper else self.bases
+            letters = self.bases.upper()
             for start in range(0, len(letters), size):
                 span = letters[start:start + size]
                 yield ("\n".join([span[at:at + width] for at in range(0, len(span), width)]) + "\n").encode("utf-8")
             return
         for read in sequence_spans(self.bases, size):
-            yield _lines(read.upper() if self.upper else read, width)
+            yield _lines(read.upper(), width)
 
 
 def _lines(span: bytes, width: int) -> bytes:
@@ -99,7 +99,6 @@ def _lines(span: bytes, width: int) -> bytes:
     return out.tobytes()
 
 
-@dataclass(frozen=True)
 class FastaText:
     """FASTA that already exists as text and holds no record sequence, written as given (UTF-8).
 
@@ -107,7 +106,10 @@ class FastaText:
     FASTA of CDS proteins (built once as text, as before), and the empty line that ends an empty batch part.
     """
 
-    text: str
+    __slots__ = ("text",)
+
+    def __init__(self, text: str) -> None:
+        self.text = text
 
     def header_lines(self) -> list[str]:
         return self.text.splitlines()
@@ -126,11 +128,17 @@ FastaEntry = FastaRecord | FastaText
 _EMPTY_LINE = FastaText("\n")
 
 
-@dataclass(frozen=True, eq=False)
 class LosatFasta:
-    """The FASTA of one search side, as its entries; its bytes are written and hashed, never held whole."""
+    """The FASTA of one search side, as its entries; its bytes are written and hashed, never held whole.
 
-    entries: tuple[FastaEntry, ...] = ()
+    Compares by identity: a run of searches finds a side again by the value (``LosatInputFiles``) without reading it.
+    """
+
+    __slots__ = ("entries", "_digest")
+
+    def __init__(self, entries: tuple[FastaEntry, ...] = ()) -> None:
+        self.entries = entries
+        self._digest: str | None = None
 
     def chunks(self) -> Iterator[bytes]:
         """The FASTA bytes, a header or a span of lines at a time."""
@@ -145,14 +153,12 @@ class LosatFasta:
     def digest(self) -> str:
         """Hex SHA-256 of the FASTA bytes (the Web ``hashText`` of its text), computed once."""
 
+        if self._digest is None:
+            hasher = hashlib.sha256()
+            for chunk in self.chunks():
+                hasher.update(chunk)
+            self._digest = hasher.hexdigest()
         return self._digest
-
-    @cached_property
-    def _digest(self) -> str:
-        hasher = hashlib.sha256()
-        for chunk in self.chunks():
-            hasher.update(chunk)
-        return hasher.hexdigest()
 
     @property
     def ids(self) -> frozenset[str]:

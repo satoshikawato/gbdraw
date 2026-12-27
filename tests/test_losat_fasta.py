@@ -31,7 +31,7 @@ from gbdraw.analysis.protein_colinearity import (
 from gbdraw.comparisons import circular_losat
 from gbdraw.comparisons import losat_jobs
 from gbdraw.comparisons import losat_runtime
-from gbdraw.comparisons.losat_fasta import FastaRecord, LosatFasta, fasta_text, losat_fasta
+from gbdraw.comparisons.losat_fasta import LosatFasta, fasta_text, losat_fasta
 from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
 from gbdraw.io.genome import read_sequence_file_records
 from gbdraw.exceptions import ValidationError
@@ -265,4 +265,3 @@ def test_concat_reuses_a_single_part_and_renamed_keeps_an_unchanged_fasta() -> N
     joined = LosatFasta.concat([one, losat_fasta("r2", "gg")])
     assert joined.text() == ">r1\nACGT\n>r2\nGG\n"
     assert LosatFasta.concat([]).text() == ""
-    assert LosatFasta((FastaRecord("p", "mkv", width=2, upper=False, empty_line=False),)).text() == ">p\nmk\nv\n"
