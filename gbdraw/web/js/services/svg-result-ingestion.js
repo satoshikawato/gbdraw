@@ -1624,7 +1624,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  *   (`readStoredDrawingDraft`, `legendOfFoldedRuleRows`).
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
- *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
+ *   of their rules (`sessionLegendEditsByRuleRowId`), and the rule rows the fold gave new ids (`FoldedRuleRowNames.ids`);
+ *   the other fields are already under the ids.
  * @property {'circular' | 'linear'} mode
  * @property {boolean} resultsRecordPythonPaint The Session's Results carry records of Python's paint
  *   (`SourceFacts`, read from the file's own version: a Session 27-44 Python converted saved none).

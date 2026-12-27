@@ -3379,9 +3379,12 @@ const openedCommittedSession = (committed, openedWebFiles, sessionWebFiles) => {
 // the color rules the mode's drawing loads, as saved, read as the drawing
 // reads them (`savedSpecificRules`); `ruleRowRekeys` are the rows of the mode's
 // Legend that Load moved to the ids of their rules (`sessionLegendEditsByRuleRowId`),
-// which move the rows of its saved Results. Whether the listed rows stand in
-// an order of the user's own is read from them against the inventory, for a
-// Session that recorded no `orderEdited` (`readStoredDrawingDraft`).
+// which move the rows of its saved Results, as do the rule rows the fold of
+// their names gives new ids (`FoldedRuleRowNames.ids`; such a row is named by
+// its key, so it keeps the name Python drew it with until Generate). Whether
+// the listed rows stand in an order of the user's own is read from them
+// against the inventory, for a Session that recorded no `orderEdited`
+// (`readStoredDrawingDraft`).
 /**
  * @param {Record<string, any>} data
  * @param {'circular' | 'linear'} mode
@@ -3422,7 +3425,7 @@ export const savedResultEdits = (data, mode, setEditorState, sessionVersion, sou
     rules: folded.rules,
     foldedRuleRowNames: folded.folded,
     palette: drawn.palette,
-    ruleRowRekeys,
+    ruleRowRekeys: [...ruleRowRekeys, ...[...folded.folded.ids].map(([fromKey, toKeys]) => ({ fromKey, toKeys: [...toKeys], name: toKeys[0], kept: false }))],
     mode,
     resultsRecordPythonPaint: sourceFacts.resultsRecordPythonPaint,
     featureOverrides: featureOverridesForState(slice?.features?.featureOverrides)

@@ -2161,7 +2161,7 @@ test('Load moves the color-rule rows of a saved Result to the ids of their rules
   // The move of the rows; the renames of the rule rows are their rules' captions (D-106), so no key record follows.
   assert.deepEqual(edits.foldedRuleRowNames.keys, new Set([COX1, COX2, ND1]), 'each rule row\'s name is its rule\'s caption');
   assert.deepEqual(Object.fromEntries(Object.entries(edits.foldedRuleRowNames.rekeys).map(([kind, byKey]) => [kind, [...byKey]])),
-    { names: [], hidden: [], colors: [], strokes: [] }, 'no other edit is re-keyed');
+    { listed: [], names: [], hidden: [], colors: [], strokes: [] }, 'no other edit is re-keyed');
   assert.deepEqual(callerTransforms.map((transform) => transform(svg)), [true]);
   assert.deepEqual(ruleRows(), [
     [COX1, 'Complex IV', 'Complex IV (1)'], [COX2, 'Complex IV', 'Complex IV (2)'], [ND1, 'Complex I', 'Complex I']

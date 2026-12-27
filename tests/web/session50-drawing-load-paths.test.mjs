@@ -643,6 +643,84 @@ for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
   });
 }
 
+// RV10f N2: the fold reads a name keyed by a named `*` rule's row id (`rule:["*",...]@CDS`) into a copy of the rule for
+// that row's type, which draws the row from then on under its own id (`rule:["CDS",...]`). Every edit under the old id
+// (the hide, the order, the inventory, the listed row a later rename or color edit reads its rules by) and the saved
+// Result's row move to the new id, so the hide and the order stay, the figure shows the names the CLI drew through a
+// Legend edit of another row and its Undo, and the row's rules are the copy. N6 (OV-4873): a hide keyed by the
+// numbered name Python drew on one of two rows of one name ("X (2)") stays on that row after the fold renames the
+// other (no row is numbered any more).
+const STAR_A = '*\tproduct\t^A$\tpalette\tX';
+const starRow = (type) => `${ruleRowOf('*', '^A$')}@${type}`;
+for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
+  ['hidden_star_id', MIXED, [STAR_A], [[starRow('CDS'), 'Y', 'true']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'], deleted: [[ruleRowOf('CDS', '^A$'), ruleRowOf('CDS', '^A$')]],
+    leaves: { 'objects.legends.hidden_rows': [ruleRowOf('CDS', '^A$')] },
+    inventory: [ruleRowOf('CDS', '^A$'), 'other proteins', starRow('tRNA'), 'other tRNAs', 'rRNA'],
+    shown: [['other proteins', 'other proteins'], [starRow('tRNA'), 'X'], ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']],
+    rowRules: [[starRow('tRNA'), ['* X']], [ruleRowOf('CDS', '^A$'), ['CDS Y']]] }],
+  ['star_order', MIXED, [STAR_A], [['rRNA', '', '', '1'], [starRow('CDS'), 'Y', '', '2']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'], deleted: [],
+    leaves: { 'objects.legends.row_order': ['rRNA', ruleRowOf('CDS', '^A$'), 'other proteins', starRow('tRNA'), 'other tRNAs'] },
+    inventory: [ruleRowOf('CDS', '^A$'), 'other proteins', starRow('tRNA'), 'other tRNAs', 'rRNA'],
+    shown: [['rRNA', 'rRNA'], [ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'other proteins'], [starRow('tRNA'), 'X'],
+      ['other tRNAs', 'other tRNAs']], rowRules: [[ruleRowOf('CDS', '^A$'), ['CDS Y']], [starRow('tRNA'), ['* X']]] }],
+  ['star_both_order', MIXED, [STAR_A], [['rRNA', '', '', '1'], [starRow('tRNA'), 'Z', '', '2'], [starRow('CDS'), 'Y', '', '3'],
+    ['other proteins', '', '', '4'], ['other tRNAs', '', '', '5']], {
+    rules: ['tRNA ^A$ palette Z', 'CDS ^A$ palette Y', '* ^A$ palette X'], deleted: [],
+    leaves: { 'objects.legends.row_order': ['rRNA', ruleRowOf('tRNA', '^A$'), ruleRowOf('CDS', '^A$'), 'other proteins', 'other tRNAs'] },
+    inventory: [ruleRowOf('CDS', '^A$'), 'other proteins', ruleRowOf('tRNA', '^A$'), 'other tRNAs', 'rRNA'],
+    shown: [['rRNA', 'rRNA'], [ruleRowOf('tRNA', '^A$'), 'Z'], [ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'other proteins'],
+      ['other tRNAs', 'other tRNAs']], rowRules: [[ruleRowOf('tRNA', '^A$'), ['tRNA Z']], [ruleRowOf('CDS', '^A$'), ['CDS Y']]] }],
+  ['star_id', MIXED, [STAR_A], [[starRow('CDS'), 'Y']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'], deleted: [], leaves: {},
+    inventory: [ruleRowOf('CDS', '^A$'), 'other proteins', starRow('tRNA'), 'other tRNAs', 'rRNA'],
+    shown: [[ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'other proteins'], [starRow('tRNA'), 'X'], ['other tRNAs', 'other tRNAs'],
+      ['rRNA', 'rRNA']], rowRules: [[ruleRowOf('CDS', '^A$'), ['CDS Y']], [starRow('tRNA'), ['* X']]] }],
+  ['star_both', MIXED, [STAR_A], [[starRow('CDS'), 'Y'], [starRow('tRNA'), 'Z']], {
+    rules: ['CDS ^A$ palette Y', 'tRNA ^A$ palette Z', '* ^A$ palette X'], deleted: [], leaves: {},
+    inventory: [ruleRowOf('CDS', '^A$'), 'other proteins', ruleRowOf('tRNA', '^A$'), 'other tRNAs', 'rRNA'],
+    shown: [[ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'other proteins'], [ruleRowOf('tRNA', '^A$'), 'Z'],
+      ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']], rowRules: [[ruleRowOf('CDS', '^A$'), ['CDS Y']], [ruleRowOf('tRNA', '^A$'), ['tRNA Z']]] }],
+  ['numbered_hidden', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [[ruleRowOf('CDS', '^A$'), 'Y'], ['X (2)', '', 'true']], {
+    rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #00aa00 X'], deleted: [[ruleRowOf('CDS', '^B$'), ruleRowOf('CDS', '^B$')]],
+    leaves: { 'objects.legends.hidden_rows': [ruleRowOf('CDS', '^B$')] },
+    inventory: [ruleRowOf('CDS', '^A$'), ruleRowOf('CDS', '^B$'), 'other proteins'],
+    shown: [[ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'other proteins']],
+    rowRules: [[ruleRowOf('CDS', '^A$'), ['CDS Y']], [ruleRowOf('CDS', '^B$'), ['CDS X']]] }]
+])) {
+  test(`a CLI Session's Legend edits of a rule row the fold gives a new id or unnumbers stay on that row (${name})`, async () => {
+    const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+    const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+    const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+    const session = await loadCliRuleRowNames(`gbdraw-moved-rule-row-${name}-`, records, rules, rows);
+    await withTreeSerializer(async () => load(session));
+    const drawing = state.activeDrawing();
+    const { rules: loaded, deleted, leaves } = ruleRowNameState(drawing);
+    // The rows the figure shows, [key, name], after Load, after a delete of "other tRNAs" (or "rRNA") and after its Undo.
+    const shownRows = async () => (await displayedLegendRows(state, drawing, { withShown: true })).shown
+      .filter(([, , , , , shown]) => shown).map(([key, shownName]) => [key, shownName]);
+    const seen = [await shownRows()];
+    const [listed, hidden] = [drawing.legendEntries.value, drawing.deletedLegendEntries.value];
+    const other = listed.find(({ originalCaption }) => originalCaption === 'other tRNAs' || originalCaption === 'other proteins');
+    drawing.legendEntries.value = listed.filter((entry) => entry !== other);
+    drawing.deletedLegendEntries.value = [...hidden, other];
+    const afterDelete = await shownRows();
+    drawing.legendEntries.value = listed;
+    drawing.deletedLegendEntries.value = hidden;
+    seen.push(await shownRows());
+    assert.deepEqual({ rules: loaded, deleted, leaves, inventory: [...state.originalLegendOrder.value], seen },
+      { rules: expected.rules, deleted: expected.deleted, leaves: expected.leaves, inventory: expected.inventory, seen: [expected.shown, expected.shown] });
+    assert.deepEqual(afterDelete, expected.shown.filter(([key]) => key !== other.originalCaption), 'a Legend edit of another row keeps the names');
+    // A later rename or color edit of a listed rule row revises the rules its key draws: the copy that draws the row.
+    const context = displayedLegendRowContext(state, drawing);
+    const ruleKeys = [...drawing.legendEntries.value, ...drawing.deletedLegendEntries.value].map(({ originalCaption }) => originalCaption)
+      .filter((key) => key.startsWith('rule:'));
+    assert.deepEqual(ruleKeys.map((key) => [key, legendRowRules(key, context).map(({ feat, cap }) => `${feat} ${cap}`)]), expected.rowRules,
+      'each listed or hidden rule row draws by its own rules');
+  });
+}
+
 // D-106 addendum 4 (1): after Load, a rule row's name is its rule's caption, and the figure shows it: Python wrote the
 // row with the rule's old caption (`data-legend-name`), and the live compile names a rule row by its rule's caption
 // where Python wrote another name, so a Legend edit of another row, its Undo and the show of another Result of a batch
