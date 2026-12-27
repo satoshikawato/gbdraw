@@ -256,11 +256,14 @@ def main():
             assert saved_drawing is not None
             after_save = checkpoint(page, "07-saved", args.output)
             same_artifact(edited, after_save)
-            # Naming the saved Session changes only its existing document metadata.
+            # Naming the Session in the Save dialog is one project step (PD-OI-090,
+            # OV-4898). The title is a Session-level value: the drawing's intent
+            # keeps no copy of it, and the saved document holds it at its top.
             assert after_save["history"] == [edited["history"][0] + 1, 0]
-            named_intent = json.loads(json.dumps(edited["intent"]))
-            named_intent["ui"]["title"] = "lambda_de3_pending"
-            assert after_save["intent"] == named_intent
+            assert after_save["historyLabel"] == "Rename Session"
+            assert after_save["intent"] == edited["intent"]
+            assert isinstance(saved.document, dict)
+            assert saved.document.get("title") == "lambda_de3_pending"
             resource_hashes = []
             for resource_id in saved.resource_ids():
                 with saved.resource(resource_id).open_bytes() as stream:
