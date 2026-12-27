@@ -1290,6 +1290,44 @@ def test_a_part_past_the_end_of_a_record_not_drawn_circular_is_left_out_in_linea
     assert any("drew 2 features (2 CDS)" in line for line in _lines(circular))
 
 
+@pytest.mark.parametrize("source", ["genbank", "gff3"])
+def test_a_part_past_the_end_on_one_circle_reads_as_its_record_is_drawn(tmp_path: Path, source: str) -> None:
+    """On one circle (``--one_circle``) each record is an arc of the circle, not a circle of its own: a part past the
+    end of a record not drawn circular (a linear LOCUS, or a GFF3 landmark without ``Is_circular=true``) is left out
+    with the warning that names it, as in Linear, and the figure draws; a record drawn circular keeps the part as a
+    span over its own origin. The command stopped with "Source interval end must be an integer" (OV-4930)."""
+    if source == "genbank":
+        (tmp_path / "recs.gb").write_text(
+            _genbank_text("rec", "linear", (("21..40", 'locus_tag="in"'), ("81..110", 'locus_tag="past"')))
+            + _genbank_text("circ", "circular", (("21..40", 'locus_tag="c_in"'), ("complement(71..120)", 'locus_tag="over"'))),
+            encoding="utf-8")
+        inputs, name = ("--gbk", "recs.gb"), "recs.gb"
+    else:
+        (tmp_path / "recs.gff").write_text(
+            "##gff-version 3\n##sequence-region rec 1 100\n##sequence-region circ 1 100\n"
+            "rec\t.\tCDS\t21\t40\t.\t+\t0\tID=in;locus_tag=in\n"
+            "rec\t.\tCDS\t81\t110\t.\t+\t0\tID=past;locus_tag=past\n"
+            "circ\t.\tregion\t1\t100\t.\t+\t.\tID=circ;Is_circular=true\n"
+            "circ\t.\tCDS\t21\t40\t.\t+\t0\tID=c_in;locus_tag=c_in\n"
+            "circ\t.\tCDS\t71\t120\t.\t-\t0\tID=over;locus_tag=over\n", encoding="utf-8")
+        (tmp_path / "recs.fa").write_text(
+            ">rec\n" + "acgtgcatgc" * 10 + "\n>circ\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+        inputs, name = ("--gff", "recs.gff", "--fasta", "recs.fa"), "recs.gff"
+
+    run = _gbdraw(
+        "circular", *inputs, "--one_circle", "--one_circle_min_length", "0", "-o", "one", "-f", "svg", cwd=tmp_path,
+    )
+
+    assert run.returncode == 0, run.stderr
+    lines = _lines(run)
+    assert (
+        f"WARNING: Record rec ({name}): left out 1 feature that does not fit in the record's 100 bp: CDS 81..110 (past)."
+    ) in lines
+    assert not [line for line in lines if line.startswith("WARNING: Record circ")]
+    assert any(line.startswith("INFO: Record circ") and "drew 2 features (2 CDS)" in line for line in lines)
+    assert (tmp_path / "one.svg").is_file()
+
+
 def _gff3_one_turn_on(topology: str, past: tuple[int, int], strand: str = "+") -> str:
     """A 100 bp GFF3 record with a CDS that fits and a two-part CDS ``x`` whose second part is ``past``, as NCBI
     writes a part of a feature over the origin of a circular sequence one turn on (OV-4798)."""

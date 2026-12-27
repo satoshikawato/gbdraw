@@ -149,8 +149,10 @@ class RecordLoaders(NamedTuple):
     gff_fasta: GffFastaLoader = parse_gff_fasta
     fasta: FastaLoader = load_fasta
 
-# The diagram a plan fits its records to (``resolve_record_inputs``); ``"none"`` reads them for their caller to hold.
-RecordFit: TypeAlias = Literal["circular", "linear", "none"]
+# How a plan fits its records (``resolve_record_inputs``): ``"own_circles"`` when the diagram draws each record as a
+# circle of its own (``_draws_circle_per_record``), ``"as_drawn"`` when each record reads by whether it is drawn circular
+# (Linear, and one circle, whose records are arcs of it); ``"none"`` reads them for their caller to hold.
+RecordFit: TypeAlias = Literal["own_circles", "as_drawn", "none"]
 
 # What a record was read from: the planner's name for each record source type.
 
@@ -2251,14 +2253,15 @@ def resolve_record_inputs(
     gff_keep_all_features: bool,
     loaders: RecordLoaders = RecordLoaders(),
     parsed_sources: MutableMapping[tuple[object, ...], ParsedRecordInputs] | None = None,
-    fit: RecordFit = "linear",
+    fit: RecordFit = "as_drawn",
     file_names: Mapping[str, str] | None = None,
 ) -> ResolvedRecordCollection:
     """Load each unique source once, then apply typed selection and transforms.
 
-    ``fit`` is the diagram the records are fitted to (``fit_as_drawn``): a Circular diagram draws every record as a
-    circle, so a feature part that runs past its record's end reads as a span over the origin; ``"none"`` fits them
-    to none (:func:`_pending_records`).
+    ``fit`` is how the records are fitted (``fit_as_drawn``): ``"own_circles"`` when the diagram draws each record as
+    a circle of its own (a Circular diagram, not one circle), so a feature part that runs past its record's end reads
+    as a span over the origin; ``"as_drawn"`` when each record reads by whether it is drawn circular (Linear, and one
+    circle, where each record is an arc of the circle); ``"none"`` fits them to none (:func:`_pending_records`).
 
     ``parsed_sources`` keeps the parses across calls: a caller that resolves the
     same sources again with other GFF3 candidate types does not parse them again.
@@ -2366,7 +2369,7 @@ def _pending_records(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
             fitted = FittedRecord(source_record, ()) if held else fit_as_drawn(
-                source_record, circle_diagram=fit == "circular", is_circular=record_input.display.is_circular,
+                source_record, circle_diagram=fit == "own_circles", is_circular=record_input.display.is_circular,
                 source_kind=source_kind, source_fits=source_fits,
             )
             source_record = fitted.record
