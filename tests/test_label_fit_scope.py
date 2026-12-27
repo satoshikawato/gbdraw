@@ -155,7 +155,10 @@ def test_crossing_inner_leaders_alone_draw_and_warn(tmp_path: Path) -> None:
 def test_the_fit_check_measures_the_drawn_definition_of_a_record_with_a_label(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """OV-707: the definition text the check and the repair measure carries the record label, as drawn."""
+    """OV-707: the definition text the check and the repair measure carries the record label, as drawn.
+
+    The spy compares values, not calls: a pure measurement may run again on the same definition, but every box
+    measured must be the one drawn."""
 
     measured: list[Aabb] = []
     drawn: list[Aabb] = []
@@ -195,4 +198,5 @@ def test_the_fit_check_measures_the_drawn_definition_of_a_record_with_a_label(
 
     plan_request(request).build()
 
-    assert measured and measured == drawn
+    (drawn_box,) = drawn
+    assert measured and all(box == drawn_box for box in measured)
