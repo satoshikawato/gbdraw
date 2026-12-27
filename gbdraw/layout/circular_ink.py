@@ -361,7 +361,8 @@ def _turn_arc(ink: CircularInk) -> tuple[float, float] | None:
 
     if isinstance(ink, CircularInkRing):
         length = ink.end_turn - ink.start_turn
-        return None if length >= 1.0 else (ink.start_turn % 1.0, length)
+        # A ring across the top ends at a smaller turn than it starts (OV-4581).
+        return None if length >= 1.0 else (ink.start_turn % 1.0, length % 1.0)
     if isinstance(ink, CircularInkPolygon) and ink.nearest_px > 0.0:
         # A convex polygon clear of the centre spans less than half a turn, between its corners' rays.
         turns = ink.ray_turns()

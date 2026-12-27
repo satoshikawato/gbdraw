@@ -483,3 +483,18 @@ def test_a_region_band_or_spacer_outside_the_features_does_not_hold_the_outer_la
         # The band drawn over the ring reserves its labels' room past the ring's own band.
         assert ("regions_on_ring" in slots) == (ring.span_label_room_px > 0.0)
     assert radii.outer_floor_px == pytest.approx(expected)
+
+
+def test_a_ring_across_the_top_paints_on_its_arc_of_rays() -> None:
+    """OV-4581: a ring of paint across the top (a tick number centred on 0, ``start_turn`` 0.99 and ``end_turn`` 0.01)
+    paints on the rays from 0.99 past the top to 0.01. Its arc was read as starting at 0.99 with a negative length, so
+    a window of rays just past the top found no paint there."""
+
+    from gbdraw.layout.circular import RadialBand
+    from gbdraw.layout.circular_ink import CircularInkRing, InkArcs
+
+    ring = CircularInkRing(RadialBand(100.0, 110.0), 0.99, 0.01)
+
+    assert InkArcs([ring]).near(0.004, 0.006) == [0]
+    assert InkArcs([ring]).near(0.02, 0.98) == []
+
