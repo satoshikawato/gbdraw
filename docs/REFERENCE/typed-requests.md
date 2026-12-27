@@ -171,7 +171,10 @@ feature, by its biological feature ID in the source drawing. Regions of a
 record cut from a larger one (a window that `resolve_request()` gives back, a
 crop made by `apply_region_specs()`, or such a crop reverse-complemented)
 count in the coordinates of the record it was cut from, as its axis shows
-them. Several regions of one record become that record's windows, drawn side
+them, whether they are chosen by coordinates or by feature. A feature that
+such a record draws only in part gives the part it draws; a feature drawn in
+two parts, at both ends of a circular record cut to start at another base,
+gives the whole record. Several regions of one record become that record's windows, drawn side
 by side in one row;
 regions that overlap or touch after the margin are joined. `drawing` in the result is a `SessionDrawingSpec` for
 `build_session_document(drawings=...)`, and `drawing.request` draws the same

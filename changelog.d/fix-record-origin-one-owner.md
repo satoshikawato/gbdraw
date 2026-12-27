@@ -33,10 +33,32 @@
   `apply_region_specs()`, or a record reverse-complemented in memory) is read
   in the coordinates of the record it was cut from when a drawing is derived
   from the request or the region is pasted into another drawing, as the
-  record's axis shows them and as the documentation says. Region 6001-9000 of
-  a crop that draws 5001-15000 drew bases 11001-14000. A region outside the
-  bases such a record draws is refused when it is chosen.
-- Fixed: A window that runs past the end of a circular record, which is drawn
-  cut at the record end with a warning, is now captioned and scaled as drawn,
-  as its Session already showed it. Window 50001-70000 of a 60 kb record was
-  captioned 50,001-70,000 and took 20 kb on the scale.
+  record's axis shows them and as the documentation says. This holds for a
+  region chosen by coordinates (`RegionSelection`) and for one chosen by
+  feature (`FeatureRegionSelection`), and the feature edits, annotations and
+  colors that come along are those of the features the region draws. Region
+  6001-9000 of a window that draws 5001-15000 drew bases 11001-14000, and the
+  feature at 12001-13000 of that window was refused as outside it. A feature
+  that such a record draws only in part gives the part it draws. A region
+  outside the bases such a record draws is refused when it is chosen.
+- Fixed: In the Python API, pasting a window that `resolve_request()` gives
+  back into another drawing, or deriving a part of it, keeps the colors that
+  color table rows give its features by feature hash. They were dropped.
+- Fixed: A window that runs past the end of its record, which is drawn cut at
+  the record end with a warning, is now captioned as drawn. Window
+  50001-70000 of a 60 kb record was captioned 50,001-70,000. Beside a window
+  at 5001-15000 of a circular record, the 35.0 kb gap between the two had no
+  label, and on a linear record the row ended with the mark of a record that
+  goes on instead of the mark at the record end. A comparisons table row can
+  name such a window as requested or as drawn (`50001-60000`); the drawn span
+  was refused.
+- Fixed: In the Python API, the windows of a record cropped in memory, for
+  example by `apply_region_specs()`, are captioned in the coordinates its axis
+  shows, those of the record it was cut from, both in the drawing and in its
+  saved Session. Window 5001-15000 of a crop that starts at base 20001 was
+  captioned 5,001-15,000 in the drawing, under an axis that read 25,001 to
+  35,000, and 25,001-35,000 in its saved Session.
+- Fixed: In the Python API, saving a Session of a Linear request whose
+  comparisons cannot be drawn on its rows, such as a comparison between two
+  records drawn in one row, is refused with the message the drawing gives. Such a
+  Session was written and could not be drawn.
