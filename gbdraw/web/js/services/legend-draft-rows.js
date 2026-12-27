@@ -596,9 +596,17 @@ export const editorStateOfLegendEditLeaves = (leaves, svg) => {
   const ruleRowNames = new Map(renamed.filter(namesDrawnRuleRows).flatMap(({ key, keys }) => keys.map((rowKey) => (
     /** @type {[PythonLegendKey, string]} */ ([rowKey, names.get(key) ?? key])))));
   const dormant = renamed.filter((each) => !namesDrawnRuleRows(each));
+  // The name Python drew on each row: every name lands by the rows' names before the edits, the later one of the
+  // list winning on a row (`apply_legend_row_edits`), so a row's own name that a later name of another key reaches
+  // (`rule:A -> Y`, then `X -> Z` on the rows written X) is the later one.
+  const nameLeaves = leaves[LEGEND_EDIT_CONFIG_PATHS.rowNames] ?? [];
+  /** @type {Map<string, string>} */
+  const drawnNames = new Map(landedLegendRowKeys(pythonRows, nameLeaves.map(([key]) => key))
+    .flatMap((rowKeys, at) => rowKeys.map((rowKey) => /** @type {[string, string]} */ ([rowKey, nameLeaves[at][1]]))));
   /** @param {ResultLegendRow} row @param {PythonLegendKey} key @returns {LeafLegendEntry} */
   const entryOf = (row, key = row.key) => ({
-    caption: names.get(key) ?? ruleRowNames.get(key) ?? key, originalCaption: key, xPos: row.xPos, yPos: row.yPos, featureIds: []
+    caption: (names.has(key) ? drawnNames.get(key) ?? names.get(key) : ruleRowNames.get(key)) ?? key,
+    originalCaption: key, xPos: row.xPos, yPos: row.yPos, featureIds: []
   });
   return {
     legend: {
@@ -654,13 +662,18 @@ export const editorStateOfLegendEditLeaves = (leaves, svg) => {
  * (`reviseLegendRowRules`: one copy per type for a named rule for every type of the type color value, the type its
  * row's id names while no match is known). Load reads into the rules, once, with the drawing's saved Results (in which
  * its rule rows are keyed, `resultsRuleRowKeys`), each name a listed, hidden or dormant row holds under a rule row's
- * key, and each hidden or dormant name under a name rules write that lands on rule rows in a Result (`rulesWrittenAs`:
- * every rule of that name, in every Result, also one that draws no row yet), as Python reads such a key. The names
- * under a written name go first, so a row's own name wins. The request sends no name for a rule row
- * (`legendEditConfigLeaves`). A row whose rules take no change keeps its listed name. Every other edit keyed by a name
- * a row was written with before or after the fold (a hide, color or stroke under the old name, a dormant name that
- * landed on another row under the new one) is read under the rows it landed on at Load, in Python's rows of each
- * Result (`landedLegendRowKeys`), so the fold moves no edit (D-106 addendum 6).
+ * key, and each name under a name rules write (`rulesWrittenAs`: every rule of that name, also one that draws no row
+ * yet) that lands on rule rows only, in Python's rows of the saved Results (`landedLegendRowKeys` of every name's key,
+ * by the rows' names before the edits, D-77). Every rule a written name lands on is read from the rules as saved, and all
+ * these names are applied at once, so a name never lands on a caption another name of the same Load wrote; a later
+ * name of the lists wins on a rule, and the names under a written name go first, so a row's own name wins (a CLI
+ * Session's listed name already holds the name Python drew last on its row, `editorStateOfLegendEditLeaves`). A name
+ * whose key lands on a type's or an "other" row, in any Result, stays that row's edit, which Python lands as before.
+ * The request sends no name for a rule row (`legendEditConfigLeaves`). A row whose rules take no change keeps its
+ * listed name. Every other edit keyed by a name a row was written with before or after the fold (a hide, color or
+ * stroke under the old name, a dormant name that landed on another row under the new one) is read under the rows it
+ * landed on at Load, in Python's rows of each Result (`landedLegendRowKeys`), so the fold moves no edit (D-106
+ * addendum 6).
  * @param {{ rules: readonly Partial<SpecificColorRule>[], legend: SavedLegendLists<LegendEntryInput, unknown>,
  *   originalLegendOrder: readonly string[] }} saved
  * @param {SavedDrawnResults} drawn
@@ -671,34 +684,36 @@ export const ruleRowNamesFolded = ({ rules, legend, originalLegendOrder }, { ren
   const contexts = resultLegendRowContexts({ ...table, rules: [...rules] }, { renderedFeaturesByResult, palette });
   const ruleRows = resultsRuleRows(contexts);
   const ruleRowKeys = new Set(ruleRows.map((row) => row.key));
+  const keyOf = (/** @type {LegendEntryInput} */ entry) => /** @type {PythonLegendKey} */ (text(entry.originalCaption));
+  const named = [...legend.entries, ...legend.deletedEntries, ...legend.dormantEntries]
+    .filter((entry) => text(entry.caption) && text(entry.caption) !== keyOf(entry));
   /** @type {Set<PythonLegendKey>} */
   const keys = new Set();
-  /** @param {Partial<SpecificColorRule>[]} current @param {LegendEntryInput} entry @param {boolean} byWrittenName */
-  const fold = (current, entry, byWrittenName) => {
-    const key = /** @type {PythonLegendKey} */ (text(entry.originalCaption));
-    const name = text(entry.caption);
-    if (!name || name === key) return current;
-    /** @type {Partial<SpecificColorRule>[]} */
-    let next = current;
-    if (ruleRowKeys.has(key)) {
-      const context = contexts.find((each) => legendRowRules(key, each).length > 0);
-      if (context) {
-        next = reviseLegendRowRules(/** @type {SpecificColorRule[]} */ (current), legendRowRules(key, { ...context, rules: current }), [key],
-          () => ({ ...context, rules: current }), { cap: name }, (row, patch) => ({ ...row, ...patch }));
-      }
-    } else if (byWrittenName && ruleRows.some((row) => row.name === key)) {
-      const written = rulesWrittenAs(current, key);
-      next = current.map((rule) => (written.includes(rule) ? { ...rule, cap: name } : rule));
-    }
+  // The names under a written name, each on the rules as saved that write it, where its key lands on rule rows only;
+  // a key that lands on a type's or an "other" row (in any Result) stays that row's edit, which Python lands as
+  // before. Python's rows are read only when a rule writes such a key.
+  const written = named.filter((entry) => !ruleRowKeys.has(keyOf(entry)) && rulesWrittenAs(rules, keyOf(entry)).length > 0);
+  const landed = written.length === 0 ? [] : pythonRowsByResult.map((rows) => landedLegendRowKeys(rows, named.map(keyOf)));
+  /** @type {Map<Partial<SpecificColorRule>, string>} */
+  const captions = new Map();
+  for (const entry of written) {
+    const rows = landed.flatMap((byKey) => byKey[named.indexOf(entry)]);
+    if (rows.length === 0 || !rows.every(isRuleRowKey)) continue;
+    rulesWrittenAs(rules, keyOf(entry)).forEach((rule) => captions.set(rule, text(entry.caption)));
+    keys.add(keyOf(entry));
+  }
+  const byWrittenName = rules.map((rule) => (captions.has(rule) ? { ...rule, cap: captions.get(rule) } : rule));
+  // The names under a rule row's key, each on the rules its row draws (keyed by their selectors, never a caption).
+  const folded = named.filter((entry) => ruleRowKeys.has(keyOf(entry))).reduce((current, entry) => {
+    const key = keyOf(entry);
+    const context = contexts.find((each) => legendRowRules(key, each).length > 0);
+    if (!context) return current;
+    const next = reviseLegendRowRules(/** @type {SpecificColorRule[]} */ (current), legendRowRules(key, { ...context, rules: current }), [key],
+      () => ({ ...context, rules: current }), { cap: text(entry.caption) }, (row, patch) => ({ ...row, ...patch }));
     if (next.length === current.length && next.every((rule, at) => rule === current[at])) return current;
     keys.add(key);
     return next;
-  };
-  const isRuleRow = (/** @type {LegendEntryInput} */ entry) => ruleRowKeys.has(/** @type {PythonLegendKey} */ (text(entry.originalCaption)));
-  const byWrittenName = [...legend.deletedEntries, ...legend.dormantEntries]
-    .reduce((current, entry) => (isRuleRow(entry) ? current : fold(current, entry, true)), [...rules]);
-  const folded = [...legend.entries, ...legend.deletedEntries, ...legend.dormantEntries].filter(isRuleRow)
-    .reduce((current, entry) => fold(current, entry, false), byWrittenName);
+  }, byWrittenName);
   return { rules: folded, folded: { keys, rekeys: keys.size === 0 ? NO_LANDED_EDIT_KEYS : landedEditKeysOfFold(
     ruleRows, resultsRuleRows(resultLegendRowContexts({ ...table, rules: folded }, { renderedFeaturesByResult, palette })), legend, pythonRowsByResult
   ) } };

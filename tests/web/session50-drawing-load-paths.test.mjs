@@ -607,6 +607,42 @@ test('a CLI Session\'s rule row named like a type keeps the type row\'s name on 
   });
 });
 
+// RV10f N1, N3, N7: Python lands every Legend name of a `--legend_rows` list by the rows' names BEFORE any edit
+// (D-77), the later name of the list winning on a row, and only on the rows the key lands on. Load folds each name
+// into the rules that write the rows it landed on, all at once: chained and swapped written names end on the rules
+// the CLI drew them on; a type key that lands on its "other" or type row renames no rule captioned like it (it stays
+// the row's edit); a written name after a row's own id name wins on that row, as in the CLI.
+const FOUR_CDS = [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C'], ['CDS', 'D']]];
+const MIXED = [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C'], ['CDS', 'D'], ['tRNA', 'A'], ['tRNA', 'Z'], ['rRNA', 'r']]];
+const ruleLine = (val, cap = 'X', color = '#ff0000') => `CDS\tproduct\t${val}\t${color}\t${cap}`;
+for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
+  ['three_groups', FOUR_CDS, [ruleLine('^A$', 'Group 1'), ruleLine('^B$', 'Group 2', '#00aa00'), ruleLine('^C$', 'Group 3', '#0000ff')],
+    [['Group 1', 'Group 2'], ['Group 2', 'Group 3'], ['Group 3', 'Group 4']],
+    { rules: ['CDS ^A$ #ff0000 Group 2', 'CDS ^B$ #00aa00 Group 3', 'CDS ^C$ #0000ff Group 4'], deleted: [], dormant: [], leaves: {} }],
+  ['chain_written', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'Y', '#00aa00')], [['X', 'Y'], ['Y', 'Z']],
+    { rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #00aa00 Z'], deleted: [], dormant: [], leaves: {} }],
+  ['chain_written_rev', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'Y', '#00aa00')], [['Y', 'Z'], ['X', 'Y']],
+    { rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #00aa00 Z'], deleted: [], dormant: [], leaves: {} }],
+  ['swap_written', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'Y', '#00aa00')], [['X', 'Y'], ['Y', 'X']],
+    { rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #00aa00 X'], deleted: [], dormant: [], leaves: {} }],
+  ['undrawn_type_named', FOUR_CDS, [ruleLine('^A$'), ruleLine('^NONE$', 'CDS', '#00aa00')], [['CDS', 'Genes']],
+    { rules: ['CDS ^A$ #ff0000 X', 'CDS ^NONE$ #00aa00 CDS'], deleted: [], dormant: [['CDS', 'Genes']],
+      leaves: { 'objects.legends.row_names': [['CDS', 'Genes']] } }],
+  ['hidden_type_named', MIXED, [ruleLine('^A$', 'tRNA')], [['tRNA', 'Transfer', 'true']],
+    { rules: ['CDS ^A$ #ff0000 tRNA'], deleted: [['tRNA', 'Transfer']], dormant: [],
+      leaves: { 'objects.legends.hidden_rows': ['tRNA'] } }],
+  ['id_and_written', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [[ruleRowOf('CDS', '^A$'), 'Y'], ['X', 'Z']],
+    { rules: ['CDS ^A$ #ff0000 Z', 'CDS ^B$ #00aa00 Z'], deleted: [], dormant: [], leaves: {} }],
+  ['written_and_id', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [['X', 'Z'], [ruleRowOf('CDS', '^A$'), 'Y']],
+    { rules: ['CDS ^A$ #ff0000 Y', 'CDS ^B$ #00aa00 Z'], deleted: [], dormant: [], leaves: {} }]
+])) {
+  test(`a CLI Session's Legend names land on the rules the CLI drew them on, by the names before the edits (${name})`, async () => {
+    await load(await loadCliRuleRowNames(`gbdraw-landed-names-${name}-`, records, rules, rows));
+    const { rules: loaded, deleted, dormant, leaves } = ruleRowNameState(state.activeDrawing());
+    assert.deepEqual({ rules: loaded, deleted, dormant, leaves }, expected);
+  });
+}
+
 // D-106 addendum 4 (1): after Load, a rule row's name is its rule's caption, and the figure shows it: Python wrote the
 // row with the rule's old caption (`data-legend-name`), and the live compile names a rule row by its rule's caption
 // where Python wrote another name, so a Legend edit of another row, its Undo and the show of another Result of a batch
