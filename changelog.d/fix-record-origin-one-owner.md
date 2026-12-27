@@ -1,9 +1,9 @@
 - Fixed: In the Python API, windows of a Linear record that
   `resolve_request()` gives back, given again unchanged in a new request each
   under a key of its own, now take a Similarity alignment plan or alignment
-  reference for the record they were cut from, as record translations for
-  that record already did. Such a request was refused, also when the windows
-  were given to `draw_linear()`.
+  reference for the record they were cut from, as record translations for that
+  record already did. Such a request was refused, also when the windows were
+  given to `draw_linear()`.
 - Fixed: In the Python API, a window of a Linear record that was edited before
   it was given again, or that is given again with a window of its own, is
   drawn as a record of its own and takes a record translation under its own
@@ -15,19 +15,22 @@
   saving it is refused with a message. Such a Session could draw two windows
   from separate requests in two rows where the request drew them side by side
   as one record, draw windows given in rows of their own as one row, or color
-  features other than those a color table row colored in the request. It
-  could fail to draw when one window was given back with record translations
-  for its record, or when a feature edit or feature placement named a window
-  read from a file, and fail to open when a region annotation named the
-  record by its ID or as the only record. A region annotation that named a
-  record by its number (`#2`) could land on another record or on none.
+  features other than those a color table row colored in the request. It could
+  also caption a row of windows with another record's label, or draw windows
+  of a record set to different topologies (circular or linear) with other
+  window edges or GC and Depth plots than the request drew. It could fail to
+  draw when one window was given back with record translations for its record,
+  when a feature edit or feature placement named a window read from a file, or
+  when a window across the origin of a circular record was drawn linear, and
+  fail to open when a region annotation named the record by its ID or as the
+  only record. A region annotation that named a record by its number (`#2`)
+  could land on another record or on none.
 - Changed: When a Session cannot hold such a drawing, saving it is refused
   with a message instead of writing a Session that draws another figure or
   cannot be drawn. Examples are two windows of a record drawn side by side
   with a different label each, a region annotation that covers windows of a
-  record written as two records, and windows given around another record
-  with a comparison or a per-record Depth track that names records by their
-  place.
+  record written as two records, and windows given around another record with
+  a comparison or a per-record Depth track that names records by their place.
 - Fixed: In the Python API, a region of a record cut from a larger one (a
   window that `resolve_request()` gives back, a crop made by
   `apply_region_specs()`, or a record reverse-complemented in memory) is read
@@ -39,19 +42,21 @@
   colors that come along are those of the features the region draws. Region
   6001-9000 of a window that draws 5001-15000 drew bases 11001-14000, and the
   feature at 12001-13000 of that window was refused as outside it. A feature
-  that such a record draws only in part gives the part it draws. A region
+  that such a record draws only in part gives the part it draws, also on a
+  crop that starts at base 1, where a feature across the origin of the record
+  it was cut from now gives the part the crop draws; it was refused. A region
   outside the bases such a record draws is refused when it is chosen.
 - Fixed: In the Python API, pasting a window that `resolve_request()` gives
   back into another drawing, or deriving a part of it, keeps the colors that
-  color table rows give its features by feature hash. They were dropped.
+  color table rows give its features by feature hash, and leaves the colors of
+  the drawing it is pasted into as they were. They were dropped.
 - Fixed: A window that runs past the end of its record, which is drawn cut at
-  the record end with a warning, is now captioned as drawn. Window
-  50001-70000 of a 60 kb record was captioned 50,001-70,000. Beside a window
-  at 5001-15000 of a circular record, the 35.0 kb gap between the two had no
-  label, and on a linear record the row ended with the mark of a record that
-  goes on instead of the mark at the record end. A comparisons table row can
-  name such a window as requested or as drawn (`50001-60000`); the drawn span
-  was refused.
+  the record end with a warning, is now captioned as drawn. Window 50001-70000
+  of a 60 kb record was captioned 50,001-70,000. Beside a window at 5001-15000
+  of a circular record, the 35.0 kb gap between the two had no label, and on a
+  linear record the row ended with the mark of a record that goes on instead
+  of the mark at the record end. A comparisons table row can name such a
+  window as requested or as drawn (`50001-60000`); the drawn span was refused.
 - Fixed: In the Python API, the windows of a record cropped in memory, for
   example by `apply_region_specs()`, are captioned in the coordinates its axis
   shows, those of the record it was cut from, both in the drawing and in its
@@ -60,8 +65,8 @@
   35,000, and 25,001-35,000 in its saved Session.
 - Fixed: In the Python API, saving a Session of a Linear request whose
   comparisons cannot be drawn on its rows, such as a comparison between two
-  records drawn in one row, is refused with the message the drawing gives. Such a
-  Session was written and could not be drawn.
+  records drawn in one row, is refused with the message the drawing gives.
+  Such a Session was written and could not be drawn.
 - Fixed: In the Python API, windows of two different records that were planned
   in separate requests under the same key, or under no key, are drawn as two
   records when given back together, and a Session saved from them draws the
@@ -72,6 +77,10 @@
 - Fixed: In the Python API, a record given beside windows that were cut from
   another record under the key that record is drawn with is drawn as a record
   of its own, and those windows are drawn as the other record. They were all
-  drawn as windows of one record in one row. A colour row that names a feature
+  drawn as windows of one record in one row. A color row that names a feature
   under a key that now draws more than one record, given in the request or in
-  a colour table file, is refused with a message.
+  a color table file, is refused with a message.
+- Changed: The refusal of a comparison that pairs records by their order
+  (`-b/--blast` files, or ordered protein comparison tables) when a Linear row
+  holds more than one record now carries the diagnostic code
+  `COMPARISON_INPUT`, so a program can tell it from other refusals.

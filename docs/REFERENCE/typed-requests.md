@@ -203,7 +203,9 @@ inside the regions:
   record and is drawn as one window, from its start round to its end. On a
   linear record, which has no origin to cross, it is refused with a
   `ValidationError` whose diagnostic code is `REGION_INVALID`, reason
-  `START_AFTER_END`.
+  `START_AFTER_END`. A circular record that was reverse-complemented in
+  memory is the exception: no window of it crosses its origin, so such a
+  region is refused there too, with the same reason.
 - A size you set (label font, stroke and axis widths, feature height, track
   widths, windows, tick interval, tick fonts) is kept only when its Auto value
   is the same at the new length and mode. Otherwise it returns to Auto and is
