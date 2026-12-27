@@ -222,9 +222,6 @@ test('a similarity-group highlight changes neither the rows read from the Result
   assert.deepEqual(read(), before, 'the next edit committed');
 });
 
-// OV-3738 review 3 P1: the highlight keeps the stroke a path showed before it, which is the user's stroke edit when the
-// feature was edited. An edit withdrawn while the group is highlighted returns the path to Python's stroke, so that
-// record is no longer Python's: Python's stroke is read from the path, and the rows keep their rules.
 /** @param {{ svg: Element, owner: { state: { resultEditRevision: { value: number } } } }} highlighted */
 const strokeEditor = async ({ svg, owner }) => {
   const { createEmptySvgMutationPlan, reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
@@ -235,6 +232,9 @@ const strokeEditor = async ({ svg, owner }) => {
   };
 };
 
+// OV-3738 review 3 P1: the highlight's record holds the stroke a path showed before it, which is the user's stroke edit
+// when the feature was edited. An edit withdrawn while the group is highlighted returns the path and that record to
+// Python's stroke, so the rows keep their rules.
 test('a stroke edit withdrawn while its feature is highlighted is not read as Python\'s stroke', async () => {
   const { svg, owner, editor, read } = await highlightCase();
   const { pythonDrawnAttribute } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
