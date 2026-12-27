@@ -455,6 +455,9 @@ def _dismiss_unseen_rules_notice(page: Page, *, result_shown: bool) -> None:
 
     notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
     if not result_shown:
+        # The preset's write shows its notice before it ends, and its button reads "Applying..." until it ends: once
+        # the button reads Apply preset again, a notice raised by this preset would be showing.
+        expect(page.get_by_role("button", name="Apply preset", exact=True)).to_be_visible()
         expect(notice).to_have_count(0)
         return
     expect(notice).to_have_count(1)

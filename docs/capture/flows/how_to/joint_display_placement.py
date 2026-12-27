@@ -7,6 +7,7 @@ from pathlib import Path
 from playwright.sync_api import expect
 
 from gbdraw.session_container import read_session_container
+from gbdraw.session_drawings import active_session_drawing, read_session_drawings
 from gbdraw.session_io import CURRENT_SESSION_VERSION
 
 from flows.tutorials.gui_annotated_chloroplast import (
@@ -123,9 +124,10 @@ def capture_joint_display_placement(browser_type, base_url, output_paths, downlo
         session.save_as(session_path)
         # A Session file is a ZIP container; its owner reads the document.
         saved = read_session_container(session_path).document
-        # A drawings-layout Session keeps the request in the drawing it opens.
-        (opened,) = [drawing for drawing in saved['drawings'] if drawing['id'] == saved['ui']['activeDrawingId']]
-        request = opened['renderRequest']
+        # The drawing the app opens, read through the one owner of the document layout.
+        opened = active_session_drawing(saved, read_session_drawings(saved))
+        assert opened is not None and opened.request is not None, 'the saved Session opens no drawing with a request'
+        request = opened.request
         assert saved['version'] == CURRENT_SESSION_VERSION and request['schema'] == 10
         assert request['records'][0]['display']['startCoordinate'] == 5500
         assert request['diagramOptions']['configOverrides']['canvas.feature_overlap_tolerance_bp'] == 1
