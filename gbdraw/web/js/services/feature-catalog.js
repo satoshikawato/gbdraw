@@ -102,12 +102,6 @@ export { FEATURE_CATALOG_SCHEMA };
  */
 
 /**
- * A catalog or feature row of any kind, for a reader that takes several kinds and reads each field as `unknown`.
- * Held readers still name it (app/run-analysis.js); a reader of one kind takes that kind's type.
- * @typedef {Record<string, unknown>} FeatureCatalogRow
- */
-
-/**
  * A feature row the admission projects for the editors (`extractedFeatures`, `biologicalFeatures`): a biological
  * row with the identity fields admission sets (`expandBiologicalFeature`), and for a rendered feature its rendered
  * row's fields over them. Its label fields are its biological row's: a rendered row holds none (Python's

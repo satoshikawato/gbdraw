@@ -1,0 +1,14 @@
+{
+  "purpose": "Positive fixture of a v0.14.5 Session with two drawings whose CLI records differ: the Linear drawing (top level) was drawn with --definition_font_size 10, the Circular drawing (otherModeResult) without the flag (Auto). Each drawing keeps its own cliInvocation, as the v0.14.5 contract allows (OTHER_MODE_RESULT_FIELDS). A reader applies the font size only from the Circular drawing's own CLI record, so the Circular drawing stays Auto (AUTO-DEFINITION-FONT-SHRINK, OV-3323). v0.14.5 replayed this file and drew the Circular definition at 18 px, its Auto size then.",
+  "sourceCommit": "033a3aa89",
+  "history": "release tag v0.14.5 (first-parent main 033a3aa89)",
+  "route": "in a directory holding a copy of tests/test_inputs/MERS-CoV.gbk, with gbdraw from that tag (git archive v0.14.5 gbdraw, on PYTHONPATH): gbdraw linear --gbk MERS-CoV.gbk --definition_font_size 10 -o lin10 -f svg --session_output lin10.gbdraw-session.json and gbdraw circular --gbk MERS-CoV.gbk -o auto -f svg --session_output auto.gbdraw-session.json. The two CLI Sessions were combined as the v0.14.5 Web keeps the other mode's drawing: the lin10 document, with otherModeResult = the auto document's renderRequest, results, editorState and cliInvocation and ui {selectedResultIndex: 0}, and webFiles.bindings.c_gb = the auto document's c_gb. Both share the resource record-1-genbank. The file was compressed with gzip -n -9",
+  "inputs": {
+    "tests/test_inputs/MERS-CoV.gbk": "8ffa60b005a2ee74225220a8ad46afec2ee3f61b4bd5f7603da65c513d5c7428"
+  },
+  "values": "cliInvocation {mode: linear, args [--gbk, MERS-CoV.gbk, --definition_font_size, 10, -o, lin10, -f, svg]}; otherModeResult.cliInvocation {mode: circular, args [--gbk, MERS-CoV.gbk, -o, auto, -f, svg]}; neither request has configOverrides",
+  "decompressedSha256": "398fd35af5ebde13f742acd0acc318c1645bfe8bd3783f5ff7c45ec436b2957c",
+  "compression": "gzip -n -9",
+  "sessionVersion": 50,
+  "requestSchema": 9
+}
