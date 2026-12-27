@@ -92,9 +92,12 @@ const HANDLE_OFFSETS = Object.freeze({ allocated: 8, memAddr: 12, memSize: 16, t
 /**
  * @typedef {object} EmscriptenFs
  * @property {(path: string) => string[]} readdir
- * @property {(path: string) => { mode: number }} stat
+ * @property {(path: string) => { mode: number, size: number }} stat
  * @property {(mode: number) => boolean} isDir
  * @property {(path: string) => Uint8Array} readFile
+ * @property {(path: string, flags: 'r') => unknown} open
+ * @property {(stream: unknown, buffer: Uint8Array, offset: number, length: number, position: number) => number} read
+ * @property {(stream: unknown) => void} close
  * @property {(path: string) => void} mkdirTree
  * @property {(path: string, data: Uint8Array, options: { canOwn: boolean }) => void} writeFile
  */
@@ -356,16 +359,25 @@ const walkFiles = (FS, root, out = []) => {
 };
 
 // fs.bin: a little-endian u32 header length, a JSON header of [path, size]
-// pairs, then the file bytes in header order.
+// pairs, then the file bytes in header order. The bundle is sized from
+// FS.stat and each file is read straight into it, so no file is copied twice.
 /** @param {EmscriptenFs} FS @param {string[]} paths */
 const packFiles = (FS, paths) => {
-  const chunks = paths.map((path) => FS.readFile(path));
-  const header = textEncoder.encode(JSON.stringify(paths.map((path, i) => [path, chunks[i].length])));
-  const out = new Uint8Array(4 + header.length + chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  const sizes = paths.map((path) => FS.stat(path).size);
+  const header = textEncoder.encode(JSON.stringify(paths.map((path, i) => [path, sizes[i]])));
+  const out = new Uint8Array(4 + header.length + sizes.reduce((sum, size) => sum + size, 0));
   new DataView(out.buffer).setUint32(0, header.length, true);
   out.set(header, 4);
   let offset = 4 + header.length;
-  chunks.forEach((chunk) => { out.set(chunk, offset); offset += chunk.length; });
+  paths.forEach((path, i) => {
+    const stream = FS.open(path, 'r');
+    try {
+      if (FS.read(stream, out, offset, sizes[i], 0) !== sizes[i]) throw snapshotFailure(`Short read of ${path}`);
+    } finally {
+      FS.close(stream);
+    }
+    offset += sizes[i];
+  });
   return out;
 };
 
@@ -789,8 +801,23 @@ const clearRoomForKeptSnapshot = async (size) => {
 };
 
 /**
+ * A body that hands out `chunks` one at a time as the reader asks for them,
+ * so no whole copy of the entry is made: each chunk is the caller's own bytes,
+ * and the stream drops its reference to a chunk once it has handed it out.
+ * @param {Uint8Array<ArrayBuffer>[]} chunks
+ * @returns {ReadableStream<Uint8Array<ArrayBuffer>>}
+ */
+const streamOfChunks = (chunks) => new ReadableStream({
+  pull: (controller) => {
+    const chunk = chunks.shift();
+    if (chunk) controller.enqueue(chunk);
+    else controller.close();
+  }
+}, { highWaterMark: 0 });
+
+/**
  * Writes the body of a kept entry under `key`.
- * @param {Blob} body
+ * @param {ReadableStream<Uint8Array<ArrayBuffer>>} body
  * @param {string} key
  * @returns {Promise<void>}
  */
@@ -804,10 +831,12 @@ const writeKeptSnapshot = async (body, key) => {
 /**
  * Keeps `snapshot` (capturePyodideSnapshot) as this browser's one kept
  * snapshot: the old entry is deleted, the room is checked from the byte
- * lengths, and only then is the body built, once, as a Blob; the write that
- * follows holds only the body and the key, so the parts are garbage as soon
- * as the caller drops them. A refused or failed write leaves no entry and
- * shows nothing; the returned promise never rejects.
+ * lengths, and only then is the body made, as a stream of the header and the
+ * parts themselves (streamOfChunks), so neither this thread nor the browser
+ * holds a second whole copy; the write holds only the stream and the key, and
+ * each part is garbage once the stream has handed it out and the caller has
+ * dropped it. A refused or failed write leaves no entry and shows nothing; the
+ * returned promise never rejects.
  * @param {PyodideSnapshotParts} snapshot
  * @returns {Promise<void>}
  */
@@ -819,11 +848,12 @@ export const keepPyodideSnapshot = (snapshot) => {
   const buildAndWrite = (room) => {
     if (!room) return undefined;
     const { memory, files } = snapshot;
-    const header = new DataView(new ArrayBuffer(KEPT_HEADER_WORDS * 4));
+    const header = new Uint8Array(KEPT_HEADER_WORDS * 4);
+    const words = new DataView(header.buffer);
     [PYODIDE_SNAPSHOT_FORMAT, memory.length, files.length, stateBytes.length]
-      .forEach((value, word) => header.setUint32(word * 4, value, true));
+      .forEach((value, word) => words.setUint32(word * 4, value, true));
     // Both are views of plain ArrayBuffers (makeMemorySnapshot, packFiles).
-    return writeKeptSnapshot(new Blob([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]), key);
+    return writeKeptSnapshot(streamOfChunks([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]), key);
   };
   return clearRoomForKeptSnapshot(size).then(buildAndWrite).catch(forgetKeptPyodideSnapshot);
 };

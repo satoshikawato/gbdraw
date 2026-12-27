@@ -110,8 +110,7 @@ test('the snapshot builder keys a snapshot as the Worker does, from the same sid
 // (no side modules, an empty site-packages); `events` records its Python runs
 // and the capture. `requirementsMissing` is what the builder's requirement
 // check finds.
-const capturableRuntime = (events, { capturable = true, requirementsMissing = [] } = {}) => {
-  const FS = { analyzePath: () => ({ exists: true }), readdir: () => [] };
+const capturableRuntime = (events, { capturable = true, requirementsMissing = [], FS = { analyzePath: () => ({ exists: true }), readdir: () => [] } } = {}) => {
   return {
     FS,
     _api: { sitePackages: '/site-packages', config: {} },
@@ -148,6 +147,59 @@ test('a boot that makes a snapshot runs the helpers and a collection in one call
   assert.equal(events[1], 'capture');
   assert.equal(snapshot.state.key, 'the key');
   assert.equal(error, null);
+});
+
+// A MEMFS of `files` (path to bytes) under /site-packages; `readFiles`
+// records each whole-file copy (FS.readFile).
+const memfsOf = (files, readFiles) => {
+  const DIR = 0o40000;
+  const dirs = new Set(['/site-packages']);
+  files.forEach((_data, path) => { for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) dirs.add(path.slice(0, at)); });
+  const children = (dir) => [...new Set([...files.keys(), ...dirs]
+    .filter((path) => path.startsWith(`${dir}/`) && !path.slice(dir.length + 1).includes('/'))
+    .map((path) => path.slice(dir.length + 1)))];
+  return {
+    analyzePath: () => ({ exists: true }),
+    readdir: (dir) => ['.', '..', ...children(dir)],
+    stat: (path) => (dirs.has(path) ? { mode: DIR, size: 4096 } : { mode: 0o100644, size: files.get(path).length }),
+    isDir: (mode) => mode === DIR,
+    readFile: (path) => { readFiles.push(path); return Uint8Array.from(files.get(path)); },
+    open: (path) => ({ path }),
+    read: (stream, buffer, offset, length, position) => {
+      const data = files.get(stream.path).subarray(position, position + length);
+      buffer.set(data, offset);
+      return data.length;
+    },
+    close: () => {}
+  };
+};
+
+// The capture packs site-packages (fs.bin: a u32 header length, a JSON header
+// of [path, size] pairs, then the file bytes in header order) by reading each
+// file straight into the bundle, sized from FS.stat: no whole-file copy per
+// file (M2), and the bytes the copying form packed.
+test('the capture packs the site-packages files straight into the bundle, with the bytes of the copying form', async () => {
+  const files = new Map([
+    ['/site-packages/a.py', bytes('print(1)\n')],
+    ['/site-packages/pkg/__init__.py', new Uint8Array(0)],
+    ['/site-packages/pkg/data.bin', Uint8Array.from({ length: 256 }, (_, index) => index)]
+  ]);
+  const readFiles = [];
+  const { snapshot } = await finishSnapshotBoot(capturableRuntime([], { FS: memfsOf(files, readFiles) }), 'k', 'h', async () => {});
+  const header = bytes(JSON.stringify([...files].map(([path, data]) => [path, data.length])));
+  const copyingForm = new Uint8Array(4 + header.length + [...files.values()].reduce((sum, data) => sum + data.length, 0));
+  new DataView(copyingForm.buffer).setUint32(0, header.length, true);
+  copyingForm.set(header, 4);
+  [...files.values()].reduce((offset, data) => { copyingForm.set(data, offset); return offset + data.length; }, 4 + header.length);
+  assert.deepEqual(snapshot.files, copyingForm);
+  assert.deepEqual(readFiles, []);
+  // A file that reads shorter than its stat size fails the capture instead of packing zeros.
+  const short = memfsOf(files, readFiles);
+  const read = short.read;
+  short.read = (stream, buffer, offset, length, position) => Math.max(0, read(stream, buffer, offset, length, position) - 1);
+  const failed = await finishSnapshotBoot(capturableRuntime([], { FS: short }), 'k', 'h', async () => {});
+  assert.equal(failed.snapshot, null);
+  assert.equal(failed.error.context.detail, 'Short read of /site-packages/a.py');
 });
 
 // The Worker boots on without a snapshot when the capture fails (the capture
@@ -345,8 +397,8 @@ test('a truncated, corrupt or other-format kept snapshot is deleted and the boot
   });
 });
 
-// Keeps `parts` with each Cache Storage call, storage estimate and Blob the
-// write makes recorded in order.
+// Keeps `parts` with each Cache Storage call, storage estimate, Blob and
+// stream the write makes recorded in order.
 const keepRecorded = async (parts, estimate) => {
   const events = [];
   const storage = fakeCacheStorage({ put: async () => { events.push('put'); } });
@@ -355,25 +407,30 @@ const keepRecorded = async (parts, estimate) => {
     delete: async (name) => { events.push('delete'); return storage.delete(name); },
     open: async (name) => { events.push('open'); return storage.open(name); }
   };
-  const OriginalBlob = globalThis.Blob;
+  const { Blob: OriginalBlob, ReadableStream: OriginalReadableStream } = globalThis;
   globalThis.Blob = class extends OriginalBlob {
     constructor(...args) { events.push('Blob'); super(...args); }
+  };
+  globalThis.ReadableStream = class extends OriginalReadableStream {
+    constructor(...args) { events.push('stream'); super(...args); }
   };
   try {
     await withCacheStorage(recorded, () => keepPyodideSnapshot(parts), () => { events.push('estimate'); return estimate(); });
   } finally {
     globalThis.Blob = OriginalBlob;
+    globalThis.ReadableStream = OriginalReadableStream;
   }
   return { events, entries: storage.entries() };
 };
 
-// The room check reads the byte lengths, so a device without room builds no
-// body; the body is built before the write opens the cache, so the write's
-// frames hold only it, not the capture's parts.
-test('the kept write builds its body only after the room check and before it opens the cache', async () => {
+// The room check reads the byte lengths, so a device without room makes no
+// body; the body is a stream of the parts themselves, made before the write
+// opens the cache, and no Blob copy of them is built (M1: the Blob was a
+// whole copy in the Worker and two in the browser).
+test('the kept write streams its body only after the room check and before it opens the cache', async () => {
   const parts = await partsFor();
   const roomy = await keepRecorded(parts, () => ({ quota: 2 ** 40, usage: 0 }));
-  assert.deepEqual(roomy.events, ['delete', 'estimate', 'Blob', 'open', 'put']);
+  assert.deepEqual(roomy.events, ['delete', 'estimate', 'stream', 'open', 'put']);
   assert.equal(roomy.entries.length, 1);
   const oneEntry = 16 + parts.memory.length + parts.files.length + JSON.stringify(parts.state).length;
   const exact = await keepRecorded(parts, () => ({ quota: oneEntry, usage: 0 }));
@@ -381,6 +438,21 @@ test('the kept write builds its body only after the room check and before it ope
   const cramped = await keepRecorded(parts, () => ({ quota: oneEntry - 1, usage: 0 }));
   assert.deepEqual(cramped.events, ['delete', 'estimate']);
   assert.deepEqual(cramped.entries, []);
+});
+
+// The streamed body is byte for byte the body the Blob form wrote
+// (format 4, the lengths of memory, files and state.json, then those parts),
+// so entries already kept still restore and no format bump is needed.
+test('the streamed kept entry holds the same bytes as the Blob form', async () => {
+  const parts = await partsFor();
+  const stateBytes = bytes(JSON.stringify(parts.state));
+  const header = new DataView(new ArrayBuffer(16));
+  [4, parts.memory.length, parts.files.length, stateBytes.length].forEach((value, word) => header.setUint32(word * 4, value, true));
+  const blobForm = new Uint8Array(await new Blob([header, parts.memory, parts.files, stateBytes]).arrayBuffer());
+  const storage = fakeCacheStorage();
+  await withCacheStorage(storage, () => keepPyodideSnapshot(parts));
+  const [[name, url]] = storage.entries();
+  assert.deepEqual(storage.raw(name, url).body, blobForm);
 });
 
 test('a refused or failed write leaves no entry', async () => {
