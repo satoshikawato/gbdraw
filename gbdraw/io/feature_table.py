@@ -53,6 +53,7 @@ __all__ = [
     "FlatRegion",
     "GFF3_ROWS_LEFT_OUT_ANNOTATION",
     "Gff3RowLeftOut",
+    "Gff3RowOfParentElsewhere",
     "LocationContext",
     "RegionPiece",
     "attach_feature_table",
@@ -457,12 +458,21 @@ def record_feature_table(record: SeqRecord) -> FeatureTable:
 
 @dataclass(frozen=True, slots=True)
 class Gff3RowLeftOut:
-    """A GFF3 row its record leaves out: its start is past its end, so no location holds it (Biopython refuses one)."""
+    """A GFF3 row its record leaves out: its start is past its end, so no location holds it (Biopython refuses one);
+    or, with ``other_sequence``, its Parent is on this record and its own sequence has no sequence data."""
 
     feature_type: str  # column 3, in the INSDC spelling (``canonical_feature_type``)
-    start: str  # columns 4 and 5, as written
+    start: str  # columns 4 and 5, as written (as numbers for a row of another sequence)
     end: str
     row_id: str | None  # the first value of its ID attribute
+    other_sequence: str | None = None  # the row's own sequence ("." for none) when it is not this record's
+
+
+class Gff3RowOfParentElsewhere(NamedTuple):
+    """A row of a GFF3 record made only for rows whose Parent is on another record, and that record's id."""
+
+    parent_record: str | None
+    row: Gff3RowLeftOut
 
 
 # The GFF3 rows a record leaves out (``Gff3RowLeftOut``), in file order: the GFF3 reader keeps them on the record, and
@@ -478,3 +488,4 @@ def gff3_rows_left_out(record: SeqRecord) -> tuple[Gff3RowLeftOut, ...]:
     if isinstance(carried, tuple) and all(isinstance(item, Gff3RowLeftOut) for item in carried):
         return carried
     return ()
+

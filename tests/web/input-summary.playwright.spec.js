@@ -183,9 +183,6 @@ const openRecords = async (page, file) => {
 const TWO_CDS = genbankFile('two_cds.gb', [genbankRecord('VIS1', ['VA', 'VB'])]);
 const HIDE_VB = 'Record VIS1.1 (two_cds.gb), record 1 of 1, 600 bp: drew 1 feature (1 CDS); left out 1 source (type not drawn); hid 1 CDS (visibility rule or feature edit).';
 
-// Python counts the Feature visibility of the render that drew the Result. A
-// live edit the rerender draws (a feature the Result does not draw, a Legend
-// row that goes) brings the rerender's summary, so live equals Generate.
 // A GFF3 row whose start is past its end is left out and its record names it; the page admits that warning as
 // Python sends it (its code once failed the page's admission, and Generate refused every such file).
 test('a GFF3 row whose start is past its end: the figure is drawn and the status area names the row', async ({ page }) => {
@@ -205,6 +202,9 @@ test('a GFF3 row whose start is past its end: the figure is drawn and the status
   );
 });
 
+// Python counts the Feature visibility of the render that drew the Result. A
+// live edit the rerender draws (a feature the Result does not draw, a Legend
+// row that goes) brings the rerender's summary, so live equals Generate.
 test('a live Show and a live hide of every feature that the rerender draws: live equals Generate', async ({ page }) => {
   test.setTimeout(600_000);
   await openRecords(page, TWO_CDS);

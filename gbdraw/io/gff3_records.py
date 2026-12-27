@@ -48,7 +48,7 @@ import logging
 import operator
 import re
 import urllib.parse
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple, cast
 
@@ -56,7 +56,13 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import CompoundLocation, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.io.feature_table import GFF3_ROWS_LEFT_OUT_ANNOTATION, FeatureColumns, FeatureTable, Gff3RowLeftOut
+from gbdraw.io.feature_table import (
+    GFF3_ROWS_LEFT_OUT_ANNOTATION,
+    FeatureColumns,
+    FeatureTable,
+    Gff3RowLeftOut,
+    Gff3RowOfParentElsewhere,
+)
 from gbdraw.io.input_text import canonical_feature_type
 from gbdraw.io.record_sequences import fasta_header_records
 
@@ -109,18 +115,26 @@ class Gff3Node:
 
 
 class Gff3Nodes(NamedTuple):
-    """A record read into nodes: the record without features, its top-level nodes, its table."""
+    """A record read into nodes: the record without features, its top-level nodes, its table, and its rows of parents
+    elsewhere (``Gff3Record.parents_elsewhere``)."""
 
     record: SeqRecord
     nodes: list[Gff3Node]
     table: FeatureTable
+    parents_elsewhere: tuple[Gff3RowOfParentElsewhere, ...] = ()
 
 
 class Gff3Record(NamedTuple):
-    """A record of a GFF3 file and its feature table (rows in preorder, a node under two parents twice)."""
+    """A record of a GFF3 file and its feature table (rows in preorder, a node under two parents twice).
+
+    ``parents_elsewhere``: for a record the reader made only for rows whose Parent is on another record, each such row
+    with that record (empty for any other record). It is not on the record itself, which reads as BCBio's: when the
+    FASTA file has no sequence for the record, the merge (``merge_gff_fasta_records``) leaves the rows out on their
+    parents' records instead of refusing the file."""
 
     record: SeqRecord
     table: FeatureTable
+    parents_elsewhere: tuple[Gff3RowOfParentElsewhere, ...] = ()
 
 
 # --- Lines: gbdraw's repair, then BCBio's line stream ---------------------------------------------------------------
@@ -369,38 +383,88 @@ class _Rec:
     length: int  # the length of its unknown sequence (a ##FASTA record's, its own)
     nodes: list[Gff3Node]
     left_out: list[Gff3RowLeftOut] = field(default_factory=list)
+    # the rows of a record made only for rows whose Parent is on another record, each with that record
+    # (``_mark_rows_of_parents_elsewhere``); empty for another record
+    parents_elsewhere: list[Gff3RowOfParentElsewhere] = field(default_factory=list)
 
 
-_Base = dict[str | None, _Rec]
-_Key = tuple[str | None, str]  # a record id (the record column 1 goes to) and an ID on that sequence
+def _name_parts(name: str) -> list[str]:
+    """The parts of a piped name ("gi|9626243|ref|NC_001416.1|") after the first, stripped, the empty ones left out."""
+
+    return [part for part in (x.strip() for x in name.split("|")[1:]) if part]
+
+
+def _piped(name: str | None) -> bool:
+    return bool(name) and cast(str, name).find("|") > 0
+
+
+@dataclass(slots=True)
+class _Names:
+    """The ids of the records made so far, and which of them name one sequence: the one place that decides it.
+
+    ``match`` is BCBio's ``_get_matching_record_id``: an id itself; for a piped id, the first of its parts that is an
+    id; for another, the first piped id that has it as a part, from an index of the parts (part -> the first id that
+    has it) instead of BCBio's scan of every id, which made a file of many sequences read in quadratic time. BCBio's
+    scan stops with an AttributeError at a record without an id before the match; ``met_no_id`` notes it, and the
+    read raises it unless that record is one dev never made (``_check_no_id_met``). ``sequence`` is the sequence a record is on for the Parent lookup: piped ids that
+    share their accession (the last part: "gi|9626243|ref|NC_001416.1|" and "ref|NC_001416.1|"), which BCBio makes
+    two records of, are one sequence, the first of them; "gi|1|ref|A|" and "gi|2|ref|B|" share only a tag.
+    """
+
+    ids: dict[str | None, int] = field(default_factory=dict)  # each id: its place in the order
+    by_part: dict[str, str] = field(default_factory=dict)
+    by_accession: dict[str, str] = field(default_factory=dict)
+    met_no_id: bool = False
+
+    def add(self, rec_id: str | None) -> None:
+        self.ids.setdefault(rec_id, len(self.ids))
+        if _piped(rec_id) and (parts := _name_parts(cast(str, rec_id))):
+            for part in parts:
+                self.by_part.setdefault(part, cast(str, rec_id))
+            self.by_accession.setdefault(parts[-1], cast(str, rec_id))
+
+    def match(self, find_id: str | None) -> str | None:
+        if find_id in self.ids:
+            return find_id
+        if _piped(find_id):
+            return next((part for part in _name_parts(cast(str, find_id)) if part in self.ids), None)
+        match_id = self.by_part.get(find_id) if find_id else None
+        no_id = self.ids.get(None)
+        if no_id is not None and (match_id is None or self.ids[match_id] > no_id):
+            self.met_no_id = True
+        return match_id
+
+    def sequence(self, rec_id: str | None) -> str | None:
+        parts = _name_parts(cast(str, rec_id)) if _piped(rec_id) else []
+        return self.by_accession.get(parts[-1], rec_id) if parts else rec_id
+
+    def copy(self) -> _Names:
+        return _Names(dict(self.ids), dict(self.by_part), dict(self.by_accession))
+
+
+@dataclass(slots=True)
+class _Base:
+    """The records of the file by id, in the order they are made, and their ids."""
+
+    recs: dict[str | None, _Rec] = field(default_factory=dict)
+    names: _Names = field(default_factory=_Names)
+
+    def add(self, rec_id: str | None, rec: _Rec) -> None:
+        self.recs[rec_id] = rec
+        self.names.add(rec_id)
+_Key = tuple[str | None, str]  # a sequence (``_record_ids``) and an ID on it
 _Children = dict[_Key, list[Gff3Node]]  # the rows that name each parent, on the parent's record
 _TopLevel = dict[_Key, list[_Located]]  # the top-level rows of each ID on each sequence
 
 
-def _matching_record_id(base: Collection[str | None], find_id: str | None) -> str | None:
-    if find_id in base:
-        return find_id
-    elif find_id and find_id.find("|") > 0:
-        for test_id in [x.strip() for x in find_id.split("|")[1:]]:
-            if test_id and test_id in base:
-                return test_id
-    else:
-        for base_id in base:
-            if cast(str, base_id).find("|") > 0:
-                for test_id in [x.strip() for x in cast(str, base_id).split("|")[1:]]:
-                    if test_id and test_id == find_id:
-                        return base_id
-    return None
-
-
 def _get_rec(base: _Base, rec_id: str | None, max_loc: int) -> _Rec:
-    match_id = _matching_record_id(base, rec_id)
+    match_id = base.names.match(rec_id)
     if match_id:
-        rec = base[match_id]
+        rec = base.recs[match_id]
         rec.length = max([max_loc, rec.length])
         return rec
     rec = _Rec(SeqRecord(Seq(None, length=max_loc), rec_id), max_loc, [])
-    base[rec_id] = rec
+    base.add(rec_id, rec)
     return rec
 
 
@@ -423,38 +487,43 @@ def _add_toplevel_feature(base: _Base, line: _Located) -> Gff3Node:
     return node
 
 
+def _holding(parents: list[_Located], line: _Located) -> int:
+    """The index of the first of ``parents``, the top-level rows of one ID, whose span holds ``line``; 0 when none
+    does, as with one parent: the rows that share an ID are one feature in GFF3, such as a trans-spliced gene whose
+    child spans its rows or the origin, and the multipart normalization joins rows of one type into it. BCBio refuses
+    the file there ("Did not find remapped ID location")."""
+
+    return next((index for index, parent in enumerate(parents)
+                 if line.start >= parent.start and line.end <= parent.end), 0)
+
+
 def _remap_id(base_id: str, parents: list[_Located], line: _Located) -> str:
-    """``_MultiIDRemapper.remap_id``: the id of the first of ``parents``, the top-level rows of the base id on one
-    sequence, whose span holds ``line`` (BCBio counts the rows of the whole file).
+    """``_MultiIDRemapper.remap_id``: the id of the row ``_holding`` chooses among ``parents``, the top-level rows of
+    the base id on one sequence (BCBio counts the rows of the whole file)."""
 
-    When none does, the first parent's (the base id), as with one parent: the rows that share an ID are one feature
-    in GFF3, such as a trans-spliced gene whose child spans its rows or the origin, and the multipart normalization
-    joins rows of one type into it. BCBio refuses the file there ("Did not find remapped ID location").
-    """
-
-    for index, parent in enumerate(parents):
-        if line.start >= parent.start and line.end <= parent.end:
-            return "%s_%s" % (base_id, index + 1) if index > 0 else base_id
-    return base_id
+    index = _holding(parents, line)
+    return "%s_%s" % (base_id, index + 1) if index > 0 else base_id
 
 
 def _record_ids(base: _Base, lines: Iterable[_Located]) -> dict[str | None, str | None]:
-    """The record each sequence id of ``lines`` goes to (``_get_rec``'s match), as their records are made in the order
-    of ``lines`` after those of ``base``: one sequence spelled two ways that BCBio matches is one record."""
+    """The sequence each sequence id of ``lines`` is on for the Parent lookup: of the record it goes to
+    (``_get_rec``'s match, as the records are made in the order of ``lines`` after those of ``base``: one sequence
+    spelled two ways that BCBio matches is one record), ``_Names.sequence``. A row without a Parent value makes no
+    record (BCBio drops it)."""
 
-    known: dict[str | None, None] = dict.fromkeys(base)
+    known = base.names.copy()
     record_ids: dict[str | None, str | None] = {}
     for line in lines:
-        if line.rec_id not in record_ids:
-            match_id = _matching_record_id(known, line.rec_id)
+        if line.rec_id not in record_ids and line.parents != []:
+            match_id = known.match(line.rec_id)
             if not match_id:
-                known[line.rec_id] = None
-            record_ids[line.rec_id] = match_id or line.rec_id
+                known.add(line.rec_id)
+            record_ids[line.rec_id] = known.sequence(match_id or line.rec_id)
     return record_ids
 
 
 def _top_level(parents: list[_Located], record_ids: dict[str | None, str | None]) -> _TopLevel:
-    """The top-level rows of each ID on each record before the remap (BCBio's ``_identify_dup_ids``, per
+    """The top-level rows of each ID on each sequence before the remap (BCBio's ``_identify_dup_ids``, per
     sequence)."""
 
     top_level: _TopLevel = collections.defaultdict(list)
@@ -463,11 +532,54 @@ def _top_level(parents: list[_Located], record_ids: dict[str | None, str | None]
     return dict(top_level)
 
 
-def _parent_key(top_level: _TopLevel, parent_id: str, line: _Located, record_id: str | None) -> _Key:
-    """The feature a child's Parent value names: the one of that ID on the child's record, ``record_id`` (a GFF3
-    Parent shares its child's seqid; an ID only on another sequence is a missing parent on this one); among the
-    top-level rows of the ID there, the one ``_remap_id`` chooses."""
+@dataclass(slots=True)
+class _DotParents:
+    """Where the Parent of a child row with "." in column 1 is, for a file that has such a row: "." names no sequence,
+    so the row is on its parent's, as BCBio placed it (it looks a Parent up over the whole file). The parent's sequence
+    is that of the row of its ID: a top-level row (the one ``_holding`` chooses among them), else a child row (for a
+    "." row, its own parent's, nested "." rows too); None for a missing parent (the row is on the "." record, as in
+    BCBio, which refuses the file then: a record without an id sorts with the others)."""
 
+    record_ids: dict[str | None, str | None]
+    top_level: dict[str, list[_Located]] = field(default_factory=dict)  # each ID: its top-level rows, in file order
+    rows: dict[str, tuple[str | None, tuple[str, ...], _Located]] = field(default_factory=dict)  # each child ID: the
+    # first child row of it, with its sequence id and its Parent values before the remap
+
+    @classmethod
+    def of(cls, parents: list[_Located], children: list[_Located],
+           record_ids: dict[str | None, str | None]) -> _DotParents | None:
+        if all(line.rec_id is not None for line in children):
+            return None
+        dots = cls(record_ids)
+        for line in parents:
+            dots.top_level.setdefault(line.id, []).append(line)
+        for line in children:
+            if line.id and line.parents:  # a row without a Parent value is dropped (``_record_ids``)
+                dots.rows.setdefault(line.id, (line.rec_id, tuple(line.parents), line))
+        return dots
+
+    def sequence(self, parent_id: str, line: _Located, seen: frozenset[str] = frozenset()) -> str | None:
+        rows = self.top_level.get(parent_id)
+        if rows:
+            return self.record_ids[rows[_holding(rows, line)].rec_id]
+        if parent_id not in self.rows:
+            return None
+        rec_id, grandparents, row = self.rows[parent_id]
+        if rec_id is not None or parent_id in seen:
+            return self.record_ids[rec_id]
+        return next((sequence for grandparent in grandparents
+                     if (sequence := self.sequence(grandparent, row, seen | {parent_id})) is not None), None)
+
+
+def _parent_key(top_level: _TopLevel, parent_id: str, line: _Located, record_id: str | None,
+                dots: _DotParents | None) -> _Key:
+    """The feature a child's Parent value names: the one of that ID on the child's sequence, ``record_id`` (a GFF3
+    Parent shares its child's seqid; an ID only on another sequence is a missing parent on this one), or for a child
+    with "." in column 1, on its parent's (``_DotParents``); among the top-level rows of the ID there, the one
+    ``_remap_id`` chooses."""
+
+    if line.rec_id is None and dots is not None:
+        record_id = dots.sequence(parent_id, line)
     same_id = top_level.get((record_id, parent_id))
     return record_id, parent_id if same_id is None else _remap_id(parent_id, same_id, line)
 
@@ -478,12 +590,15 @@ class _Placing:
     nodes whose children are being put), which a cycle of Parent values meets again."""
 
     children: _Children
+    rec_ids: dict[Gff3Node, str | None]  # each child's sequence id (column 1)
     placed: set[Gff3Node] = field(default_factory=set)
     path: set[Gff3Node] = field(default_factory=set)
+    orphans: dict[Gff3Node, str] = field(default_factory=dict)  # each node top-level for a missing parent: its ID
+    inferred: set[Gff3Node] = field(default_factory=set)  # the inferred parents
 
 
 def _add_children_to_parent(record_id: str | None, node: Gff3Node, placing: _Placing) -> None:
-    """Put under ``node``, a feature of record ``record_id``, the children that name it (each once: BCBio deletes
+    """Put under ``node``, a feature on sequence ``record_id``, the children that name it (each once: BCBio deletes
     an ID's children when they are used), each with its own children; ``placing.placed`` gains each child put.
 
     A cycle of Parent values is cut where it meets the path again (BCBio nests it without end): a child that is a
@@ -504,36 +619,40 @@ def _add_children_to_parent(record_id: str | None, node: Gff3Node, placing: _Pla
         placing.path.remove(node)
 
 
-def _prepared_children(lines: list[_Located], top_level: _TopLevel,
-                       record_ids: dict[str | None, str | None]) -> _Children:
+def _prepared_children(lines: list[_Located], top_level: _TopLevel, record_ids: dict[str | None, str | None],
+                       dots: _DotParents | None) -> _Placing:
     children_prep: _Children = collections.defaultdict(list)
+    rec_ids: dict[Gff3Node, str | None] = {}
     for line in lines:
         node = _get_feature(line)
+        rec_ids[node] = line.rec_id
         parents = cast(list[str], line.parents)
         for pindex, pid in enumerate(parents):
-            key = _parent_key(top_level, pid, line, record_ids[line.rec_id])
+            key = _parent_key(top_level, pid, line, record_ids[line.rec_id], dots)
             parents[pindex] = key[1]  # the remapped ID, as BCBio writes it into the Parent qualifier
             siblings = children_prep[key]
             if not siblings or siblings[-1] is not node:  # a parent named twice holds the row once
                 siblings.append(node)
-    return dict(children_prep)
+    return _Placing(dict(children_prep), rec_ids)
 
 
-def _add_missing_parent(base: _Base, key: _Key, cur_children: list[Gff3Node]) -> Gff3Node:
-    """The inferred parent ``key`` of children, on their record."""
+def _add_missing_parent(base: _Base, key: _Key, cur_children: list[Gff3Node], rec_id: str | None) -> Gff3Node:
+    """The inferred parent ``key`` of children, on the record of ``rec_id``, the first child's sequence id (BCBio
+    takes one of the children's by string hash: they differ only where one sequence is two records)."""
 
     child_strands = list(set(c.parts[0][2] for c in cur_children))
     inferred_strand = child_strands[0] if len(child_strands) == 1 else None
     start = min([c.parts[0][0] for c in cur_children])
     end = max([c.parts[0][1] for c in cur_children])
-    record_id, parent_id = key
-    line = _Located(record_id, start, end, inferred_strand, canonical_feature_type("inferred_parent"),
+    parent_id = key[1]
+    line = _Located(rec_id, start, end, inferred_strand, canonical_feature_type("inferred_parent"),
                     parent_id, parent_id, None, {"ID": [parent_id]})
     return _add_toplevel_feature(base, line)
 
 
 def _add_orphans(base: _Base, placing: _Placing) -> None:
-    """Children whose parent is not on their sequence: one is a top-level feature, several get an inferred parent.
+    """Children whose parent is not on their sequence: one is a top-level feature on its record, several get an
+    inferred parent; ``placing.orphans`` gains each.
 
     A child alone under a missing ID becomes top-level only when nothing else holds it (a feature of the file, an
     inferred parent, or a row under either: ``placing.placed`` holds those placed so far, and gains the children of the
@@ -548,34 +667,80 @@ def _add_orphans(base: _Base, placing: _Placing) -> None:
             child = cur_children[0]
             if child not in placed:
                 placed.add(child)
-                _get_rec(base, key[0], child.parts[0][1]).nodes.append(child)
+                _get_rec(base, placing.rec_ids[child], child.parts[0][1]).nodes.append(child)
+                placing.orphans[child] = key[1]
             del children[key]
         else:
-            _add_children_to_parent(key[0], _add_missing_parent(base, key, cur_children), placing)
+            node = _add_missing_parent(base, key, cur_children, placing.rec_ids[cur_children[0]])
+            placing.orphans[node] = key[1]
+            placing.inferred.add(node)
+            _add_children_to_parent(key[0], node, placing)
 
 
-def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> None:
+def _add_parent_child_features(base: _Base, parents: list[_Located], children_lines: list[_Located]) -> _Placing:
     record_ids = _record_ids(base, itertools.chain(parents, children_lines))
     top_level = _top_level(parents, record_ids)
-    children = _prepared_children(children_lines, top_level, record_ids)
-    placing = _Placing(children)
+    placing = _prepared_children(children_lines, top_level, record_ids,
+                                 _DotParents.of(parents, children_lines, record_ids))
     for line in parents:
         record_id = record_ids[line.rec_id]
         line.id = _remap_id(line.id, top_level[(record_id, line.id)], line)
         _add_children_to_parent(record_id, _add_toplevel_feature(base, line), placing)
-    if children:
+    if placing.children:
         _add_orphans(base, placing)
+    return placing
+
+
+def _preorder(nodes: list[Gff3Node]) -> Iterator[Gff3Node]:
+    for node in nodes:
+        yield node
+        yield from _preorder(node.children)
+
+
+def _mark_rows_of_parents_elsewhere(base: _Base, placing: _Placing, named: set[str | None]) -> None:
+    """Give ``_Rec.parents_elsewhere`` to each record made only for rows whose Parent is on another record: each
+    top-level node is there for a missing parent whose ID a row of another record has (OV-4867: the row stays on its
+    own sequence, where dev drew it under that row), and no row of the record's own named it (``named``: annotation
+    rows, rows left out). The FASTA merge leaves such a record's rows out when it has no sequence data; dev never made
+    the record."""
+
+    holders: dict[str, dict[str | None, None]] = {}  # each ID: the records whose rows have it, in record order
+    for rec_id, rec in base.recs.items():
+        for node in _preorder(rec.nodes):
+            if node not in placing.inferred:
+                holders.setdefault(node.id, {})[rec_id] = None
+    for rec_id, rec in base.recs.items():
+        held = [holders.get(parent_id, {}) if (parent_id := placing.orphans.get(node)) is not None else {}
+                for node in rec.nodes]
+        if rec_id in named or not rec.nodes or not all(held) or any(rec_id in records for records in held):
+            continue
+        sequence = "." if rec_id is None else rec_id
+        for node, records in zip(rec.nodes, held):
+            rows = dict.fromkeys(row for row in _preorder([node]) if row not in placing.inferred)
+            rec.parents_elsewhere.extend(
+                Gff3RowOfParentElsewhere(next(iter(records)), Gff3RowLeftOut(
+                    row.type, str(row.parts[0][0] + 1), str(row.parts[0][1]), row.qualifier_id, sequence))
+                for row in rows)
 
 
 def _add_seqs(base: _Base, fasta: list[SeqRecord]) -> None:
-    for rec in base.values():  # BCBio raised the length in place; the seq setter's len() refuses one beyond int64
+    for rec in base.recs.values():  # BCBio raised the length in place; the seq setter's len() refuses one beyond int64
         rec.record = SeqRecord(Seq(None, length=rec.length), rec.record.id, annotations=rec.record.annotations)
     for fasta_record in fasta:
-        match_id = _matching_record_id(base, fasta_record.id)
+        match_id = base.names.match(fasta_record.id)
         if match_id:
-            base[match_id].record.seq = fasta_record.seq
+            base.recs[match_id].record.seq = fasta_record.seq
         else:
-            base[fasta_record.id] = _Rec(fasta_record, len(fasta_record.seq), [])
+            base.add(fasta_record.id, _Rec(fasta_record, len(fasta_record.seq), []))
+
+
+def _check_no_id_met(base: _Base) -> None:
+    """BCBio's error where its scan of the record ids met the record without an id (``_Names.match``), unless that
+    record holds only rows whose parents are elsewhere: dev placed them under those parents and made no such record."""
+
+    no_id = base.recs.get(None)
+    if base.names.met_no_id and not (no_id is not None and no_id.parents_elsewhere):
+        raise AttributeError("'NoneType' object has no attribute 'find'")
 
 
 def _add_directives(base: _Base, directives: list[str]) -> None:
@@ -592,29 +757,38 @@ def _add_directives(base: _Base, directives: list[str]) -> None:
                     val = (val[0], int(val[1]) - 1, int(val[2]))
             dir_keyvals[key].append(val)
     for key, vals in dir_keyvals.items():
-        for rec in base.values():
+        for rec in base.recs.values():
             _add_ann_to_rec(rec.record, key, vals)
 
 
 def _assembled(mapped: _MappedLines, fasta: list[SeqRecord]) -> list[_Rec]:
-    base: _Base = {}
+    base = _Base()
+    named: set[str | None] = set()  # the records that rows of their own name without a feature
     for annotation in mapped.annotations:
         rec = _get_rec(base, annotation.rec_id, 1)
+        named.add(rec.record.id)
         for key, vals in annotation.qualifiers.items():
             _add_ann_to_rec(rec.record, key, vals)
     for line in mapped.features:
         _add_toplevel_feature(base, line)
-    _add_parent_child_features(base, mapped.parents, mapped.children)
+    placing = _add_parent_child_features(base, mapped.parents, mapped.children)
     for rec_id, row in mapped.left_out:  # a sequence whose rows are all left out is still a record
-        _get_rec(base, rec_id, 1).left_out.append(row)
+        rec = _get_rec(base, rec_id, 1)
+        named.add(rec.record.id)
+        rec.left_out.append(row)
+    _mark_rows_of_parents_elsewhere(base, placing, named)
     _add_seqs(base, fasta)
+    _check_no_id_met(base)
     _add_directives(base, mapped.directives)
-    for rec in base.values():
+    for rec in base.recs.values():
         if rec.left_out:
             rec.record.annotations[GFF3_ROWS_LEFT_OUT_ANNOTATION] = tuple(rec.left_out)
-    all_ids = list(base.keys())
-    cast(list[str], all_ids).sort()  # a record id of None among others fails as in BCBio
-    return [base[rec_id] for rec_id in all_ids]
+    # A record id of None among others fails as in BCBio, unless its rows' parents are elsewhere (dev made no such
+    # record): it sorts last.
+    last = [None] if None in base.recs and base.recs[None].parents_elsewhere else []
+    all_ids = [rec_id for rec_id in base.recs if rec_id is not None or not last]
+    cast(list[str], all_ids).sort()
+    return [base.recs[rec_id] for rec_id in all_ids + last]
 
 
 # --- gbdraw's multipart normalization ------------------------------------------------------------------------------
@@ -715,7 +889,7 @@ def gff3_nodes(lines: Iterator[str]) -> list[Gff3Nodes]:
         rec.nodes, merged_count = _normalized(rec.nodes, {})
         if merged_count:
             logger.info("Normalized %d multipart GFF3 feature(s) for record %s.", merged_count, rec.record.id)
-    return [Gff3Nodes(rec.record, rec.nodes, _table(rec.nodes)) for rec in records]
+    return [Gff3Nodes(rec.record, rec.nodes, _table(rec.nodes), tuple(rec.parents_elsewhere)) for rec in records]
 
 
 def _merged_qualifiers(members: list[Qualifiers]) -> Qualifiers:
@@ -757,7 +931,7 @@ def build_features(records: list[Gff3Nodes]) -> list[Gff3Record]:
     built: dict[Gff3Node, SeqFeature] = {}
     for read in records:
         read.record.features = [_feature(node, built) for node in read.nodes]
-    return [Gff3Record(read.record, read.table) for read in records]
+    return [Gff3Record(read.record, read.table, read.parents_elsewhere) for read in records]
 
 
 def read_gff3_records(lines: Iterator[str]) -> list[Gff3Record]:

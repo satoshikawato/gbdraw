@@ -329,6 +329,16 @@ _ROWS_LEFT_OUT = {
         ["Record ctg2 (rows.gff3) has no feature to draw: its 1 GFF3 row is left out.",
          "Record ctg2 (rows.gff3): left out 1 GFF3 row whose start is past its end: CDS 2400..1500 (ID f)."],
     ),
+    # Review R4: ctg9 is not in the FASTA file and its rows name g on ctg1: they are left out, and ctg1 names them
+    # (dev drew them on ctg1 at ctg9's coordinates)
+    "parent_on_another_sequence": (
+        ["ctg1\tpred\tgene\t100\t900\t.\t-\t.\tID=g", _gff3_row("ctg1", 100, 900, "ID=a;Parent=g"),
+         _gff3_row("ctg1", 2400, 1500, "ID=b"), _gff3_row("ctg9", 1000, 1200, "ID=c;Parent=g"),
+         _gff3_row("ctg9", 1300, 1400, "Parent=g")],
+        ["Record ctg1 (rows.gff3): left out 1 GFF3 row whose start is past its end: CDS 2400..1500 (ID b); and 2 "
+         "GFF3 rows whose Parent is on this record and whose own sequences are not in the FASTA file: "
+         "CDS 1000..1200 on ctg9 (ID c), CDS 1300..1400 on ctg9."],
+    ),
 }
 
 
@@ -348,7 +358,7 @@ def test_web_reply_names_the_gff3_rows_left_out_of_each_record(tmp_path: Path, c
         output=RenderOutputRequest(output_prefix="rows", formats=("svg",), output_directory=tmp_path / "cli"),
     )
     summary = render_request(request).input_summary
-    assert [record.record_id for record in summary.records] == sorted({row.split("\t")[0] for row in rows})
+    assert [record.record_id for record in summary.records] == sorted({row.split("\t")[0] for row in rows} - {"ctg9"})
     warnings = [{"code": item.code, "message": item.message} for item in input_warnings(summary)]
     assert [item["message"] for item in warnings] == messages
     assert [item["code"] for item in warnings if "GFF3 row" in item["message"] and "left out " in item["message"]] == [

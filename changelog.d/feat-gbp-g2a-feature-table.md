@@ -44,7 +44,9 @@
   a multipart feature whose rows name two parents is joined once, with each
   part once and in order, under each parent (OV-4794). A row whose parent
   ID is only on another sequence stays on its own sequence instead of being
-  drawn on the other one (OV-4867).
+  drawn on the other one (OV-4867); when the FASTA file has no sequence of
+  its own, the row is left out and the warning of left-out GFF3 rows names
+  it.
 - Fixed: a GFF3 row that names a parent missing from the file beside another
   parent, or names one parent twice, is drawn once: such files (for example
   a prediction filtered to mRNA and CDS rows) were refused by `gbdraw linear`

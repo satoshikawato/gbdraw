@@ -5,7 +5,7 @@ import os
 import logging
 from contextlib import contextmanager
 from collections import Counter
-from collections.abc import Iterator, Sequence, Set as AbstractSet
+from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 from itertools import islice
 import codecs
 from typing import TYPE_CHECKING, Callable, List, Dict, Literal
@@ -27,7 +27,13 @@ from .input_text import (
 from .record_sequences import (
     first_base_beyond, flat_feature_region, read_fasta_records, read_flat_records, read_gff3_text, sequence_view,
 )
-from .feature_table import LocationContext, attach_feature_table
+from .feature_table import (
+    GFF3_ROWS_LEFT_OUT_ANNOTATION,
+    Gff3RowOfParentElsewhere,
+    LocationContext,
+    attach_feature_table,
+    gff3_rows_left_out,
+)
 from .record_select import RecordSelector, parse_record_selector, reverse_records, select_record, selected_record_indexes
 from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
 
@@ -449,13 +455,22 @@ def load_fasta(
 
 
 def merge_gff_fasta_records(
-    gff_records: List[SeqRecord], fasta_records: List[SeqRecord], *, fasta_file: str
+    gff_records: List[SeqRecord],
+    fasta_records: List[SeqRecord],
+    *,
+    fasta_file: str,
+    parents_elsewhere: Mapping[str | None, tuple[Gff3RowOfParentElsewhere, ...]] | None = None,
 ) -> List[SeqRecord]:
     """Give each GFF3 record the sequence of the FASTA record with its ID.
 
     The FASTA IDs are the join key, so ``fasta_file`` must not repeat an ID
     that a GFF3 record names; a FASTA sequence without GFF3 rows is not a
-    record, and its repeats are ignored as before.
+    record, and its repeats are ignored as before. A GFF3 record without a
+    FASTA record is refused, unless the reader made it only for rows whose
+    Parent is on another record (``parents_elsewhere``, by record ID:
+    ``Gff3Record.parents_elsewhere``): then it
+    is not a record, and the record of each row's parent (or of that
+    record's own parent, where it is one of them too) leaves the row out.
     """
     id_counts = Counter(record.id for record in fasta_records)
     gff_ids = {gff_record.id for gff_record in gff_records}
@@ -473,8 +488,11 @@ def merge_gff_fasta_records(
     fasta_order: Dict[str, int] = {
         record.id: index for index, record in enumerate(fasta_records)
     }
+    rows_elsewhere: Dict[str | None, tuple[Gff3RowOfParentElsewhere, ...]] = {}
     for gff_record in gff_records:
-        if gff_record.id in fasta_dict:
+        if gff_record.id not in fasta_dict and (rows := (parents_elsewhere or {}).get(gff_record.id)):
+            rows_elsewhere[gff_record.id] = rows
+        elif gff_record.id in fasta_dict:
             try:
                 fasta_record = fasta_dict[gff_record.id]
                 # If FASTA record exists, record.seq is FASTA sequence
@@ -485,11 +503,26 @@ def merge_gff_fasta_records(
                 ) from e
             merged_records.append(gff_record)
         else:
-            # If no matching FASTA record, raise error and stop the process
-            raise ValidationError(
-                f"No matching FASTA record found for GFF record {gff_record.id}. Please ensure that all GFF records have corresponding FASTA entries."
-            )
+            raise _no_fasta_record(gff_record.id)
+    merged = {record.id: record for record in merged_records}
+    for record_id, rows in rows_elsewhere.items():
+        for parent_record, row in rows:
+            seen = {record_id}
+            while parent_record in rows_elsewhere and parent_record not in seen:
+                seen.add(parent_record)
+                parent_record = rows_elsewhere[parent_record][0].parent_record
+            if parent_record not in merged:
+                raise _no_fasta_record(record_id)
+            target = merged[parent_record]
+            target.annotations[GFF3_ROWS_LEFT_OUT_ANNOTATION] = gff3_rows_left_out(target) + (row,)
     return sorted(merged_records, key=lambda record: fasta_order[record.id])
+
+
+def _no_fasta_record(record_id: str | None) -> ValidationError:
+    return ValidationError(
+        f"No matching FASTA record found for GFF record {record_id}. Please ensure that all GFF records have "
+        "corresponding FASTA entries."
+    )
 
 
 def _state_gff3_topology(record: SeqRecord) -> None:
@@ -669,7 +702,8 @@ def parse_gff_fasta(
             raise InputFileError(f"File does not exist or is not accessible: {path}")
     with _gff_fasta_errors(gff_file, fasta_file):
         logger.info("Loading GFF3 file {}".format(gff_file))
-        gff_records = [_with_table(read) for read in read_gff3_text(gff_file, read_gff3_records)]
+        reads = read_gff3_text(gff_file, read_gff3_records)
+        gff_records = [_with_table(read) for read in reads]
         if not gff_records:
             raise ValidationError(f"GFF3 file {gff_file} has no feature lines.", diagnostic=_GFF_WITHOUT_FEATURES)
         catalogs = {
@@ -677,7 +711,10 @@ def parse_gff_fasta(
         } if source_feature_catalogs is not None else {}
         logger.info("Loading FASTA file {}".format(fasta_file))
         fasta_records = _read_fasta_records(fasta_file)
-        merged_records = merge_gff_fasta_records(gff_records, fasta_records, fasta_file=fasta_file)
+        merged_records = merge_gff_fasta_records(
+            gff_records, fasta_records, fasta_file=fasta_file,
+            parents_elsewhere={read.record.id: read.parents_elsewhere for read in reads if read.parents_elsewhere},
+        )
         if source_feature_catalogs is not None:
             source_feature_catalogs.extend(catalogs[id(record)] for record in merged_records)
         for record in merged_records:

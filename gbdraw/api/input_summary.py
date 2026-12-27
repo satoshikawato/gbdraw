@@ -134,7 +134,8 @@ class RecordInputSummary:
     left_off_circle_under_bp: int | None = None
     # The features left out because they do not fit in the source record (``fit_features_to_record``).
     features_outside_record: tuple[FeatureOutsideRecord, ...] = ()
-    # The GFF3 rows its source record leaves out because their start is past their end (``gff_rows_left_out``).
+    # The GFF3 rows its source record leaves out (``gff_rows_left_out``): their start is past their end, or their Parent
+    # is on the record and their own sequence has no FASTA record.
     gff3_rows_left_out: tuple[Gff3RowLeftOut, ...] = ()
     # For a record that leaves features or GFF3 rows out, or whose source record draws its scale marks wider apart
     # than asked in one of its drawn records, the identity of its source record (``source_record_subject``), which the
@@ -640,19 +641,30 @@ def _feature_outside_record_text(feature: FeatureOutsideRecord) -> str:
 
 
 def _gff3_row_text(row: Gff3RowLeftOut) -> str:
-    return f"{row.feature_type} {row.start}..{row.end}" + (f" (ID {row.row_id})" if row.row_id else "")
+    on = "" if row.other_sequence is None else f" on {row.other_sequence}"
+    return f"{row.feature_type} {row.start}..{row.end}{on}" + (f" (ID {row.row_id})" if row.row_id else "")
 
 
 def _gff3_rows_left_out_text(record: RecordInputSummary) -> str:
     """The warning text after the record's label that names the GFF3 rows its source record leaves out, the first
     few by type, coordinates as written and ID."""
 
-    rows = record.gff3_rows_left_out
-    named = [_gff3_row_text(row) for row in rows[:_FEATURES_OUTSIDE_RECORD_NAMED]]
-    if len(rows) > len(named):
-        named.append(f"and {len(rows) - len(named):,} more")
-    whose = "whose start is past its end" if len(rows) == 1 else "whose start is past their end"
-    return f": left out {_count(len(rows), 'GFF3 row')} {whose}: {', '.join(named)}."
+    groups = (
+        ([row for row in record.gff3_rows_left_out if row.other_sequence is None],
+         ("whose start is past its end", "whose start is past their end")),
+        ([row for row in record.gff3_rows_left_out if row.other_sequence is not None],
+         ("whose Parent is on this record and whose own sequence is not in the FASTA file",
+          "whose Parent is on this record and whose own sequences are not in the FASTA file")),
+    )
+    clauses = []
+    for rows, (one, several) in groups:
+        if rows:
+            named = [_gff3_row_text(row) for row in rows[:_FEATURES_OUTSIDE_RECORD_NAMED]]
+            if len(rows) > len(named):
+                named.append(f"and {len(rows) - len(named):,} more")
+            whose = one if len(rows) == 1 else several
+            clauses.append(f"{_count(len(rows), 'GFF3 row')} {whose}: {', '.join(named)}")
+    return f": left out {'; and '.join(clauses)}."
 
 
 def _features_outside_record_text(record: RecordInputSummary) -> str:

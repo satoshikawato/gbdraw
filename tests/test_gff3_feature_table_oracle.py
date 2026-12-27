@@ -304,6 +304,24 @@ ASSEMBLY_CASES = [
         r1 . mRNA 10 90 . + . ID=a;Parent=b
         r1 . mRNA 10 90 . + . ID=b;Parent=a
     """),
+    # g. child rows with "." in column 1: no sequence named, so the row is on its parent's (BCBio looks the Parent up
+    # over the whole file); nested "." rows too
+    ("dot_seqid_child", """
+        r1 . gene 10 100 . + . ID=g
+        . . CDS 10 60 . + 0 Parent=g
+    """),
+    ("dot_seqid_nested_children", """
+        r1 . gene 10 200 . + . ID=g
+        . . mRNA 10 150 . + . ID=m;Parent=g
+        . . CDS 20 60 . + 0 Parent=m
+        r1 . CDS 120 180 . + 0 ID=a
+    """),
+    ("dot_seqid_children_first", """
+        . . CDS 20 60 . + 0 Parent=m
+        . . mRNA 10 150 . + . ID=m;Parent=g
+        r2 . gene 1 50 . + . ID=h
+        r1 . gene 10 200 . + . ID=g
+    """),
 ]
 
 
@@ -782,6 +800,19 @@ def test_ids_repeated_on_two_sequences_resolve_within_each_sequence(
     _assert_repaired(path, {"c": [_gene_prediction_tree(*c_span)], "d": [_gene_prediction_tree(*d_span)]})
 
 
+def test_dot_seqid_child_of_an_id_on_two_sequences_goes_under_the_row_that_holds_it(tmp_path: Path) -> None:
+    # "." in column 1 names no sequence: the row is under the row of its Parent ID whose span holds it, r2's here, as
+    # in the oracle, which names that row g_2 (it numbers the rows of an ID over the whole file; OV-4793).
+    path = _gff3(tmp_path, """
+        r1 . gene 10 100 . + . ID=g
+        r2 . gene 200 400 . + . ID=g
+        . . CDS 210 260 . + 0 Parent=g
+    """)
+    cds = ("CDS", "", [(209, 260, 1)], {"Parent": ["g"], "phase": ["0"]}, [])
+    _assert_repaired(path, {"r1": [("gene", "g", [(9, 100, 1)], {"ID": ["g"]}, [])],
+                            "r2": [("gene", "g", [(199, 400, 1)], {"ID": ["g"]}, [cds])]})
+
+
 def test_gff3_and_fasta_pair_with_ids_repeated_on_two_sequences_draws_each_sequence_s_own_features(
         tmp_path: Path) -> None:
     gff = _raw_gff3(tmp_path, _text(*_gene_prediction("c", 1, 50), *_gene_prediction("d", 60, 100)))
@@ -896,6 +927,11 @@ _PARENT_ON_ANOTHER_SEQUENCE = {
     """, {"r1": [("CDS", "", [(9, 20, 1)], {"Parent": ["t"], "phase": ["0"]}, [])],
           "r2": [("mRNA", "t", [(0, 100, 1)], {"ID": ["t"], "Parent": ["gone"]}, []),
                  ("CDS", "", [(29, 40, 1)], {"Parent": ["t"], "phase": ["0"]}, [])]}),
+    # two piped names that share only the tag "ref", not their accession, are two sequences
+    "piped_names_that_share_only_a_tag": ("""
+        gi|1|ref|A| . gene 1 100 . + . ID=g
+        gi|2|ref|B| . mRNA 10 90 . + . ID=m;Parent=g
+    """, {"gi|1|ref|A|": [_gene("g", [])], "gi|2|ref|B|": [_MRNA_M]}),
     # r2's m names b, which r2 does not have: r2's m and its CDS stay on r2, and r1's m joins only r1's CDS rows,
     # in order (dev joined r2's part into it, and joined m's two rows twice)
     "group_member_on_another_sequence": ("""
@@ -919,10 +955,17 @@ def test_parent_is_found_on_the_child_s_own_sequence(tmp_path: Path, case: str) 
     # OV-4867: a GFF3 Parent shares its child's sequence (column 1); dev took a feature of that ID on another sequence
     # and drew the child there. An ID that only another sequence has is a missing parent on the child's own.
     text, expected = _PARENT_ON_ANOTHER_SEQUENCE[case]
-    _assert_repaired(_gff3(tmp_path, text), expected)
+    reads = _assert_repaired(_gff3(tmp_path, text), expected)
+    # The records keep BCBio's annotations: the rows whose Parent is on another record go beside the record
+    # (``Gff3Record.parents_elsewhere``), for the FASTA merge, not into it, so a file dev reads reads as on dev.
+    assert [key for read in reads for key in read.record.annotations if key.startswith("gbdraw_")] == []
+    if case == "orphan_parent_id_on_another_record":
+        assert {str(read.record.id): [row.row.row_id for row in read.parents_elsewhere] for read in reads} == {
+            "r1": ["m"], "r2": []}
 
 
 _LONG = "gi|9626243|ref|NC_001416.1|"
+_SHORT = "ref|NC_001416.1|"
 _TWO_SPELLINGS = {
     "parents_on_the_long_name": f"""
         {_LONG} . gene 191 736 . + . ID=g
@@ -947,6 +990,37 @@ _TWO_SPELLINGS = {
         NC_001416.1 . CDS 191 300 . + 0 ID=c;Parent=gone
         {_LONG} . CDS 401 736 . + 0 ID=d;Parent=gone
     """,
+    # Review R4 E1: two piped names that share their accession; BCBio makes two records of them
+    "two_piped_names": f"""
+        {_LONG} . gene 191 736 . + . ID=g
+        {_LONG} . mRNA 191 736 . + . ID=m;Parent=g
+        {_SHORT} . CDS 191 300 . + 0 ID=c;Parent=m
+        {_SHORT} . CDS 401 736 . + 0 ID=c;Parent=m
+    """,
+    "parents_on_the_shorter_piped_name": f"""
+        {_SHORT} . gene 191 736 . + . ID=g
+        {_SHORT} . mRNA 191 736 . + . ID=m;Parent=g
+        {_LONG} . CDS 191 300 . + 0 ID=c;Parent=m
+    """,
+    # an ID on both piped names: the duplicate-ID remap counts the rows of the one sequence
+    "id_on_both_piped_names": f"""
+        {_LONG} . gene 1 100 . + . ID=g
+        {_SHORT} . gene 200 300 . + . ID=g
+        {_SHORT} . CDS 210 250 . + 0 ID=c;Parent=g
+        {_LONG} . CDS 10 50 . + 0 ID=d;Parent=g
+    """,
+    # Review R4 N2: top-level rows on both names of one record (pins the top-level index by record)
+    "top_level_rows_on_both_names": f"""
+        {_LONG} . gene 1 90 . + . ID=g
+        NC_001416.1 . mRNA 100 900 . + . ID=m
+        {_LONG} . CDS 100 300 . + 0 ID=c;Parent=m
+    """,
+    # a flat row on the accession first, then parent and child on two piped names (pins the records made before)
+    "flat_row_on_the_accession_first": f"""
+        NC_001416.1 . exon 1 9 . + .
+        {_LONG} . mRNA 100 900 . + . ID=m
+        {_SHORT} . CDS 100 300 . + 0 ID=c;Parent=m
+    """,
 }
 
 
@@ -955,6 +1029,24 @@ def test_parent_on_another_spelling_of_the_child_s_sequence_is_found(tmp_path: P
     # Review R3-2: BCBio reads "gi|...|NC_001416.1|" and "NC_001416.1" as one record (_matching_record_id), so a
     # Parent is looked up on the record its row goes to, not by column 1 as written: the file reads as on dev.
     _assert_equal_reads(_gff3(tmp_path, _TWO_SPELLINGS[case]))
+
+
+_EMPTY_PARENT_LIST = {
+    # Review R4 N4: a row whose Parent list is empty is dropped, as by BCBio, and makes no record
+    "piped": """
+        gi|1|X| . CDS 1 10 . + 0 Parent=,
+        X . CDS 20 30 . + 0 ID=c;Parent=gone
+    """,
+    "no_sequence": """
+        . . CDS 1 10 . + 0 Parent=,
+        X . CDS 20 30 . + 0 ID=c;Parent=gone
+    """,
+}
+
+
+@pytest.mark.parametrize("case", list(_EMPTY_PARENT_LIST))
+def test_a_row_whose_parent_list_is_empty_makes_no_record(tmp_path: Path, case: str) -> None:
+    _assert_equal_reads(_gff3(tmp_path, _EMPTY_PARENT_LIST[case]))
 
 
 _JOINED = [(9, 20, 1), (49, 60, 1)]
