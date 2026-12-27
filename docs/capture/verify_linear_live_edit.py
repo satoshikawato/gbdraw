@@ -180,13 +180,15 @@ def main():
             checkpoint(page, "03-lock-off", args.output)
             lock.check()
             expect(lock).to_be_checked()
-            page.get_by_label("Labels", exact=True).click()
+            # Enter toggles the summary; a click at its center can land on its help tip.
+            page.get_by_label("Labels", exact=True).press("Enter")
             page.get_by_label("Show Labels", exact=True).select_option("all")
             page.get_by_label("Label Font Size", exact=True).fill("24")
             page.get_by_label("Priority File (TSV)", exact=True).set_input_files(
                 FIRST_LINEAR_LABEL_RULE_PATH
             )
-            page.get_by_label("Labels", exact=True).click()
+            # Enter toggles the summary; a click at its center can land on its help tip.
+            page.get_by_label("Labels", exact=True).press("Enter")
             page.get_by_role(
                 "button", name="Run LOSAT for all adjacent pairs", exact=True
             ).click()
