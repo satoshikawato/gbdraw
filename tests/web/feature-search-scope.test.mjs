@@ -317,7 +317,7 @@ test('Interactive SVG member location text equals the app member text', () => {
 // OV-1015, OV-4895: the Similarity group member rows (feature popup table,
 // Similarity drawer) and the member popup show one location text, read with the
 // shared reader: the GenBank location form, whose digits are never grouped, as
-// every feature Location and the Interactive SVG viewer write it.
+// the Interactive SVG viewer writes a member's location.
 test('Similarity group member rows read their location with the shared reader', () => {
   const { locationRangeText } = featureUtils;
   for (const [start, text] of [
