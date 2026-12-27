@@ -554,8 +554,9 @@ Request schema 10 (not on `main` yet, so its number stays) adds the optional
 minLength, maxCount}`, every key written (`null` where unset). Each item of
 `comparisons` is a `nucleotideBlast` item as a Linear request writes it
 (`{kind, resourceId, queryRecordIndex, subjectRecordIndex, sourceName}`), and
-both indexes may name one record. `thresholds` is `null` or `{evalue,
-bitscore, identity, alignmentLength}`. The writer and reader are
+both indexes may name one record. `thresholds` is `{evalue, bitscore,
+identity, alignmentLength}`, the values the request resolved, never `null`. The
+items of `coloredRecords` are 0 or more. The writer and reader are
 `_encode_ribbons` and `_decode_ribbons` in `gbdraw/session_request_codec.py`,
 and the typed owner is `CircularRibbonOptions` (`gbdraw/api/options.py`). The
 rows are stored as Session resources, and the input `blast_files` has no key,

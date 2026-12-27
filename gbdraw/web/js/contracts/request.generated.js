@@ -298,7 +298,7 @@
 /**
  * @typedef {object} CanonicalCircularRibbonOptions
  * @property {CanonicalNucleotideBlastComparison[]} comparisons
- * @property {CanonicalComparisonThresholds | null} thresholds
+ * @property {CanonicalComparisonThresholds} thresholds
  * @property {CanonicalAnnotationColor | null} color
  * @property {number} colorGenome
  * @property {number[] | null} coloredRecords

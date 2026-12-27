@@ -333,6 +333,7 @@ _OUT_OF_RANGE: dict[str, tuple[tuple[str, object], ...]] = {
 } | {
     # The ribbons of one circle, each beside the bound CircularRibbonOptions checks.
     "CanonicalCircularRibbonOptions.colorGenome": (("zero", 0),),
+    "CanonicalCircularRibbonOptions.coloredRecords": (("an index below 0", [-1]),),
     "CanonicalCircularRibbonOptions.maxCount": (("zero", 0),),
     "CanonicalCircularRibbonOptions.minLength": (("a negative number", -1),),
     "CanonicalCircularRibbonOptions.opacity": (("zero", 0), ("more than 1", 1.5)),

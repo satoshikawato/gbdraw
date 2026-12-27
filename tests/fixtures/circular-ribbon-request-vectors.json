@@ -60,6 +60,8 @@
     {"name": "a comparison of a record past the records", "change": {"comparisons": [{"kind": "nucleotideBlast", "resourceId": "ribbon-comparison-losat-1", "queryRecordIndex": 0, "subjectRecordIndex": 2, "sourceName": null}]}, "message": "renderRequest.diagramOptions.ribbons.comparisons[0].subjectRecordIndex is 2, and the request draws 2 records", "code": "COMPARISON_INPUT"},
     {"name": "a colored record past the records", "change": {"coloredRecords": [0, 2]}, "message": "renderRequest.diagramOptions.ribbons.coloredRecords[1] is 2, and the request draws 2 records", "code": "COMPARISON_INPUT"},
     {"name": "identity 101", "change": {"thresholds": {"evalue": 1, "bitscore": 1, "identity": 101, "alignmentLength": 0}}, "message": "renderRequest.diagramOptions.ribbons.thresholds: ", "code": "INPUT_INVALID"},
+    {"name": "no thresholds", "change": {"thresholds": null}, "message": "renderRequest.diagramOptions.ribbons.thresholds must be an object", "code": "INPUT_INVALID"},
+    {"name": "a colored record below 0", "change": {"coloredRecords": [-1]}, "message": "renderRequest.diagramOptions.ribbons: ribbons.colored_records", "code": "INPUT_INVALID"},
     {"name": "a field the format does not have", "change": {"blastFiles": []}, "message": "Unknown field(s) at renderRequest.diagramOptions.ribbons: blastFiles"},
     {"name": "a comparison of another kind", "change": {"comparisons": [{"kind": "precomputedProteinComparison", "resourceId": "ribbon-comparison-losat-1"}]}, "message": "Unsupported comparison kind at renderRequest.diagramOptions.ribbons.comparisons[0]", "code": "INPUT_INVALID"}
   ]

@@ -4649,9 +4649,10 @@ def _encode_ribbons(
             )
         comparisons.append(item)
     thresholds = ribbons.thresholds
+    assert thresholds is not None  # resolved with the request (``resolve_circular_diagram_options``)
     written: dict[str, object] = {
         "comparisons": comparisons,
-        "thresholds": thresholds and {
+        "thresholds": {
             key: getattr(thresholds, item.name) for key, item in _class_field_defs(ComparisonThresholds).items()
         },
     }
@@ -4685,13 +4686,14 @@ def _decode_ribbons(
             item, path=path, optional={"sourceName"}, resource_paths=resource_paths, resource_names=resource_names
         ))
     values["comparisons"] = tuple(comparisons)
-    if values["thresholds"] is not None:
-        path = f"{_RIBBONS_PATH}.thresholds"
-        keys = _class_field_defs(ComparisonThresholds)
-        stored = _object(values["thresholds"], path=path, required=frozenset(keys))
-        values["thresholds"] = _constructed_at(
-            path, lambda: ComparisonThresholds(**{item.name: stored[key] for key, item in keys.items()})
-        )
+    path = f"{_RIBBONS_PATH}.thresholds"
+    if not isinstance(values["thresholds"], MappingABC):
+        raise CanonicalRequestDecodingError(f"{path} must be an object.", diagnostic=_REQUEST_FIELDS_INVALID)
+    keys = _class_field_defs(ComparisonThresholds)
+    stored = _object(values["thresholds"], path=path, required=frozenset(keys))
+    values["thresholds"] = _constructed_at(
+        path, lambda: ComparisonThresholds(**{item.name: stored[key] for key, item in keys.items()})
+    )
     return _constructed_at(_RIBBONS_PATH, lambda: CircularRibbonOptions(**values))
 
 
@@ -6656,15 +6658,18 @@ def _describe_feature_density(data: Callable[..., Shape], of: Callable[[object],
 
 def _describe_circular_ribbons(data: Callable[..., Shape], of: Callable[[object], Shape], color: Shape) -> None:
     """Describe the ribbons of one circle with ``data``: ``_encode_ribbons`` writes every key, each comparison as the
-    ``nucleotideBlast`` item of a Linear request, and the bounds are those ``CircularRibbonOptions`` checks."""
+    ``nucleotideBlast`` item of a Linear request, the thresholds as the request resolved them (never null), and the
+    bounds are those ``CircularRibbonOptions`` checks."""
 
-    from .contract_shapes import array, bounded, nullable, ref
+    from .contract_shapes import INTEGER, array, bounded, nullable, ref
 
     hints = _class_type_hints(CircularRibbonOptions)
     data(ComparisonThresholds)
     data(CircularRibbonOptions, unwritten=_RIBBON_FIELDS_UNWRITTEN, replace={
         "comparisons": array(ref("CanonicalNucleotideBlastComparison")),
+        "thresholds": ref("CanonicalComparisonThresholds"),
         "color": nullable(color),
+        "colored_records": nullable(array(bounded(INTEGER, minimum=0))),
         "opacity": bounded(of(hints["opacity"]), exclusiveMinimum=0, maximum=1),
         "min_length": bounded(of(hints["min_length"]), minimum=0),
         **{name: bounded(of(hints[name]), minimum=1) for name in ("color_genome", "max_count")},

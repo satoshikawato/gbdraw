@@ -799,13 +799,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
           kind: "array",
           items: Object.freeze({kind: "ref", name: "CanonicalNucleotideBlastComparison"})
         }),
-        thresholds: Object.freeze({
-          kind: "union",
-          options: Object.freeze([
-            Object.freeze({kind: "ref", name: "CanonicalComparisonThresholds"}),
-            Object.freeze({kind: "null"})
-          ])
-        }),
+        thresholds: Object.freeze({kind: "ref", name: "CanonicalComparisonThresholds"}),
         color: Object.freeze({
           kind: "union",
           options: Object.freeze([
@@ -817,7 +811,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         coloredRecords: Object.freeze({
           kind: "union",
           options: Object.freeze([
-            Object.freeze({kind: "array", items: Object.freeze({kind: "integer"})}),
+            Object.freeze({kind: "array", items: Object.freeze({kind: "integer", minimum: 0})}),
             Object.freeze({kind: "null"})
           ])
         }),
@@ -827,7 +821,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
       }),
       optional: Object.freeze([]),
       open: false,
-      defaults: Object.freeze({color: null, coloredRecords: null, thresholds: null})
+      defaults: Object.freeze({color: null, coloredRecords: null})
     }),
     CanonicalCircularDepthTrack: Object.freeze({
       kind: "object",
