@@ -45,7 +45,7 @@ const prefetchWith = async ({ saveData = false, respond = () => new Response('by
 // a file added to the manifest is prefetched too.
 test('the boot files are every file of the Worker manifest plus the Pyodide runtime files and distribution wheels', async () => {
   const { buildPyodideAssetManifest, resolvePyodideBootAssetUrls } = await freshAssets();
-  const { pyodideIndexUrl, pyodideSnapshotSource, ...files } = buildPyodideAssetManifest(BASE);
+  const { pyodideIndexUrl, pyodideSnapshotSource, ...files } = await buildPyodideAssetManifest(true, BASE);
   const manifestFiles = Object.values(files).flat();
   const bootFiles = resolvePyodideBootAssetUrls(BASE);
   assert.equal(new Set(bootFiles).size, bootFiles.length);
@@ -62,22 +62,61 @@ test('the boot files are every file of the Worker manifest plus the Pyodide runt
 
 // The Worker's snapshot inputs (workers/pyodide-snapshot.js): the gbdraw wheel's
 // sidecar, at the wheel's URL with the same `?v=` token, and the snapshot
-// source: the one this browser keeps, or the folder a test server serves.
+// source: the one this browser keeps, with what the page found where it lives,
+// or the folder a test server serves; none after this page's restore failed.
 test('the manifest names the wheel sidecar and the kept snapshot as the source', async () => {
   const { buildPyodideAssetManifest } = await freshAssets();
-  const manifest = buildPyodideAssetManifest(BASE);
+  const manifest = await buildPyodideAssetManifest(true, BASE);
   const wheel = new URL(manifest.gbdrawWheelUrl);
   const sidecar = new URL(manifest.runtimeInputsUrl);
   assert.equal(sidecar.pathname, `${wheel.pathname}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`);
   assert.equal(sidecar.search, wheel.search);
-  assert.deepEqual(manifest.pyodideSnapshotSource, { kind: 'kept' });
+  // No Cache Storage here.
+  assert.deepEqual(manifest.pyodideSnapshotSource, { kind: 'kept', presence: { found: 'unavailable' } });
   assert.equal('pyodideSnapshotUrl' in manifest, false);
+  assert.deepEqual((await buildPyodideAssetManifest(false, BASE)).pyodideSnapshotSource, { kind: 'none' });
 });
 
-test('a test server snapshot folder is the served source, resolved against the page', async () => {
+test('a test server snapshot folder is the served source, resolved against the page, and nothing kept is looked up', async () => {
   const { pyodideSnapshotSourceFor } = await freshAssets();
-  assert.deepEqual(pyodideSnapshotSourceFor('./snapshot/', BASE), { kind: 'served', folderUrl: `${BASE}snapshot/` });
-  assert.deepEqual(pyodideSnapshotSourceFor(null, BASE), { kind: 'kept' });
+  globalThis.caches = { match: async () => { throw new Error('the served source looked up the kept snapshot'); } };
+  try {
+    assert.deepEqual(await pyodideSnapshotSourceFor('./snapshot/', BASE, true), { kind: 'served', folderUrl: `${BASE}snapshot/` });
+  } finally {
+    delete globalThis.caches;
+  }
+});
+
+// The page reads only the kept entry's headers (no body) and keeps no answer
+// but the one its first Worker takes (tests/web/diagram-worker-snapshot-source.test.mjs).
+test('the page finds the kept snapshot by its headers alone: absent, present with its key, or unavailable', async () => {
+  const { KEPT_PYODIDE_SNAPSHOT, findKeptPyodideSnapshot } = await freshAssets();
+  assert.equal(KEPT_PYODIDE_SNAPSHOT.request, new URL('../../gbdraw/web/js/workers/gbdraw-pyodide-snapshot.bin', import.meta.url).href);
+  const bodyReads = [];
+  const entry = (headers) => {
+    const response = new Response('body', { headers });
+    for (const read of ['arrayBuffer', 'blob', 'text', 'json']) response[read] = async () => { bodyReads.push(read); };
+    return response;
+  };
+  const cases = [
+    [async () => undefined, { found: 'absent' }],
+    [async () => entry({ [KEPT_PYODIDE_SNAPSHOT.keyHeader]: 'a key' }), { found: 'present', key: 'a key' }],
+    [async () => entry({}), { found: 'present', key: null }],
+    [async () => { throw new DOMException('denied', 'SecurityError'); }, { found: 'unavailable' }]
+  ];
+  try {
+    for (const [match, expected] of cases) {
+      const lookups = [];
+      globalThis.caches = { match: (url, options) => { lookups.push([url, options]); return match(); } };
+      assert.deepEqual(await findKeptPyodideSnapshot(), expected);
+      assert.deepEqual(lookups, [[KEPT_PYODIDE_SNAPSHOT.request, { cacheName: KEPT_PYODIDE_SNAPSHOT.cache }]]);
+    }
+    delete globalThis.caches;
+    assert.deepEqual(await findKeptPyodideSnapshot(), { found: 'unavailable' });
+  } finally {
+    delete globalThis.caches;
+  }
+  assert.deepEqual(bodyReads, []);
 });
 
 test('a page prefetches every boot file once, in order, at low priority', async () => {
@@ -112,7 +151,7 @@ test('Save-Data prefetches nothing', async () => {
 // The diagram Worker downloads its boot files itself once its manifest is built
 // (its `init` message): a file chosen after a Generate prefetches nothing.
 test('a page whose diagram Worker has started booting prefetches nothing', async () => {
-  assert.deepEqual(await prefetchWith({ before: ({ buildPyodideAssetManifest }) => buildPyodideAssetManifest(BASE) }), []);
+  assert.deepEqual(await prefetchWith({ before: ({ buildPyodideAssetManifest }) => { void buildPyodideAssetManifest(true, BASE); } }), []);
 });
 
 test('a failed boot file download is dropped without an unhandled rejection', async () => {

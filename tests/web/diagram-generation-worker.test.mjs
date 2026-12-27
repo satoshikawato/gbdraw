@@ -690,7 +690,8 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
 // returned: after the reply of the first run that drew one is posted. A
 // helper's reply, a run that drew nothing (`results.error`) and a canceled
 // run, whose reply is dropped, start no write; the requests behind the write
-// do not wait for it.
+// do not wait for it. The page found no kept entry before the boot, so the
+// boot reads no Cache Storage before it starts.
 {
   const { createHash } = await import('node:crypto');
   const offline = 'http://127.0.0.1:9';
@@ -711,7 +712,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
       return new Response('wheel');
     };
     Object.defineProperty(globalThis, 'caches', { configurable: true, writable: true, value: {
-      match: async () => undefined,
+      match: async () => { events.push('cache match'); return undefined; },
       delete: async () => true,
       open: async () => ({ put: async () => { events.push('cache write'); await writeEnds; events.push('cache written'); } })
     } });
@@ -755,7 +756,7 @@ assert.throws(() => resolveGenerationCleanupOutcome({ result: { results: [] }, w
     self.onmessage({ data: {
       type: 'init', id: `kept-${instance}`, pyodideIndexUrl: `${offline}/pyodide/`, localWheelUrls: [],
       gbdrawWheelUrl: `${offline}/gbdraw-0.0.0-py3-none-any.whl?v=1`, runtimeInputsUrl,
-      pyodideSnapshotSource: { kind: 'kept' }, fonts: [font],
+      pyodideSnapshotSource: { kind: 'kept', presence: { found: 'absent' } }, fonts: [font],
       pyodideModuleUrl: 'data:text/javascript,export const loadPyodide = (options) => globalThis.__FAKE_LOAD_PYODIDE__(options);'
     } });
     for (let i = 0; i < 2000 && !events.some((event) => event.startsWith('init reply')); i += 1) {

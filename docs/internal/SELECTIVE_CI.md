@@ -621,7 +621,13 @@ runtime inputs in the wheel's sidecar (`<wheel>.inputs.sha256`, whose text is
 that digest; a boot file the page prefetches with the wheel), the engine (`jspi`
 or `no-jspi`) and the `PYTHON_HELPERS` source the runtime ran. A user's Worker that finds no served snapshot reads the
 kept one: a single Cache Storage entry named `gbdraw-pyodide-snapshot` per
-address, with the key in its `x-gbdraw-snapshot-key` header. With no entry, the
+address, with the key in its `x-gbdraw-snapshot-key` header. The page looks
+for it in idle time after load (`findKeptPyodideSnapshot` in
+`gbdraw/web/js/services/pyodide-assets.js`: the headers only) and its first
+Worker's init carries what it found (absent, present with that key, or Cache
+Storage unavailable); a later Worker's init looks again. The Worker reads the
+entry only when that key is its own, so a boot that makes one never waits for
+Cache Storage, whose first call took seconds in Firefox. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
 request, and writes the entry once the reply of its first run that drew a
 figure has been posted (the first figure is returned; a helper's reply, a run

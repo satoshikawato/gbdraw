@@ -15,6 +15,7 @@ const {
   keepPyodideSnapshot, openPyodideSnapshot, pyodideSnapshotKey, runtimeWheelDownloads, snapshotEngine
 } = await import('../../gbdraw/web/js/workers/pyodide-snapshot.js');
 const { PYTHON_HELPERS } = await import('../../gbdraw/web/js/app/python-helpers.js');
+const { findKeptPyodideSnapshot } = await import('../../gbdraw/web/js/services/pyodide-assets.js');
 const { RUNTIME_INPUTS_SIDECAR_SUFFIX } = await import('../../gbdraw/web/js/config.js');
 
 const bytes = (text) => new TextEncoder().encode(text);
@@ -265,10 +266,11 @@ test('a served snapshot with a table slot or a JS reference it cannot restore is
   await assert.rejects(openServed(await stateFor({ unknownHiwire: ['object [object Foo]'] })), refusedWith(/cannot restore/));
 });
 
-// A Cache Storage of named caches of URL entries; it records each body read.
+// A Cache Storage of named caches of URL entries; it records each lookup and each body read.
 const fakeCacheStorage = ({ put } = {}) => {
   const caches = new Map();
   const reads = [];
+  const matches = [];
   const responseOf = (url, { body, headers }) => {
     const response = new Response(body, { headers });
     const read = response.arrayBuffer.bind(response);
@@ -277,6 +279,7 @@ const fakeCacheStorage = ({ put } = {}) => {
   };
   const storage = {
     reads,
+    matches,
     entries: () => [...caches].flatMap(([name, entries]) => [...entries.keys()].map((url) => [name, url])),
     open: async (name) => {
       if (!caches.has(name)) caches.set(name, new Map());
@@ -289,6 +292,7 @@ const fakeCacheStorage = ({ put } = {}) => {
       };
     },
     match: async (url, { cacheName }) => {
+      matches.push(String(url));
       const entry = caches.get(cacheName)?.get(String(url));
       return entry && responseOf(String(url), entry);
     },
@@ -321,7 +325,11 @@ const withCacheStorage = async (storage, run, estimate = () => ({ quota: 2 ** 40
 const partsFor = async (changes = {}) => ({
   memory: Uint8Array.from({ length: 32 }, (_, index) => index), files: bytes('fs.b'), state: await stateFor(changes)
 });
-const openKept = (files = KEY_INPUTS) => withServedFiles(files, () => openPyodideSnapshot({ kind: 'kept' }, SIDECAR, PYTHON_HELPERS));
+// A boot of the kept source as a page makes it: the page looks first (findKeptPyodideSnapshot), then the Worker opens.
+const openKept = async (files = KEY_INPUTS) => {
+  const presence = await findKeptPyodideSnapshot();
+  return withServedFiles(files, () => openPyodideSnapshot({ kind: 'kept', presence }, SIDECAR, PYTHON_HELPERS));
+};
 
 test('a kept snapshot restores on the next boot, through the same checks', async () => {
   const storage = fakeCacheStorage();
@@ -359,15 +367,45 @@ test('keeping the snapshot of a new version leaves one entry', async () => {
   }, () => ({ quota: oneEntry + 8, usage: storage.usage() }));
 });
 
-test('a kept snapshot of another key is deleted unread, and the boot makes a new one', async () => {
+test('a kept snapshot of another key is left unread, the boot makes a new one, and keeping it replaces the old', async () => {
   const storage = fakeCacheStorage();
   await withCacheStorage(storage, async () => {
     await keepPyodideSnapshot(await partsFor({ key: 'older version' }));
     assert.equal(storage.entries().length, 1);
     const opened = (await openKept()).value;
     assert.deepEqual([opened.restore, opened.keepKey], [null, await keyFor()]);
-    assert.deepEqual(storage.entries(), []);
     assert.deepEqual(storage.reads, []);
+    await keepPyodideSnapshot(await partsFor());
+    const [[name, url], ...others] = storage.entries();
+    assert.deepEqual(others, []);
+    assert.deepEqual(storage.raw(name, url).headers.find(([header]) => header === 'x-gbdraw-snapshot-key'),
+      ['x-gbdraw-snapshot-key', await keyFor()]);
+  });
+});
+
+// The page has looked where the kept snapshot lives before it starts the
+// Worker (services/pyodide-assets.js findKeptPyodideSnapshot), in idle time
+// after load: the Worker reads Cache Storage only for an entry with its key,
+// so a boot that makes a snapshot does not wait for Cache Storage, whose first
+// call took seconds in Firefox, and one the page found unavailable makes none.
+test('the Worker reads Cache Storage only when the page found an entry with its key', async () => {
+  const key = await keyFor();
+  const storage = fakeCacheStorage();
+  const open = async (presence) => (await withServedFiles(KEY_INPUTS, () => openPyodideSnapshot({ kind: 'kept', presence }, SIDECAR, PYTHON_HELPERS))).value;
+  await withCacheStorage(storage, async () => {
+    await keepPyodideSnapshot(await partsFor({ key: 'older version' }));
+    const absent = await open({ found: 'absent' });
+    assert.deepEqual([absent.restore, absent.keepKey, storage.matches.length], [null, key, 0]);
+    for (const otherKey of ['older version', null]) {
+      const other = await open({ found: 'present', key: otherKey });
+      assert.deepEqual([other.restore, other.keepKey, storage.matches.length], [null, key, 0]);
+    }
+    assert.deepEqual([await open({ found: 'unavailable' }), storage.matches.length], [{ restore: null, keepKey: null }, 0]);
+    assert.equal(storage.entries().length, 1);
+    await keepPyodideSnapshot(await partsFor());
+    const present = await open({ found: 'present', key });
+    assert.deepEqual([present.keepKey, storage.matches.length], [null, 1]);
+    assert.deepEqual([...present.restore.memory], [...(await partsFor()).memory]);
   });
 });
 

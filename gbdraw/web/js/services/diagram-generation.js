@@ -32,7 +32,7 @@ import { toRaw } from '../utils/vue-raw.js';
 /** @import { WebFontEntry } from './font-store.js' */
 /** @import { FeatureCatalog } from './feature-catalog.js' */
 /** @import { FeatureCatalogRevision, RuleRowsRevision, WorkerHeldSegment, WorkerInputFile } from './diagram-worker-protocol.js' */
-/** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError } from './diagram-worker-protocol.js' */
+/** @import { DiagramWorkerCancelMessage, DiagramWorkerCancelReply, DiagramWorkerInitMessage, DiagramWorkerReplyError, PyodideAssetManifest, WorkerFontFile } from './diagram-worker-protocol.js' */
 /** @import { DecodedContentPiece, DecodedSvgDocument, HeldSegment } from './current-worker-result-source.js' */
 
 /**
@@ -619,18 +619,13 @@ const createInterruptBuffer = () => (
 /**
  * The init message of a new Worker, which takes the Worker's interrupt buffer.
  * @param {string} id
+ * @param {WorkerFontFile[]} fonts The page's fonts when the initialization started.
+ * @param {PyodideAssetManifest} manifest
  * @returns {DiagramWorkerInitMessage}
  */
-const buildInitPayload = (id) => {
+const buildInitPayload = (id, fonts, manifest) => {
   workerInterruptBuffer = createInterruptBuffer();
-  return {
-    type: 'init',
-    id,
-    fonts: workerFontFiles(workerFontSource.readFonts()),
-    ...buildPyodideAssetManifest(),
-    ...(pyodideSnapshotError === null ? {} : { pyodideSnapshotSource: { kind: 'none' } }),
-    interruptBuffer: workerInterruptBuffer
-  };
+  return { type: 'init', id, fonts, ...manifest, interruptBuffer: workerInterruptBuffer };
 };
 
 /**
@@ -889,7 +884,14 @@ const ensureWorkerInitialized = (onStep = null) => {
   initState = { promise, reject: rejectInit, cleanup, lastStep: null,
     stepListeners: new Set(typeof onStep === 'function' ? [onStep] : []) };
   recordStructuralMetric('workerInitializationCount');
-  currentWorker.postMessage(buildInitPayload(id));
+  // The init waits only for the page's check of the kept snapshot
+  // (pyodideSnapshotSourceFor), which usually ended in idle time before this
+  // first use; the Worker's own module loads meanwhile. An initialization
+  // canceled or failed meanwhile posts nothing.
+  const fonts = workerFontFiles(workerFontSource.readFonts());
+  buildPyodideAssetManifest(pyodideSnapshotError === null).then((manifest) => {
+    if (initState?.promise === promise) currentWorker.postMessage(buildInitPayload(id, fonts, manifest));
+  }).catch((error) => { if (initState?.promise === promise) fail(error); });
 
   return promise;
 };

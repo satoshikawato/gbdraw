@@ -37,7 +37,7 @@ import { DEFAULT_LINEAR_OUTPUT_PREFIX } from '../utils/download-names.js';
 import { ONE_CIRCLE_LIMITS } from '../services/one-circle-layout.js';
 import { catalogNameIndex } from '../services/feature-catalog.js';
 import { labelCapacityNoticeText, labelFitNoticeText } from '../services/label-fit.js';
-import { prefetchPyodideBootAssets } from '../services/pyodide-assets.js';
+import { checkKeptPyodideSnapshotWhenIdle, prefetchPyodideBootAssets } from '../services/pyodide-assets.js';
 import { PNG_DPI_CHOICES } from '../services/session-active-config-contract.js';
 import { committedResourceReadNameMap } from '../services/loaded-resource-names.js';
 import { createSettingsPaneController } from './settings-pane.js';
@@ -1528,6 +1528,7 @@ export const createAppSetup = () => {
   });
   setupHistoryShortcuts({ history, onMounted, onUnmounted });
   onMounted(async () => {
+    checkKeptPyodideSnapshotWhenIdle();
     disposeHistoryInputs = setupHistoryInputs({
       root: document.getElementById('app'),
       history,

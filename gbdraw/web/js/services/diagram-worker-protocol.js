@@ -29,11 +29,21 @@
  */
 
 /**
+ * What the page found where this browser keeps the snapshot
+ * (services/pyodide-assets.js findKeptPyodideSnapshot) before it started the
+ * Worker: no entry, an entry with the key its header names (null without that
+ * header; its body is not read), or Cache Storage that refused to be read (a
+ * private window, for example), where nothing can be kept.
+ * @typedef {{ found: 'absent' } | { found: 'present', key: string | null } | { found: 'unavailable' }} KeptSnapshotPresence
+ */
+
+/**
  * Where a diagram Worker restores its Pyodide snapshot from
- * (workers/pyodide-snapshot.js): the one this browser keeps (`kept`), the
- * folder a test server serves (`served`), or none (`none`: the Workers a page
- * starts after a restore failed, which boot cold).
- * @typedef {{ kind: 'kept' } | { kind: 'served', folderUrl: string } | { kind: 'none' }} PyodideSnapshotSource
+ * (workers/pyodide-snapshot.js): the one this browser keeps (`kept`, with
+ * what the page found there), the folder a test server serves (`served`), or
+ * none (`none`: the Workers a page starts after a restore failed, which boot
+ * cold).
+ * @typedef {{ kind: 'kept', presence: KeptSnapshotPresence } | { kind: 'served', folderUrl: string } | { kind: 'none' }} PyodideSnapshotSource
  */
 
 /**

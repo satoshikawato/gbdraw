@@ -33,6 +33,7 @@
 import { sha256Hex } from '../services/byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { PYODIDE_RUNTIME_WHEELS } from '../config.js';
+import { KEPT_PYODIDE_SNAPSHOT } from '../services/pyodide-assets.js';
 
 /**
  * The version of the recipe and of the snapshot files. It is part of the
@@ -50,17 +51,6 @@ const PYODIDE_SNAPSHOT_FORMAT = 4;
 
 /** How long one snapshot input may take to download before the Worker boots cold. */
 const SNAPSHOT_FETCH_TIMEOUT_MS = 60_000;
-
-/**
- * Where a Worker keeps the snapshot it made: one Cache Storage entry, so
- * storage never holds two (keepPyodideSnapshot deletes the cache first) and
- * two tabs that keep one at once leave one whole entry.
- */
-const KEPT_SNAPSHOT = Object.freeze({
-  cache: 'gbdraw-pyodide-snapshot',
-  request: new URL('gbdraw-pyodide-snapshot.bin', import.meta.url).href,
-  keyHeader: 'x-gbdraw-snapshot-key'
-});
 
 /**
  * The kept entry's body: KEPT_HEADER_WORDS little-endian u32 (the format and
@@ -732,7 +722,7 @@ const readServedSnapshot = async (folderUrl, key) => {
 /** Deletes the snapshot this browser keeps, if any. */
 export const forgetKeptPyodideSnapshot = async () => {
   try {
-    await globalThis.caches?.delete(KEPT_SNAPSHOT.cache);
+    await globalThis.caches?.delete(KEPT_PYODIDE_SNAPSHOT.cache);
   } catch {
     // No Cache Storage here: nothing is kept.
   }
@@ -772,13 +762,13 @@ const readKeptSnapshot = async (key) => {
   /** @type {Response | undefined} */
   let response;
   try {
-    response = await globalThis.caches?.match(KEPT_SNAPSHOT.request, { cacheName: KEPT_SNAPSHOT.cache });
+    response = await globalThis.caches?.match(KEPT_PYODIDE_SNAPSHOT.request, { cacheName: KEPT_PYODIDE_SNAPSHOT.cache });
   } catch {
     return 'unavailable';
   }
   if (!response) return null;
   try {
-    if (response.headers.get(KEPT_SNAPSHOT.keyHeader) !== key) throw snapshotFailure('another key');
+    if (response.headers.get(KEPT_PYODIDE_SNAPSHOT.keyHeader) !== key) throw snapshotFailure('another key');
     const parts = splitKeptSnapshot(new Uint8Array(await response.arrayBuffer()));
     checkSnapshotState(parts.state, key);
     return parts;
@@ -795,7 +785,7 @@ const readKeptSnapshot = async (key) => {
  * @returns {Promise<boolean>}
  */
 const clearRoomForKeptSnapshot = async (size) => {
-  await globalThis.caches.delete(KEPT_SNAPSHOT.cache);
+  await globalThis.caches.delete(KEPT_PYODIDE_SNAPSHOT.cache);
   const estimate = await globalThis.navigator?.storage?.estimate?.();
   return estimate?.quota === undefined || estimate.quota - (estimate.usage || 0) >= size;
 };
@@ -822,9 +812,9 @@ const streamOfChunks = (chunks) => new ReadableStream({
  * @returns {Promise<void>}
  */
 const writeKeptSnapshot = async (body, key) => {
-  const cache = await globalThis.caches.open(KEPT_SNAPSHOT.cache);
-  await cache.put(KEPT_SNAPSHOT.request, new Response(body, {
-    headers: { [KEPT_SNAPSHOT.keyHeader]: key, 'content-type': 'application/octet-stream' }
+  const cache = await globalThis.caches.open(KEPT_PYODIDE_SNAPSHOT.cache);
+  await cache.put(KEPT_PYODIDE_SNAPSHOT.request, new Response(body, {
+    headers: { [KEPT_PYODIDE_SNAPSHOT.keyHeader]: key, 'content-type': 'application/octet-stream' }
   }));
 };
 
@@ -949,6 +939,12 @@ const pendingSnapshot = (parts, discard) => {
  * The served snapshot must restore: one that cannot be read or checked throws
  * a snapshot failure, and the page starts a Worker that boots cold. The kept
  * one may be missing, of another version or damaged: this Worker boots cold.
+ * The page has already looked where the kept one lives (`source.presence`),
+ * so this Worker reads Cache Storage only when the entry there has its key:
+ * with none, or one of another key, it makes one at once, which replaces that
+ * entry when it is kept (keepPyodideSnapshot deletes the cache first), and it
+ * makes none where the page found Cache Storage unavailable. Its own first
+ * Cache Storage call took seconds in Firefox, before the boot could start.
  * @param {PyodideSnapshotSource} source
  * @param {string} runtimeInputsUrl The gbdraw wheel's sidecar (runtimeInputsDigestOf).
  * @param {string} helpers The helper source the Worker runs before a capture (pyodideSnapshotKey).
@@ -962,9 +958,10 @@ export const openPyodideSnapshot = async (source, runtimeInputsUrl, helpers) => 
       return { restore: pendingSnapshot(await readServedSnapshot(folderUrl, key), async () => {}), keepKey: null };
     });
   }
-  if (source.kind !== 'kept' || !globalThis.caches) return { restore: null, keepKey: null };
+  if (source.kind !== 'kept' || source.presence.found === 'unavailable') return { restore: null, keepKey: null };
   const key = await expectedPyodideSnapshotKey(runtimeInputsUrl, helpers).catch(() => null);
   if (key === null) return { restore: null, keepKey: null };
+  if (source.presence.found === 'absent' || source.presence.key !== key) return { restore: null, keepKey: key };
   const kept = await readKeptSnapshot(key);
   if (kept === 'unavailable') return { restore: null, keepKey: null };
   return kept

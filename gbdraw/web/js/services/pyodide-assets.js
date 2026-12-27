@@ -9,7 +9,7 @@ import {
   PYODIDE_SNAPSHOT_URL,
   RUNTIME_INPUTS_SIDECAR_SUFFIX
 } from '../config.js';
-/** @import { PyodideAssetManifest, PyodideSnapshotSource } from './diagram-worker-protocol.js' */
+/** @import { KeptSnapshotPresence, PyodideAssetManifest, PyodideSnapshotSource } from './diagram-worker-protocol.js' */
 
 const getDefaultBaseUrl = () => globalThis.window?.location?.href || globalThis.location?.href || './';
 
@@ -46,47 +46,112 @@ export const resolveGbdrawWheelUrl = (baseUrl = getDefaultBaseUrl()) =>
   wheelVersionedUrl(GBDRAW_WHEEL_NAME, baseUrl);
 
 /**
- * The snapshot source of a page whose test server serves a snapshot at
- * `snapshotUrl` (config.js PYODIDE_SNAPSHOT_URL), or the snapshot this browser
- * keeps when it serves none.
+ * Where a diagram Worker keeps the snapshot it made
+ * (workers/pyodide-snapshot.js keepPyodideSnapshot): one Cache Storage entry,
+ * so storage never holds two (the write deletes the cache first) and two tabs
+ * that keep one at once leave one whole entry. Its header names the key of
+ * the snapshot in its body.
+ */
+export const KEPT_PYODIDE_SNAPSHOT = Object.freeze({
+  cache: 'gbdraw-pyodide-snapshot',
+  request: new URL('../workers/gbdraw-pyodide-snapshot.bin', import.meta.url).href,
+  keyHeader: 'x-gbdraw-snapshot-key'
+});
+
+/**
+ * What this browser keeps where KEPT_PYODIDE_SNAPSHOT lives, from the entry's
+ * headers alone: its body is not read.
+ * @returns {Promise<KeptSnapshotPresence>}
+ */
+export const findKeptPyodideSnapshot = async () => {
+  try {
+    const response = await globalThis.caches.match(KEPT_PYODIDE_SNAPSHOT.request, { cacheName: KEPT_PYODIDE_SNAPSHOT.cache });
+    return response ? { found: 'present', key: response.headers.get(KEPT_PYODIDE_SNAPSHOT.keyHeader) } : { found: 'absent' };
+  } catch {
+    return { found: 'unavailable' };
+  }
+};
+
+// The check of the kept snapshot that the page's first diagram Worker takes
+// (checkKeptPyodideSnapshotWhenIdle), and whether a Worker has taken one.
+/** @type {Promise<KeptSnapshotPresence> | null} */
+let idleKeptSnapshotCheck = null;
+let keptSnapshotCheckTaken = false;
+
+/**
+ * Starts, in idle time once the page has loaded, the check of the kept
+ * snapshot (findKeptPyodideSnapshot) that the page's first diagram Worker
+ * takes, so that Worker need not wait for Cache Storage to open: a first call
+ * took seconds in Firefox, and the Worker's boot cannot start before it. The
+ * page starts that Worker only at its first use (a chosen file, a loaded
+ * Session, a Generate). Nothing is checked when a test server serves the
+ * snapshot, or once a Worker has taken a check.
+ */
+export const checkKeptPyodideSnapshotWhenIdle = () => {
+  if (PYODIDE_SNAPSHOT_URL) return;
+  const check = () => {
+    if (!keptSnapshotCheckTaken) idleKeptSnapshotCheck ??= findKeptPyodideSnapshot();
+  };
+  const whenIdle = () => { (globalThis.requestIdleCallback ?? setTimeout)(check); };
+  if (document.readyState === 'complete') whenIdle();
+  else globalThis.addEventListener('load', whenIdle, { once: true });
+};
+
+/**
+ * The snapshot source of the next diagram Worker: none after a Worker of this
+ * page failed to restore one (`snapshotAllowed` false), the folder a test
+ * server serves at `snapshotUrl` (config.js PYODIDE_SNAPSHOT_URL), or the
+ * snapshot this browser keeps, with what the page found there: the first
+ * Worker takes the check started in idle time, or starts it; a later Worker
+ * checks again, as an earlier one may have kept a snapshot since.
  * @param {string | null} snapshotUrl
  * @param {string} baseUrl
- * @returns {PyodideSnapshotSource}
+ * @param {boolean} snapshotAllowed
+ * @returns {Promise<PyodideSnapshotSource>}
  */
-export const pyodideSnapshotSourceFor = (snapshotUrl, baseUrl) => (
-  snapshotUrl ? { kind: 'served', folderUrl: resolveAssetUrl(snapshotUrl, baseUrl) } : { kind: 'kept' }
-);
+export const pyodideSnapshotSourceFor = async (snapshotUrl, baseUrl, snapshotAllowed) => {
+  if (!snapshotAllowed) return { kind: 'none' };
+  if (snapshotUrl) return { kind: 'served', folderUrl: resolveAssetUrl(snapshotUrl, baseUrl) };
+  const check = idleKeptSnapshotCheck ?? findKeptPyodideSnapshot();
+  idleKeptSnapshotCheck = null;
+  keptSnapshotCheckTaken = true;
+  return { kind: 'kept', presence: await check };
+};
 
 // Whether this page has asked for the diagram Worker's boot files: by the
 // prefetch, or by a Worker boot (its manifest).
 let bootAssetsRequested = false;
 
 /**
- * The diagram Worker's boot manifest for a page at `baseUrl`: the one place
- * that names the URLs the Worker gets and, with them, the files the page
- * prefetches (resolvePyodideBootAssetUrls).
+ * The URLs of the diagram Worker's boot manifest for a page at `baseUrl`: the
+ * one place that names the URLs the Worker gets and, with them, the files the
+ * page prefetches (resolvePyodideBootAssetUrls).
  * @param {string} baseUrl
- * @returns {PyodideAssetManifest}
+ * @returns {Omit<PyodideAssetManifest, 'pyodideSnapshotSource'>}
  */
-const pyodideAssetManifestAt = (baseUrl) => ({
+const pyodideBootUrlsAt = (baseUrl) => ({
   pyodideIndexUrl: resolvePyodideIndexUrl(baseUrl),
   pyodideModuleUrl: resolvePyodideModuleUrl(baseUrl),
   gbdrawWheelUrl: resolveGbdrawWheelUrl(baseUrl),
   localWheelUrls: resolveLocalDependencyWheelUrls(baseUrl),
   // The gbdraw wheel's sidecar (its runtime inputs digest), which changes with the wheel.
-  runtimeInputsUrl: wheelVersionedUrl(`${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`, baseUrl),
-  pyodideSnapshotSource: pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl)
+  runtimeInputsUrl: wheelVersionedUrl(`${GBDRAW_WHEEL_NAME}${RUNTIME_INPUTS_SIDECAR_SUFFIX}`, baseUrl)
 });
 
 /**
- * The diagram Worker's boot manifest (its `init` message). The Worker then
- * downloads the boot files itself, so a later prefetch on this page is skipped.
+ * The diagram Worker's boot manifest (its `init` message), with its snapshot
+ * source (pyodideSnapshotSourceFor). The Worker then downloads the boot files
+ * itself, so a later prefetch on this page is skipped.
+ * @param {boolean} snapshotAllowed false after a Worker of this page failed to restore a snapshot.
  * @param {string} [baseUrl]
- * @returns {PyodideAssetManifest}
+ * @returns {Promise<PyodideAssetManifest>}
  */
-export const buildPyodideAssetManifest = (baseUrl = getDefaultBaseUrl()) => {
+export const buildPyodideAssetManifest = async (snapshotAllowed, baseUrl = getDefaultBaseUrl()) => {
   bootAssetsRequested = true;
-  return pyodideAssetManifestAt(baseUrl);
+  return {
+    ...pyodideBootUrlsAt(baseUrl),
+    pyodideSnapshotSource: await pyodideSnapshotSourceFor(PYODIDE_SNAPSHOT_URL, baseUrl, snapshotAllowed)
+  };
 };
 
 /**
@@ -98,7 +163,7 @@ export const buildPyodideAssetManifest = (baseUrl = getDefaultBaseUrl()) => {
  * @returns {string[]}
  */
 export const resolvePyodideBootAssetUrls = (baseUrl = getDefaultBaseUrl()) => {
-  const manifest = pyodideAssetManifestAt(baseUrl);
+  const manifest = pyodideBootUrlsAt(baseUrl);
   return [
     manifest.pyodideModuleUrl,
     ...PYODIDE_RUNTIME_FILES.map((file) => new URL(file, manifest.pyodideIndexUrl).toString()),
