@@ -2005,8 +2005,9 @@ const adoptRequestLegendEdits = (data, svgs) => {
     if (Object.keys(leaves).length === 0) return entry;
     const results = Array.isArray(entry.results) ? entry.results : [];
     const shown = /** @type {{ content?: unknown } | undefined} */ (results[Number.isInteger(ui.selectedResultIndex) ? Number(ui.selectedResultIndex) : 0]);
-    const svg = typeof shown?.content === 'string' ? svgs.svgOf(shown.content) : null;
-    const { legend, canvasPadding } = editorStateOfLegendEditLeaves(leaves, svg);
+    const svgOf = (/** @type {{ content?: unknown } | undefined} */ result) => (typeof result?.content === 'string' ? svgs.svgOf(result.content) : null);
+    // Python drew the leaves into every Result: a row only another Result of a batch draws keeps its edits too.
+    const { legend, canvasPadding } = editorStateOfLegendEditLeaves(leaves, svgOf(shown), results.filter((result) => result !== shown).map(svgOf));
     const adoptedLegend = takesLegend && legend ? legend : null;
     const adoptedPadding = takesPadding && canvasPadding ? canvasPadding : null;
     if (!adoptedLegend && !adoptedPadding) return entry;

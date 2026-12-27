@@ -721,6 +721,54 @@ for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
   });
 }
 
+// RV10f N5 (OV-4872): a Legend name or hide of a row only another Result of a batch draws is read at Load from that
+// Result (Python lands each edit on the rows of every Result), so the fold reads it into the rules and the next
+// Generate draws what the CLI drew; the shown figure after Load and after a switch to Result 2 shows the CLI's names.
+// batch_type_rule: a key that lands on a rule row in Result 1 and on a type row in Result 2 stays the type row's
+// name, which Python lands on both rows again. star_batch_both: the copy the fold writes for a `*` rule's row draws
+// that row under one id in every Result that draws it, and the saved Results' rows take it. Each case: records, rules, `--legend_rows`, and the expected state and
+// shown rows [key, name] of Result 1 and Result 2.
+const OTHER_PROTEINS = ['other proteins', 'other proteins'];
+for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
+  ['batch_second_written', [[['CDS', 'C'], ['tRNA', 't']], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')], [['X', 'Y']], {
+    rules: ['CDS ^A$ #ff0000 Y'], deleted: [], dormant: [], leaves: {},
+    shown: [[['CDS', 'CDS'], ['tRNA', 'tRNA']], [[ruleRowOf('CDS', '^A$'), 'Y'], OTHER_PROTEINS]] }],
+  ['batch_second_id', [[['CDS', 'C'], ['tRNA', 't']], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')], [[ruleRowOf('CDS', '^A$'), 'Y']], {
+    rules: ['CDS ^A$ #ff0000 Y'], deleted: [], dormant: [], leaves: {},
+    shown: [[['CDS', 'CDS'], ['tRNA', 'tRNA']], [[ruleRowOf('CDS', '^A$'), 'Y'], OTHER_PROTEINS]] }],
+  ['batch_second_hidden', [[['CDS', 'C'], ['tRNA', 't']], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')], [['X', '', 'true']], {
+    rules: ['CDS ^A$ #ff0000 X'], deleted: [['X', 'X']], dormant: [], leaves: { 'objects.legends.hidden_rows': ['X'] },
+    shown: [[['CDS', 'CDS'], ['tRNA', 'tRNA']], [OTHER_PROTEINS]] }],
+  ['batch_id', [[['CDS', 'A'], ['CDS', 'C']], [['CDS', 'B'], ['CDS', 'D']]], [ruleLine('^A$'), ruleLine('^B$')], [[ruleRowOf('CDS', '^B$'), 'Y']], {
+    rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #ff0000 Y'], deleted: [], dormant: [], leaves: {},
+    shown: [[[ruleRowOf('CDS', '^A$'), 'X'], OTHER_PROTEINS], [[ruleRowOf('CDS', '^B$'), 'Y'], OTHER_PROTEINS]] }],
+  ['star_batch_id', [[['CDS', 'C'], ['CDS', 'D']], [['tRNA', 'A'], ['CDS', 'A'], ['CDS', 'E']]], [STAR_A], [[starRow('tRNA'), 'Y']], {
+    rules: ['tRNA ^A$ palette Y', '* ^A$ palette X'], deleted: [], dormant: [], leaves: {},
+    shown: [[['CDS', 'CDS']], [[ruleRowOf('tRNA', '^A$'), 'Y'], [starRow('CDS'), 'X'], OTHER_PROTEINS]] }],
+  ['star_batch_both', [[['tRNA', 'A'], ['CDS', 'C']], [['tRNA', 'A'], ['CDS', 'A']]], [STAR_A], [[starRow('tRNA'), 'Y'], [starRow('CDS'), '', 'true']], {
+    rules: ['tRNA ^A$ palette Y', '* ^A$ palette X'], deleted: [[starRow('CDS'), starRow('CDS')]], dormant: [],
+    leaves: { 'objects.legends.hidden_rows': [starRow('CDS')] },
+    shown: [[[ruleRowOf('tRNA', '^A$'), 'Y'], ['CDS', 'CDS']], [[ruleRowOf('tRNA', '^A$'), 'Y']]] }],
+  ['batch_type_rule', [[['CDS', 'A'], ['CDS', 'C']], [['tRNA', 't'], ['CDS', 'D']]], [ruleLine('^A$', 'tRNA')], [['tRNA', 'Y']], {
+    rules: ['CDS ^A$ #ff0000 tRNA'], deleted: [], dormant: [['tRNA', 'Y']], leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] },
+    shown: [[[ruleRowOf('CDS', '^A$'), 'Y'], OTHER_PROTEINS], [['tRNA', 'Y'], ['CDS', 'CDS']]] }]
+])) {
+  test(`a CLI Session's Legend edits of a row only another Result of a batch draws stay at Load (${name})`, async () => {
+    const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+    const session = await loadCliRuleRowNames(`gbdraw-batch-only-row-${name}-`, records, rules, rows);
+    await withTreeSerializer(async () => load(session));
+    const drawing = state.activeDrawing();
+    const { rules: loaded, deleted, dormant, leaves } = ruleRowNameState(drawing);
+    const shownRows = async () => (await displayedLegendRows(state, drawing, { withShown: true })).shown
+      .filter(([, , , , , shown]) => shown).map(([key, shownName]) => [key, shownName]);
+    const shown = [await shownRows()];
+    state.selectedResultIndex.value = 1;
+    shown.push(await shownRows());
+    state.selectedResultIndex.value = 0;
+    assert.deepEqual({ rules: loaded, deleted, dormant, leaves, shown }, expected);
+  });
+}
+
 // D-106 addendum 4 (1): after Load, a rule row's name is its rule's caption, and the figure shows it: Python wrote the
 // row with the rule's old caption (`data-legend-name`), and the live compile names a rule row by its rule's caption
 // where Python wrote another name, so a Legend edit of another row, its Undo and the show of another Result of a batch

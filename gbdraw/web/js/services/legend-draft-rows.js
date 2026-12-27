@@ -555,12 +555,15 @@ export const readLegendEditLeaves = (renderRequest) => {
  * leaves (a CLI or Python Session): the Legend lists (`editorState.legend`: the rows Python shows, in their order,
  * with their names, then the renames of rows by another key; the hidden rows; Python's order of its rows) when a Legend
  * leaf is set and the shown Result has a Legend, and the padding (`ui.canvasPadding`) when it is set. Python drew the
- * leaves into the Result, so the rows and order are read from it, and the names and hidden rows from the leaves.
+ * leaves into the Results, so the rows and order are read from them, and the names and hidden rows from the leaves.
  * Each name and hidden row is kept under the key it was written with, as the editor keeps a Web edit, and lands on
- * the rows Python's reading of that key lands on (`landedLegendRowKeys`, D-76, D-77): a key of no drawn row (a type
- * key while a captioned rule draws some of its features) hides or names the rows it lands on, so the next Generate
- * sends Python the same leaf and the executor draws what Python drew. A key that lands on no row is dropped, as
- * Python ignores it.
+ * the rows Python's reading of that key lands on in each Result of the drawing (`landedLegendRowKeys`, D-76, D-77):
+ * a key of no drawn row (a type key while a captioned rule draws some of its features) hides or names the rows it
+ * lands on, so the next Generate sends Python the same leaf and the executor draws what Python drew. A key that
+ * lands on no row of any Result is dropped, as Python ignores it; one that lands only on rows another Result of a
+ * batch draws is kept as that Result shows it (a hidden row, or a rename of a row the shown Result does not list),
+ * so a Load keeps the edits of every Result (D-106 addendum 4 (2)). The shown Result's rows and order are listed as
+ * it shows them.
  * @typedef {object} LeafEditorState
  * @property {{ entries: LeafLegendEntry[], deletedEntries: LeafLegendEntry[], originalOrder: PythonLegendKey[] } | null} legend
  * @property {CanvasPadding | null} canvasPadding
@@ -569,9 +572,10 @@ export const readLegendEditLeaves = (renderRequest) => {
 /**
  * @param {LegendEditConfigLeaves} leaves `readLegendEditLeaves` of the drawing's request.
  * @param {SVGSVGElement | null} svg The drawing's shown Result.
+ * @param {readonly (SVGSVGElement | null)[]} [otherSvgs] The drawing's other Results, in their order.
  * @returns {LeafEditorState}
  */
-export const editorStateOfLegendEditLeaves = (leaves, svg) => {
+export const editorStateOfLegendEditLeaves = (leaves, svg, otherSvgs = []) => {
   const sides = leaves[LEGEND_EDIT_CONFIG_PATHS.canvasPadding];
   const canvasPadding = sides ? { top: sides[0], right: sides[1], bottom: sides[2], left: sides[3] } : null;
   const names = new Map(leaves[LEGEND_EDIT_CONFIG_PATHS.rowNames] ?? []);
@@ -581,8 +585,13 @@ export const editorStateOfLegendEditLeaves = (leaves, svg) => {
   if (!group || rows.length === 0 || (names.size === 0 && hidden.length === 0 && !leaves[LEGEND_EDIT_CONFIG_PATHS.rowOrder])) {
     return { legend: null, canvasPadding };
   }
-  const pythonRows = pythonLegendRows(svg);
-  const landed = landedLeafRows(pythonRows, rows);
+  // Python's rows of each Result, the shown one first: a row of a key is read where the shown Result draws it.
+  const results = [svg, ...otherSvgs].flatMap((each, at) => (at > 0 && !each ? [] : [{
+    rows: at === 0 ? rows : (resultLegendRows(each) ?? []).filter((row) => !row.editor), pythonRows: pythonLegendRows(each)
+  }]));
+  const landed = landedLeafRows(results);
+  /** @param {PythonLegendKey} rowKey */
+  const pythonRowOf = (rowKey) => results.map(({ pythonRows }) => pythonRows.get(rowKey)).find(Boolean);
   const deleted = landed(hidden);
   const hiddenKeys = new Set(deleted.flatMap(({ keys }) => keys));
   // A name of a key that is not a drawn row's, nor hidden, is a dormant rename (OV-120) on the rows it lands on. One
@@ -591,28 +600,37 @@ export const editorStateOfLegendEditLeaves = (leaves, svg) => {
   // rules in every Result (Python's reading). Load folds both into the rules' captions (`ruleRowNamesFolded`, D-106).
   const renamed = landed([...names.keys()].filter((key) => !rows.some((row) => row.key === key) && !hidden.includes(key)));
   const namesDrawnRuleRows = (/** @type {{ key: PythonLegendKey, keys: readonly PythonLegendKey[] }} */ { key, keys }) => keys
-    .every((rowKey) => isRuleRowKey(rowKey) && /** @type {string | null | undefined} */ (pythonRows.get(rowKey)?.name) !== key);
+    .every((rowKey) => isRuleRowKey(rowKey) && /** @type {string | null | undefined} */ (pythonRowOf(rowKey)?.name) !== key);
   /** @type {Map<PythonLegendKey, string>} */
   const ruleRowNames = new Map(renamed.filter(namesDrawnRuleRows).flatMap(({ key, keys }) => keys.map((rowKey) => (
     /** @type {[PythonLegendKey, string]} */ ([rowKey, names.get(key) ?? key])))));
   const dormant = renamed.filter((each) => !namesDrawnRuleRows(each));
   // The name Python drew on each row: every name lands by the rows' names before the edits, the later one of the
   // list winning on a row (`apply_legend_row_edits`), so a row's own name that a later name of another key reaches
-  // (`rule:A -> Y`, then `X -> Z` on the rows written X) is the later one.
+  // (`rule:A -> Y`, then `X -> Z` on the rows written X) is the later one; the shown Result's reading wins on a row
+  // every Result draws.
   const nameLeaves = leaves[LEGEND_EDIT_CONFIG_PATHS.rowNames] ?? [];
   /** @type {Map<string, string>} */
-  const drawnNames = new Map(landedLegendRowKeys(pythonRows, nameLeaves.map(([key]) => key))
-    .flatMap((rowKeys, at) => rowKeys.map((rowKey) => /** @type {[string, string]} */ ([rowKey, nameLeaves[at][1]]))));
+  const drawnNames = new Map([...results].reverse().flatMap(({ pythonRows }) => landedLegendRowKeys(pythonRows, nameLeaves.map(([key]) => key))
+    .flatMap((rowKeys, at) => rowKeys.map((rowKey) => /** @type {[string, string]} */ ([rowKey, nameLeaves[at][1]])))));
   /** @param {ResultLegendRow} row @param {PythonLegendKey} key @returns {LeafLegendEntry} */
   const entryOf = (row, key = row.key) => ({
     caption: (names.has(key) ? drawnNames.get(key) ?? names.get(key) : ruleRowNames.get(key)) ?? key,
     originalCaption: key, xPos: row.xPos, yPos: row.yPos, featureIds: []
   });
+  const listed = rows.filter((row) => row.pythonShown && !hiddenKeys.has(row.key));
+  // A rule row's name of a row the shown Result does not list (one only another Result draws) is a rename of that
+  // row by its id, which Load folds into its rules as the listed row's.
+  const listedKeys = new Set([...listed, ...deleted.map(({ key }) => ({ key }))].map(({ key }) => key));
+  const unlisted = [...ruleRowNames.keys()].filter((rowKey) => !listedKeys.has(rowKey)).flatMap((rowKey) => {
+    const row = results.map((each) => each.rows.find((drawn) => drawn.key === rowKey)).find(Boolean);
+    return row ? [{ key: rowKey, row }] : [];
+  });
   return {
     legend: {
       entries: [
-        ...rows.filter((row) => row.pythonShown && !hiddenKeys.has(row.key)).map((row) => entryOf(row)),
-        ...dormant.map(({ key, row }) => ({ ...entryOf(row, key), dormant: /** @type {const} */ (true) }))
+        ...listed.map((row) => entryOf(row)),
+        ...[...dormant, ...unlisted].map(({ key, row }) => ({ ...entryOf(row, key), dormant: /** @type {const} */ (true) }))
       ],
       deletedEntries: deleted.map(({ key, row }) => entryOf(row, key)),
       // A hidden key on the rows of another key keeps its place in Python's order, before the first row it hides, as
@@ -855,12 +873,14 @@ export const editorStateOfFoldedInventory = (editorState, folded) => ({
   ...editorState, legend: { ...editorState.legend, originalOrder: inventoryOfFoldedRuleRows(editorState.legend.originalOrder, folded) }
 });
 
-// The leaf keys of a Legend edit read by Python's landing (`landedLegendRowKeys`, D-76, D-77), each with the rows it
-// lands on and the first of them the shown Result draws; a key that lands on no drawn row is dropped, as Python
-// ignores it.
-/** @param {Map<PythonLegendKey, PythonLegendRow>} pythonRows @param {readonly ResultLegendRow[]} rows */
-const landedLeafRows = (pythonRows, rows) => (/** @type {readonly PythonLegendKey[]} */ keys) => landedLegendRowKeys(pythonRows, keys)
-  .flatMap((rowKeys, at) => {
-    const row = rows.find((each) => rowKeys.includes(each.key));
-    return row ? [{ key: keys[at], keys: rowKeys, row }] : [];
+// The leaf keys of a Legend edit read by Python's landing (`landedLegendRowKeys`, D-76, D-77) in each Result, each
+// with the rows it lands on in every Result and the first of them a Result draws, the shown Result's first; a key that
+// lands on no drawn row of any Result is dropped, as Python ignores it.
+/** @param {readonly { rows: readonly ResultLegendRow[], pythonRows: Map<PythonLegendKey, PythonLegendRow> }[]} results */
+const landedLeafRows = (results) => (/** @type {readonly PythonLegendKey[]} */ keys) => {
+  const byResult = results.map(({ rows, pythonRows }) => ({ rows, landed: landedLegendRowKeys(pythonRows, keys) }));
+  return keys.flatMap((key, at) => {
+    const row = byResult.map(({ rows, landed }) => rows.find((each) => landed[at].includes(each.key))).find(Boolean);
+    return row ? [{ key, keys: [...new Set(byResult.flatMap(({ landed }) => landed[at]))], row }] : [];
   });
+};
