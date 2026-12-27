@@ -27,6 +27,7 @@ from typing import (
     NoReturn,
     Sequence,
     TypedDict,
+    TypeVar,
     Union,
     cast,
     get_args,
@@ -136,6 +137,7 @@ from gbdraw.core.record_metadata import (
     _source_feature_index,
     _source_period,
 )
+from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.linear_comparison import (
     LinearComparison,
     reverse_endpoint_table_text,
@@ -178,6 +180,7 @@ from .api.options import (
     ONE_CIRCLE_GAP_DEGREES_RANGE,
     CircularOutputOptions,
     CircularRequestTrackOptions,
+    CircularRibbonOptions,
     ColorOptions,
     DepthTrackInput,
     LinearDiagramOptions,
@@ -817,6 +820,8 @@ def _encode_canonical_request(
             unresolved_reasons.append("origin_feature record rotation")
         if request.options.record_order is not None:
             unresolved_reasons.append("record_order record order")
+        if request.options.ribbons is not None and request.options.ribbons.blast_files:
+            unresolved_reasons.append("ribbons.blast_files comparison tables")
     if isinstance(request, LinearDiagramRequest):
         if request.output.resolve_prefix_from_first_record:
             unresolved_reasons.append("record-derived output prefix")
@@ -886,6 +891,7 @@ def _encode_canonical_request(
             record_count=len(request.records),
             resources=resources,
             file_names=request.file_names or {},
+            frames=frames,
         ),
         "layout": _encode_layout(request),
         "comparisons": _encode_comparisons(
@@ -1039,6 +1045,8 @@ def _decode_canonical_request(
     )
     options = options_type(**options_kwargs, **comparison_kwargs)
     _validate_dataclass_contract(options, path="diagramOptions", error="decode")
+    if isinstance(options, CircularDiagramOptions) and options.ribbons is not None:
+        _require_ribbon_records(options.ribbons, records)
     grouping = top.get("grouping")
     if schema >= 5:
         allowed_groupings = (
@@ -2364,8 +2372,10 @@ def _encode_diagram_options(
     record_count: int,
     resources: RequestResources,
     file_names: Mapping[str, str],
+    frames: tuple[tuple[int, bool], ...] = (),
 ) -> dict[str, Any]:
-    """``file_names`` are the request's names of the files it reads copies of (an unlabeled ring's label)."""
+    """``file_names`` are the request's names of the files it reads copies of (an unlabeled ring's label); ``frames``
+    the persisted frame of each record (:func:`_encode_records`), for the rows of ribbons."""
 
     default_options: CircularDiagramOptions | LinearDiagramOptions
     if isinstance(options, CircularDiagramOptions):
@@ -2425,6 +2435,11 @@ def _encode_diagram_options(
                     }
                     for index, ring in enumerate(options.conservation_search_results, start=1)
                 ]
+            continue
+        if name == "ribbons":
+            assert isinstance(options, CircularDiagramOptions)
+            if options.ribbons is not None:
+                result["ribbons"] = _encode_ribbons(options.ribbons, resources=resources, frames=frames)
             continue
         value = getattr(options, name)
         default = getattr(default_options, name)
@@ -3484,6 +3499,8 @@ def _decode_option_value(
         return _decode_depth_tracks(value, resource_paths=resource_paths, resource_names=resource_names)
     if name == "feature_density_tracks" and value is not None:
         return _decode_feature_density_tracks(value)
+    if name == "ribbons" and value is not None:
+        return _decode_ribbons(value, resource_paths=resource_paths, resource_names=resource_names)
     if name in _TABLE_FIELDS:
         return _decode_table_ref(
             value,
@@ -4554,6 +4571,166 @@ def _record_frame(frames: tuple[tuple[int, bool], ...], index: int) -> tuple[int
     return frames[index] if 0 <= index < len(frames) else (0, False)
 
 
+def _encode_nucleotide_comparison(
+    comparison: LinearComparison,
+    *,
+    endpoint_frames: tuple[tuple[int, bool], tuple[int, bool]],
+    prefix: str,
+    index: int,
+    resources: RequestResources,
+) -> dict[str, Any] | None:
+    """One ``nucleotideBlast`` item of a list whose resources are named with ``prefix``; None when BLAST text cannot
+    hold the comparison's table (protein matches, or rows bound to features)."""
+
+    if comparison.search_frame_text is not None:
+        # A planner-resolved LOSAT edge or a decoded nucleotideBlast item
+        # keeps its raw search-frame rows, as the Web writes them (design
+        # 3.7); only a reversed persisted endpoint rewrites them.
+        text = comparison.search_frame_text
+        # A gzip table is stored as it was read, unless its rows are rewritten.
+        stored = comparison.search_frame_gzip
+        if endpoint_frames[0][1] or endpoint_frames[1][1]:
+            text = reverse_endpoint_table_text(text, *endpoint_frames)
+            stored = None
+        resource_id = resources.add_bytes(
+            _resource_id(f"{prefix}-losat-{index}"),
+            kind="nucleotide-blast",
+            name=f"{prefix}-losat-{index}.tsv{'' if stored is None else '.gz'}",
+            content=text.encode("utf-8") if stored is None else stored,
+        )
+    else:
+        rows = reverse_unbound_endpoint_rows(comparison, *endpoint_frames).matches
+        table_text = None if comparison.protein_matches else comparison_table_text(rows)
+        if table_text is None:
+            return None
+        # A BLAST table given without its file's text keeps its rows, under its file's name (OV-3512).
+        resource_id = resources.add_bytes(
+            _resource_id(f"{prefix}-table-{index}"),
+            kind="nucleotide-blast",
+            name=comparison.source_name or f"{prefix}-table-{index}.tsv",
+            content=table_text.encode("utf-8"),
+        )
+    return {
+        "kind": "nucleotideBlast",
+        "resourceId": resource_id,
+        "queryRecordIndex": comparison.query_record_index,
+        "subjectRecordIndex": comparison.subject_record_index,
+        "sourceName": comparison.source_name,
+    }
+
+
+_RIBBONS_PATH = "renderRequest.diagramOptions.ribbons"
+# The planner reads the files of blast_files into comparisons.
+_RIBBON_FIELDS_UNWRITTEN = frozenset({"blast_files"})
+
+
+def _encode_ribbons(
+    ribbons: CircularRibbonOptions, *, resources: RequestResources, frames: tuple[tuple[int, bool], ...]
+) -> dict[str, Any]:
+    """The ribbons with one key per field (camelCase); ``comparisons`` as the ``nucleotideBlast`` items of a Linear
+    request."""
+
+    comparisons: list[dict[str, Any]] = []
+    for index, comparison in enumerate(ribbons.comparisons, start=1):
+        item = _encode_nucleotide_comparison(
+            comparison,
+            endpoint_frames=(
+                _record_frame(frames, comparison.query_record_index),
+                _record_frame(frames, comparison.subject_record_index),
+            ),
+            prefix="ribbon-comparison",
+            index=index,
+            resources=resources,
+        )
+        if item is None:
+            raise CanonicalRequestEncodingError(
+                f"diagramOptions.ribbons.comparisons[{index - 1}] must hold the 12 columns of a BLAST table.",
+                diagnostic={"code": "COMPARISON_INPUT"},
+            )
+        comparisons.append(item)
+    thresholds = ribbons.thresholds
+    written: dict[str, object] = {
+        "comparisons": comparisons,
+        "thresholds": thresholds and {
+            key: getattr(thresholds, item.name) for key, item in _class_field_defs(ComparisonThresholds).items()
+        },
+    }
+    return {
+        key: _json_value(
+            written.get(item.name, getattr(ribbons, item.name)), path=f"diagramOptions.ribbons.{key}"
+        )
+        for key, item in _class_field_defs(CircularRibbonOptions).items()
+        if item.name not in _RIBBON_FIELDS_UNWRITTEN
+    }
+
+
+def _decode_ribbons(
+    value: object, *, resource_paths: Mapping[str, str | Path], resource_names: Mapping[str, str]
+) -> CircularRibbonOptions:
+    names = {
+        key: item.name
+        for key, item in _class_field_defs(CircularRibbonOptions).items() if item.name not in _RIBBON_FIELDS_UNWRITTEN
+    }
+    payload = _object(value, path=_RIBBONS_PATH, required=frozenset(names))
+    values = {name: payload[key] for key, name in names.items()}
+    comparisons: list[LinearComparison] = []
+    for index, raw in enumerate(_array(values["comparisons"], path=f"{_RIBBONS_PATH}.comparisons")):
+        path = f"{_RIBBONS_PATH}.comparisons[{index}]"
+        item = _object(raw, path=path, required={"kind"}, exact=False)
+        if item["kind"] != "nucleotideBlast":
+            raise CanonicalRequestDecodingError(
+                f"Unsupported comparison kind at {path}: {item['kind']!r}.", diagnostic=_REQUEST_FIELDS_INVALID
+            )
+        comparisons.append(_decode_nucleotide_comparison(
+            item, path=path, optional={"sourceName"}, resource_paths=resource_paths, resource_names=resource_names
+        ))
+    values["comparisons"] = tuple(comparisons)
+    if values["thresholds"] is not None:
+        path = f"{_RIBBONS_PATH}.thresholds"
+        keys = _class_field_defs(ComparisonThresholds)
+        stored = _object(values["thresholds"], path=path, required=frozenset(keys))
+        values["thresholds"] = _constructed_at(
+            path, lambda: ComparisonThresholds(**{item.name: stored[key] for key, item in keys.items()})
+        )
+    return _constructed_at(_RIBBONS_PATH, lambda: CircularRibbonOptions(**values))
+
+
+_Constructed = TypeVar("_Constructed")
+
+
+def _constructed_at(path: str, construct: Callable[[], _Constructed]) -> _Constructed:
+    """``construct()``, whose refusal of a stored value names ``path`` and keeps its diagnostic."""
+
+    try:
+        return construct()
+    except ValidationError as error:
+        raise CanonicalRequestDecodingError(
+            f"{path}: {error}", diagnostic=getattr(error, "diagnostic", None) or _REQUEST_FIELDS_INVALID
+        ) from error
+
+
+def _require_ribbon_records(ribbons: CircularRibbonOptions, records: Sequence[RecordInput]) -> None:
+    """Refuse a stored ribbon index past the records the request draws, each window of a record one of them. A source
+    drawn with all its records holds an unknown number: there the planner checks the indexes."""
+
+    if any(record.cardinality is RecordCardinality.ALL for record in records):
+        return
+    count = sum(max(1, len(record.windows)) for record in records)
+    named = [
+        (f"comparisons[{index}].{key}", record_index)
+        for index, comparison in enumerate(ribbons.comparisons)
+        for key, record_index in (
+            ("queryRecordIndex", comparison.query_record_index), ("subjectRecordIndex", comparison.subject_record_index)
+        )
+    ] + [(f"coloredRecords[{index}]", value) for index, value in enumerate(ribbons.colored_records or ())]
+    for key, record_index in named:
+        if record_index >= count:
+            raise CanonicalRequestDecodingError(
+                f"{_RIBBONS_PATH}.{key} is {record_index}, and the request draws {count} records (indexes from 0).",
+                diagnostic={"code": "COMPARISON_INPUT"},
+            )
+
+
 def _encode_comparisons(
     options: CircularDiagramOptions | LinearDiagramOptions,
     *,
@@ -4573,58 +4750,19 @@ def _encode_comparisons(
             _record_frame(frames, comparison.query_record_index),
             _record_frame(frames, comparison.subject_record_index),
         )
-        if comparison.search_frame_text is not None:
-            # A planner-resolved LOSAT edge or a decoded nucleotideBlast item
-            # keeps its raw search-frame rows, as the Web writes them (design
-            # 3.7); only a reversed persisted endpoint rewrites them.
-            content = comparison.search_frame_text
-            # A gzip table is stored as it was read, unless its rows are rewritten.
-            stored = comparison.search_frame_gzip
-            if endpoint_frames[0][1] or endpoint_frames[1][1]:
-                content = reverse_endpoint_table_text(content, *endpoint_frames)
-                stored = None
-            resource_id = resources.add_bytes(
-                _resource_id(f"comparison-losat-{index}"),
-                kind="nucleotide-blast",
-                name=f"comparison-losat-{index}.tsv{'' if stored is None else '.gz'}",
-                content=content.encode("utf-8") if stored is None else stored,
-            )
-            result.append(
-                {
-                    "kind": "nucleotideBlast",
-                    "resourceId": resource_id,
-                    "queryRecordIndex": comparison.query_record_index,
-                    "subjectRecordIndex": comparison.subject_record_index,
-                    "sourceName": comparison.source_name,
-                }
-            )
-            continue
-        if comparison.drawn_feature_ids:
+        if comparison.search_frame_text is None and comparison.drawn_feature_ids:
             raise CanonicalRequestEncodingError(
                 f"Linear comparison {index} still holds the drawn-frame feature IDs of a "
                 "Session up to 40; write it with gbdraw.session.save_session_document, "
                 "which moves it to the search frame (OV-1183)."
             )
-        comparison = reverse_unbound_endpoint_rows(comparison, *endpoint_frames)
-        text = None if comparison.protein_matches else comparison_table_text(comparison.matches)
-        if text is not None:
-            # A BLAST table given without its file's text keeps its rows, under its file's name (OV-3512).
-            resource_id = resources.add_bytes(
-                _resource_id(f"comparison-table-{index}"),
-                kind="nucleotide-blast",
-                name=comparison.source_name or f"comparison-table-{index}.tsv",
-                content=text.encode("utf-8"),
-            )
-            result.append(
-                {
-                    "kind": "nucleotideBlast",
-                    "resourceId": resource_id,
-                    "queryRecordIndex": comparison.query_record_index,
-                    "subjectRecordIndex": comparison.subject_record_index,
-                    "sourceName": comparison.source_name,
-                }
-            )
+        nucleotide = _encode_nucleotide_comparison(
+            comparison, endpoint_frames=endpoint_frames, prefix="comparison", index=index, resources=resources
+        )
+        if nucleotide is not None:
+            result.append(nucleotide)
             continue
+        comparison = reverse_unbound_endpoint_rows(comparison, *endpoint_frames)
         ref = _table_ref(
             f"comparison-explicit-{index}", comparison.matches, resources=resources
         )
@@ -4840,19 +4978,25 @@ def _stored_protein_matches(item: Mapping[str, object], table: DataFrame, *, sch
     return "proteinMatches" not in item
 
 
-def _decode_blast_edge(
+def _decode_nucleotide_comparison(
     item: Mapping[str, Any],
     *,
     path: str,
-    resource_path: Path,
+    optional: set[str],
+    resource_paths: Mapping[str, str | Path],
     resource_names: Mapping[str, str],
 ) -> LinearComparison:
-    """One stored nucleotide BLAST edge (schema 2 and later): its record pair, table and source name.
+    """One stored ``nucleotideBlast`` item (schema 2 and later), of the comparisons of a Linear request or of ribbons:
+    its record pair, table and source name.
 
     The table is read once per resource and registered under its decoder; a file that cannot be read is refused with
     the reader's diagnostic and the record pair the Web names (CI-04).
     """
 
+    _require_exact_fields(
+        item, path=path, required={"kind", "resourceId", "queryRecordIndex", "subjectRecordIndex"}, optional=optional
+    )
+    resource_path = _resolve_resource(item["resourceId"], path=f"{path}.resourceId", resource_paths=resource_paths)
     query_index = _non_negative_index(
         item["queryRecordIndex"], f"{path}.queryRecordIndex"
     )
@@ -4912,23 +5056,16 @@ def _decode_comparisons(
         item = _object(raw, path=path, required={"kind"}, exact=False)
         kind = item["kind"]
         if kind == "nucleotideBlast":
-            required = {"kind", "resourceId"}
             if schema >= 2:
-                required |= {"queryRecordIndex", "subjectRecordIndex"}
-            _require_exact_fields(
-                item, path=path, required=required, optional={"sourceName"} if schema >= COMPARISON_SOURCE_NAME_SCHEMA else set()
-            )
-            resource_path = _resolve_resource(
-                item["resourceId"],
-                path=f"{path}.resourceId",
-                resource_paths=resource_paths,
-            )
-            if schema >= 2:
-                explicit_comparisons.append(
-                    _decode_blast_edge(item, path=path, resource_path=resource_path, resource_names=resource_names)
-                )
+                explicit_comparisons.append(_decode_nucleotide_comparison(
+                    item, path=path, optional={"sourceName"} if schema >= COMPARISON_SOURCE_NAME_SCHEMA else set(),
+                    resource_paths=resource_paths, resource_names=resource_names,
+                ))
             else:
-                blast_files.append(str(resource_path))
+                _require_exact_fields(item, path=path, required={"kind", "resourceId"})
+                blast_files.append(str(_resolve_resource(
+                    item["resourceId"], path=f"{path}.resourceId", resource_paths=resource_paths
+                )))
         elif kind == "precomputedProteinComparison":
             required = {"kind", "resourceId", "encoding"}
             if schema >= 2:
@@ -6517,6 +6654,58 @@ def _describe_feature_density(data: Callable[..., Shape], of: Callable[[object],
     })
 
 
+def _describe_circular_ribbons(data: Callable[..., Shape], of: Callable[[object], Shape], color: Shape) -> None:
+    """Describe the ribbons of one circle with ``data``: ``_encode_ribbons`` writes every key, each comparison as the
+    ``nucleotideBlast`` item of a Linear request, and the bounds are those ``CircularRibbonOptions`` checks."""
+
+    from .contract_shapes import array, bounded, nullable, ref
+
+    hints = _class_type_hints(CircularRibbonOptions)
+    data(ComparisonThresholds)
+    data(CircularRibbonOptions, unwritten=_RIBBON_FIELDS_UNWRITTEN, replace={
+        "comparisons": array(ref("CanonicalNucleotideBlastComparison")),
+        "color": nullable(color),
+        "opacity": bounded(of(hints["opacity"]), exclusiveMinimum=0, maximum=1),
+        "min_length": bounded(of(hints["min_length"]), minimum=0),
+        **{name: bounded(of(hints[name]), minimum=1) for name in ("color_genome", "max_count")},
+    })
+
+
+def _protein_setting_shapes(of: Callable[[object], Shape]) -> dict[str, Shape]:
+    """The shape of each setting of a ``generatedProteinComparison``, by its key (``_PROTEIN_SETTINGS_WIRE`` names
+    each setting's typed owner)."""
+
+    from .contract_shapes import literal
+
+    setting_hints = {
+        "options": _class_type_hints(LinearDiagramOptions),
+        "search": _class_type_hints(LosatSearchOptions),
+        "runtime": _class_type_hints(LosatRuntimeOptions),
+    }
+    # LinearDiagramOptions.__post_init__ normalizes these settings, so the
+    # encoder writes one of the names their normalizers check. The decoder
+    # reads other spellings of a name as well (OV-651).
+    # The description names the other spellings they read, which a reader of a
+    # stored request reads as the name.
+    setting_names: dict[str, Shape] = {
+        "collinearity_unit_mode": literal(*_COLLINEARITY_UNIT_MODES, spellings=COLLINEARITY_UNIT_MODE_SPELLINGS),
+        "collinearity_anchor_mode": literal(
+            *COLLINEARITY_ANCHOR_MODES, spellings=COLLINEARITY_ANCHOR_MODE_SPELLINGS
+        ),
+        "collinearity_search_scope": literal(
+            *COLLINEARITY_SEARCH_SCOPES, spellings=COLLINEARITY_SEARCH_SCOPE_SPELLINGS
+        ),
+        "collinearity_color_mode": literal(*COLLINEARITY_COLOR_MODES, spellings=COLLINEARITY_COLOR_MODE_SPELLINGS),
+        "orthogroup_membership_mode": literal(
+            *ORTHOGROUP_MEMBERSHIP_MODES, spellings=ORTHOGROUP_MEMBERSHIP_MODE_SPELLINGS
+        ),
+    }
+    return {
+        key: setting_names[name] if name in setting_names else of(setting_hints[owner][name])
+        for key, owner, name in _PROTEIN_SETTINGS_WIRE
+    }
+
+
 def describe_canonical_request() -> dict[str, Any]:
     """Describe the JSON of a current-schema request as neutral data.
 
@@ -6750,6 +6939,7 @@ def describe_canonical_request() -> dict[str, Any]:
         return non_null(shape) if _option_decoder_refuses_null(name, mode) else shape
 
     _describe_feature_density(data, of, color)
+    _describe_circular_ribbons(data, of, color)
     diagram_options: dict[str, Shape] = {}
     for mode, (options_class, track_class, output_class) in modes.items():
         title = mode.capitalize()
@@ -6828,7 +7018,7 @@ def describe_canonical_request() -> dict[str, Any]:
             },
         ))
 
-    # _encode_comparisons; _PROTEIN_SETTINGS_WIRE names each setting's typed owner.
+    # _encode_comparisons.
     wire[LosslessCollinearityParameters] = named("CollinearityParameters", obj({
         "kind": literal("lossless"),
         "parameters": data(LosslessCollinearityParameters, replace={
@@ -6842,29 +7032,6 @@ def describe_canonical_request() -> dict[str, Any]:
             ),
         }),
     }))
-    setting_hints = {
-        "options": _class_type_hints(LinearDiagramOptions),
-        "search": _class_type_hints(LosatSearchOptions),
-        "runtime": _class_type_hints(LosatRuntimeOptions),
-    }
-    # LinearDiagramOptions.__post_init__ normalizes these settings, so the
-    # encoder writes one of the names their normalizers check. The decoder
-    # reads other spellings of a name as well (OV-651).
-    # The description names the other spellings they read, which a reader of a
-    # stored request reads as the name.
-    setting_names: dict[str, Shape] = {
-        "collinearity_unit_mode": literal(*_COLLINEARITY_UNIT_MODES, spellings=COLLINEARITY_UNIT_MODE_SPELLINGS),
-        "collinearity_anchor_mode": literal(
-            *COLLINEARITY_ANCHOR_MODES, spellings=COLLINEARITY_ANCHOR_MODE_SPELLINGS
-        ),
-        "collinearity_search_scope": literal(
-            *COLLINEARITY_SEARCH_SCOPES, spellings=COLLINEARITY_SEARCH_SCOPE_SPELLINGS
-        ),
-        "collinearity_color_mode": literal(*COLLINEARITY_COLOR_MODES, spellings=COLLINEARITY_COLOR_MODE_SPELLINGS),
-        "orthogroup_membership_mode": literal(
-            *ORTHOGROUP_MEMBERSHIP_MODES, spellings=ORTHOGROUP_MEMBERSHIP_MODE_SPELLINGS
-        ),
-    }
     pair = {"queryRecordIndex": INTEGER, "subjectRecordIndex": INTEGER}
     comparison = kinds("Comparison", "Comparison", {
         # _encode_comparisons: the name of the file the user gave, null for a table gbdraw made (absent in a
@@ -6884,10 +7051,7 @@ def describe_canonical_request() -> dict[str, Any]:
             "mode": literal(*LOSATP_MODE_WIRE.values()),
             "pairs": array(obj(pair)),
             "settings": named("ProteinComparisonSettings", obj(
-                {
-                    key: setting_names[name] if name in setting_names else of(setting_hints[owner][name])
-                    for key, owner, name in _PROTEIN_SETTINGS_WIRE
-                },
+                _protein_setting_shapes(of),
                 optional=sorted(_OPTIONAL_PROTEIN_SETTINGS),
                 # A stored retired anchor mode reads as its replacement. Unset
                 # collinearity parameters read as what the encoder writes for them.
