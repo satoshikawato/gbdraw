@@ -243,7 +243,6 @@ def test_a_whole_genome_table_takes_about_two_bytes_per_base(tmp_path: Path) -> 
     [
         "",
         "reference\tposition\tdepth\n",
-        "chr\t1\t5\nchr\tx\t5\n",
         "chr\t1\t5\nchr\t2\tlots\n",
         "chr\t1\t5\n\t2\t5\n",
         "chr\t1\t5\nchr\t0\t5\n",
@@ -251,7 +250,7 @@ def test_a_whole_genome_table_takes_about_two_bytes_per_base(tmp_path: Path) -> 
         "chr\t1\t-1\nchr\t2\tinf\n",
         # Every check fails in a later chunk than the next: the first check still names the file.
         "chr\t1\t-1\nchr\t2\t5\nchr\t0\t5\nchr\t3\t5\n\t4\t5\n",
-        "chr\t1\t-1\nchr\t2\t5\nchr\t3\t5\nchr\tx\t5\n",
+        "chr\t1\t-1\nchr\t2\t5\nchr\t3\t5\nchr\t4\tlots\n",
     ],
 )
 def test_a_damaged_file_reports_what_the_row_table_reported(

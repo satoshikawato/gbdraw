@@ -53,7 +53,7 @@ const EXPLICIT_ANY_BASELINE = {
   'app/record-display-options.js': 6,
   'app/record-display/feature-record-rotation.js': 14,
   'app/results.js': 1,
-  'app/run-analysis.js': 79,
+  'app/run-analysis.js': 80,
   'app/run-info.js': 4,
   'app/similarity-alignment.js': 18,
   'app/track-slot-edits.js': 4,

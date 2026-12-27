@@ -227,9 +227,19 @@ def with_fit_row_overrides(
     if not overrides or _CIRCULAR_DEFINITION_FONT not in overrides or _CIRCULAR_DEFINITION_INTERVAL in overrides:
         return with_config_overrides(config, overrides)
     definition = config.objects.definition.circular
-    if _CIRCULAR_DEFINITION_INTERVAL not in set_paths and definition.interval == circular_definition_interval_for_font(
-        definition.font_size
-    ):
+    follows = _CIRCULAR_DEFINITION_INTERVAL not in set_paths and definition.interval == (
+        circular_definition_interval_for_font(definition.font_size)
+    )
+    if overrides.keys() == {_CIRCULAR_DEFINITION_FONT}:
+        # A font-only row (the label-fit rows, the Auto definition's candidate sizes) changes one leaf: replacing it
+        # keeps every other part of the config as it is, without a round trip through the raw mapping per size.
+        ((_, font_size),) = validate_config_overrides(overrides)
+        font_size = float(cast(float, font_size))
+        interval = circular_definition_interval_for_font(font_size) if follows else definition.interval
+        return replace(config, objects=replace(config.objects, definition=replace(
+            config.objects.definition, circular=replace(definition, font_size=font_size, interval=interval)
+        )))
+    if follows:
         return with_config_overrides(config, overrides)
     return with_config_overrides(config, {**overrides, _CIRCULAR_DEFINITION_INTERVAL: definition.interval})
 

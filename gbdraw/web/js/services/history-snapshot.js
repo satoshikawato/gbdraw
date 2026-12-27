@@ -565,11 +565,11 @@ const getRef = (target, fallback) => (
 /**
  * The shown drawing's LOSAT evidence for an artifact owner set, by reference, key by key: the keys of
  * `LOSAT_EVIDENCE_KEYS`, which the owner set's install, the artifact slot and Clear read too.
- * @param {(key: (typeof LOSAT_EVIDENCE_KEYS)[number]) => unknown} valueOf The app state's value of a key.
+ * @param {{ [K in (typeof LOSAT_EVIDENCE_KEYS)[number]]: { value: unknown } }} refs The app state's refs of the keys.
  * @returns {{ [K in keyof LosatEvidence]: LosatEvidence[K] | null }}
  */
-const capturedLosatEvidence = (valueOf) => /** @type {{ [K in keyof LosatEvidence]: LosatEvidence[K] | null }} */ (
-  Object.fromEntries(LOSAT_EVIDENCE_KEYS.map((key) => [key, toRaw(valueOf(key))]))
+const capturedLosatEvidence = (refs) => /** @type {{ [K in keyof LosatEvidence]: LosatEvidence[K] | null }} */ (
+  Object.fromEntries(LOSAT_EVIDENCE_KEYS.map((key) => [key, toRaw(getRef(refs[key], null))]))
 );
 
 /**
@@ -874,18 +874,16 @@ const applyFilesData = (drawing, filesData, registerFile) => {
   installBoundInputs({ registerFile }, drawing.slices.inputs, { files, linearSeqs, circularSources, inputType }, {
     keep: Object.hasOwn(filesData, 'linearCanonicalComparisons') ? [] : ['linearCanonicalComparisons']
   });
-  if (drawing.linearComparisonPlan && Array.isArray(drawing.linearComparisonPlan.edges)) {
-    const comparisonFiles = new Map(
-      (filesData.linearComparisons ?? []).map((comparison) => [comparison.id, {
-        file: registerFile(isInputFileRef(comparison.file) ? comparison.file : null),
-        loadedSourceName: comparison.loadedSourceName
-      }])
-    );
-    drawing.linearComparisonPlan.edges.forEach((edge) => {
-      const { file = null, loadedSourceName = undefined } = comparisonFiles.get(String(edge?.id || '')) || {};
-      restoreComparisonEdgeFile(edge, file, loadedSourceName);
-    });
-  }
+  const comparisonFiles = new Map(
+    (filesData.linearComparisons ?? []).map((comparison) => [comparison.id, {
+      file: registerFile(isInputFileRef(comparison.file) ? comparison.file : null),
+      loadedSourceName: comparison.loadedSourceName
+    }])
+  );
+  drawing.linearComparisonPlan.edges.forEach((edge) => {
+    const { file = null, loadedSourceName = undefined } = comparisonFiles.get(edge.id) || {};
+    restoreComparisonEdgeFile(edge, file, loadedSourceName);
+  });
 };
 
 /**
@@ -966,10 +964,12 @@ const applyFilesData = (drawing, filesData, registerFile) => {
  */
 
 /**
- * @typedef {Readonly<{ featureCatalog: unknown, extractedFeatures: readonly ExtractedFeature[],
+ * @typedef {Readonly<{ featureCatalog: FeatureCatalog | null, extractedFeatures: readonly ExtractedFeature[],
  *   biologicalFeatures: readonly ExtractedFeature[], results: SvgResultEntry[], labelFitReports: readonly unknown[],
- *   inputSummaries: readonly DrawnInputSummary[] }>} RedrawnArtifact
- *   What a label rerender draws again of its Result's drawing (OV-111).
+ *   inputSummaries: readonly DrawnInputSummary[], trackSlotResolvedGeometry: unknown }>} RedrawnArtifact
+ *   What a label rerender draws again of its Result's drawing (OV-111). The track-slot geometry is the run
+ *   metadata's `trackSlotGeometry`: it also carries the size the Result drew an Auto Circular definition at, which a
+ *   live Default font size edit changes (PD-OI-078).
  */
 
 // SE-01/N-20 (R11): a checkpoint never copies or signs the Generate-owned
@@ -1153,6 +1153,18 @@ export const createHeldFigurePorts = ({ captureArtifactSlot, paint }) => {
 };
 
 /**
+ * What a rerender reports of the Results it drew, installed after them (OV-111): the label fit reports, the input
+ * summaries, and the track-slot geometry with the size an Auto Circular definition was drawn at (PD-OI-078).
+ * @param {{ labelFitReports: unknown, inputSummaries: unknown, trackSlotResolvedGeometry: unknown }} refs
+ * @param {RedrawnArtifact} redrawn
+ */
+const installRedrawnRunMetadata = (refs, redrawn) => {
+  setRef(refs.labelFitReports, redrawn.labelFitReports);
+  setRef(refs.inputSummaries, redrawn.inputSummaries);
+  setRef(refs.trackSlotResolvedGeometry, redrawn.trackSlotResolvedGeometry);
+};
+
+/**
  * @template {DrawingView} D
  * @template [P=unknown]
  * @param {HistorySnapshotServiceOptions<D, P>} options
@@ -1285,7 +1297,7 @@ export const createHistorySnapshotService = ({
       trackSlotResolvedGeometry: toRaw(
         getRef(state.trackSlotResolvedGeometry, null)
       ),
-      ...capturedLosatEvidence((key) => getRef(state[key], null)),
+      ...capturedLosatEvidence(state),
       lastRunInfo: toRaw(getRef(state.lastRunInfo, null)),
       pairwiseMatchFactors: toRaw(state.pairwiseMatchFactors.value),
       editableLabels: toRaw(state.editableLabels.value),
@@ -1391,8 +1403,7 @@ export const createHistorySnapshotService = ({
     setRef(state.extractedFeatures, redrawn.extractedFeatures);
     setRef(state.biologicalFeatures, redrawn.biologicalFeatures);
     installResults(redrawn.results);
-    setRef(state.labelFitReports, redrawn.labelFitReports);
-    setRef(state.inputSummaries, redrawn.inputSummaries);
+    installRedrawnRunMetadata(state, redrawn);
   };
 
   // E1: the displayed artifact, by reference, key by key, as the artifact of
@@ -1975,13 +1986,10 @@ export const createHistorySnapshotService = ({
     }
     const retainedComparisonFiles = domains.has('config') && !domains.has('files')
       ? new Map(
-          (Array.isArray(drawing.linearComparisonPlan?.edges)
-            ? drawing.linearComparisonPlan.edges
-            : []
-          )
+          drawing.linearComparisonPlan.edges
             // The name a loaded request stored for the file goes back with it (OV-3592).
             .map((edge) => /** @type {[string, { file: InputFileRef | null, loadedSourceName: unknown }]} */ ([
-              String(edge?.id || ''), { file: edge?.file ?? null, loadedSourceName: edge?.loadedSourceName }
+              edge.id, { file: edge.file, loadedSourceName: edge.loadedSourceName }
             ]))
             .filter(([edgeId]) => edgeId)
         )
@@ -2004,9 +2012,8 @@ export const createHistorySnapshotService = ({
         }
       }
       if (retainedComparisonFiles) {
-        (drawing.linearComparisonPlan?.edges || []).forEach((edge) => {
-          const edgeId = String(edge?.id || '');
-          const retained = edgeId ? retainedComparisonFiles.get(edgeId) : undefined;
+        drawing.linearComparisonPlan.edges.forEach((edge) => {
+          const retained = retainedComparisonFiles.get(edge.id);
           if (retained) restoreComparisonEdgeFile(edge, retained.file, retained.loadedSourceName);
         });
       }
