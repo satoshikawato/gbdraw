@@ -253,10 +253,6 @@ _KNOWN_DIFFERENCES: dict[str, tuple[str, str] | tuple[str, str, tuple[str, ...]]
     "CanonicalAlignmentAnchorIdentity.sourceFeatureIndex = null": _REFERENCE,
     "CanonicalAlignmentAnchorIdentity.stableFeatureSvgId = another string": _REFERENCE,
     "CanonicalAlignmentAnchorIdentity.stableFeatureSvgId = null": _REFERENCE,
-    "CanonicalRecord.cardinality = 'all'": (
-        "refused", "a Circular record of every cardinality needs a grouping, a selector and a region that agree",
-        ("circular:records.[]",),
-    ),
     "CanonicalRequestOutput.interactiveMetadataPolicy = 'required'": (
         "refused", "requires interactive_svg among the formats; no request encoded there has it",
         ("circular:output.[]", "linear:output"),
@@ -303,10 +299,8 @@ _VALUE_CHECKED: dict[str, tuple[str, ...]] = {
     "CanonicalGffFastaRecordSource.gffResourceId": ("another string",),
     "CanonicalLinearRecordTranslation.recordKey": ("another string",),
     "CanonicalLinearTrackOptions.linearTrackAxisIndex": ("another integer",),
-    "CanonicalNucleotideBlastComparison.queryRecordIndex": ("another integer",),
     "CanonicalNucleotideBlastComparison.resourceId": ("another string",),
     "CanonicalOrthogroupResultComparison.resourceId": ("another string",),
-    "CanonicalPrecomputedProteinComparison.queryRecordIndex": ("another integer",),
     "CanonicalPrecomputedProteinComparison.resourceId": ("another string",),
     "CanonicalTableRef.resourceId": ("another string",),
 }
@@ -336,6 +330,12 @@ _OUT_OF_RANGE: dict[str, tuple[tuple[str, object], ...]] = {
     f"Canonical{mode}DepthTrack.{key}": (("zero", 0), ("a negative number", -1))
     for mode, keys in (("Circular", ()), ("Linear", ("height",)))
     for key in (*keys, "largeTickInterval", "smallTickInterval", "tickFontSize")
+} | {
+    # The ribbons of one circle, each beside the bound CircularRibbonOptions checks.
+    "CanonicalCircularRibbonOptions.colorGenome": (("zero", 0),),
+    "CanonicalCircularRibbonOptions.maxCount": (("zero", 0),),
+    "CanonicalCircularRibbonOptions.minLength": (("a negative number", -1),),
+    "CanonicalCircularRibbonOptions.opacity": (("zero", 0), ("more than 1", 1.5)),
 }
 
 

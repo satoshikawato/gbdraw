@@ -289,6 +289,24 @@
  * @property {'draw' | 'omit'} empty
  */
 /**
+ * @typedef {object} CanonicalComparisonThresholds
+ * @property {number} evalue
+ * @property {number} bitscore
+ * @property {number} identity
+ * @property {number} alignmentLength
+ */
+/**
+ * @typedef {object} CanonicalCircularRibbonOptions
+ * @property {CanonicalNucleotideBlastComparison[]} comparisons
+ * @property {CanonicalComparisonThresholds | null} thresholds
+ * @property {CanonicalAnnotationColor | null} color
+ * @property {number} colorGenome
+ * @property {number[] | null} coloredRecords
+ * @property {number} opacity
+ * @property {number} minLength
+ * @property {number} maxCount
+ */
+/**
  * @typedef {object} CanonicalCircularDepthTrack
  * @property {CanonicalFileRef | CanonicalTableRef | (CanonicalFileRef | CanonicalTableRef | null)[]} source
  * @property {string | null} label
@@ -369,6 +387,7 @@
  * @property {boolean} [keepFullDefinitionWithPlotTitle]
  * @property {string | null} [species]
  * @property {string | null} [strain]
+ * @property {CanonicalCircularRibbonOptions | null} [ribbons]
  * @property {null} [depthTrackHeights]
  * @property {'ribbon'} [pairwiseMatchStyle]
  */

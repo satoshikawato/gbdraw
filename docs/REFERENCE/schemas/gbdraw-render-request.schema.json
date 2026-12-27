@@ -1656,6 +1656,105 @@
       ],
       "additionalProperties": false
     },
+    "CanonicalComparisonThresholds": {
+      "type": "object",
+      "properties": {
+        "evalue": {
+          "type": "number"
+        },
+        "bitscore": {
+          "type": "number"
+        },
+        "identity": {
+          "type": "number"
+        },
+        "alignmentLength": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "evalue",
+        "bitscore",
+        "identity",
+        "alignmentLength"
+      ],
+      "additionalProperties": false
+    },
+    "CanonicalCircularRibbonOptions": {
+      "type": "object",
+      "properties": {
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanonicalNucleotideBlastComparison"
+          }
+        },
+        "thresholds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalComparisonThresholds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalAnnotationColor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "colorGenome": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "coloredRecords": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "opacity": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "comparisons",
+        "thresholds",
+        "color",
+        "colorGenome",
+        "coloredRecords",
+        "opacity",
+        "minLength",
+        "maxCount"
+      ],
+      "additionalProperties": false
+    },
     "CanonicalCircularDepthTrack": {
       "type": "object",
       "properties": {
@@ -2303,6 +2402,16 @@
           "anyOf": [
             {
               "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ribbons": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanonicalCircularRibbonOptions"
             },
             {
               "type": "null"

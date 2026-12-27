@@ -424,6 +424,7 @@ classDiagram
   CanonicalCircularDiagramOptions --> CanonicalFeatureDensityTrack : featureDensityTracks
   CanonicalCircularDiagramOptions --> CanonicalCircularTrackOptions : tracks
   CanonicalCircularDiagramOptions --> CanonicalCircularOutputOptions : output
+  CanonicalCircularDiagramOptions --> CanonicalCircularRibbonOptions : ribbons
   class CanonicalCircularLayout
   class CanonicalEmptyLayout
   class CanonicalRequestOutput
@@ -480,6 +481,10 @@ classDiagram
   class CanonicalCircularTrackOptions
   CanonicalCircularTrackOptions --> CanonicalCircularTrackSlot : circularTrackSlots
   class CanonicalCircularOutputOptions
+  class CanonicalCircularRibbonOptions
+  CanonicalCircularRibbonOptions --> CanonicalNucleotideBlastComparison : comparisons
+  CanonicalCircularRibbonOptions --> CanonicalComparisonThresholds : thresholds
+  CanonicalCircularRibbonOptions --> CanonicalAnnotationColor : color
   class CanonicalLinearFeaturePlacement
   class CanonicalLinearDepthTrack
   CanonicalLinearDepthTrack --> CanonicalFileRef : source
@@ -510,6 +515,7 @@ classDiagram
   <<union>> CanonicalAnnotationColor
   class CanonicalCircularTrackSlot
   CanonicalCircularTrackSlot --> CanonicalScalarSpec : radius, width
+  class CanonicalComparisonThresholds
   class CanonicalLinearTrackSlot
   CanonicalLinearTrackSlot --> CanonicalLinearScalarSpec : height, spacing
   class CanonicalAlignmentAnchorIdentity

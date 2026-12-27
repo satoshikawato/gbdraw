@@ -781,6 +781,54 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
       open: false,
       defaults: Object.freeze({caption: null, color: null, step: null, window: null})
     }),
+    CanonicalComparisonThresholds: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        evalue: Object.freeze({kind: "number"}),
+        bitscore: Object.freeze({kind: "number"}),
+        identity: Object.freeze({kind: "number"}),
+        alignmentLength: Object.freeze({kind: "integer"})
+      }),
+      optional: Object.freeze([]),
+      open: false
+    }),
+    CanonicalCircularRibbonOptions: Object.freeze({
+      kind: "object",
+      fields: Object.freeze({
+        comparisons: Object.freeze({
+          kind: "array",
+          items: Object.freeze({kind: "ref", name: "CanonicalNucleotideBlastComparison"})
+        }),
+        thresholds: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "ref", name: "CanonicalComparisonThresholds"}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        color: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "ref", name: "CanonicalAnnotationColor"}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        colorGenome: Object.freeze({kind: "integer", minimum: 1}),
+        coloredRecords: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "array", items: Object.freeze({kind: "integer"})}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
+        opacity: Object.freeze({kind: "number", exclusiveMinimum: 0, maximum: 1}),
+        minLength: Object.freeze({kind: "integer", minimum: 0}),
+        maxCount: Object.freeze({kind: "integer", minimum: 1})
+      }),
+      optional: Object.freeze([]),
+      open: false,
+      defaults: Object.freeze({color: null, coloredRecords: null, thresholds: null})
+    }),
     CanonicalCircularDepthTrack: Object.freeze({
       kind: "object",
       fields: Object.freeze({
@@ -1099,6 +1147,13 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
           kind: "union",
           options: Object.freeze([Object.freeze({kind: "string"}), Object.freeze({kind: "null"})])
         }),
+        ribbons: Object.freeze({
+          kind: "union",
+          options: Object.freeze([
+            Object.freeze({kind: "ref", name: "CanonicalCircularRibbonOptions"}),
+            Object.freeze({kind: "null"})
+          ])
+        }),
         depthTrackHeights: Object.freeze({kind: "literal", values: Object.freeze([null])}),
         pairwiseMatchStyle: Object.freeze({kind: "literal", values: Object.freeze(["ribbon"])})
       }),
@@ -1139,6 +1194,7 @@ export const CANONICAL_REQUEST_DESCRIPTION = Object.freeze({
         "plotTitleFontSize",
         "qualifierPriorityFile",
         "qualifierPriorityTable",
+        "ribbons",
         "selectedFeaturesSet",
         "species",
         "step",

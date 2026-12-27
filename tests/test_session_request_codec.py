@@ -41,6 +41,7 @@ from gbdraw.api.options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
     CircularOutputOptions,
+    CircularRibbonOptions,
     CircularTrackOptions,
     ColorOptions,
     DepthTrackInput,
@@ -68,6 +69,7 @@ from gbdraw.api.requests import (
     RecordPresentation,
     RenderOutputRequest,
 )
+from gbdraw.io.comparisons import COMPARISON_COLUMNS
 from gbdraw.io.record_select import parse_record_selector
 from gbdraw.io.regions import RecordWindow, parse_region_spec
 from gbdraw.layout.similarity_alignment import (
@@ -78,6 +80,8 @@ from gbdraw.layout.similarity_alignment import (
     SimilarityAlignmentPlan,
 )
 from gbdraw.config.models import GbdrawConfig
+from gbdraw.linear_comparison import LinearComparison
+from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.features.query import FeatureQuery
@@ -143,8 +147,6 @@ def _source_file(path: Path, content: str = "source\n") -> Path:
 def test_a_feature_bound_table_says_whether_it_holds_protein_matches(tmp_path: Path) -> None:
     """OV-3574: a table bound to features keeps its binding columns as a canonical table; one that holds no protein
     matches is stored with ``proteinMatches: false`` and decodes as such, a protein one without the field."""
-
-    from gbdraw.linear_comparison import LinearComparison
 
     table = pd.DataFrame([{
         "query": "a", "subject": "b", "identity": 99.0, "alignment_length": 30, "mismatches": 0, "gap_opens": 0,
@@ -898,6 +900,41 @@ def test_feature_density_tracks_round_trip_in_both_modes(tmp_path: Path) -> None
         bad["diagramOptions"]["featureDensityTracks"][0]["metric"] = "sum"
         with pytest.raises(CanonicalRequestDecodingError, match="metric must be one of"):
             decode_canonical_request(bad, resource_paths=resource_paths, output_directory=tmp_path)
+
+
+def test_circular_ribbons_round_trip(tmp_path: Path) -> None:
+    # The stored values and their refusals are in tests/test_circular_ribbon_session.py.
+    row = ("a", "b", 95.0, 200, 10, 1, 1, 200, 301, 500, 0.0, 900.0)
+    ribbons = CircularRibbonOptions(
+        comparisons=tuple(
+            LinearComparison(0, subject, pd.DataFrame([row], columns=list(COMPARISON_COLUMNS)), source_name="hits.tsv")
+            for subject in (1, 0)  # the second inside one record
+        ),
+        thresholds=ComparisonThresholds(1e-5, 50.0, 0.0, 0),
+        color="red",
+        colored_records=(0,),
+    )
+    records = tuple(
+        RecordInput(source=InMemoryRecordSource(
+            SeqRecord(Seq("ACGT" * 250), id=name, name=name, annotations={"molecule_type": "DNA"})
+        ))
+        for name in ("a", "b")
+    )
+    encoded = encode_canonical_request(
+        CircularDiagramRequest(records=records, options=CircularDiagramOptions(ribbons=ribbons))
+    )
+    decoded = decode_canonical_request(
+        json.loads(json.dumps(encoded.payload)),
+        resource_paths=_materialize_resources(encoded, tmp_path / "resources"),
+        output_directory=tmp_path,
+    )
+    read = decoded.options.ribbons
+    assert replace(read, comparisons=()) == replace(ribbons, comparisons=())
+    for before, after in zip(ribbons.comparisons, read.comparisons, strict=True):
+        assert (after.query_record_index, after.subject_record_index, after.source_name) == (
+            before.query_record_index, before.subject_record_index, "hits.tsv"
+        )
+        pd.testing.assert_frame_equal(after.matches, before.matches)
 
 
 def test_a_one_circle_layout_is_stored_and_read_back(tmp_path: Path) -> None:
