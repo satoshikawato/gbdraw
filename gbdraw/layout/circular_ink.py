@@ -293,6 +293,10 @@ def stroke_meets_ink(start: tuple[float, float], end: tuple[float, float], half_
     middle = float(_turns_of(np.array([math.atan2(0.5 * (start[1] + end[1]), 0.5 * (start[0] + end[0]))]))[0])
     relative = np.mod(corners - middle + 0.5, 1.0) - 0.5
     low, high = middle + float(relative.min()), middle + float(relative.max())
+    # Exact rejection before any ray is sampled (OV-4188): no ray of the stroke meets paint on an arc of rays
+    # (``_turn_arc``) that does not share one with the stroke's.
+    if (arc := _turn_arc(ink)) is not None and high - low < (arc[0] - low) % 1.0 < 1.0 - arc[1]:
+        return False
     # The end rays meet the stroke only at its corners: rays strictly between them carry the comparison.
     turns = np.linspace(low, high, max(2, int(math.ceil((high - low) / _RAY_STEP_TURNS)) + 1) + 2)[1:-1]
     edges = np.mod(ink.ray_turns() - low, 1.0) + low

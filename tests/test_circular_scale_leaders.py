@@ -498,3 +498,37 @@ def test_a_ring_across_the_top_paints_on_its_arc_of_rays() -> None:
     assert InkArcs([ring]).near(0.004, 0.006) == [0]
     assert InkArcs([ring]).near(0.02, 0.98) == []
 
+
+def test_a_leader_skips_the_ray_test_only_against_paint_its_rays_cannot_meet(monkeypatch) -> None:
+    """OV-4188: ``stroke_meets_ink`` answers False before sampling rays when the paint's arc of rays (``_turn_arc``)
+    shares no ray with the stroke's, and gives every stroke the answer of the full ray test, rings across the top
+    included."""
+
+    import random
+
+    from gbdraw.layout import circular_ink
+    from gbdraw.layout.circular import RadialBand
+    from gbdraw.layout.circular_ink import CircularInkPolygon, CircularInkRing, stroke_meets_ink
+
+    rng = random.Random(4188)
+    across_top = CircularInkRing(RadialBand(95.0, 105.0), 0.99, 0.01)
+    inks = [
+        CircularInkRing(RadialBand(95.0, 105.0), start % 1.0, (start + length) % 1.0)
+        for start, length in [(rng.uniform(0.0, 1.0), rng.uniform(0.001, 0.2)) for _ in range(40)]
+    ] + [across_top, CircularInkPolygon.segment((-3.0, -100.0), (3.0, -100.0), 2.0)]
+    # A stroke just past the top (display turn 0.005), through the ring across the top.
+    top = 2.0 * math.pi * 0.005
+    strokes = [((90.0 * math.sin(top), -90.0 * math.cos(top)), (110.0 * math.sin(top), -110.0 * math.cos(top)))]
+    assert stroke_meets_ink(*strokes[0], 0.5, across_top)
+    for _ in range(200):
+        angle, turn, radius = rng.uniform(0.0, 2.0 * math.pi), rng.uniform(-0.05, 0.05), rng.uniform(80.0, 120.0)
+        strokes.append(
+            ((radius * math.cos(angle), radius * math.sin(angle)),
+             ((radius + 15.0) * math.cos(angle + turn), (radius + 15.0) * math.sin(angle + turn)))
+        )
+    fast = [stroke_meets_ink(start, end, 0.5, ink) for start, end in strokes for ink in inks]
+    monkeypatch.setattr(circular_ink, "_turn_arc", lambda ink: None)
+    full = [stroke_meets_ink(start, end, 0.5, ink) for start, end in strokes for ink in inks]
+
+    assert fast == full
+    assert 0 < sum(full) < len(full)
