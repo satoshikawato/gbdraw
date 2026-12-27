@@ -861,7 +861,7 @@ test('preview similarity-group copy actions report isolated accessible outcomes'
   // The same menu highlights the group's members and clears the highlight.
   const highlightedCount = () => page.evaluate(() => (
     [...document.querySelectorAll('[data-gbdraw-feature-id]')]
-      .filter((element) => element.getAttribute('stroke') === '#2563eb').length
+      .filter((element) => getComputedStyle(element).stroke === 'rgb(37, 99, 235)').length
   ));
   expect(await highlightedCount()).toBe(0);
   await featurePopup.getByRole('button', { name: 'Highlight', exact: true }).click();
@@ -1245,7 +1245,7 @@ test('adjacent Collinear mixed groups remain selectable after current-session sa
       const highlighted = await page.evaluate(() => {
         const app = window.__GBDRAW_APP__;
         return app.extractedFeatures.filter((feature) => [...document.querySelectorAll('[data-gbdraw-feature-id]')].some((element) =>
-          element.getAttribute('data-gbdraw-feature-id') === feature.svg_id && element.getAttribute('stroke') === '#2563eb'
+          element.getAttribute('data-gbdraw-feature-id') === feature.svg_id && getComputedStyle(element).stroke === 'rgb(37, 99, 235)'
         )).map((feature) => feature.protein_id).sort();
       });
       expect(highlighted).toEqual(expectedMembers);
