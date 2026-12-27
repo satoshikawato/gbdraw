@@ -1587,14 +1587,27 @@ test('PR-to-dev jobs and aggregate use the trusted selective plan', () => {
   assert.doesNotMatch(TEST_WORKFLOW, /\n    paths(?:-ignore)?:/);
 
   const corePr = workflowJob('core-pr');
-  assert.match(corePr, /\n    name: Core PR \(Python 3\.10\)\n/);
+  assert.match(corePr, /\n    name: Core PR \(Python 3\.10, part /);
   assert.match(corePr, /python-version: "3\.10"/);
   assert.match(corePr, /needs: ci-impact/);
   assert.match(corePr, /needs\.ci-impact\.result == 'success'/);
   assert.match(corePr, /requiredJobs, 'core-pr'/);
   assert.match(corePr, /-m "not slow and not \(recipe or gallery or browser\)"/);
   assert.match(corePr, /git diff --exit-code -- tests\/reference_outputs\//);
-  assert.doesNotMatch(corePr, /matrix:/);
+  assert.doesNotMatch(corePr, /matrix\.python/);
+
+  // A split job's parts 1..N divide one list by N, so together they run what the job names.
+  const splitJobs = [...TEST_WORKFLOW.matchAll(/\n {2}([a-z][a-z0-9-]*):\n {4}name: .*\$\{\{ matrix\.part \}\}\/(\d+)\)\n/g)]
+    .map(([, jobId, count]) => [jobId, Number(count)]);
+  assert.deepEqual(splitJobs, [['core-pr', 4], ['examples', 2], ['web-contracts-pr', 2]]);
+  for (const [jobId, count] of splitJobs) {
+    const job = workflowJob(jobId);
+    assert.deepEqual(JSON.parse(job.match(/\n {8}part: (\[[\d, ]+\])\n/)[1]), Array.from({ length: count }, (_, index) => index + 1), jobId);
+    const divisors = [...job.matchAll(/NR % (\d+) == \$\{\{ matrix\.part \}\} % (\d+)|--test-shard=\$\{\{ matrix\.part \}\}\/(\d+)/g)]
+      .map((share) => share.slice(1).filter(Boolean).map(Number));
+    assert.equal(divisors.length, 1, jobId);
+    assert.ok(divisors[0].every((divisor) => divisor === count), jobId);
+  }
 
   const webPrSmoke = workflowJob('web-pr-smoke');
   assert.match(webPrSmoke, /\n    name: Web PR smoke\n/);
@@ -1789,8 +1802,9 @@ test('exact dev staging routes every job through the protected-branch plan', () 
   }
 
   const fullPlaywright = workflowJob('playwright-functional');
-  assert.match(fullPlaywright, /\n    name: Playwright functional \(shard \$\{\{ matrix\.shard \}\}\/8\)\n/);
-  assert.match(fullPlaywright, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
+  // tests/ci/playwright-inventory.test.mjs compares the matrix with the planned shard count.
+  const functionalShards = JSON.parse(fullPlaywright.match(/\n {8}shard: (\[[\d, ]+\])\n/)[1]);
+  assert.ok(fullPlaywright.includes(`\n    name: Playwright functional (shard \${{ matrix.shard }}/${functionalShards.length})\n`));
   assert.match(
     fullPlaywright,
     /npm run test:web:functional-full -- --reporter=line,github,json \$files\n/
@@ -8216,25 +8230,27 @@ const globMatcher = (glob) => {
   const pattern = new RegExp(`^${glob.split('*').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')}$`);
   return (text) => pattern.test(text);
 };
-// What a job's `node --test` commands run: `find <root> [-maxdepth N] -type f
-// [!] -name '<glob>' ... | xargs -0 node --test`, or the files named after it.
+// The files `find <root> [-maxdepth N] -type f [!] -name '<glob>' ...` lists.
+const findSelector = (root, predicates, command) => {
+  const tests = [];
+  const unread = predicates.replace(/(! )?-(maxdepth|type|name) (?:'([^']*)'|(\S+)) /g, (all, negated, key, quoted, bare) => {
+    const value = quoted ?? bare;
+    if (key === 'name') {
+      const matches = globMatcher(value);
+      tests.push((path) => matches(posix.basename(path)) !== Boolean(negated));
+    } else if (key === 'maxdepth' && !negated) tests.push((path) => path.split('/').length <= Number(value));
+    else if (key !== 'type' || value !== 'f' || negated) return all;
+    return '';
+  });
+  assert.equal(unread.trim(), '', `cannot resolve the find predicates of: ${command}`);
+  return (path) => path.startsWith(`${root}/`) && tests.every((matches) => matches(path.slice(root.length + 1)));
+};
+// What a job's `node --test` commands run: `find ... | xargs -0 node --test`,
+// or the files named after it. A split job's parts count as one job: 'PR-to-dev
+// jobs and aggregate use the trusted selective plan' proves that they divide the list.
 const nodeTestSelectors = (commands) => commands.filter((command) => /\bnode --test\b/.test(command)).map((command) => {
-  const found = command.match(/^find (\S+) (.*)-print0 \| xargs -0 node --test$/);
-  if (found) {
-    const [, root, predicates] = found;
-    const tests = [];
-    const unread = predicates.replace(/(! )?-(maxdepth|type|name) (?:'([^']*)'|(\S+)) /g, (all, negated, key, quoted, bare) => {
-      const value = quoted ?? bare;
-      if (key === 'name') {
-        const matches = globMatcher(value);
-        tests.push((path) => matches(posix.basename(path)) !== Boolean(negated));
-      } else if (key === 'maxdepth' && !negated) tests.push((path) => path.split('/').length <= Number(value));
-      else if (key !== 'type' || value !== 'f' || negated) return all;
-      return '';
-    });
-    assert.equal(unread.trim(), '', `cannot resolve the find predicates of: ${command}`);
-    return (path) => path.startsWith(`${root}/`) && tests.every((matches) => matches(path.slice(root.length + 1)));
-  }
+  const found = command.match(/^find (\S+) (.*)-print0 \| xargs -0 node --test(?: --test-shard=\$\{\{ matrix\.part \}\}\/\d+)?$/);
+  if (found) return findSelector(found[1], found[2], command);
   const named = command.match(/^node --test((?: \S+)*)$/);
   assert.ok(named, `cannot resolve the node test command: ${command}`);
   const files = named[1].split(' ').filter((argument) => argument && !argument.startsWith('--')).map(globMatcher);
@@ -8259,9 +8275,11 @@ const pytestMarkerSets = (source) => {
   return sets;
 };
 // What a job's `python -m pytest <target> [-m "<expression>"]` commands run:
-// a file under the target with a test whose markers satisfy the expression.
+// a file under the target with a test whose markers satisfy the expression. The
+// target of a split job is `find ... | sort | awk '<the part's lines>' | xargs`.
 const pytestSelectors = (commands) => commands.filter((command) => /\bpython -m pytest\b/.test(command)).map((command) => {
-  const [, target, options = ''] = command.match(/^python -m pytest (\S+)(.*)$/) || [];
+  const split = command.match(/^find (\S+) (.*)\| sort \| awk 'NR % \d+ == \$\{\{ matrix\.part \}\} % \d+' \| xargs python -m pytest( .*)$/);
+  const [, target, options = ''] = split ? [, split[1], split[3]] : command.match(/^python -m pytest (\S+)(.*)$/) || [];
   const expression = options.match(/ -m "([\w\s()]*)"/);
   assert.ok(
     target && !/ (?:-m|-k|--deselect|--ignore)\b/.test(options.replace(expression?.[0] ?? '', '')),
@@ -8271,7 +8289,9 @@ const pytestSelectors = (commands) => commands.filter((command) => /\bpython -m 
     { and: '&&', or: '||', not: '!' }[word] ?? `markers.has('${word}')`
   ));
   const selects = source.trim() ? new Function('markers', `return ${source};`) : () => true;
-  return (path, markerSets) => (target.endsWith('/') ? path.startsWith(target) : path === target)
+  const inTarget = split ? findSelector(split[1], split[2], command)
+    : (path) => (target.endsWith('/') ? path.startsWith(target) : path === target);
+  return (path, markerSets) => inTarget(path)
     && markerSets.some((markers) => selects(markers));
 });
 test('the functional ignore list is read entry by entry or not at all', () => {

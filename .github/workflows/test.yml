@@ -327,15 +327,15 @@ jobs:
       - name: Run core tests
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PART: ${{ matrix.part }}
-        # Every fourth tracked test file, so the four parts together run each file once
+        # Every fourth test file, so the four parts together run each file once
         # (docs/internal/SELECTIVE_CI.md "Parts of a pull request job").
-        run: |
-          git ls-files 'tests/test_*.py' 'tests/**/test_*.py' | awk -v part="$PART" 'NR % 4 == part % 4' > "$RUNNER_TEMP/core-files"
-          xargs -a "$RUNNER_TEMP/core-files" python -m pytest \
-            -m "not slow and not (recipe or gallery or browser)" \
-            -n auto --dist loadfile \
-            --durations=30
+        run: >-
+          find tests -type f -name 'test_*.py' | sort
+          | awk 'NR % 4 == ${{ matrix.part }} % 4'
+          | xargs python -m pytest
+          -m "not slow and not (recipe or gallery or browser)"
+          -n auto --dist loadfile
+          --durations=30
 
       - name: Verify reference outputs are unchanged
         if: always()
@@ -558,13 +558,12 @@ jobs:
       - name: Compare examples/ with a fresh render
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PART: ${{ matrix.part }}
         # Every second figure of the tool's own list, so the two parts together check each figure.
-        run: |
-          python tools/reproduce_examples.py --list > "$RUNNER_TEMP/figures"
-          awk -F '\t' -v part="$PART" 'NF == 3 && ++n % 2 == part % 2 { print "--figure"; print $1 }' "$RUNNER_TEMP/figures" > "$RUNNER_TEMP/part-figures"
-          xargs -a "$RUNNER_TEMP/part-figures" python tools/reproduce_examples.py --check --jobs "$(nproc)" \
-            --output-root "$RUNNER_TEMP/examples"
+        run: >-
+          python tools/reproduce_examples.py --list
+          | awk 'NR % 2 == ${{ matrix.part }} % 2 { print "--figure", $1 }'
+          | xargs python tools/reproduce_examples.py --check --jobs "$(nproc)"
+          --output-root "$RUNNER_TEMP/examples"
 
       - name: Upload the rendered examples
         if: failure()
@@ -758,7 +757,7 @@ jobs:
         run: >-
           find tests/web -type f
           -name '*.test.mjs' ! -name 'architecture-contracts.test.mjs'
-          -print0 | sort -z | xargs -0 node --test --test-shard=${{ matrix.part }}/2
+          -print0 | xargs -0 node --test --test-shard=${{ matrix.part }}/2
 
       - name: Run non-slow Python browser tests
         if: matrix.part == 1

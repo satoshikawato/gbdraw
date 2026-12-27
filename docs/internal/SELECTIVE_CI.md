@@ -498,8 +498,8 @@ stays the same, and a job succeeds only when all its parts do.
 
 | Job | Parts | What a part runs |
 | --- | --- | --- |
-| `core-pr` | 4 | Every fourth tracked `tests/test_*.py` file |
-| `web-contracts-pr` | 2 | Half of the sorted `*.test.mjs` files (`node --test-shard`); part 1 also runs the Python browser tests |
+| `core-pr` | 4 | Every fourth `test_*.py` file under `tests/` |
+| `web-contracts-pr` | 2 | Every second `*.test.mjs` file (`node --test-shard`); part 1 also runs the Python browser tests |
 | `examples` | 2 | Every second figure of `tools/reproduce_examples.py --list` |
 
 Each part takes its share from the head's own file or figure list, so a new test
