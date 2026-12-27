@@ -2992,7 +2992,8 @@ def resolve_linear_options(
     if multi_record_rows and options.blast_files:
         raise ValidationError(
             "-b/--blast is ambiguous when a Linear row contains multiple records; "
-            "use a comparison table with explicit query and subject selectors."
+            "use a comparison table with explicit query and subject selectors.",
+            diagnostic={"code": "COMPARISON_INPUT"},
         )
     adjacent_pairs = max(len(records) - 1, 0)
     if options.blast_files and len(options.blast_files) > adjacent_pairs:

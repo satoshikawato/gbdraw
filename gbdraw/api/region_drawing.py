@@ -1654,19 +1654,22 @@ def _carried_colors(
     hash_rules = build_specific_color_rules(table[table["qualifier_key"].map(fold_qualifier_key) == "hash"])
     matches: list[tuple[int, str, str, str, str]] = []
     for index, region in enumerate(pasted):
-        for entry in region.item.source_feature_catalog:
-            if not region.contains(entry.location_parts):
+        # The catalog's hashed features and their IDs, not its entries, whose qualifiers no hash row reads (N4).
+        catalog = region.item.source_features
+        named = catalog.biological_feature_ids
+        for captured in catalog.captured:
+            if not region.contains(captured.location_parts):
                 continue
+            feature_type = str(captured.feature.type)
+            feature_id = named[captured.source_feature_index]
             matched = find_specific_color_rule(
-                SimpleNamespace(type=entry.feature_type, qualifiers={}),
+                SimpleNamespace(type=feature_type, qualifiers={}),
                 hash_rules,
-                selector={"hash": entry.stable_feature_id},
-                instance=feature_instance(entry.biological_feature_id, region.item.translation_key),
+                selector={"hash": captured.stable_feature_id},
+                instance=feature_instance(feature_id, region.item.translation_key),
             )
             if matched is not None:
-                matches.append(
-                    (index, entry.feature_type, entry.biological_feature_id, str(matched[0]), str(matched[1] or ""))
-                )
+                matches.append((index, feature_type, feature_id, str(matched[0]), str(matched[1] or "")))
     if not matches:
         return None
     keys = drawn_keys()

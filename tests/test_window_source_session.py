@@ -1873,6 +1873,28 @@ def _two_records() -> list[SeqRecord]:
     return [_record("src", "linear"), _record("other", "linear", seed=9)]
 
 
+def _ordered_in_one_row(tmp_path: Path, kind: str) -> LinearDiagramRequest:
+    """Two records in one row with an ordered comparison table, which pairs record i with record i + 1: a
+    ``-b/--blast`` file (``kind`` "blast") or a protein comparison table ("protein")."""
+
+    records = _two_records()
+    table = _comparison(0, 1, (str(records[0].id), str(records[1].id)), (1001, 2001)).matches
+    path = tmp_path / "pair.tsv"
+    table.to_csv(path, sep="\t", header=False, index=False)
+    options = (
+        LinearDiagramOptions(config_overrides=_TRACKS, blast_files=(str(path),)) if kind == "blast"
+        else LinearDiagramOptions(config_overrides=_TRACKS, protein_comparisons=(table,))
+    )
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key, presentation=RecordPresentation(grid_row=1))
+            for record, key in zip(records, "ab")
+        ),
+        options=options,
+        output=_output(tmp_path), layout=LinearMultiRecordOptions(),
+    )
+
+
 # Each case: the request, and the live refusal its save gives, or "replay" where the comparison joins adjacent rows.
 _COMPARED_ROWS = {
     "records-one-row": (lambda d: _compared(_two_records(), d, (1, 1), (0, 1)), "must be in different rows"),
@@ -1887,6 +1909,9 @@ _COMPARED_ROWS = {
     ),
     "records-adjacent-rows": (lambda d: _compared(_two_records(), d, (1, 2), (0, 1)), "replay"),
     "units-adjacent-rows": (lambda d: _compared(_between(_file_units(d)), d, (1, 1, 2), (2, 1)), "replay"),
+    # An ordered table cannot say which records of a shared row it pairs.
+    "blast-file-one-row": (lambda d: _ordered_in_one_row(d, "blast"), "-b/--blast is ambiguous"),
+    "protein-table-one-row": (lambda d: _ordered_in_one_row(d, "protein"), "Ordered comparison tables"),
 }
 
 
@@ -2015,6 +2040,65 @@ def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_th
     assert written == "feature_type\tqualifier_key\tvalue\tcolor\tcaption\n" + "".join(
         f"CDS\thash\t{feature_instance(feature, key)}\t#ff00ff\tmine\n" for key in keys
     )
+
+
+def test_the_color_rows_of_a_renamed_record_are_matched_in_one_pass_with_each_hash_computed_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writing the ``hash`` rows of a record written under another key reads each drawn feature's stable hash once
+    and matches the rows in one pass over the features, so the work grows with features plus rows, not with their
+    product (N4: 4300 features with 500 rows took 117 s of CPU to save). The rows are written as before."""
+
+    import pandas as pd
+
+    import gbdraw.features.selector_values as selector_values
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import biological_feature_ids
+
+    features, rows = 48, 40  # 40 rows of one type and key: the rule index of the color code (32 or more) is used
+    rng = random.Random(1)
+    length = features * 1000
+    record = SeqRecord(Seq("".join(rng.choices("ACGT", k=length))), id="src", name="src",
+                       annotations={"topology": "linear", "molecule_type": "DNA"})
+    record.features = [SeqFeature(FeatureLocation(i * 1000 + 50, i * 1000 + 950, 1), type="CDS",
+                                  qualifiers={"locus_tag": [f"X{i}"]}) for i in range(features)]
+    given = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(record), record_key="w",
+                             windows=(RecordWindow(1, length - 5000), RecordWindow(length - 4000, length))),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    unit = copy.deepcopy(resolve_request(given).records[0].source.record)  # type: ignore[union-attr]
+    named = biological_feature_ids(unit)
+    values = [f"{named(feature)}@w" for feature in unit.features[:rows]]
+    table = pd.DataFrame([("CDS", "hash", value, "#ff00ff", "cap") for value in values],
+                         columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(unit), record_key="a"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS, colors=ColorOptions(color_table=table)),
+        layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    counts = {"hashes": 0, "matches": 0}
+
+    def counted(name: str, key: str) -> None:
+        original = getattr(selector_values, name)
+
+        def wrapper(*args: object, **kwargs: object) -> object:
+            counts[key] += 1
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(selector_values, name, wrapper)
+
+    counted("compute_source_feature_hash", "hashes")  # each stable hash a color rule reads (get_feature_hash)
+    counted("qualifier_layout", "matches")  # each match of a feature against the color rules
+    save_session_document(tmp_path / "saved.gbdraw", request)
+    drawn = len(unit.features)
+    assert counts["hashes"] <= drawn, counts
+    assert counts["matches"] <= 3 * drawn, counts
+    container = read_session_container(tmp_path / "saved.gbdraw")
+    color_table = container.document["drawings"][0]["renderRequest"]["diagramOptions"]["colors"]["colorTable"]
+    with container.resource(color_table["resourceId"]).open_bytes() as stream:
+        written = stream.read().decode("utf-8")
+    assert written.splitlines()[1:] == [f"CDS\thash\t{value[:-1]}a\t#ff00ff\tcap" for value in values]
 
 
 @pytest.mark.parametrize("pattern", ["{feature}(@w)?", "{feature}|{feature}@w"])

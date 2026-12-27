@@ -1640,6 +1640,32 @@ def test_a_paste_brings_the_colors_of_the_features_inside_its_regions() -> None:
     assert elsewhere.request.options.colors == target.options.colors
 
 
+def test_colors_carried_by_a_derive_or_a_paste_read_no_qualifiers_of_the_source_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Carrying the ``hash`` rows of a derived or pasted region reads each source feature's type, location, hash and
+    ID, not the feature catalog's entries, whose qualifiers no hash row reads: building them cost a derive of
+    MG1655 with one hash row about half a second of CPU (N4). The colors are carried as before."""
+
+    import gbdraw.features.source as source_module
+    from gbdraw.api.region_drawing import derive_region_request, paste_region_request
+
+    source = _colored_canvas()
+    built: list[object] = []
+
+    class CountedIdentity(source_module.SourceFeatureIdentity):  # type: ignore[misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            built.append(kwargs.get("biological_feature_id"))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(source_module, "SourceFeatureIdentity", CountedIdentity)
+    derived = derive_region_request(source, [RegionSelection("pair:2", 1, 1000)])
+    pasted = paste_region_request(source, [RegionSelection("pair:2", 1, 1000)], _linear_target())
+    assert built == []
+    assert derived.request.options.colors is not None
+    assert pasted.request.options.colors.color_table.iloc[:, 3].tolist() == ["#ff0000", "#00ff00"]
+
+
 @pytest.mark.parametrize("hash_key", ["Hash", " HASH "])
 def test_a_paste_brings_the_colors_of_rows_whose_key_is_written_in_another_letter_case(hash_key: str) -> None:
     from gbdraw.api.region_drawing import paste_region_request

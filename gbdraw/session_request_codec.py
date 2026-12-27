@@ -111,7 +111,7 @@ from gbdraw.session_legacy_values import (
 from gbdraw.diagrams.circular.presets import circular_track_slots_with_drawn_sides
 from gbdraw.exceptions import ParseError, ValidationError
 from gbdraw.features.query import FeatureQuery
-from gbdraw.features.selector_values import find_specific_color_rule, fold_qualifier_key
+from gbdraw.features.selector_values import fold_qualifier_key, get_feature_hash, iter_specific_color_rules
 from gbdraw.session_contract import SESSION_ID_RE
 from gbdraw.features.overrides import FeatureOverride
 from gbdraw.features.placement import (
@@ -2195,7 +2195,7 @@ class _DrawnInstance(NamedTuple):
     """A feature instance a renamed record draws (``WrittenKeys``): live, and as the Session writes it."""
 
     feature: SeqFeature
-    record_id: str  # the ID of the drawn record, which the feature's stable hash reads
+    hash: str | None  # the feature's stable hash (``get_feature_hash``), which no record key changes; read once
     live_key: str  # the key its record is drawn with live
     written_key: str  # the key its record is written with
     live: str
@@ -2218,49 +2218,76 @@ def _renamed_instances(
         for feature in record.features:
             if (instance := instance_of(feature)) is not None:
                 found.append(_DrawnInstance(
-                    feature, str(record.id), live, written_key, instance, instance[: -len(live)] + written_key
+                    feature, get_feature_hash(feature, str(record.id)), live, written_key, instance,
+                    instance[: -len(live)] + written_key,
                 ))
     return found
 
 
-def _written_hash_values(row: Mapping[str, object], renamed: WrittenKeys, instances: Sequence[_DrawnInstance]) -> list[str]:
-    """The values a ``hash`` color row is written with, so that it colors on replay the features it colors live
-    (``instances``). Whether a value colors a feature is decided as the renderer decides it
-    (``find_specific_color_rule``): it is searched in the feature's stable hash, which no record key changes, and
+def _colored_by_rows(
+    rows: Sequence[tuple[Mapping[str, object], Sequence[str]]], instances: Sequence[_DrawnInstance], replayed: bool
+) -> list[set[int]]:
+    """For each of ``rows`` (a ``hash`` color row and the values it is written with), the indexes of the
+    ``instances`` it colors live, or as written (``replayed``). Whether a row colors a feature is decided as the
+    renderer decides it (``iter_specific_color_rules``): its values are searched in the feature's stable hash and
     matched to the feature's whole instance.
 
-    A value that colors on replay the features it colors live is kept. Else a value that names an instance of a
-    renamed record in an exact spelling (the instance or its exact pattern) is written once for each key whose
-    records hold a feature it colors live, in that spelling. A row that would still color other features is
-    refused."""
+    One pass: every row's values are compiled into one color map, each rule captioned with its row's place, so each
+    feature is matched once, through the map's rule index, with the hash it was read with (N4)."""
 
-    def colored(values: Sequence[str], replayed: bool) -> set[int]:
-        rules = build_specific_color_rules(DataFrame([{**row, "value": value} for value in values]))
-        return {
-            index for index, item in enumerate(instances)
-            if find_specific_color_rule(
-                item.feature, rules, item.record_id, instance=item.replayed if replayed else item.live
-            ) is not None
-        }
+    table = DataFrame(
+        [{**row, "value": value, "caption": str(place)} for place, (row, values) in enumerate(rows) for value in values]
+    )
+    rules = build_specific_color_rules(table)
+    colored: list[set[int]] = [set() for _ in rows]
+    for index, item in enumerate(instances):
+        for _color, place, _rank in iter_specific_color_rules(
+            item.feature, rules, selector={"hash": item.hash}, instance=item.replayed if replayed else item.live
+        ):
+            colored[int(place)].add(index)
+    return colored
 
-    value = str(row["value"])
-    live = colored([value], replayed=False)
-    if colored([value], replayed=True) == live:
-        return [value]
+
+def _respelled_hash_value(
+    value: str, live: set[int], renamed: WrittenKeys, instances: Sequence[_DrawnInstance]
+) -> list[str]:
+    """The values a ``hash`` row of ``value``, which colors the ``live`` instances, is written with when it names an
+    instance of a renamed record in an exact spelling (the instance or its exact pattern): once for each key whose
+    records hold a feature it colors live, in that spelling. Else ``value`` alone."""
+
     spelled = next(
         ((record_key, spell) for record_key in renamed for spell in _INSTANCE_SPELLINGS
          if value.endswith(spell(record_key))),
         None,
     )
-    values = [value]
-    if spelled is not None:
-        record_key, spell = spelled
-        holding = {instances[index].written_key for index in live if instances[index].live_key == record_key}
-        stem = value[: -len(spell(record_key))]
-        values = [stem + spell(key) for key in renamed[record_key] if key in holding] or values
-    if colored(values, replayed=True) != live:
+    if spelled is None:
+        return [value]
+    record_key, spell = spelled
+    holding = {instances[index].written_key for index in live if instances[index].live_key == record_key}
+    stem = value[: -len(spell(record_key))]
+    return [stem + spell(key) for key in renamed[record_key] if key in holding] or [value]
+
+
+def _written_hash_values(
+    rows: Sequence[Mapping[str, object]], renamed: WrittenKeys, instances: Sequence[_DrawnInstance]
+) -> list[list[str]]:
+    """The values each ``hash`` color row of ``rows`` is written with, so that it colors on replay the features it
+    colors live (``instances``, ``_colored_by_rows``).
+
+    A row that colors on replay the features it colors live keeps its value; else its value is respelled
+    (``_respelled_hash_value``). A row that would still color other features is refused."""
+
+    given = [(row, [str(row["value"])]) for row in rows]
+    live = _colored_by_rows(given, instances, replayed=False)
+    kept = _colored_by_rows(given, instances, replayed=True)
+    changed = [place for place in range(len(given)) if kept[place] != live[place]]
+    written = [values for _row, values in given]
+    for place in changed:
+        written[place] = _respelled_hash_value(written[place][0], live[place], renamed, instances)
+    respelled = _colored_by_rows([(given[place][0], written[place]) for place in changed], instances, replayed=True)
+    if any(colored != live[place] for place, colored in zip(changed, respelled, strict=True)):
         _refuse_unwritable("Its color table names features by a pattern that the keys of the written records change.")
-    return values
+    return written
 
 
 def _with_written_color_rows(
@@ -2282,15 +2309,16 @@ def _with_written_color_rows(
         table = read_color_table(colors.color_table_file)
     if table is None or not {"value", "qualifier_key", "feature_type"} <= set(table.columns):
         return options
-    instances: list[_DrawnInstance] | None = None  # read once, when a hash row needs them
-    rows = []
-    for row in table.to_dict("records"):
-        if fold_qualifier_key(row["qualifier_key"]) != "hash":
-            rows.append(row)
-            continue
-        if instances is None:
-            instances = _renamed_instances(renamed, written_keys, drawn())
-        rows.extend({**row, "value": each} for each in _written_hash_values(row, renamed, instances))
+    given = table.to_dict("records")
+    hashed = [place for place, row in enumerate(given) if fold_qualifier_key(row["qualifier_key"]) == "hash"]
+    written = dict(zip(hashed, _written_hash_values(
+        [given[place] for place in hashed], renamed, _renamed_instances(renamed, written_keys, drawn())
+    ) if hashed else ()))
+    rows = [
+        written_row
+        for place, row in enumerate(given)
+        for written_row in ([{**row, "value": each} for each in written[place]] if place in written else [row])
+    ]
     if [row["value"] for row in rows] == list(table["value"]):
         return options
     if colors.color_table is None:

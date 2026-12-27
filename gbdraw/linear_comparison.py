@@ -258,7 +258,8 @@ def search_frame_linear_comparisons(
                 "Ordered comparison tables pair record i with record i + 1, which is "
                 "ambiguous when a Linear row holds more than one record. On the command "
                 "line, list each table with its query and subject in --comparisons_table "
-                "instead of -b/--blast; in Python, pass LinearComparison values."
+                "instead of -b/--blast; in Python, pass LinearComparison values.",
+                diagnostic={"code": "COMPARISON_INPUT"},
             )
         # A table past the last record fails the topology check below.
         normalized.extend(
