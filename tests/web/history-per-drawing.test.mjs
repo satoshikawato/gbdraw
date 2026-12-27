@@ -298,6 +298,36 @@ test('a title edit in Circular is undone in Linear', async () => {
   assert.equal(state.sessionTitle.value, original);
 });
 
+// OV-4898 (R15-23): naming the Session in the Save dialog is the same project
+// step as a rename: it is undone from either drawing, and one Undo of a later
+// drawing step leaves the title.
+test('a title named in the Save dialog is one project step, and a later drawing step is undone without it', async () => {
+  const app = createAppSetup();
+  const history = window.__GBDRAW_HISTORY__;
+  const circular = modeDrawing(state, 'circular');
+  if (state.activeDrawingId.value !== 'circular') app.selectDrawing('circular');
+  state.sessionTitle.value = '';
+  await history.runUndoable('Circular prefix', () => { circular.form.prefix = 'before-save'; });
+  const before = history.timeline().undo.length;
+  const saving = Promise.resolve(app.saveSessionWithTitle()).catch(() => null);
+  for (let i = 0; i < 20 && !app.choicePrompt.show; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(app.choicePrompt.show, true, 'Save asks for the title');
+  app.choicePrompt.field.value = 'named at save';
+  app.resolveChoicePrompt('ok');
+  await saving;
+  assert.equal(state.sessionTitle.value, 'named at save');
+  assert.equal(history.timeline().undo.length - before, 1, 'naming at Save adds one step');
+  assert.equal(history.timeline().undo[0]?.label, 'Rename Session');
+
+  assert.deepEqual(app.selectDrawing('linear'), { status: 'ok' });
+  assert.equal(app.canUndoHistory.value, true, 'the title step is a project step');
+  assert.deepEqual(app.selectDrawing('circular'), { status: 'ok' });
+  await history.runUndoable('Circular prefix', () => { circular.form.prefix = 'after-save'; });
+  await app.undoHistory();
+  assert.deepEqual({ prefix: circular.form.prefix, title: state.sessionTitle.value },
+    { prefix: 'before-save', title: 'named at save' }, 'one Undo undoes only the later Circular step');
+});
+
 // A3 review M1, R15-23: a checkpoint Undo restores what its drawing owns. The
 // Session title and Auto Reflow edits made later in Linear are project steps,
 // undone before the older Circular step, and the Linear input type stays.

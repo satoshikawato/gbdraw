@@ -3184,15 +3184,21 @@ export const createAppSetup = () => {
     title, label: t('Session title'), value: normalizeSessionTitle(sessionTitle.value), actionLabel
   });
 
+  // The title is part of the History snapshot: naming the Session, in the
+  // Rename or the Save dialog, is its own project step (PD-OI-090).
+  /** @param {string} title */
+  const nameSession = (title) => history.runUndoable(
+    msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) }
+  );
+
   const editSessionTitle = async () => {
     const busy = sessionOperationAvailability();
     if (busy) return busy;
     const input = await askSessionTitle({ title: t('Rename Session'), actionLabel: t('Rename') });
     if (input === null) return;
-    // The title is part of the History snapshot: a rename is its own step.
     const title = normalizeSessionTitle(input);
     if (title === normalizeSessionTitle(sessionTitle.value)) return;
-    return history.runUndoable(msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) });
+    return nameSession(title);
   };
 
   const saveSessionWithTitle = () => exportSession(null, {
@@ -3215,7 +3221,7 @@ export const createAppSetup = () => {
           return null;
         }
         title = normalizeSessionTitle(input);
-        sessionTitle.value = title;
+        await nameSession(title);
       }
       return title;
     },
