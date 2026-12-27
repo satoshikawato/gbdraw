@@ -1,7 +1,7 @@
 // The steps the PD-OI-066 parity specs share: opening the fixtures in each
 // state, Generate, popup edits, and the editor actions they drive
-// (live-generate-parity.playwright.spec.js and its -legend and -track-data
-// siblings). The comparison itself is tests/web/helpers/live-generate-parity.cjs.
+// (live-generate-parity.playwright.spec.js and its -legend, -track-data, and
+// -result-display siblings). The comparison itself is tests/web/helpers/live-generate-parity.cjs.
 const { expect } = require('@playwright/test');
 const { readFileSync } = require('node:fs');
 const { answerChoicePrompt, evaluateWithRetainedPromise, generateAndWaitForResult, installPageProbe } = require('./app-lifecycle.cjs');
@@ -378,6 +378,80 @@ const loadFeatureEdits = (page, rows) => evaluateWithRetainedPromise(page, async
   await app.loadFeatureEditTable({ target: { files: [new File([table], 'edits.tsv', { type: 'text/plain' })], value: '' } });
 }, rows).then(() => settleLive(page));
 
+const setAutoReflow = (page, enabled) => page.evaluate((value) => { window.__GBDRAW_APP__.autoLabelReflowEnabled = value; }, enabled);
+
+// Show Labels None (Circular Label Mode None), then Generate.
+const showNoLabels = async (page) => {
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    if (app.mode === 'linear') app.form.show_labels_linear = 'none';
+    else app.form.labels_mode = 'none';
+  });
+  await generate(page);
+};
+
+// A rerender held until released, so a case does not pass by timing. The warm
+// restore releases what a case left held (`installPageProbe`).
+const holdRerenders = (page) => installPageProbe(page, () => {
+  window.__GBDRAW_TEST_HOOKS__ ||= {};
+  const held = [];
+  window.__heldRerenders = held;
+  window.__GBDRAW_TEST_HOOKS__.beforeDiagramGenerationResponse = () => new Promise((resolve) => { held.push(resolve); });
+  return () => {
+    delete window.__GBDRAW_TEST_HOOKS__.beforeDiagramGenerationResponse;
+    held.forEach((resolve) => resolve());
+    delete window.__heldRerenders;
+  };
+});
+
+const releaseRerenders = async (page) => {
+  await page.evaluate(() => {
+    delete window.__GBDRAW_TEST_HOOKS__.beforeDiagramGenerationResponse;
+    window.__heldRerenders.forEach((resolve) => resolve());
+  });
+  await settleLive(page);
+};
+
+const rerenderHeld = (page) => page.waitForFunction(() => window.__heldRerenders.length > 0);
+
+// OV-2293: Reset Settings while the other drawing is shown. Generate drew the
+// edit into this drawing's Result, so its bytes lack what the reset draft draws:
+// the arrival asks for the rerender a shown Reset asks for. The settings that
+// apply on Generate are written back, so the comparison covers what the Reset
+// shows live.
+const LABEL_SETTINGS = Object.freeze([
+  ['circular', 'form', 'labels_mode'], ['circular', 'form', 'multi_record_canvas'], ['circular', 'adv', 'circular_grouping_intent'],
+  ['linear', 'form', 'show_labels_linear']
+]);
+const readLabelSettings = (page) => page.evaluate(async (settings) => {
+  const { state } = await import('/gbdraw/web/js/state.js');
+  // The first drawing of each mode; a project without a drawing of that mode keeps no value for it.
+  return settings.flatMap(([drawingMode, group, name]) => {
+    const drawing = state.drawingList().find((entry) => entry.mode === drawingMode);
+    return drawing ? [[drawingMode, group, name, window.Vue.unref(drawing[group])[name]]] : [];
+  });
+}, LABEL_SETTINGS);
+const writeLabelSettings = (page, values) => page.evaluate(async (written) => {
+  const { state } = await import('/gbdraw/web/js/state.js');
+  written.forEach(([drawingMode, group, name, value]) => {
+    window.Vue.unref(state.drawingList().find((drawing) => drawing.mode === drawingMode)[group])[name] = value;
+  });
+}, values);
+// Reset writes Auto Reflow off and default label settings. A case keeps both, so
+// its display runs with the state its title names.
+const resetKeepingLabelSettings = async (page) => {
+  const kept = await readLabelSettings(page);
+  const autoReflow = await page.evaluate(() => window.__GBDRAW_APP__.autoLabelReflowEnabled);
+  await resetSettings(page);
+  await writeLabelSettings(page, kept);
+  await setAutoReflow(page, autoReflow);
+};
+const resetFromOtherDrawing = async (page, mode) => {
+  await switchDrawing(page, otherMode(mode));
+  await resetKeepingLabelSettings(page);
+  await switchDrawing(page, mode);
+};
+
 module.exports = {
   SINGLE_FIXTURE,
   open,
@@ -410,5 +484,12 @@ module.exports = {
   insideHeldRerender,
   releaseRerender,
   saveWhileDisplaying,
-  loadFeatureEdits
+  loadFeatureEdits,
+  setAutoReflow,
+  showNoLabels,
+  holdRerenders,
+  releaseRerenders,
+  rerenderHeld,
+  resetKeepingLabelSettings,
+  resetFromOtherDrawing
 };

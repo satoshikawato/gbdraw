@@ -140,6 +140,12 @@
           "retireWhen": "never: named regression cases whose setups the pull-request walk does not build"
         },
         {
+          "path": "tests/web/live-generate-parity-result-display.playwright.spec.js",
+          "rootCause": "P1",
+          "job": "playwright-functional",
+          "retireWhen": "never: named regression cases whose setups the pull-request walk does not build"
+        },
+        {
           "path": "tests/web/live-generate-parity-track-data.playwright.spec.js",
           "rootCause": "P1",
           "job": "playwright-functional",

@@ -531,7 +531,8 @@ drawn in that case's states),
 `tests/web/live-generate-parity.playwright.spec.js` (the work guard over
 `tests/web/helpers/live-work-allowlist.mjs`, the matrix cases the walk does not
 replace, and named regression cases) with
-`tests/web/live-generate-parity-legend.playwright.spec.js` and
+`tests/web/live-generate-parity-legend.playwright.spec.js`,
+`tests/web/live-generate-parity-result-display.playwright.spec.js` and
 `tests/web/live-generate-parity-track-data.playwright.spec.js` (named
 regression cases of Legend edits, track-data changes, and drawing switches): a
 live edit equals the next Generate; and the `projection-shapes` baseline in

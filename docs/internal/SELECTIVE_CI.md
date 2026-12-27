@@ -9,8 +9,8 @@ classification rules.
 
 | Tier | Trigger | Required coverage |
 | --- | --- | --- |
-| PR | Every PR into `dev` | Changed subsystem, cross-layer smoke, architecture/Product policy; [examples freshness](#examples-freshness) for changes that can alter rendering; all functional Playwright in eight shards, plus the performance smoke, for Web runtime, session, Gallery, LOSAT, shared-test, and unknown changes; Core on Python 3.10, and on 3.10–3.14 for [version-dependent changes](#python-version-coverage); other jobs on 3.11 |
-| Integrated dev | Every push to `dev`; `Tests` dispatch with `tier=dev` | Core on Python 3.10–3.14, with line coverage on 3.14; recipes, Gallery, browser/package integration, offline GUI, LOSAT cache, all functional Playwright in eight shards, performance smoke on 3.11 |
+| PR | Every PR into `dev` | Changed subsystem, cross-layer smoke, architecture/Product policy; [examples freshness](#examples-freshness) for changes that can alter rendering; all functional Playwright in 18 shards, plus the performance smoke, for Web runtime, session, Gallery, LOSAT, shared-test, and unknown changes; Core on Python 3.10, and on 3.10–3.14 for [version-dependent changes](#python-version-coverage); other jobs on 3.11 |
+| Integrated dev | Every push to `dev`; `Tests` dispatch with `tier=dev` | Core on Python 3.10–3.14, with line coverage on 3.14; recipes, Gallery, browser/package integration, offline GUI, LOSAT cache, all functional Playwright in 18 shards, performance smoke on 3.11 |
 | Release / S11 | Explicit `Tests` dispatch on `dev` with `tier=release` | Every dev functional job, additional recipe/Gallery/browser acceptance on 3.10/3.12, exhaustive non-browser slow tests on all three versions, Vibrio full generation (`vibrio-generate-release`), the render-stage universe (`render-stage-universe-release`), exact-candidate Gallery readiness, complete Web UI translations (`node tools/i18n/sync.mjs status --require-complete`); outside `Release / gate`, the promotion audit jobs (every recipe check, report-only `tools/audit/` sweeps, the user journeys, the random walk, and their summary) |
 
 PR feedback targets 20 minutes without functional Playwright and 35 minutes
@@ -356,7 +356,7 @@ fails in that job.
 | `tests/web/contracts/vibrio-full-generation.serial.spec.js` | Release-only `vibrio-generate-release`, `deploy_web.yml` | None; the plan records it as release-only |
 | `tests/test_*.py` | pytest jobs, selected by marker | `core`, plus `recipes-standard`, `gallery`, and `browser` for each of the `recipe`, `gallery`, and `browser` markers named in the file; all four when the markers cannot be read from the file |
 
-Each of the eight shards runs `node tools/ci-impact.mjs shard-files <shard>`
+Each of the 18 shards runs `node tools/ci-impact.mjs shard-files <shard>`
 before its setup. It reads the run's planned lists
 ([Functional shards](#functional-shards)) and, for a restricted functional run,
 intersects its list with the changed specs and passes only those files to
@@ -390,7 +390,7 @@ that run's evidence for the jobs both tiers run with the same command:
 | --- | --- |
 | `recipes-standard`, `lint` | Same steps on both events |
 | `gallery` | Same pytest step; the pull request job may add the Gallery parity steps |
-| `playwright-functional` | The same tree gives the same eight planned lists; a pull request plan has no leaf tests, so each shard runs its whole list |
+| `playwright-functional` | The same tree gives the same 18 planned lists; a pull request plan has no leaf tests, so each shard runs its whole list |
 
 The other dev jobs always run: `core` (Python 3.10 to 3.14; pull requests
 run `core-pr` on 3.10, and `core` only for version-dependent changes),
@@ -490,9 +490,24 @@ The smoke config retains one worker and zero retries. Three local two-worker
 repetitions passed, but these are not repeated GitHub runner evidence. One worker
 already meets the projected target, so CI does not adopt unverified parallelism.
 
+### Parts of a pull request job
+
+Three pull request jobs run as a matrix of parts, so that no job takes much
+longer than a functional shard. The job ID, and so the plan and `PR / gate`,
+stays the same, and a job succeeds only when all its parts do.
+
+| Job | Parts | What a part runs |
+| --- | --- | --- |
+| `core-pr` | 4 | Every fourth tracked `tests/test_*.py` file |
+| `web-contracts-pr` | 2 | Half of the sorted `*.test.mjs` files (`node --test-shard`); part 1 also runs the Python browser tests |
+| `examples` | 2 | Every second figure of `tools/reproduce_examples.py --list` |
+
+Each part takes its share from the head's own file or figure list, so a new test
+file or figure is in exactly one part without an edit here.
+
 ### Functional shards
 
-Full functional CI runs eight shards with two retries and two workers per shard,
+Full functional CI runs 18 shards with two retries and two workers per shard,
 on pull requests and in `dev` staging alike. Playwright's `--shard` splits by
 case count in spec file order; it cannot split by duration. With equal counts,
 four hosted shards took 13 to 34 minutes on `52be34a7` and `a5deed4a`, because
@@ -506,7 +521,7 @@ cases, weighs each spec file by its current case count times its seconds per
 case (a file without a measurement by the mean of the measured cases), and
 fills the lists longest file first into the shard with the least work. Within a
 shard, the two workers split the cases. The lists are the job's
-`functional-shards` output, so all eight shard jobs of a run, and a rerun of
+`functional-shards` output, so all 18 shard jobs of a run, and a rerun of
 one of them, read the same lists. A new spec file or a spec file that gains
 cases therefore moves to a lighter shard on its own; no pull request edits the
 measurements for it.

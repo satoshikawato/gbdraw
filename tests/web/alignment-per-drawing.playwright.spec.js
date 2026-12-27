@@ -69,8 +69,10 @@ test('a Linear drawing and its copy each generate, save and load their own Simil
   // OV-3532 (b): saved with the copy shown, loaded, each drawing generates as saved.
   await show(page, copy);
   await page.evaluate(() => { window.__GBDRAW_APP__.sessionTitle = 'two alignments'; });
-  const download = page.waitForEvent('download');
-  await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.saveSessionWithTitle());
+  // Save refuses while the drawing switch still applies, and a refused Save downloads nothing.
+  await page.waitForFunction(() => window.__GBDRAW_APP__.sessionSaveAvailable);
+  const download = page.waitForEvent('download', { timeout: 60000 });
+  expect(await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.saveSessionWithTitle())).toMatchObject({ status: 'saved' });
   const savedPath = testInfo.outputPath('two-alignments.gbdraw');
   await (await download).saveAs(savedPath);
   await importSession(page, readFileSync(savedPath), 'two-alignments.gbdraw');
