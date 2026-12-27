@@ -46,9 +46,9 @@ const setup = (count, count_) => {
   }));
   const rules = features.map((_, index) => count_.feature({ feat: 'CDS', qual: 'hash', val: hashOf(index), color: '#111111', cap: 'CDS' }));
   const state = withDrawings({
-    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
+    errorLog: ref(null), extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([{ caption: 'CDS', color: '#111111' }]), deletedLegendEntries: ref([]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
   return { features, rules, state };
@@ -198,7 +198,7 @@ test('the rule preparation builds the feature union once per pair of array ident
   const state = withDrawings({
     extractedFeatures: ref(counted('catalog', rows)), biologicalFeatures: ref(counted('biology', rows.slice(0, 2))),
     manualSpecificRules: rules, svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
   // Python matches the rules over the rows of the request, so the preparation sends no features: the union it
