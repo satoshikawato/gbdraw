@@ -46,7 +46,7 @@ behavior before choosing its implementation location. Preserve every jointly
 required contribution; matching a high-level option ID alone is not evidence
 of preservation.
 
-The application has one Pyodide runtime, owned by the lazy diagram Worker.
+The application has one Pyodide runtime, owned by the diagram Worker.
 Typed helper operations, generation-time feature extraction, and diagram
 rendering share that runtime; Python must not return to the main thread.
 The Worker may retain a bounded cache of parsed biological sources, resolved
@@ -67,7 +67,8 @@ resource bytes and their key) when it ends, also when its render fails, unless
 the request changed them; it publishes resolved records and render-stage
 results only after the full render succeeds. The blastp protein extraction
 helper, the Circular ring search-frame helper
-(`convertRingTablesToSearchFrame`) and the sequence reads
+(`convertRingTablesToSearchFrame`), the input preparation (`prepareInput`, `PD-OI-2356`)
+and the sequence reads
 (`readFeatureSequences`, `readMatchSequences`, `readEmbedSequences`) also
 publish, when they end, the decoded
 resources and parsed sources they built for the files they staged, unless they
@@ -113,9 +114,15 @@ read a returned one.
 
 App-shell readiness means Vue is mounted and required local UI assets and
 palette definitions are available. It is independent of diagram-Worker
-readiness. Loading a saved preview that needs no Python must leave the Worker
-unconstructed. The first Python-backed helper or render operation constructs
-and initializes the Worker, and later operations reuse it. Callers await their
+readiness. Loading a saved preview shows it before, and independent of, the
+Worker (`PD-OI-2356`). Choosing a sequence input or loading a Session that
+holds one starts its input preparation (`js/services/input-preparation.js`),
+which constructs and initializes the Worker; a Session without sequence inputs
+starts none. Any other Python-backed helper or render operation constructs the
+Worker when there is none; later operations reuse it. While that module is not
+in the tree, no preparation runs, and a Load that asks Python about the stored
+request (`withSavedProteinResults` and `checkUnmanagedConfigOverrides` in
+`js/services/config.js`) shows its figure only after the answer. Callers await their
 own explicit success, error, or canceled result. Tests and capture tools start
 the operation they need and await its settlement; they never wait for a global
 Worker-ready flag.
