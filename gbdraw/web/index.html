@@ -2821,7 +2821,7 @@
                             </div>
                             <div>
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="input-label text-[10px]">{{ t('Record') }} <help-tip id="help-circular-record" :text="t('Select the record to draw as one Circular diagram. Leave this on All records to draw each record as its own diagram.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="circular-record-selector">{{ t('Record') }}</label> <help-tip id="help-circular-record" :text="t('Select the record to draw as one Circular diagram. Leave this on All records to draw each record as its own diagram.')"></help-tip></span>
                                     <button
                                         v-if="circularRecordDiscoveryState.status === 'ready' ? circularRecordDiscoveryState.records.length > 1 : circularRecordDiscoveryState.hasInput && circularRecordDiscoveryState.status === 'deferred'"
                                         type="button"
@@ -2832,6 +2832,7 @@
                                     >{{ t('Choose records…') }}</button>
                                 </div>
                                 <select
+                                    id="circular-record-selector"
                                     :value="form.circular_record_selector"
                                     @change="setCircularRecordPresentationSelector($event.target.value)"
                                     :disabled="!semanticMutationAvailable || (!circularRecordSelectionEnabled)"
@@ -2864,8 +2865,9 @@
                                 <div class="grid grid-cols-1 gap-2">
                                     <div data-setting="record-names" class="grid grid-cols-1 gap-2">
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Record label') }} <setting-note id="circular-record-label-timing" setting="record-names"></setting-note> <help-tip id="help-circular-record-label" :text="t('Overrides the inferred organism line for this Circular record. Leave empty to keep inference.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-record-label">{{ t('Record label') }}</label> <setting-note id="circular-record-label-timing" setting="record-names"></setting-note> <help-tip id="help-circular-record-label" :text="t('Overrides the inferred organism line for this Circular record. Leave empty to keep inference.')"></help-tip></span>
                                         <input
+                                            id="circular-record-label"
                                             type="text"
                                             v-model="form.circular_record_label"
                                             :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled"
@@ -2876,8 +2878,9 @@
                                         >
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px]">{{ t('Subtitle') }} <help-tip id="help-circular-subtitle" :text="t('Overrides the inferred strain line for this Circular record. Leave empty to keep inference.')"></help-tip></span>
+                                        <span class="input-label text-[10px]"><label for="circular-record-subtitle">{{ t('Subtitle') }}</label> <help-tip id="help-circular-subtitle" :text="t('Overrides the inferred strain line for this Circular record. Leave empty to keep inference.')"></help-tip></span>
                                         <input
+                                            id="circular-record-subtitle"
                                             type="text"
                                             v-model="form.circular_record_subtitle"
                                             :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled"
@@ -2907,12 +2910,12 @@
                                         </div>
                                         <div v-else class="flex flex-wrap gap-2">
                                             <div class="flex-1">
-                                                <label class="text-[9px] block">{{ t('Start') }}</label>
-                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
+                                                <label for="circular-region-start" class="text-[9px] block">{{ t('Start') }}</label>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input id="circular-region-start" type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_start" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region start')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}`" :placeholder="t('Start (1)')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                             <div class="flex-1">
-                                                <label class="text-[9px] block">{{ t('End') }}</label>
-                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
+                                                <label for="circular-region-end" class="text-[9px] block">{{ t('End') }}</label>
+                                                <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><input id="circular-region-end" type="number" v-hint-width min="1" step="1" v-model.number="form.circular_region_end" v-blank-null :disabled="!semanticMutationAvailable || !circularSingleRecordPresentationEnabled" :aria-label="t('Circular region end')" :aria-describedby="`help-circular-region${circularSingleRecordPresentationEnabled ? '' : ' circular-record-presentation-reason'}${circularRegionNote ? ' circular-region-note' : ''}`" :placeholder="t('Record end')" class="form-input px-1 py-0.5 text-xs"></span>
                                             </div>
                                         </div>
                                         <p v-if="circularRegionNote" id="circular-region-note" data-region-clamp-note class="mt-1 text-[9px] text-amber-700">{{ circularRegionNote }}</p>
@@ -4215,8 +4218,8 @@
                                     <markup-preview :text="form.species"></markup-preview>
                                 </div>
                                 <div>
-                                    <span class="input-label">{{ t('Strain') }} <setting-note id="circular-strain-timing" setting="species-strain"></setting-note> <help-tip id="help-strain" :text="t('Strain or isolate name used in the circular center label.')"></help-tip></span>
-                                    <input type="text" v-model="form.strain" :aria-label="t('Strain')" aria-describedby="help-strain circular-strain-timing" class="form-input" :placeholder="t('e.g., {example}', { example: 'K-12' })" :disabled="!semanticMutationAvailable">
+                                    <span class="input-label"><label for="circular-strain">{{ t('Strain') }}</label> <setting-note id="circular-strain-timing" setting="species-strain"></setting-note> <help-tip id="help-strain" :text="t('Strain or isolate name used in the circular center label.')"></help-tip></span>
+                                    <input id="circular-strain" type="text" v-model="form.strain" aria-describedby="help-strain circular-strain-timing" class="form-input" :placeholder="t('e.g., {example}', { example: 'K-12' })" :disabled="!semanticMutationAvailable">
                                 </div>
                             </div>
                         </div>
@@ -4245,8 +4248,8 @@
                                 <div v-if="linearRecordLayoutEnabled" class="min-w-0 space-y-1.5">
                                     <template v-for="cell in linearLayoutCellRows()" :key="`layout-${cell.key}`">
                                         <div v-for="{ seq, idx } in [{ seq: linearSeqs[cell.cardIndex], idx: cell.cardIndex }]" :key="`layout-cell-${cell.key}`" class="grid min-w-0 grid-cols-[minmax(0,1fr)_4.5rem] gap-1" data-linear-record-layout-cell :data-layout-window="cell.window ?? ''" :class="{ 'opacity-60': !recordSelection.isDrawn('linear', seq.uid) }">
-                                            <div class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${linearRecordNumber(idx)}`" v-bind="linearComparisonRecordName(seq.uid)" :cut-id="`cut-record-layout-name-${encodeURIComponent(cell.key)}`"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></div>
-                                            <input type="number" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-describedby="`cut-record-layout-name-${encodeURIComponent(cell.key)}`" :aria-label="cell.window === null ? t('Linear record row for #{n} {record}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid) }) : t('Linear record row for #{n} {record}, window {window}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid), window: cell.label })" :disabled="!semanticMutationAvailable">
+                                            <label :for="`linear-record-row-${encodeURIComponent(cell.key)}`" class="flex min-w-0 items-center self-center text-[10px] font-semibold text-slate-600" data-linear-record-layout-name><record-name :prefix="`#${linearRecordNumber(idx)}`" v-bind="linearComparisonRecordName(seq.uid)" :cut-id="`cut-record-layout-name-${encodeURIComponent(cell.key)}`"></record-name><span v-if="cell.window !== null" data-linear-record-layout-window class="ms-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-slate-600 text-[9px] font-bold text-slate-700" :class="{ invisible: cell.number === null }" :aria-label="cell.number === null ? null : t('Window {n}', { n: cell.number })">{{ cell.number ?? '' }}</span><span v-if="!recordSelection.isDrawn('linear', seq.uid)" data-record-off-badge class="ms-1 shrink-0 rounded bg-slate-200 px-1 text-[9px] text-slate-700">{{ t('OFF') }}</span></label>
+                                            <input type="number" :id="`linear-record-row-${encodeURIComponent(cell.key)}`" min="1" v-committed-value="linearRecordRowFor(seq.uid, idx + 1)" @input="setLinearRecordRow(seq.uid, $event.target.value)" class="form-input form-input-compact min-w-0" :aria-describedby="`cut-record-layout-name-${encodeURIComponent(cell.key)}`" :aria-label="cell.window === null ? t('Linear record row for #{n} {record}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid) }) : t('Linear record row for #{n} {record}, window {window}', { n: linearRecordNumber(idx), record: linearComparisonRecordLabel(seq.uid), window: cell.label })" :disabled="!semanticMutationAvailable">
                                             <div class="col-span-2 grid min-w-0 grid-cols-2 gap-1">
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, -1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Up') }}</button>
                                                 <button type="button" class="btn btn-secondary min-w-0 px-1 py-0.5 text-[10px]" @click="moveLinearRecordWithinRow(seq.uid, 1, cell.window)" :disabled="!semanticMutationAvailable">{{ t('Down') }}</button>
@@ -4254,8 +4257,8 @@
                                         </div>
                                     </template>
                                     <div>
-                                        <span class="linear-primary-label block">{{ t('Record gap ({unit})', { unit: SVG_SIZE_UNIT }) }} <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} {unit}, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), unit: SVG_SIZE_UNIT, share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
-                                        <input type="number" min="0" step="1" v-model.number="linearRecordGap" v-blank-null :aria-label="t('Linear record gap')" aria-describedby="help-linear-record-gap" class="form-input mt-1 min-w-0 px-2 py-1.5 text-xs" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
+                                        <span class="linear-primary-label block"><label for="linear-record-gap">{{ t('Record gap ({unit})', { unit: SVG_SIZE_UNIT }) }}</label> <help-tip id="help-linear-record-gap" :text="t('Gap between the records of one row. Blank (Auto): {gap} {unit}, narrowed in a row whose gaps would take more than {share}% of its width. A gap you type is kept; when a row cannot hold it, Generate stops and draws nothing.', { gap: numberText(DEFAULT_RECORD_GAP_PX), unit: SVG_SIZE_UNIT, share: numberText(ROW_GAPS_MAX_SHARE * 100) })"></help-tip></span>
+                                        <input type="number" id="linear-record-gap" min="0" step="1" v-model.number="linearRecordGap" v-blank-null :aria-label="t('Linear record gap')" aria-describedby="help-linear-record-gap" class="form-input mt-1 min-w-0 px-2 py-1.5 text-xs" :placeholder="t('Auto')" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
                                 <div class="min-w-0 space-y-1.5 border-t border-slate-200 pt-2" data-feature-anchor>
@@ -4290,39 +4293,39 @@
                                 <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
                                     <template v-if="linearComparisonUi.sectionKeys.advanced.includes('collinear-details')">
                                     <div>
-                                        <span class="linear-primary-label mb-1">{{ t('Unit mode') }} <help-tip id="help-comparison-unit-mode" :text="t('Auto makes the CDSs that share a locus identifier one unit and every other CDS a unit of its own. CDS makes each CDS a unit. Locus makes each locus a unit and requires a locus identifier, such as /locus_tag, on every CDS.')"></help-tip></span>
-                                        <select v-model="losat.blastp.collinearUnitMode" :aria-label="t('Collinear unit mode')" aria-describedby="help-comparison-unit-mode" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <span class="linear-primary-label mb-1"><label for="collinear-unit-mode">{{ t('Unit mode') }}</label> <help-tip id="help-comparison-unit-mode" :text="t('Auto makes the CDSs that share a locus identifier one unit and every other CDS a unit of its own. CDS makes each CDS a unit. Locus makes each locus a unit and requires a locus identifier, such as /locus_tag, on every CDS.')"></help-tip></span>
+                                        <select id="collinear-unit-mode" v-model="losat.blastp.collinearUnitMode" :aria-label="t('Collinear unit mode')" aria-describedby="help-comparison-unit-mode" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                             <option value="auto">{{ t('Auto') }}</option>
                                             <option value="cds">CDS</option>
                                             <option value="locus">{{ t('Locus') }}</option>
                                         </select>
                                     </div>
                                     <div>
-                                        <span class="linear-primary-label mb-1">{{ t('Anchor mode') }} <help-tip id="help-comparison-anchor-mode" :text="t('Reciprocal best hits makes two proteins an anchor when each is the best hit of the other; with similarity groups, the links of the groups are the anchors. All hits makes every hit that passes the result filters an anchor.')"></help-tip></span>
-                                        <select v-model="losat.blastp.collinearAnchorMode" :aria-label="t('Collinear anchor mode')" aria-describedby="help-comparison-anchor-mode" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <span class="linear-primary-label mb-1"><label for="collinear-anchor-mode">{{ t('Anchor mode') }}</label> <help-tip id="help-comparison-anchor-mode" :text="t('Reciprocal best hits makes two proteins an anchor when each is the best hit of the other; with similarity groups, the links of the groups are the anchors. All hits makes every hit that passes the result filters an anchor.')"></help-tip></span>
+                                        <select id="collinear-anchor-mode" v-model="losat.blastp.collinearAnchorMode" :aria-label="t('Collinear anchor mode')" aria-describedby="help-comparison-anchor-mode" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                             <option value="all">{{ t('All hits') }}</option>
                                             <option value="rbh">{{ t('Reciprocal best hits') }}</option>
                                         </select>
                                     </div>
                                     <div>
-                                        <span class="linear-primary-label mb-1">{{ t('Merge orientation') }} <help-tip id="help-comparison-merge-orientation" :text="t('Strand: neighboring anchors of a block follow its strand orientation and the gene order. Gene order: they follow the gene order only.')"></help-tip></span>
-                                        <select v-model="losat.blastp.collinearMergeOrientation" :aria-label="t('Collinear merge orientation')" aria-describedby="help-comparison-merge-orientation" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <span class="linear-primary-label mb-1"><label for="collinear-merge-orientation">{{ t('Merge orientation') }}</label> <help-tip id="help-comparison-merge-orientation" :text="t('Strand: neighboring anchors of a block follow its strand orientation and the gene order. Gene order: they follow the gene order only.')"></help-tip></span>
+                                        <select id="collinear-merge-orientation" v-model="losat.blastp.collinearMergeOrientation" :aria-label="t('Collinear merge orientation')" aria-describedby="help-comparison-merge-orientation" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                             <option value="strand">{{ t('Strand') }}</option>
                                             <option value="order">{{ t('Gene order') }}</option>
                                         </select>
                                     </div>
                                     <div>
-                                        <label class="linear-primary-label mb-1">{{ t('Diagonal drift') }}</label>
-                                        <input type="number" min="0" step="1" v-model.number="losat.blastp.collinearMaxDiagonalDrift" v-blank-null :aria-label="t('Collinear diagonal drift')" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <label for="collinear-diagonal-drift" class="linear-primary-label mb-1">{{ t('Diagonal drift') }}</label>
+                                        <input type="number" id="collinear-diagonal-drift" min="0" step="1" v-model.number="losat.blastp.collinearMaxDiagonalDrift" v-blank-null :aria-label="t('Collinear diagonal drift')" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <label class="linear-primary-label mb-1">{{ t('Merge conflicts') }}</label>
-                                        <input type="number" min="0" step="1" v-model.number="losat.blastp.collinearMaxConflictsInMergeGap" v-blank-null :aria-label="t('Collinear merge conflicts')" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <label for="collinear-merge-conflicts" class="linear-primary-label mb-1">{{ t('Merge conflicts') }}</label>
+                                        <input type="number" id="collinear-merge-conflicts" min="0" step="1" v-model.number="losat.blastp.collinearMaxConflictsInMergeGap" v-blank-null :aria-label="t('Collinear merge conflicts')" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                     </div>
                                     </template>
                                     <div v-if="linearComparisonUi.sectionKeys.advanced.includes('paralog-links')">
-                                        <label class="linear-primary-label mb-1">{{ t('Paralog links per group') }}</label>
-                                        <input type="number" min="1" step="1" v-model.number="losat.blastp.collinearMaxParalogLinksPerOrthogroup" v-blank-null :aria-label="t('Paralog links per group')" class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <label for="collinear-paralog-links" class="linear-primary-label mb-1">{{ t('Paralog links per group') }}</label>
+                                        <input type="number" id="collinear-paralog-links" min="1" step="1" v-model.number="losat.blastp.collinearMaxParalogLinksPerOrthogroup" v-blank-null class="form-input px-2 py-1.5 text-xs" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
                             </section>
@@ -4649,8 +4652,8 @@
                                     accept=".tsv,.tab,.txt,.out,.blast,text/tab-separated-values,text/plain,text/*,.gz,application/gzip"
                                 ></file-uploader>
                                 <div>
-                                    <span class="text-[9px] flex items-center">{{ t('Reference side') }} <help-tip id="help-circular-comparison-reference-side" :text="t('Use Auto when exactly one BLAST side matches the displayed reference record IDs; choose Query or Subject for ambiguous files.')"></help-tip></span>
-                                    <select v-model="circularConservation.reference" :aria-label="t('Circular comparison reference side')" aria-describedby="help-circular-comparison-reference-side" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                    <span class="text-[9px] flex items-center"><label for="circular-comparison-reference-side">{{ t('Reference side') }}</label> <help-tip id="help-circular-comparison-reference-side" :text="t('Use Auto when exactly one BLAST side matches the displayed reference record IDs; choose Query or Subject for ambiguous files.')"></help-tip></span>
+                                    <select id="circular-comparison-reference-side" v-model="circularConservation.reference" :aria-label="t('Circular comparison reference side')" aria-describedby="help-circular-comparison-reference-side" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
                                         <option value="auto">{{ t('Auto ({value})', { value: autoValueText('conservationReference') }) }}</option>
                                         <option value="query">{{ t('Query') }}</option>
                                         <option value="subject">{{ t('Subject') }}</option>
@@ -4667,8 +4670,8 @@
                                 </div>
                                 <div class="grid grid-cols-1 gap-1">
                                     <div v-if="circularConservation.losat_program === 'blastn'">
-                                        <span class="text-[9px] flex items-center">{{ t('Task') }} <help-tip id="help-circular-comparison-task" :text="t('Browser LOSATN pairwise comparisons use the displayed circular sequence as the BLAST subject.')"></help-tip></span>
-                                        <select v-model="losat.blastn.task" :aria-label="t('Circular LOSATN task')" aria-describedby="help-circular-comparison-task" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                        <span class="text-[9px] flex items-center"><label for="circular-losatn-task">{{ t('Task') }}</label> <help-tip id="help-circular-comparison-task" :text="t('Browser LOSATN pairwise comparisons use the displayed circular sequence as the BLAST subject.')"></help-tip></span>
+                                        <select id="circular-losatn-task" v-model="losat.blastn.task" :aria-label="t('Circular LOSATN task')" aria-describedby="help-circular-comparison-task" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
                                             <option value="megablast">megablast</option>
                                             <option value="blastn">blastn</option>
                                             <option value="dc-megablast">dc-megablast</option>
@@ -4676,8 +4679,8 @@
                                     </div>
                                     <div v-else class="grid grid-cols-1 gap-1.5">
                                         <div>
-                                            <span class="text-[9px] flex items-center">{{ t('Reference gencode') }} <help-tip id="help-circular-comparison-reference-gencode" :text="t('Translation table for the displayed circular sequence used by TLOSATX.')"></help-tip></span>
-                                            <input type="number" min="1" step="1" v-model.number="circularConservation.subject_gencode" v-blank-null :aria-label="t('Circular reference gencode')" aria-describedby="help-circular-comparison-reference-gencode" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
+                                            <span class="text-[9px] flex items-center"><label for="circular-reference-gencode">{{ t('Reference gencode') }}</label> <help-tip id="help-circular-comparison-reference-gencode" :text="t('Translation table for the displayed circular sequence used by TLOSATX.')"></help-tip></span>
+                                            <input id="circular-reference-gencode" type="number" min="1" step="1" v-model.number="circularConservation.subject_gencode" v-blank-null :aria-label="t('Circular reference gencode')" aria-describedby="help-circular-comparison-reference-gencode" class="form-input px-1 py-0.5 text-xs" :disabled="!semanticMutationAvailable">
                                         </div>
                                     </div>
                                 </div>
@@ -4693,8 +4696,8 @@
                                 <run-blocked-reason id="circular-losat-cache-run-reason"></run-blocked-reason>
                             </div>
                             <div v-if="circularConservation.source === 'upload' && circularConservationSeriesRows.length === 0">
-                                <span class="text-[9px] flex items-center">{{ t('Series names') }} <help-tip id="help-circular-comparison-series-names" :text="t('Optional fallback names for rings, one per source. Use new lines or commas.')"></help-tip></span>
-                                <textarea v-model="circularConservation.labels" rows="2" :aria-label="t('Series names')" aria-describedby="help-circular-comparison-series-names" class="form-input px-1 py-0.5 text-xs" placeholder="Ring A&#10;Ring B" :disabled="!semanticMutationAvailable"></textarea>
+                                <span class="text-[9px] flex items-center"><label for="circular-comparison-series-names">{{ t('Series names') }}</label> <help-tip id="help-circular-comparison-series-names" :text="t('Optional fallback names for rings, one per source. Use new lines or commas.')"></help-tip></span>
+                                <textarea id="circular-comparison-series-names" v-model="circularConservation.labels" rows="2" aria-describedby="help-circular-comparison-series-names" class="form-input px-1 py-0.5 text-xs" placeholder="Ring A&#10;Ring B" :disabled="!semanticMutationAvailable"></textarea>
                             </div>
                             <div class="space-y-2">
                                 <div class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
@@ -4703,28 +4706,28 @@
                                 </div>
                                 <div class="grid grid-cols-2 gap-1.5">
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Bitscore') }}</label>
-                                        <input type="number" min="0" v-model.number="adv.min_bitscore" v-blank-null @blur="adv.min_bitscore = $event.target.value === '' ? comparisonProfileDefault('circular', 'min_bitscore') : Number($event.target.value)" :aria-label="t('Circular comparison minimum bitscore')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'min_bitscore'))" :disabled="!semanticMutationAvailable">
+                                        <label for="circular-comparison-min-bitscore" class="input-label text-[10px]">{{ t('Bitscore') }}</label>
+                                        <input id="circular-comparison-min-bitscore" type="number" min="0" v-model.number="adv.min_bitscore" v-blank-null @blur="adv.min_bitscore = $event.target.value === '' ? comparisonProfileDefault('circular', 'min_bitscore') : Number($event.target.value)" :aria-label="t('Circular comparison minimum bitscore')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'min_bitscore'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('E-value') }}</label>
-                                        <input type="text" v-model="adv.evalue" @blur="adv.evalue = String($event.target.value || '').trim() === '' ? comparisonProfileDefault('circular', 'evalue') : String($event.target.value).trim()" :aria-label="t('Circular comparison maximum e-value')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'evalue'))" :disabled="!semanticMutationAvailable">
+                                        <label for="circular-comparison-evalue" class="input-label text-[10px]">{{ t('E-value') }}</label>
+                                        <input id="circular-comparison-evalue" type="text" v-model="adv.evalue" @blur="adv.evalue = String($event.target.value || '').trim() === '' ? comparisonProfileDefault('circular', 'evalue') : String($event.target.value).trim()" :aria-label="t('Circular comparison maximum e-value')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'evalue'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Minimum Identity') }}</label>
-                                        <input type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('circular', 'identity') : Number($event.target.value)" :aria-label="t('Circular comparison minimum identity')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'identity'))" :disabled="!semanticMutationAvailable">
+                                        <label for="circular-comparison-min-identity" class="input-label text-[10px]">{{ t('Minimum Identity') }}</label>
+                                        <input id="circular-comparison-min-identity" type="number" min="0" v-model.number="adv.identity" v-blank-null @blur="adv.identity = $event.target.value === '' ? comparisonProfileDefault('circular', 'identity') : Number($event.target.value)" :aria-label="t('Circular comparison minimum identity')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'identity'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Minimum Length') }}</label>
-                                        <input type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Minimum length for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
+                                        <label for="circular-comparison-min-length" class="input-label text-[10px]">{{ t('Minimum Length') }}</label>
+                                        <input id="circular-comparison-min-length" type="number" min="0" v-model.number="adv.alignment_length" v-blank-null @blur="adv.alignment_length = $event.target.value === '' ? comparisonProfileDefault('circular', 'alignment_length') : Number($event.target.value)" :aria-label="t('Minimum length for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(comparisonProfileDefault('circular', 'alignment_length'))" :disabled="!semanticMutationAvailable">
                                     </div>
                                     <div>
                                         <span class="input-label text-[10px]"><label for="circular-identity-scale-min">{{ t('Identity scale min (%)') }}</label> <help-tip id="help-circular-identity-scale" :text="t('Fix the identity color scale so figures with different thresholds share colors and Legend labels. Leave the minimum blank to color from the minimum identity to 100%.')"></help-tip></span>
                                         <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[0] : ''" id="circular-identity-scale-min" @change="setIdentityScaleEnd(0, $event.target.value)" :aria-label="t('Identity scale min (%) for Circular comparisons')" aria-describedby="help-circular-identity-scale" class="form-input form-input-compact" :placeholder="String(adv.identity)" :disabled="!semanticMutationAvailable" data-testid="circular-identity-scale-min">
                                     </div>
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Identity scale max (%)') }}</label>
-                                        <input type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
+                                        <label for="circular-identity-scale-max" class="input-label text-[10px]">{{ t('Identity scale max (%)') }}</label>
+                                        <input id="circular-identity-scale-max" type="number" min="0" max="100" v-committed-value="adv.identity_scale ? adv.identity_scale[1] : ''" @change="setIdentityScaleEnd(1, $event.target.value)" :aria-label="t('Identity scale max (%) for Circular comparisons')" class="form-input form-input-compact" :placeholder="String(identityPercentMaximum)" :disabled="!semanticMutationAvailable || !adv.identity_scale" data-testid="circular-identity-scale-max">
                                     </div>
                                 </div>
                             </div>
@@ -4732,15 +4735,15 @@
                                 <div class="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{{ t('Comparison Track Settings') }}</div>
                                 <div class="field-pairs">
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Ring Width') }}</label>
+                                        <label for="circular-comparison-ring-width" class="input-label text-[10px]">{{ t('Ring Width') }}</label>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_width" v-blank-null :aria-label="t('Circular comparison ring width')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingWidth')">
+                                            <input id="circular-comparison-ring-width" type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_width" v-blank-null :aria-label="t('Circular comparison ring width')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingWidth')">
                                         </span>
                                     </div>
                                     <div>
-                                        <label class="input-label text-[10px]">{{ t('Ring Gap') }}</label>
+                                        <label for="circular-comparison-ring-gap" class="input-label text-[10px]">{{ t('Ring Gap') }}</label>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                            <input type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_gap" v-blank-null :aria-label="t('Circular comparison ring gap')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingGap')">
+                                            <input id="circular-comparison-ring-gap" type="number" min="0.01" step="0.5" v-model.number="circularConservation.ring_gap" v-blank-null :aria-label="t('Circular comparison ring gap')" class="form-input form-input-compact auto-value-input" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('conservationRingGap')">
                                         </span>
                                     </div>
                                 </div>
@@ -4779,9 +4782,10 @@
                                                    @change="addRingRowFiles(row.index, $event)" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))">
                                             <button type="button" data-history-ignore data-ring-row-file-add class="btn btn-secondary h-5 px-1 text-[9px]" @click="$event.currentTarget.previousElementSibling.click()" aria-describedby="pairwise-comparisons-run-reason" :disabled="Boolean(sessionOperationAvailability('not-during-run')) || Boolean(oneCircleAddRefusal('conservation'))"><i class="ph ph-plus" aria-hidden="true"></i> {{ t('Add file') }}</button>
                                         </div>
-                                        <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="grid grid-cols-[minmax(0,1fr)_4.8rem] gap-1 items-center">
-                                            <label class="text-[9px] text-slate-500 truncate">{{ t('Comparison gencode') }}</label>
-                                            <input type="number" min="1" step="1" v-model.number="circularConservation.series[row.index].losat_gencode" v-blank-null :aria-label="t('Comparison gencode {n}', { n: row.index + 1 })" placeholder="1" class="form-input px-1 py-0.5 text-[10px] h-6" :disabled="!semanticMutationAvailable">
+                                        <!-- The caption sits above its field, as Reference gencode's does, and wraps between words: beside the field the narrow ring column cut it (OV-4724). -->
+                                        <div v-if="circularConservation.source === 'losat' && circularConservation.losat_program === 'tblastx'" class="space-y-0.5">
+                                            <label :for="`circular-comparison-gencode-${encodeURIComponent(row.key)}`" class="block text-[9px] text-slate-500">{{ t('Comparison gencode') }}</label>
+                                            <input :id="`circular-comparison-gencode-${encodeURIComponent(row.key)}`" type="number" min="1" step="1" v-model.number="circularConservation.series[row.index].losat_gencode" v-blank-null :aria-label="t('Comparison gencode {n}', { n: row.index + 1 })" placeholder="1" class="form-input px-1 py-0.5 text-[10px] h-6" :disabled="!semanticMutationAvailable">
                                         </div>
                                     </div>
                                     <!-- While a Generate runs, the controls that rewrite the ring series (these, Add Seq, and the source radios) are disabled: the overlay stops the pointer, not the keyboard (OV-2446). They sit beside the ring's name, apart from its file controls. -->
@@ -5878,7 +5882,7 @@
                                 <div data-setting="plot-title" class="space-y-2">
                                 <div>
                                     <span class="input-label text-[10px] mb-1">
-                                        {{ t('Text') }}
+                                        <label for="plot-title-text">{{ t('Text') }}</label>
                                         <setting-note id="plot-title-timing" setting="plot-title"></setting-note>
                                         <help-tip id="help-title-text" :text="mode === 'circular'
                                             ? t('Optional circular plot title used when the title position is Top or Bottom. Leave blank to use the default species + strain title.')
@@ -5887,13 +5891,13 @@
                                     <!-- Not v-hint-width: its automatic value carries the species and strain, a user text of any
                                          length, so it ends with an ellipsis in its row and shows whole on pointer and focus
                                          (app/field-hint.js). -->
-                                    <input type="text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title text')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" :disabled="!semanticMutationAvailable">
+                                    <input type="text" id="plot-title-text" v-model="form.plot_title" class="form-input form-input-compact auto-value-input" :aria-label="t('Plot Title text')" aria-describedby="help-title-text plot-title-timing" :placeholder="mode === 'circular' ? autoValueText('plotTitle') : t('Plot title')" :disabled="!semanticMutationAvailable">
                                     <markup-preview :text="form.plot_title"></markup-preview>
                                 </div>
                                 <div class="field-pairs">
                                     <div>
-                                        <span class="input-label text-[10px] mb-1">{{ t('Position') }} <help-tip id="help-title-position" :text="mode === 'circular' ? t('Placement of the shared circular plot title. Per-record center labels stay in place.') : t('Placement of the linear plot title.')"></help-tip></span>
-                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.plot_title_position" v-hint-width class="form-input text-xs py-1" :aria-label="t('Plot Title Position')" aria-describedby="help-title-position" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-1"><label for="plot-title-position">{{ t('Position') }}</label> <help-tip id="help-title-position" :text="mode === 'circular' ? t('Placement of the shared circular plot title. Per-record center labels stay in place.') : t('Placement of the linear plot title.')"></help-tip></span>
+                                        <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select id="plot-title-position" v-model="adv.plot_title_position" v-hint-width class="form-input text-xs py-1" :aria-label="t('Plot Title Position')" aria-describedby="help-title-position" :disabled="!semanticMutationAvailable">
                                             <option v-if="mode === 'circular'" value="none">{{ t('None (Default)') }}</option>
                                             <option v-if="mode === 'linear'" value="center">{{ t('Center') }}</option>
                                             <option value="top">{{ t('Top') }}</option>
@@ -5901,8 +5905,8 @@
                                         </select></span>
                                     </div>
                                     <div>
-                                        <span class="input-label text-[10px] mb-0">{{ t('Font size') }} <help-tip id="help-title-font-size" :text="mode === 'circular' ? t('Font size for the circular shared plot title. Only used when the title position is Top or Bottom.') : t('Font size for the linear plot title.')"></help-tip></span>
-                                        <input type="number" v-committed-value="optionalNumberInputValue(adv.plot_title_font_size)" @input="setOptionalNumberInputValue(adv, 'plot_title_font_size', $event.target.value)" class="form-input form-input-compact" :placeholder="t('Auto (32)')" :aria-label="t('Plot Title Font Size')" aria-describedby="help-title-font-size" :disabled="!semanticMutationAvailable">
+                                        <span class="input-label text-[10px] mb-0"><label for="plot-title-font-size">{{ t('Font size') }}</label> <help-tip id="help-title-font-size" :text="mode === 'circular' ? t('Font size for the circular shared plot title. Only used when the title position is Top or Bottom.') : t('Font size for the linear plot title.')"></help-tip></span>
+                                        <input type="number" id="plot-title-font-size" v-committed-value="optionalNumberInputValue(adv.plot_title_font_size)" @input="setOptionalNumberInputValue(adv, 'plot_title_font_size', $event.target.value)" class="form-input form-input-compact" :placeholder="t('Auto (32)')" :aria-label="t('Plot Title Font Size')" aria-describedby="help-title-font-size" :disabled="!semanticMutationAvailable">
                                     </div>
                                 </div>
                                 </div>
@@ -5997,15 +6001,15 @@
                             </div>
                             <div class="field-pairs">
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('Swatch size') }} <help-tip id="help-legend-swatch-size" :text="t('Size of the color boxes in the legend.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="legend-swatch-size">{{ t('Swatch size') }}</label> <help-tip id="help-legend-swatch-size" :text="t('Size of the color boxes in the legend.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" v-model.number="adv.legend_box_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend swatch size')" aria-describedby="help-legend-swatch-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendBoxSize')">
+                                        <input type="number" id="legend-swatch-size" v-model.number="adv.legend_box_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend swatch size')" aria-describedby="help-legend-swatch-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendBoxSize')">
                                     </span>
                                 </div>
                                 <div>
-                                    <span class="input-label text-[10px]">{{ t('Font size') }} <help-tip id="help-legend-font-size" :text="t('Font size for the legend text.')"></help-tip></span>
+                                    <span class="input-label text-[10px]"><label for="legend-font-size">{{ t('Font size') }}</label> <help-tip id="help-legend-font-size" :text="t('Font size for the legend text.')"></help-tip></span>
                                     <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span>
-                                        <input type="number" v-model.number="adv.legend_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend font size')" aria-describedby="help-legend-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendFontSize')">
+                                        <input type="number" id="legend-font-size" v-model.number="adv.legend_font_size" v-blank-null class="form-input form-input-compact auto-value-input" :aria-label="t('Legend font size')" aria-describedby="help-legend-font-size" :disabled="!semanticMutationAvailable" v-hint-width :placeholder="autoValueText('legendFontSize')">
                                     </span>
                                 </div>
                             </div>
