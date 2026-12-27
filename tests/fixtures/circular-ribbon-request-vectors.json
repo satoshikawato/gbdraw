@@ -1,0 +1,66 @@
+{
+  "description": "diagramOptions.ribbons of a stored Circular request with two records of 8,000 bp: the ribbons between the records of one circle. tests/test_circular_ribbon_session.py puts each value into a request, reads it, and writes it again. 'tables' are the resources by ID; 'reads' the options the value reads as (each comparison as its record pair and the name of its file); 'refused' the values that change a field of the first case, with a part of the message and the code of the diagnostic.",
+  "tables": {
+    "ribbon-comparison-losat-1": "a\tb\t95.0\t2000\t10\t1\t1\t2000\t3001\t5000\t0.0\t900.0\na\tb\t88.5\t1200\t100\t4\t6000\t7199\t2200\t1001\t1e-30\t410.0\n",
+    "ribbon-comparison-losat-2": "a\ta\t99.0\t1500\t15\t0\t1\t1500\t4001\t5500\t0.0\t700.0\n"
+  },
+  "cases": [
+    {
+      "name": "two comparisons, the second inside one record",
+      "ribbons": {
+        "comparisons": [
+          {"kind": "nucleotideBlast", "resourceId": "ribbon-comparison-losat-1", "queryRecordIndex": 0, "subjectRecordIndex": 1, "sourceName": "a against b.tsv"},
+          {"kind": "nucleotideBlast", "resourceId": "ribbon-comparison-losat-2", "queryRecordIndex": 0, "subjectRecordIndex": 0, "sourceName": null}
+        ],
+        "thresholds": {"evalue": 1e-05, "bitscore": 50.0, "identity": 80.0, "alignmentLength": 500},
+        "color": "#cc3300",
+        "colorGenome": 2,
+        "coloredRecords": [0, 1],
+        "opacity": 0.4,
+        "minLength": 0,
+        "maxCount": 250
+      },
+      "reads": {
+        "comparisons": [[0, 1, "a against b.tsv"], [0, 0, null]],
+        "thresholds": [1e-05, 50.0, 80.0, 500],
+        "color": "#cc3300",
+        "color_genome": 2,
+        "colored_records": [0, 1],
+        "opacity": 0.4,
+        "min_length": 0,
+        "max_count": 250
+      }
+    },
+    {
+      "name": "no comparison and every setting at its default",
+      "ribbons": {
+        "comparisons": [],
+        "thresholds": {"evalue": 0.01, "bitscore": 50.0, "identity": 0.0, "alignmentLength": 0},
+        "color": null,
+        "colorGenome": 1,
+        "coloredRecords": null,
+        "opacity": 0.55,
+        "minLength": 1000,
+        "maxCount": 5000
+      },
+      "reads": {
+        "comparisons": [],
+        "thresholds": [0.01, 50.0, 0.0, 0],
+        "color": null,
+        "color_genome": 1,
+        "colored_records": null,
+        "opacity": 0.55,
+        "min_length": 1000,
+        "max_count": 5000
+      }
+    }
+  ],
+  "refused": [
+    {"name": "opacity 2", "change": {"opacity": 2}, "message": "renderRequest.diagramOptions.ribbons: ribbons.opacity ", "code": "INPUT_INVALID"},
+    {"name": "a comparison of a record past the records", "change": {"comparisons": [{"kind": "nucleotideBlast", "resourceId": "ribbon-comparison-losat-1", "queryRecordIndex": 0, "subjectRecordIndex": 2, "sourceName": null}]}, "message": "renderRequest.diagramOptions.ribbons.comparisons[0].subjectRecordIndex is 2, and the request draws 2 records", "code": "COMPARISON_INPUT"},
+    {"name": "a colored record past the records", "change": {"coloredRecords": [0, 2]}, "message": "renderRequest.diagramOptions.ribbons.coloredRecords[1] is 2, and the request draws 2 records", "code": "COMPARISON_INPUT"},
+    {"name": "identity 101", "change": {"thresholds": {"evalue": 1, "bitscore": 1, "identity": 101, "alignmentLength": 0}}, "message": "renderRequest.diagramOptions.ribbons.thresholds: ", "code": "INPUT_INVALID"},
+    {"name": "a field the format does not have", "change": {"blastFiles": []}, "message": "Unknown field(s) at renderRequest.diagramOptions.ribbons: blastFiles"},
+    {"name": "a comparison of another kind", "change": {"comparisons": [{"kind": "precomputedProteinComparison", "resourceId": "ribbon-comparison-losat-1"}]}, "message": "Unsupported comparison kind at renderRequest.diagramOptions.ribbons.comparisons[0]", "code": "INPUT_INVALID"}
+  ]
+}
