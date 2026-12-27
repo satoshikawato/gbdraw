@@ -138,6 +138,10 @@ from .requests import (
 
 logger = logging.getLogger(__name__)
 
+# The length of the record a drawn unit's window was cut from (``ResolvedWindow.record_length``), written beside its
+# span (``WINDOW_SPAN_ANNOTATION``) and read only here.
+_WINDOW_RECORD_LENGTH_ANNOTATION = "gbdraw_window_record_length"
+
 GenBankLoader = Callable[..., list[SeqRecord]]
 GffFastaLoader = Callable[..., list[SeqRecord]]
 FastaLoader = Callable[..., list[SeqRecord]]
@@ -215,12 +219,16 @@ class ResolvedWindow:
     ``record_key`` is the record's own key, shared by its units; ``index`` is
     the window's place among the record's ``count`` windows; ``span`` is the
     window. A record with one window draws one unit keyed like the record.
+    ``record_length`` is the length of the record the window was cut from, the
+    bases its cut read (``_cut_window_span``); ``None`` for a window planned
+    and not cut.
     """
 
     record_key: str
     index: int
     count: int
     span: RecordWindow
+    record_length: int | None = None
 
     @property
     def is_one_of_several(self) -> bool:
@@ -245,17 +253,19 @@ class ResolvedWindow:
         return region_text(self.span.start, self.span.end, False)
 
 
-def record_drawn_windows(record_key: str, windows: Sequence[RecordWindow]) -> tuple[ResolvedWindow | None, ...]:
+def record_drawn_windows(
+    record_key: str, windows: Sequence[RecordWindow], *, record_length: int | None = None
+) -> tuple[ResolvedWindow | None, ...]:
     """The drawn units of the record ``record_key`` drawn through ``windows``, in drawing order (D-01).
 
     One unit per window; a record without windows draws one unit, the record itself (``None``). The one owner of a
     record's units: the record resolver draws them, and the Web plans its comparison searches over them
-    (``gbdraw.web_support.linear_units``).
+    (``gbdraw.web_support.linear_units``). ``record_length`` is the length of the record the windows were cut from.
     """
 
-    return tuple(ResolvedWindow(record_key, index, len(windows), window) for index, window in enumerate(windows)) or (
-        None,
-    )
+    return tuple(
+        ResolvedWindow(record_key, index, len(windows), window, record_length) for index, window in enumerate(windows)
+    ) or (None,)
 
 
 def refuse_file_comparison_of_windows(
@@ -2024,10 +2034,17 @@ def _apply_provenance_annotations(
     # The window this unit draws and the record it is a window of (D-01): this plan's window, or an earlier plan's
     # while the record is unchanged since (``origin_window_of``). An edited unit given again is no window, so
     # per-record readers (``record_identity_key``, Linear rows) and the Session writer agree.
+    # The length its window's cut read goes with the span: a comparisons-table selector is cut by it
+    # (``_selector_span_as_cut``).
     if provenance.window is not None:
         record.annotations[WINDOW_SPAN_ANNOTATION] = (provenance.window.span.start, provenance.window.span.end)
+        if provenance.window.record_length is None:
+            record.annotations.pop(_WINDOW_RECORD_LENGTH_ANNOTATION, None)
+        else:
+            record.annotations[_WINDOW_RECORD_LENGTH_ANNOTATION] = provenance.window.record_length
     elif provenance.origin_window_of is None:
         record.annotations.pop(WINDOW_SPAN_ANNOTATION, None)
+        record.annotations.pop(_WINDOW_RECORD_LENGTH_ANNOTATION, None)
     if provenance.window_of is not None:
         record.annotations[WINDOW_OF_ANNOTATION] = provenance.window_of
     else:
@@ -2102,6 +2119,8 @@ class _PendingRecord:
     cut: bool = False
     # The content of the one unit of a record drawn whole and not turned, when the plan holds it (``_PlannedRecord``).
     content: RecordContent | None = None
+    # The length of the record ``windows`` were cut from, the bases each cut read (``_cut_window_span``).
+    window_record_length: int | None = None
 
 
 def _expand_record_windows(
@@ -2139,6 +2158,7 @@ def _expand_record_windows(
         windows = item.windows
         units = item.units
         cut = item.cut
+        record_length = item.window_record_length
         if specs:
             if windows:
                 raise ValidationError(
@@ -2146,7 +2166,10 @@ def _expand_record_windows(
                     "give its windows in one place.",
                     diagnostic={"code": "INPUT_INVALID"},
                 )
-            windows = tuple(_window_as_cut(RecordWindow.from_region(spec), units[0]) for spec in specs)
+            record_length = len(units[0].seq)
+            windows = tuple(
+                _window_as_cut(RecordWindow.from_region(spec), record_length, str(units[0].id)) for spec in specs
+            )
             try:
                 units = crop_record_windows(
                     units[0],
@@ -2163,7 +2186,9 @@ def _expand_record_windows(
         # A unit cut here keeps its cut's content; a record drawn whole and not turned, the content its plan holds.
         content = None if specs or item.pending_reverse else item.content
         # The crop draws one unit per window, as ``record_drawn_windows`` plans them.
-        for unit, window in zip(units, record_drawn_windows(item.provenance.record_key, windows), strict=True):
+        for unit, window in zip(units, record_drawn_windows(
+            item.provenance.record_key, windows, record_length=record_length
+        ), strict=True):
             unit_item = replace(
                 item.provenance,
                 resolved_index=len(records),
@@ -2320,6 +2345,7 @@ def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
     reverse = planned.reverse
     units: tuple[SeqRecord, ...] = (record,)
     windows = planned.windows
+    record_length = len(record.seq) if windows else None
     if windows:
         try:
             units = crop_record_windows(
@@ -2329,26 +2355,35 @@ def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
             )
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
-        windows = tuple(_window_as_cut(window, record) for window in windows)
+        windows = tuple(_window_as_cut(window, len(record.seq), str(record.id)) for window in windows)
         reverse = False
     for unit in units:
         _apply_record_key(unit, record_key=provenance.record_key)
         _apply_provenance_annotations(unit, provenance)
     return _PendingRecord(
         units, provenance, windows, reverse, bool(windows),
-        content=None if planned.windows or reverse else planned.content,
+        content=None if planned.windows or reverse else planned.content, window_record_length=record_length,
     )
 
 
-def _window_as_cut(window: RecordWindow, record: SeqRecord) -> RecordWindow:
-    """``window`` as its crop cut it from ``record``: its end clamped to the record as the crop clamps it
-    (``region_slice``), so the unit's span, caption and length read the bases it draws, live and as a Session writes
-    them (OV-4861). A window across the origin is cut as given."""
+def _window_as_cut(window: RecordWindow, record_length: int, record_id: str) -> RecordWindow:
+    """``window`` as its crop cut it from the record ``record_id`` of ``record_length`` bases
+    (:func:`_cut_window_span`), so the unit's span, caption and length read the bases it draws, live and as a Session
+    writes them (OV-4861)."""
 
-    if window.crosses_origin:
-        return window
-    start_0, end_0 = region_slice(len(record.seq), window.start, window.end, str(record.id))
-    return replace(window, start=start_0 + 1, end=end_0)
+    start, end = _cut_window_span(record_length, window.start, window.end, record_id)
+    return replace(window, start=start, end=end)
+
+
+def _cut_window_span(record_length: int, start: int, end: int, record_id: str) -> tuple[int, int]:
+    """The 1-based span a window ``start-end`` of a record of ``record_length`` bases draws: its end clamped to the
+    record as the crop clamps it (``region_slice``). A window across the origin is cut as given. The one owner of
+    this cut: a unit's window and a comparisons-table selector that names one (review r3 R3) both read it."""
+
+    if start > end:
+        return start, end
+    start_0, end_0 = region_slice(record_length, start, end, record_id)
+    return start_0 + 1, end_0
 
 
 def _proven_content(record: SeqRecord, origin: RecordOrigin | None) -> RecordContent | None:
@@ -2778,7 +2813,9 @@ def _resolve_linear_comparison_selector(
             raise ValidationError(
                 f"{where}: unresolved record in window selector {selector!r}: {exc}", diagnostic=diagnostic
             ) from exc
-        named = [unit for unit in units if record_window_span(records[unit]) == (start, end)]
+        named = [
+            unit for unit in units if record_window_span(records[unit]) == _selector_span_as_cut(records[unit], start, end)
+        ]
         if len(named) == 1:
             return (named[0],)
         spans = ", ".join(
@@ -2792,6 +2829,21 @@ def _resolve_linear_comparison_selector(
     if selector.startswith("#") and number is None:
         raise ValidationError(f"{where}: invalid record selector {selector!r}.", diagnostic=diagnostic)
     raise ValidationError(f"{where}: unresolved record selector {selector!r}.", diagnostic=diagnostic)
+
+
+def _selector_span_as_cut(unit: SeqRecord, start: int, end: int) -> tuple[int, int]:
+    """The span a window selector ``start-end`` names on the record ``unit`` is a window of, cut as that unit's
+    window was cut (:func:`_cut_window_span`, by the length its cut read), so a window past the record end is named
+    as requested or as cut (OV-4861). A span the cut refuses names no window and stays as given; so does every span
+    on a unit that carries no such length (a writer's check, :func:`comparison_selector_units`, compares exactly)."""
+
+    length = unit.annotations.get(_WINDOW_RECORD_LENGTH_ANNOTATION)
+    if not isinstance(length, int):
+        return start, end
+    try:
+        return _cut_window_span(length, start, end, str(unit.id))
+    except ValidationError:
+        return start, end
 
 
 class DrawnUnitName(NamedTuple):

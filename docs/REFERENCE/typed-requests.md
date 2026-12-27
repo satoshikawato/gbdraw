@@ -196,10 +196,11 @@ inside the regions:
   Nothing is listed as returned to Auto; the drawing's uploaded comparison
   and ring tables are listed as not carried.
 - Each record keeps its orientation unless `reverse_complement` is given.
-- A region whose start is after its end is refused with a `ValidationError`
-  whose diagnostic code is `REGION_INVALID`: reason `ORIGIN_CROSSING` on a
-  circular record (a region cannot cross the origin, nor can a feature that
-  does), `START_AFTER_END` on a linear record.
+- A region whose start is after its end runs across the origin of a circular
+  record and is drawn as one window, from its start round to its end. On a
+  linear record, which has no origin to cross, it is refused with a
+  `ValidationError` whose diagnostic code is `REGION_INVALID`, reason
+  `START_AFTER_END`.
 - A size you set (label font, stroke and axis widths, feature height, track
   widths, windows, tick interval, tick fonts) is kept only when its Auto value
   is the same at the new length and mode. Otherwise it returns to Auto and is

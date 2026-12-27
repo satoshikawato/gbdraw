@@ -326,6 +326,57 @@ def test_a_window_past_the_end_of_a_circular_record_is_captioned_and_saved_as_it
     assert replay == live
 
 
+@pytest.mark.parametrize("topology", ["linear", "circular"])
+@pytest.mark.parametrize("given", ["in-memory", "resolved-units", "collection-region", "cropped-before"])
+def test_a_comparisons_table_names_a_window_past_the_record_end_as_requested_or_as_cut(
+    topology: str, given: str, tmp_path: Path
+) -> None:
+    """A comparisons table names a window past the record end by the span it was requested with or by the span the
+    crop cut (OV-4861): the selector is cut as the window was before it is compared. A span that names no window
+    after the cut is refused, as before (review r3 R3). A record cropped before it is planned is cut, and its
+    selectors read, by the length of that crop, not of the record it was cropped from."""
+
+    from gbdraw.api.options import LosatSearchOptions
+    from gbdraw.api.record_planning import resolve_linear_options
+    from gbdraw.api.request_render import resolve_request_records
+    from gbdraw.exceptions import ValidationError
+
+    record = _record("src", topology)
+    if given == "cropped-before":
+        longer = SeqRecord(Seq(_sequence(5)[:20_000] + str(record.seq) + _sequence(6)[:20_000]), id="src", name="src")
+        longer.annotations = dict(record.annotations)
+        record = apply_region_specs([longer], parse_region_specs(["src:20001-80000"]))[0]
+    request = _two_windows(InMemoryRecordSource(record), tmp_path, "src:50001-70000")
+    other = RecordInput(source=InMemoryRecordSource(_record("other", "linear", seed=4)), record_key="r")
+    request = replace(request, records=(*request.records, other))
+    if given == "resolved-units":
+        request = resolve_request(request)
+    if given == "collection-region":
+        request = replace(
+            request, records=(replace(request.records[0], windows=()), other),
+            record_options=RecordCollectionOptions(regions=tuple(parse_region_specs(["src:5001-15000", "src:50001-70000"]))),
+        )
+    units = resolve_request_records(request).records
+    table = tmp_path / "comparisons.tsv"
+
+    def pairs(selector: str) -> tuple[tuple[int, int], ...] | None:
+        table.write_text(f"query\tsubject\tblast\tsource\n{selector}\tother\t\tlosat\n", encoding="utf-8")
+        search = resolve_linear_options(
+            LinearDiagramOptions(comparison_table_file=str(table), losat_search=LosatSearchOptions(program="losatn")),
+            records=units,
+            layout=LinearMultiRecordOptions(multi_record_positions=("#1@1", "#2@1", "#3@2")),
+        ).losat_search
+        assert search is not None
+        return None if search.pairs is None else tuple(search.pairs)
+
+    assert [pairs(selector) for selector in ("src:50001-70000", "src:50001-60000", "src:5001-15000")] == [
+        ((1, 2),), ((1, 2),), ((0, 2),),
+    ]
+    for selector in ("src:50001-55000", "src:60001-70000"):
+        with pytest.raises(ValidationError, match=r"record src has no window .*; its windows are 5001-15000, 50001-60000"):
+            pairs(selector)
+
+
 def test_a_resolved_request_draws_as_it_did_after_its_caller_writes_its_records_back_over_their_file(
     tmp_path: Path,
 ) -> None:
