@@ -18,77 +18,77 @@
   "files": {
     "gallery/examples.json": {
       "bytes": 35697,
-      "sha256": "a05f014ba3c4c9fe3a43c032e0a01c224ea17df0d29c7fad01ab74f2cffd8912"
+      "sha256": "675f586b9b473ce758bf1720227e5d0473336cb0fefd0320d1726ea3a86b5fbb"
     },
     "gallery/examples/BGC0000708-BGC0000713.svg": {
-      "asset": "c20b5c4b8f55-BGC0000708-BGC0000713.svg",
-      "bytes": 1321735,
-      "sha256": "c20b5c4b8f55d70d4efcf09c47c062f25320984747b8b4be391b5c1a31658820"
+      "asset": "1b88ed2303ac-BGC0000708-BGC0000713.svg",
+      "bytes": 1322018,
+      "sha256": "1b88ed2303ac5dc2383c9f6347d394332baff3544d1a321d7ca94b9936b1a12e"
     },
     "gallery/examples/HmmtDNA_ATskew.svg": {
-      "asset": "8c7e39c13652-HmmtDNA_ATskew.svg",
-      "bytes": 447079,
-      "sha256": "8c7e39c13652472f6991c1c692f18e387acd8ef9cf4d3b616d26778736c47c27"
+      "asset": "fa54c402e3db-HmmtDNA_ATskew.svg",
+      "bytes": 450788,
+      "sha256": "fa54c402e3db32e2065fae3773aa5008bed1d1899dacffc0660f25545b319979"
     },
     "gallery/examples/HmmtDNA_basic_circular.svg": {
-      "asset": "e508288ddcb0-HmmtDNA_basic_circular.svg",
-      "bytes": 436700,
-      "sha256": "e508288ddcb04e83d1802ca78d00b5151dc7acc6979e6ad8ebca2e45b4a75026"
+      "asset": "4d49707e1fde-HmmtDNA_basic_circular.svg",
+      "bytes": 441553,
+      "sha256": "4d49707e1fde2a88116529a180430857448dd3e6d5691f121c25c6db32dd84e3"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
-      "asset": "f6e81e4ec28f-Vnig_TUMSAT-TG-2018.svg",
-      "bytes": 27278223,
-      "sha256": "f6e81e4ec28f3f9080304bba45cc3c4851ec4781937419f22fe2dfe2d7919eec"
+      "asset": "a3b7ef2176f4-Vnig_TUMSAT-TG-2018.svg",
+      "bytes": 27279340,
+      "sha256": "a3b7ef2176f4f9a9fcef0732674fc2fc831b26e05d86c450369e982ae838e827"
     },
     "gallery/examples/bacillus_velezensis_fengycin.svg": {
-      "asset": "9cbe08175eeb-bacillus_velezensis_fengycin.svg",
-      "bytes": 1525349,
-      "sha256": "9cbe08175eebfa7cb33ab496703126c0a98ebd1ef7787c98d0b7a5fc88082872"
+      "asset": "9258817f135b-bacillus_velezensis_fengycin.svg",
+      "bytes": 1525485,
+      "sha256": "9258817f135b8d00b72490aa1cb39af6e235084ec4b0d631759edd316d8adfec"
     },
     "gallery/examples/ecoli_o157_sakai_rings.svg": {
-      "asset": "dbe6a3ca86b2-ecoli_o157_sakai_rings.svg",
-      "bytes": 26740097,
-      "sha256": "dbe6a3ca86b20ab7d00e81748818827f8c017ccb1a6872caca898e1c78868e07"
+      "asset": "8057ac0e2164-ecoli_o157_sakai_rings.svg",
+      "bytes": 26741204,
+      "sha256": "8057ac0e216408f782fb10330aeb16ad40b68db659a2dc98ff77da8b484eda16"
     },
     "gallery/examples/hepatoplasma_scabrum_depth.svg": {
-      "asset": "eb78200d1f27-hepatoplasma_scabrum_depth.svg",
-      "bytes": 2859484,
-      "sha256": "eb78200d1f274edcb8be3bf550468b1aeeea4d085ad3dac7492542686baf3339"
+      "asset": "48ccbe925dbf-hepatoplasma_scabrum_depth.svg",
+      "bytes": 2859762,
+      "sha256": "48ccbe925dbf2abf4a41534b94d17cec4e08cd8915ce40aa5bceb1637aab6dcd"
     },
     "gallery/examples/hepatoplasmataceae_collinear.svg": {
-      "asset": "17e6ddc878c9-hepatoplasmataceae_collinear.svg",
-      "bytes": 14709781,
-      "sha256": "17e6ddc878c9dbd4868a32c334b97029140e6cb48dc4ce41546eba7e54958942"
+      "asset": "5ea4bea72c38-hepatoplasmataceae_collinear.svg",
+      "bytes": 14709908,
+      "sha256": "5ea4bea72c38e408792483aa3e666e3ed3368442ec9a4811a2c078e41260ada0"
     },
     "gallery/examples/hepatoplasmataceae_orthogroup.svg": {
-      "asset": "49dcd70525e5-hepatoplasmataceae_orthogroup.svg",
-      "bytes": 17417932,
-      "sha256": "49dcd70525e571ebde51e6c00fdb3f414f156bdb68ef69c6e69054f4d05d2997"
+      "asset": "4a5ad13de924-hepatoplasmataceae_orthogroup.svg",
+      "bytes": 17418064,
+      "sha256": "4a5ad13de9246a2ffb58534feba031df63bbf8e131c4884c57d8b3b6d0ba56cc"
     },
     "gallery/examples/lambda_basic_linear.svg": {
-      "asset": "3b021850cd55-lambda_basic_linear.svg",
-      "bytes": 872073,
-      "sha256": "3b021850cd559d51cc140d1c5dc020dd21ffaacb8540832b88447a1ef1b998c9"
+      "asset": "7e1ccd5003d0-lambda_basic_linear.svg",
+      "bytes": 872219,
+      "sha256": "7e1ccd5003d0e68a202e321868c6ca5cd865c84bf8f03ed41af346ced39209b8"
     },
     "gallery/examples/majanivirus_orthogroup.svg": {
-      "asset": "f36ee87fd5ce-majanivirus_orthogroup.svg",
-      "bytes": 7347058,
-      "sha256": "f36ee87fd5cee12567803acdcb12571facf04fea298e84e85d93844a247a9dc4"
+      "asset": "e8e78be9ece6-majanivirus_orthogroup.svg",
+      "bytes": 7347206,
+      "sha256": "e8e78be9ece67518f53131ba018e9cb39cf0aa4d5899475a8c52ea8fbd4c7d88"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "asset": "3ffbb8d65582-tobacco-chloroplast.svg",
-      "bytes": 1394749,
-      "sha256": "3ffbb8d655822f8221cc3808e138a804fd8885d7d3db168439df8e05512e5bb7"
+      "asset": "36dbb6cc0c5e-tobacco-chloroplast.svg",
+      "bytes": 1412492,
+      "sha256": "36dbb6cc0c5eaa834894e61b5c8bb40be89787d4fd6bf030d418f74af0082a07"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
-      "asset": "bf6d032fc8ab-vibrio-harveyi-group-collinear.svg",
-      "bytes": 14500031,
-      "sha256": "bf6d032fc8abf4039a9aec019a128ac1285a3c0039a344cdddcc114fde32c674"
+      "asset": "8e4e0cf32e50-vibrio-harveyi-group-collinear.svg",
+      "bytes": 14500175,
+      "sha256": "8e4e0cf32e5076fa7488c30c9a342d7b7772c6879e8378b3f851f770ccf8870a"
     },
     "gallery/examples/vibrio_parahaemolyticus_pva1.svg": {
-      "asset": "d1826222e0ea-vibrio_parahaemolyticus_pva1.svg",
-      "bytes": 1889971,
-      "sha256": "d1826222e0ea17f439a8efbff118ac460eb239fd024a0904d106763176356bfa"
+      "asset": "17c71d2d5e72-vibrio_parahaemolyticus_pva1.svg",
+      "bytes": 1890107,
+      "sha256": "17c71d2d5e722a816cbaec001ec15994fae93c13f4e672ca6060bd9652262450"
     },
     "gallery/media/BGC0000708-BGC0000713/manual-01-01-linear-mode.webp": {
       "asset": "76d005ef07e0-manual-01-01-linear-mode.webp",
@@ -966,144 +966,144 @@
       "sha256": "a39a03504d16490d0eb9f52f08698ff59ca35222f1e0f79c83bf449519151669"
     },
     "gallery/sessions/BGC0000708-BGC0000713.gbdraw": {
-      "asset": "5cf01e573399-BGC0000708-BGC0000713.gbdraw",
-      "bytes": 484284,
-      "sha256": "5cf01e5733992fb3ce8a91c00379e14eeb09c04a547972b6ebc0e924e998377a"
+      "asset": "a409b2cfa218-BGC0000708-BGC0000713.gbdraw",
+      "bytes": 484307,
+      "sha256": "a409b2cfa218c6ac7bc6ea4f7258aa41127fcf65b9f50f017d07a8527660caea"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "asset": "53fb49bce5cf-HmmtDNA_ATskew.gbdraw",
-      "bytes": 47653,
-      "sha256": "53fb49bce5cf11d1805c94061cacccf4415c89f5bbd9a9a7b87112e9db983d91"
+      "asset": "b5435b9be67e-HmmtDNA_ATskew.gbdraw",
+      "bytes": 48650,
+      "sha256": "b5435b9be67e9810b6474b5412ee3fdd967fea443b7fa874f00de86de72d560e"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "asset": "33de776de345-HmmtDNA_basic_circular.gbdraw",
-      "bytes": 45592,
-      "sha256": "33de776de34579a3a9357c527e738683e459c4384d9323267adc4528b8d1e746"
+      "asset": "62dfa44f5764-HmmtDNA_basic_circular.gbdraw",
+      "bytes": 46874,
+      "sha256": "62dfa44f5764006823c0dbd1999c4047c5090bfcbd851dc68c89fd35a5b6c629"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
-      "asset": "d08b5885c191-Vnig_TUMSAT-TG-2018.gbdraw",
-      "bytes": 7375832,
-      "sha256": "d08b5885c19110165b023ce8f3a51bd1250122e48614d425a818543fab73dbee"
+      "asset": "e75638f12670-Vnig_TUMSAT-TG-2018.gbdraw",
+      "bytes": 7376065,
+      "sha256": "e75638f1267081f83fdd8c745ea09c27e32bcbe1213291432c86294a57c25216"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
-      "asset": "8ebb8efbe162-bacillus_velezensis_fengycin.gbdraw",
-      "bytes": 8737565,
-      "sha256": "8ebb8efbe16273f348e21e4225845f13ade64681e5a83bc44030b8099e1a98bf"
+      "asset": "6baaf0717bf0-bacillus_velezensis_fengycin.gbdraw",
+      "bytes": 8737583,
+      "sha256": "6baaf0717bf0611d2b0af0b4afc3b12d9865e5d4e17cc764371947337e4ccb9d"
     },
     "gallery/sessions/ecoli_o157_sakai_rings.gbdraw": {
-      "asset": "cfd62e37d7ff-ecoli_o157_sakai_rings.gbdraw",
-      "bytes": 12319980,
-      "sha256": "cfd62e37d7ff856b3304cc0e0eaf768cf7656df2be45416f7bd9406a764e6e62"
+      "asset": "db2c4376497b-ecoli_o157_sakai_rings.gbdraw",
+      "bytes": 12320153,
+      "sha256": "db2c4376497b15c7924e154a177ea2eb4f3126135bc87061434217cfe693de4d"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "asset": "dcb97949202f-hepatoplasma_scabrum_depth.gbdraw",
-      "bytes": 719361,
-      "sha256": "dcb97949202fa5e3932a32dfec4cb19819d9ef0d5945433f163452f170435468"
+      "asset": "505c86475a46-hepatoplasma_scabrum_depth.gbdraw",
+      "bytes": 719392,
+      "sha256": "505c86475a4624c938bc60eef6a7706ef2eb5e26050041af5375584ace505524"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
-      "asset": "cd39ed13d94e-hepatoplasmataceae_collinear.gbdraw",
-      "bytes": 8923973,
-      "sha256": "cd39ed13d94e40023eebc1ab115a5d00a803985dd901b39cd615da4e649c5b9c"
+      "asset": "1a21ee18ccdd-hepatoplasmataceae_collinear.gbdraw",
+      "bytes": 8923993,
+      "sha256": "1a21ee18ccddf0b1c705edf3287b1698acf4d9a13b41019f84992ff8a6f8eb68"
     },
     "gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw": {
-      "asset": "8a764c6947dc-hepatoplasmataceae_orthogroup.gbdraw",
-      "bytes": 12036506,
-      "sha256": "8a764c6947dc25057d44d51275b29a5065420e6e11378fc4153ad6b5a30e052a"
+      "asset": "2f811835c773-hepatoplasmataceae_orthogroup.gbdraw",
+      "bytes": 12036524,
+      "sha256": "2f811835c77342991a4b7f3f5d3ba68066fe4a44f25debeacdee085bbc29d486"
     },
     "gallery/sessions/lambda_basic_linear.gbdraw": {
-      "asset": "48cd22099657-lambda_basic_linear.gbdraw",
-      "bytes": 92762,
-      "sha256": "48cd2209965774d620f778a73e8d19678b3dff87455bb82e0607b4c0621759f6"
+      "asset": "2de89518af96-lambda_basic_linear.gbdraw",
+      "bytes": 92779,
+      "sha256": "2de89518af964372a378961cc83b88735656509bd95b9666dd2204597e822744"
     },
     "gallery/sessions/majanivirus_orthogroup.gbdraw": {
-      "asset": "8019933ff119-majanivirus_orthogroup.gbdraw",
-      "bytes": 4828095,
-      "sha256": "8019933ff1193e76c88e3feb6a04ffa1f83414251357db32314d67d9ea49b974"
+      "asset": "6ad47ad21e4b-majanivirus_orthogroup.gbdraw",
+      "bytes": 4828119,
+      "sha256": "6ad47ad21e4b64dd3e742ba348848d10867a18bf64a3d2a245e72ba5cd688ab1"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "asset": "6336d49e999b-tobacco-chloroplast.gbdraw",
-      "bytes": 190102,
-      "sha256": "6336d49e999bf4f2df2edd0418200836ac357d5d2078cfd76558598128ceba7f"
+      "asset": "fcc217316f95-tobacco-chloroplast.gbdraw",
+      "bytes": 195801,
+      "sha256": "fcc217316f953b4d07591ad48ee65dfd6c9b6ee08d924823e3edc271841d88a3"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
-      "asset": "94ae3b862432-vibrio-harveyi-group-collinear.gbdraw",
-      "bytes": 21125307,
-      "sha256": "94ae3b862432d3318114c17b8c06695e9218f77a599b8e286c4a9d1b56f14cab"
+      "asset": "efed48df625a-vibrio-harveyi-group-collinear.gbdraw",
+      "bytes": 21125308,
+      "sha256": "efed48df625a915cb1e2f3f689b39c3d09098ec5ddcf46de6d7c28b377c8f458"
     },
     "gallery/sessions/vibrio_parahaemolyticus_pva1.gbdraw": {
-      "asset": "86fff1aaba57-vibrio_parahaemolyticus_pva1.gbdraw",
-      "bytes": 4485997,
-      "sha256": "86fff1aaba57eacb20247484d0f3248e94d912d9f4af2e6a974b1383915ceec4"
+      "asset": "eba75cfa5910-vibrio_parahaemolyticus_pva1.gbdraw",
+      "bytes": 4486024,
+      "sha256": "eba75cfa5910fcc0a6ddbb6981f4285fc89a5e14ad0edae131c6f2659be41e60"
     },
     "gallery/sources/BGC0000708-BGC0000713.svg": {
-      "asset": "ca523cd23962-BGC0000708-BGC0000713.svg",
-      "bytes": 235514,
-      "sha256": "ca523cd239624e23c14be965b4daa5bf577c4e6e6546b32e1c44452993218d70"
+      "asset": "8d5bfd2bd8e8-BGC0000708-BGC0000713.svg",
+      "bytes": 235797,
+      "sha256": "8d5bfd2bd8e85b85c195722cbde65c7de9f55f8ad8a9c9e5e4749a7d01ebf73d"
     },
     "gallery/sources/HmmtDNA_ATskew.svg": {
-      "asset": "3c82abbea7e1-HmmtDNA_ATskew.svg",
-      "bytes": 85637,
-      "sha256": "3c82abbea7e1ee2ff32915bb2cbaf0b3bf4a98b66bf837f22f95edb0e32ee26f"
+      "asset": "6786faede419-HmmtDNA_ATskew.svg",
+      "bytes": 89346,
+      "sha256": "6786faede4194bfedc3c55897be1ea883d6a71d6cf12fd343d1e160539a15f5e"
     },
     "gallery/sources/HmmtDNA_basic_circular.svg": {
-      "asset": "9dcef4d8e16e-HmmtDNA_basic_circular.svg",
-      "bytes": 75242,
-      "sha256": "9dcef4d8e16eb2549b73b5a2263697b4c6af08fba49b88525fd5719ff8375686"
+      "asset": "1f2c6922576e-HmmtDNA_basic_circular.svg",
+      "bytes": 80095,
+      "sha256": "1f2c6922576ef2132be11a9478690682878756ce669a59190d353843c72616d2"
     },
     "gallery/sources/Vnig_TUMSAT-TG-2018.svg": {
-      "asset": "90f661c9993b-Vnig_TUMSAT-TG-2018.svg",
-      "bytes": 2628802,
-      "sha256": "90f661c9993be204cd3eae9ee964dac5a75888b6067883255eca8c3a5252414e"
+      "asset": "ea657c8df5a3-Vnig_TUMSAT-TG-2018.svg",
+      "bytes": 2629919,
+      "sha256": "ea657c8df5a3d6eb96488091bfc797d62821f651e5cc5dec5150b9ce062736b4"
     },
     "gallery/sources/bacillus_velezensis_fengycin.svg": {
-      "asset": "851a3d66a3fb-bacillus_velezensis_fengycin.svg",
-      "bytes": 228048,
-      "sha256": "851a3d66a3fb49f369b7a7df15f50929076213da60272a910693217ba6650398"
+      "asset": "5149e8c6a4f5-bacillus_velezensis_fengycin.svg",
+      "bytes": 228184,
+      "sha256": "5149e8c6a4f567d023bbaea74e6a633b046e056ce86cd119ace06cfbd9b0bb12"
     },
     "gallery/sources/ecoli_o157_sakai_rings.svg": {
-      "asset": "55d3f81ce04d-ecoli_o157_sakai_rings.svg",
-      "bytes": 14244271,
-      "sha256": "55d3f81ce04d6bb127091dd479fdf27c0a258aed6262244a4bdfc92523df9caa"
+      "asset": "e03cc0df3b41-ecoli_o157_sakai_rings.svg",
+      "bytes": 14245378,
+      "sha256": "e03cc0df3b4107950f684f8bf29a0d072616714e4b8d61c9d8636a95c9ce0fce"
     },
     "gallery/sources/hepatoplasma_scabrum_depth.svg": {
-      "asset": "4915d1aa1b07-hepatoplasma_scabrum_depth.svg",
-      "bytes": 481415,
-      "sha256": "4915d1aa1b07080f1075dcb4ba93ab0183f88b5dfe07abd3947a5b2d7660de52"
+      "asset": "d0998a37b643-hepatoplasma_scabrum_depth.svg",
+      "bytes": 481693,
+      "sha256": "d0998a37b6432c11653e368555c6c6a3a4e2450982ae935ebb906f335f549b7b"
     },
     "gallery/sources/hepatoplasmataceae_collinear.svg": {
-      "asset": "e5a4b5bcca83-hepatoplasmataceae_collinear.svg",
-      "bytes": 3718694,
-      "sha256": "e5a4b5bcca83620d9a8423799b22d53c04d39d7a62f3eed55e8f7477cbaec10d"
+      "asset": "61df9ec446e0-hepatoplasmataceae_collinear.svg",
+      "bytes": 3718821,
+      "sha256": "61df9ec446e0c34d18267de9fa9c8dce34e622bb5b19e01c001dcefaaa37b189"
     },
     "gallery/sources/hepatoplasmataceae_orthogroup.svg": {
-      "asset": "b9ab29f0fc29-hepatoplasmataceae_orthogroup.svg",
-      "bytes": 5552852,
-      "sha256": "b9ab29f0fc29fb139a3e6953caef0edc7b1e9d14215349611069dbb55d1152df"
+      "asset": "fe702015dcd3-hepatoplasmataceae_orthogroup.svg",
+      "bytes": 5552984,
+      "sha256": "fe702015dcd3c70479f7ed5e35d805702ffbb83f131e5f10f12fea78f4924890"
     },
     "gallery/sources/lambda_basic_linear.svg": {
-      "asset": "62a0f2f9094b-lambda_basic_linear.svg",
-      "bytes": 129602,
-      "sha256": "62a0f2f9094b6bb3d6b220fb73da6a19ecf1838bafd50c3760ea7f073eb66729"
+      "asset": "069a986bf817-lambda_basic_linear.svg",
+      "bytes": 129748,
+      "sha256": "069a986bf8172708ce287866c57ac6570cc5919cd254393f025b5c7a3b6934a9"
     },
     "gallery/sources/majanivirus_orthogroup.svg": {
-      "asset": "29507cb0e494-majanivirus_orthogroup.svg",
-      "bytes": 1690514,
-      "sha256": "29507cb0e4947c4e58b1220a5ba383914ba79e41b1b3703caf315b15e6fbec97"
+      "asset": "a2d71bc6b309-majanivirus_orthogroup.svg",
+      "bytes": 1690662,
+      "sha256": "a2d71bc6b3091fb7cb448a21c2fe7b9064d64a3def3ce33d131f47e728c78d30"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "asset": "9f1f9dca2146-tobacco-chloroplast.svg",
-      "bytes": 218225,
-      "sha256": "9f1f9dca21467dd96b2955a0fe504b95e209d308b3a1a177bc7a3c864ef736e0"
+      "asset": "31d8a8402481-tobacco-chloroplast.svg",
+      "bytes": 235968,
+      "sha256": "31d8a8402481cc95c34eba423c22bbd94496416e0ed494c2067e8dfcc692e262"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
-      "asset": "b8efe2dd7884-vibrio-harveyi-group-collinear.svg",
-      "bytes": 4699855,
-      "sha256": "b8efe2dd788432d04f16da2db99bc2315bc080fbaa454e2aac384e8f699f051b"
+      "asset": "eba50195ce28-vibrio-harveyi-group-collinear.svg",
+      "bytes": 4699999,
+      "sha256": "eba50195ce28bc8027d1d6c58b46b39d3abfad09c878352cb7d44f0e9a198f1a"
     },
     "gallery/sources/vibrio_parahaemolyticus_pva1.svg": {
-      "asset": "a9ab2f5f4947-vibrio_parahaemolyticus_pva1.svg",
-      "bytes": 378911,
-      "sha256": "a9ab2f5f4947e9e8d64877312003262b2a2b60190d9d323e61c4bf0fcf9bb358"
+      "asset": "9c813bbc49da-vibrio_parahaemolyticus_pva1.svg",
+      "bytes": 379047,
+      "sha256": "9c813bbc49dad7038a5a0ce52bfbb98712a46b09204e74ce2286fca566e33e63"
     },
     "gallery/thumbnails/BGC0000708-BGC0000713.webp": {
       "bytes": 18666,
