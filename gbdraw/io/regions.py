@@ -278,6 +278,18 @@ def region_slice(record_length: int, start: int, end: int, record_id: str) -> tu
     return start - 1, record_length + end
 
 
+def refuse_span_across_linear_origin(record_id: str, start: int, end: int, *, circular: bool) -> None:
+    """Refuse a span across the origin (``start`` after ``end``) of a record not drawn as circular (D-28): the one
+    check of a crop, and of a Session save, which writes windows its replay crops."""
+
+    if start > end and not circular:
+        raise ValidationError(
+            f"Region {start}..{end} of record {record_id} crosses the origin of a linear record; "
+            "only a circular record has a span across its origin.",
+            diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "START_AFTER_END"},
+        )
+
+
 def _origin_crossing_view(record: SeqRecord, spec: RegionSpec, *, circular: bool) -> tuple[SeqRecord, int, int]:
     """The record read twice round, and the 0-based bounds of ``spec`` on it, for a span across the origin (D-28).
 
@@ -287,12 +299,7 @@ def _origin_crossing_view(record: SeqRecord, spec: RegionSpec, *, circular: bool
     """
 
     length = len(record.seq)
-    if not circular:
-        raise ValidationError(
-            f"Region {spec.start}..{spec.end} of record {record.id} crosses the origin of a linear record; "
-            "only a circular record has a span across its origin.",
-            diagnostic={"code": "REGION_INVALID", "field": "region", "reason": "START_AFTER_END"},
-        )
+    refuse_span_across_linear_origin(str(record.id), spec.start, spec.end, circular=circular)
     if record.annotations.get(_REGION_APPLIED_KEY) or _read_coord_map(record) != (1, 1):
         raise ValidationError(
             f"Region {spec.start}..{spec.end} of record {record.id} crosses the origin of a record that is "
@@ -760,6 +767,7 @@ __all__ = [
     "crop_then_reverse_records",
     "parse_region_spec",
     "parse_region_specs",
+    "refuse_span_across_linear_origin",
     "region_text",
     "window_drawn_reverse",
 ]

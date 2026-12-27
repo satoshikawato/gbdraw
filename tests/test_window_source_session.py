@@ -1636,6 +1636,23 @@ def _two_plannings_in_rows(tmp_path: Path) -> LinearDiagramRequest:
     )
 
 
+def _labelled_row(tmp_path: Path, labels: tuple[str | None, str | None, str | None],
+                  positions: tuple[str, ...] = ()) -> LinearDiagramRequest:
+    """A record ``r``, then units ``a`` and ``b`` of one planning of ``w``, labelled ``labels`` (none when ``None``):
+    in grid row 1, or placed by the layout's row ``positions`` when given."""
+
+    records = (_record("other", "linear", seed=9), *_given_units(tmp_path))
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key,
+                        presentation=RecordPresentation(grid_row=None if positions else 1, label=label))
+            for record, key, label in zip(records, "rab", labels, strict=True)
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
+        layout=LinearMultiRecordOptions(multi_record_positions=positions),
+    )
+
+
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
 # Units of separate plannings (OV-4836) and of one planning (OV-4837) in rows of their own, with what names them by
 # their own key; units side by side that cannot be written as one record; a whole record beside its window; two
@@ -1675,6 +1692,15 @@ _WRITTEN_UNITS = {
     "three-label-on-first-two": (lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", "L1")), "replay"),
     "one-row-label-on-second": (lambda d: _side_by_side(_given_units(d), d, (None, "L1")), "refuse"),
     "three-labels-first-and-last": (lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", None, "L2")), "refuse"),
+    # The row's name is its first label, whichever record gives it: units written with the first one's label keep
+    # the row's captions only when the whole row draws them as before, also where the layout's row positions place
+    # the record ``r`` in the units' row or in another.
+    "row-name-r-unit-label-other": (lambda d: _labelled_row(d, ("L1", "L2", None)), "refuse"),
+    "row-name-r-unit-label-swapped": (lambda d: _labelled_row(d, ("L2", "L1", None)), "refuse"),
+    "row-name-r-unit-label-the-name": (lambda d: _labelled_row(d, ("L1", None, "L1")), "replay"),
+    "positions-one-row-unit-label-other": (lambda d: _labelled_row(d, ("L2", "L1", None), ("#1@1", "#2@1")), "refuse"),
+    "positions-one-row-unit-label-the-name": (lambda d: _labelled_row(d, ("L2", None, "L2"), ("#1@1", "#2@1")), "replay"),
+    "positions-two-rows-unit-label": (lambda d: _labelled_row(d, ("L2", "L1", None), ("#1@2", "#2@1")), "replay"),
     "one-row-topology-option-on-first": (_topology_option_on_first, "replay"),
     "two-plannings-in-rows": (_two_plannings_in_rows, "replay"),
     "one-row-subtitles": (lambda d: LinearDiagramRequest(
@@ -1818,6 +1844,79 @@ def test_a_comparison_the_render_refuses_by_its_rows_is_refused_at_save(case: st
     assert not (tmp_path / "saved.gbdraw").exists()
 
 
+def _origin_units(tmp_path: Path) -> list[SeqRecord]:
+    """The two planned windows of the circular record ``src``, the first across its origin (50,001-10,000)."""
+
+    resolved = resolve_request(LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(_record("src", "circular")), record_key="w",
+                             windows=(RecordWindow(50001, 10000, False), RecordWindow(20001, 30000, False))),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    ))
+    return [copy.deepcopy(record.source.record) for record in resolved.records]  # type: ignore[union-attr]
+
+
+def _drawn_linear(records: list[SeqRecord], tmp_path: Path, linear: tuple[bool, ...],
+                  rows: tuple[int | None, ...] = ()) -> LinearDiagramRequest:
+    """``records`` given as ``a``, ``b``, each drawn linear by its option where ``linear`` says so, in its grid row
+    in ``rows`` (none when left out)."""
+
+    from gbdraw.api.requests import RecordDisplayOptions
+
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key,
+                        display=RecordDisplayOptions(is_circular=False) if flat else RecordDisplayOptions(),
+                        presentation=RecordPresentation(grid_row=row))
+            for record, key, flat, row in zip(records, "ab", linear, (*rows, *[None] * len(records)))
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+
+
+def _origin_crop(tmp_path: Path) -> list[SeqRecord]:
+    from gbdraw.io.regions import apply_region_specs
+
+    return apply_region_specs([_record("src", "circular")], parse_region_specs(["src:50001-10000:origin"]))
+
+
+# Each case: a record cut across the origin of the circular record ``src``, drawn linear by its option, which the
+# replay's crop refuses: a lone unit, units in rows of their own, units side by side, and a crop held in memory.
+_ACROSS_A_LINEAR_ORIGIN = {
+    "lone-unit": lambda d: _drawn_linear(_origin_units(d)[:1], d, (True,)),
+    "units-in-rows": lambda d: _drawn_linear(_origin_units(d), d, (True, False), (1, 2)),
+    "units-side-by-side": lambda d: _drawn_linear(_origin_units(d), d, (True, True)),
+    "crop": lambda d: _drawn_linear(_origin_crop(d), d, (True,)),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ACROSS_A_LINEAR_ORIGIN))
+def test_a_window_across_the_origin_of_a_record_drawn_linear_is_refused_at_save(case: str, tmp_path: Path) -> None:
+    """The live figure draws the cut record as a record of its own; written as a window of ``src``, the replay's crop
+    refuses a span across the origin of a linear record. The save refuses it with the crop's code and words before
+    it writes a file, never a Session that cannot be opened."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    request = _ACROSS_A_LINEAR_ORIGIN[case](tmp_path)
+    render_request(request)
+    with pytest.raises(SessionConversionError, match="crosses the origin of a linear record") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value) == {"code": "REGION_INVALID", "field": "region", "reason": "START_AFTER_END"}
+    assert not (tmp_path / "saved.gbdraw").exists()
+
+
+@pytest.mark.parametrize("make", [
+    lambda d: _drawn_linear(_origin_units(d)[:1], d, (False,)),
+    lambda d: _drawn_linear(_origin_crop(d), d, (False,)),
+], ids=["lone-unit", "crop"])
+def test_a_window_across_the_origin_of_a_record_drawn_circular_replays(make, tmp_path: Path) -> None:
+    """Drawn by its record's circular topology, the same cut record saves and replays the live figure."""
+
+    live, replay = _replayed(make(tmp_path), tmp_path)
+    assert _without_record_keys(replay) == _without_record_keys(live)
+
+
 @pytest.mark.parametrize("qualifier,keys", [(_OUTSIDE, ("w",)), (_INSIDE, ("w", "a"))])
 def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_that_hold_its_feature(
     qualifier: tuple[str, tuple[str, ...]], keys: tuple[str, ...], tmp_path: Path
@@ -1875,6 +1974,7 @@ _WRITTEN_RECORDS = {
     ),
     "one-row-topology-option-on-first": (_topology_option_on_first, [("w", 2, None)]),
     "two-plannings-in-rows": (_two_plannings_in_rows, [("w", 2, None), ("c", 1, None)]),
+    "row-name-r-unit-label-the-name": (lambda d: _labelled_row(d, ("L1", None, "L1")), [("r", 0, "L1"), ("w", 2, None)]),
 }
 
 

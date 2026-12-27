@@ -7,7 +7,7 @@ module does not own session envelopes, base64 encoding, or temporary files.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping as MappingABC, Sequence as SequenceABC
+from collections.abc import Callable, Iterable, Mapping as MappingABC, Sequence as SequenceABC
 from copy import deepcopy
 from dataclasses import MISSING, Field, asdict, dataclass, fields, is_dataclass, replace
 from functools import cache, lru_cache, partial
@@ -130,7 +130,14 @@ from gbdraw.io.record_select import (
     select_record_units,
 )
 from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
-from gbdraw.io.regions import RecordWindow, RegionSpec, crop_record_to_region, five_prime_cut_of_feature, region_text
+from gbdraw.io.regions import (
+    RecordWindow,
+    RegionSpec,
+    crop_record_to_region,
+    five_prime_cut_of_feature,
+    refuse_span_across_linear_origin,
+    region_text,
+)
 from gbdraw.io.comparisons import comparison_table_text, read_comparison_table
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 from gbdraw.core.record_metadata import (
@@ -227,8 +234,10 @@ from .api.requests import (
 )
 from .features.colors import build_specific_color_rules
 from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern, feature_instances
+from .layout.linear_row_windows import plan_row_windows
 from .layout.record_transform import detected_topology, drawn_circular
 from .layout.record_placement import record_row_number
+from .layout.record_units import RecordUnit
 from .layout.similarity_alignment import (
     SIMILARITY_ALIGNMENT_PLAN_SCHEMA,
     AlignmentAnchorIdentity,
@@ -242,6 +251,7 @@ from .layout.similarity_alignment import (
 
 if TYPE_CHECKING:
     from gbdraw.annotations.models import RegionTarget
+    from gbdraw.api.request_render import LinearRecordRows
     from gbdraw.contract_shapes import Shape
     from gbdraw.session_resources import RequestResources, SessionResourceTable
 
@@ -886,7 +896,7 @@ def _encode_canonical_request(
     )
     # A Circular batch or grid draft draws every record of its files; it holds each record's crop (PD-OI-044 scenario
     # revision 5) and Reverse (PD-OI-2242).
-    from gbdraw.api.request_render import linear_record_rows
+    from gbdraw.api.request_render import LinearRecordRows, linear_record_rows
 
     origins, identities = _held_origins_and_identities(request.records)
     records, frames, renamed, written = _encode_records(
@@ -899,7 +909,7 @@ def _encode_canonical_request(
         rows=(
             linear_record_rows(request, identities)
             if isinstance(request, LinearDiagramRequest)
-            else tuple((position,) for position in range(len(request.records)))
+            else LinearRecordRows(tuple((position,) for position in range(len(request.records))), by_positions=False)
         ),
         named=_unit_keyed_records(request.options),
     )
@@ -1452,7 +1462,7 @@ def _encode_records(
     per_record: bool,
     origins: Mapping[int, RecordOrigin],
     identities: Sequence[str | None],
-    rows: tuple[tuple[int, ...], ...] | None,
+    rows: LinearRecordRows | None,
     named: frozenset[str],
 ) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys, tuple[int, ...]]:
     """Encode records; the in-memory records of one source file share a resource.
@@ -1597,6 +1607,7 @@ def _encode_records(
     )
     for position, (source, _record) in crops.items():
         held.setdefault(position, (str(source.id),))
+    _refuse_windows_across_linear_origins(transformed.values())
     payloads = {
         position: _encode_record(
             transformed.get(position, record),
@@ -1618,6 +1629,21 @@ def _encode_records(
         for position, record in enumerate(records)
     )
     return list(payloads.values()), frames, renamed, _written_places(payloads, unit_groups, len(records))
+
+
+def _refuse_windows_across_linear_origins(records: Iterable[RecordInput]) -> None:
+    """Refuse, as their replay's crop does (``refuse_span_across_linear_origin``), written ``records`` with a window
+    across the origin of a record they draw linear (``drawn_circular``: by its topology option, else by the topology
+    its record states, which a unit and a crop keep). Their live figure draws the unit or crop as a record of its
+    own."""
+
+    for record in records:
+        if not isinstance(record.source, InMemoryRecordSource):
+            continue
+        held = record.source.record
+        circular = drawn_circular(record.display.is_circular, detected_topology(held, "memory"))
+        for window in record.windows:
+            refuse_span_across_linear_origin(str(held.id), window.start, window.end, circular=circular)
 
 
 def _held_origins_and_identities(
@@ -1724,7 +1750,7 @@ def _refuse_unwritable(reason: str) -> NoReturn:
 def _written_units(
     records: Sequence[RecordInput],
     identities: Sequence[str | None],
-    rows: tuple[tuple[int, ...], ...] | None,
+    rows: LinearRecordRows | None,
     named: frozenset[str],
     origins: Mapping[int, RecordOrigin],
     file_units: Mapping[int, object],
@@ -1806,29 +1832,53 @@ def _unit_fields(record: RecordInput) -> tuple[object, ...]:
     )
 
 
-def _unit_labels_kept(units: Sequence[RecordInput]) -> bool:
-    """Whether ``units`` (in request order), written as one record with the first one's label, draw the labels they
-    draw side by side: a row of windows draws one name, its first label, and another label only where it differs
-    from that name (``plan_row_windows``), so every label given is the first unit's."""
+def _unit_labels_kept(records: Sequence[RecordInput], row: Sequence[int] | None, members: Sequence[int]) -> bool:
+    """Whether the units ``members`` (positions in request order) of ``row`` (positions in drawing order), written as
+    one record with the first one's label (``_record_of_units``), leave the row's captions as drawn
+    (``plan_row_windows``): its name, whether one of them or which other record of the row gives it, and each
+    window's label. Without the row (``None``), only units that give one label leave them so in every row."""
 
-    return {unit.presentation.label for unit in units} - {None} <= {units[0].presentation.label}
+    def label(position: int) -> str:
+        return records[position].presentation.label or ""
+
+    if row is None:
+        return len({label(position) for position in members}) == 1
+
+    def captions(given: Sequence[str]) -> tuple[object, ...]:
+        # The units of ``row`` stand in for the drawn ones: the captions read only their places and labels.
+        plan = plan_row_windows([
+            RecordUnit(record_index=position, record_key=str(position), record_id="", span=(1, 1), reverse=False,
+                       source_length=1, circular=False, is_window=position in members, window_index=None)
+            for position in row
+        ], given)
+        assert plan is not None  # ``members`` are two windows or more
+        giver = plan.name_record_index
+        return (
+            "" if giver is None else given[row.index(giver)],
+            None if giver in members else giver,
+            tuple(line.label for line in plan.lines),
+        )
+
+    return captions([label(position) for position in row]) == captions(
+        [label(members[0] if position in members else position) for position in row]
+    )
 
 
 def _written_unit_groups(
     records: Sequence[RecordInput],
     identities: Sequence[str | None],
-    rows: tuple[tuple[int, ...], ...] | None,
+    rows: LinearRecordRows | None,
     sources: Mapping[int, tuple[str, object]],
     named: frozenset[str],
 ) -> list[tuple[int, ...]]:
     """The given-back units (``sources``: each one's file record or the record it was cut from) written as one record
     with windows, the positions of each (D-01).
 
-    ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout places a
-    record's units together). Units of one record (``identities``) in a row are written as that record when it keeps
-    all they draw: they draw one source, differ only in what a row of windows does not draw apart (``_unit_fields``,
-    ``_unit_labels_kept``),
-    no edit is bound to their own keys (``named``), and the replay draws each row in the plan's order
+    ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout's row
+    positions place a record's units together, in rows only the loaded records resolve). Units of one record
+    (``identities``) in a row are written as that record when it keeps all they draw: they draw one source, differ
+    only in what a row of windows does not draw apart (``_unit_fields``, ``_unit_labels_kept``), no edit is bound
+    to their own keys (``named``), and the replay draws each row in the plan's order
     (``_in_drawing_order``). Records are counted by their first unit, so a record given between units of one record
     keeps its record index; the unit indexes that move are checked by ``_refuse_moved_units``. Two copies of a
     source are one source only where the plan draws the units side by side, as one record; elsewhere each is written
@@ -1854,7 +1904,7 @@ def _written_unit_groups(
 
     # Each group that can be written as one record, and whether the plan draws two of its units next to each other.
     groups: dict[tuple[int, ...], bool] = {}
-    for row in rows if rows is not None else (tuple(range(len(records))),):
+    for row in rows.rows if rows is not None else (tuple(range(len(records))),):
         by_record: dict[str | None, list[tuple[int, int]]] = {}
         for order, position in enumerate(row):
             by_record.setdefault(identities[position], []).append((order, position))
@@ -1872,7 +1922,7 @@ def _written_unit_groups(
                  given and all(same_source(positions[0], position, side_by_side) for position in positions[1:])),
                 ("they draw different labels or topologies, or differ in start coordinate or record selection",
                  not given or len({_unit_fields(records[position]) for position in positions}) == 1
-                 and _unit_labels_kept([records[position] for position in positions])),
+                 and _unit_labels_kept(records, None if rows is None else row, positions)),
                 ("edits name their own keys", not named.intersection(
                     given_record_key(records[position], position) for position in positions
                 )),
@@ -1884,9 +1934,9 @@ def _written_unit_groups(
                     f"Record {identity!r} is drawn in windows that cannot be written as that record: "
                     + "; ".join(faults) + "."
                 )
-    if rows is None:  # the layout's row positions name records, and a record's units take its place in window order
+    if rows is None or rows.by_positions:  # row positions name records; a record's units take its place in window order
         return list(groups)
-    return _in_drawing_order(groups, rows, records, identities)
+    return _in_drawing_order(groups, rows.rows, records, identities)
 
 
 def _in_drawing_order(

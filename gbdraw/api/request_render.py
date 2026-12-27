@@ -2005,23 +2005,43 @@ def _request_unit_rows(request: LinearDiagramRequest) -> tuple[int, ...]:
     )
 
 
-def linear_record_rows(
-    request: LinearDiagramRequest, identities: Sequence[str | None]
-) -> tuple[tuple[int, ...], ...] | None:
+@dataclass(frozen=True)
+class LinearRecordRows:
+    """The positions of a Linear request's records in each row, in drawing order (``rows``), and whether the layout
+    names row positions (``by_positions``), which place the units of a record together at its record's place rather
+    than by grid row and column."""
+
+    rows: tuple[tuple[int, ...], ...]
+    by_positions: bool
+
+
+def linear_record_rows(request: LinearDiagramRequest, identities: Sequence[str | None]) -> LinearRecordRows | None:
     """The positions of ``request``'s records in each row, in drawing order, as its plan places them: by grid row,
     else one row per drawn record (``drawn_unit_rows``, by each record's ``identities``, ``drawn_record_identity``),
-    each row by ``grid_placement_order``. ``None`` when the layout names row positions itself, which name records
-    rather than places."""
+    each row by ``grid_placement_order``; or by the row positions the layout names, as the drawing resolves them
+    (``_unit_positions``, ``resolve_record_row_positions``) where each record is held in memory and draws one unit.
+    ``None`` for row positions of other records, which only their loaded records resolve."""
 
-    if request.layout is not None and request.layout.multi_record_positions:
-        return None
-    rows = drawn_unit_rows([record_input.presentation.grid_row for record_input in request.records], identities)
+    layout = request.layout
+    by_positions = layout is not None and bool(layout.multi_record_positions)
+    indices: Sequence[int]
+    if layout is not None and by_positions:
+        if request.record_options.regions or not all(
+            isinstance(record_input.source, InMemoryRecordSource) and not record_input.windows
+            for record_input in request.records
+        ):
+            return None
+        held = [cast(InMemoryRecordSource, record_input.source).record for record_input in request.records]
+        indices, rows = resolve_record_row_positions(held, _unit_positions(request, layout).multi_record_positions)
+    else:
+        rows = drawn_unit_rows([record_input.presentation.grid_row for record_input in request.records], identities)
+        indices = [index for index, _presentation in grid_placement_order(
+            list(enumerate(record_input.presentation for record_input in request.records))
+        )]
     placed: list[list[int]] = [[] for _row in range(max(rows, default=-1) + 1)]
-    for index, _presentation in grid_placement_order(
-        list(enumerate(record_input.presentation for record_input in request.records))
-    ):
+    for index in indices:
         placed[rows[index]].append(index)
-    return tuple(tuple(row) for row in placed)
+    return LinearRecordRows(tuple(tuple(row) for row in placed), by_positions)
 
 
 def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOptions) -> LinearMultiRecordOptions:
