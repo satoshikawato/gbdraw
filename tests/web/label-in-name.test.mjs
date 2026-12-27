@@ -612,8 +612,31 @@ test('a <label for> that names no element, two, every row of a v-for or an eleme
     + '<input :id="controlId"></script>').join('')), 0);
 });
 
+// A track slot field cell (`track-slot-field`) holds one caption (`track-slot-field-label`) and the field it captions:
+// the cell's first labelable element outside the caption (the caption's own help tip and note are not its field). Each
+// such caption is linked to its field (`linkOf`), so a click on it focuses its own row's field and a screen reader
+// reads it with the field. Read in the whole page: the two Track slots areas and the x-templates of the components
+// they render (circular-measure-input, depth-track-index-input). A caption whose parent is not a cell, such as the
+// Reset to preset heading that names its button group by aria-labelledby, captions no field and is not read here.
+/** @param {HtmlNode} node @param {string} name */
+const hasClass = (node, name) => (node.attrs.class ?? '').split(/\s+/).includes(name);
+/** @param {HtmlNode} caption @returns {HtmlNode | undefined} */
+const fieldOfCellCaption = (caption) => (caption.parent === undefined ? undefined
+  : descendants(caption.parent).find((node) => node !== caption && !descendants(caption).includes(node) && isLabelable(node)));
+test('every track slot field caption is linked to the field of its own cell', () => {
+  const captions = all.filter((node) => hasClass(node, 'track-slot-field-label') && node.parent !== undefined && hasClass(node.parent, 'track-slot-field'));
+  const areas = all.filter((node) => node.attrs['data-setting'] === 'track-slots');
+  assert.equal(areas.length, 2, 'the Linear and the Circular Track slots areas');
+  for (const area of areas) assert.ok(descendants(area).some((node) => captions.includes(node)), `the Track slots area at line ${lineOf(area.at)} holds captions`);
+  const unlinked = captions.filter((caption) => {
+    const field = fieldOfCellCaption(caption);
+    return field === undefined || linkOf(field) === null;
+  }).map((caption) => `line ${lineOf(caption.at)}: ${labelCaptions(caption).join(' ') || caption.tag}`);
+  assert.deepEqual(unlinked, []);
+});
+
 /** @param {LinkedArea} area */
-const areaName = (area) => (area.mode ? `${area.setting} (${area.mode})` : area.setting);
+const areaName =(area) => (area.mode ? `${area.setting} (${area.mode})` : area.setting);
 
 for (const area of LINKED_AREAS) {
   test(`every control written in the ${areaName(area)} area (a component's own controls aside) is linked to its caption`, () => {

@@ -12,3 +12,8 @@
   GC Skew Width and GC Skew Radius.
 - Fixed: In the Web app's One circle layout, the Record band checkbox is named Record band; its help tip's name
   ("Help: Record band") is no longer read as part of the checkbox's name.
+- Fixed: In the Web app's Track slots editor, clicking a field's caption in a track slot row now moves focus to that
+  row's field: in Linear rows, spacing, Extend to, lane gap, padding, track index, legend label (Depth, feature
+  density and dinucleotide rows), feature density track and dinucleotide; in Circular rows, Extend to, lane gap,
+  padding, track index, legend label (Depth, feature density and dinucleotide rows), feature density track,
+  dinucleotide, inner gap and outer gap.

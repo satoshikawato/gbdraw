@@ -591,6 +591,38 @@ test('a Linear custom-stack row Height caption focuses its own field when two ro
   }
 });
 
+// Each track slot row's field captions name that row's own field (a `:for` built from the row's editor key): with two
+// rows of one renderer, a click on a caption in either row focuses the field of its row, in both modes and for the
+// Circular track index, whose caption its component writes.
+test('a track slot row caption focuses its own row field when two rows share a renderer', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const mode of ['linear', 'circular']) {
+    await loadMode(page, mode);
+    await page.evaluate(async (diagramMode) => {
+      const app = window.__GBDRAW_APP__;
+      const geometry = diagramMode === 'circular'
+        ? { width: null, radius: null, inner_gap_px: null, outer_gap_px: null } : { height: '', spacing: '' };
+      app.adv[`${diagramMode}_track_slots`].push(...['regions-a', 'regions-b'].map((id) => ({ id, renderer: 'annotations',
+        enabled: true, side: 'overlay', z: -1, params: { set_id: app.annotationSets[0].id, anchor_slot: 'features', layer: 'underlay' },
+        ...geometry })), ...(diagramMode === 'circular' ? ['depth-a', 'depth-b'].map((id) => ({ id, renderer: 'depth',
+        enabled: true, params: { track_index: 0 }, ...geometry })) : []));
+      await window.Vue.nextTick();
+    }, mode);
+    const Mode = mode === 'circular' ? 'Circular' : 'Linear';
+    const fields = [
+      ...['regions-a', 'regions-b'].map((id) => ({ field: page.getByRole('spinbutton', { name: `${Mode} track slot ${id} Lane gap`, exact: true }), caption: 'lane gap' })),
+      ...(mode === 'circular' ? ['depth-a', 'depth-b'].map((id) => ({ field: page.getByRole('spinbutton', { name: `Depth track index ${id}`, exact: true }), caption: 'track index' })) : []),
+    ];
+    for (const { field, caption } of fields) {
+      await expect(field).toHaveCount(1);
+      const cell = field.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " track-slot-field ")][1]');
+      await cell.locator('.track-slot-field-label label', { hasText: new RegExp(`^${caption}$`) }).click();
+      await expect(field, `${mode}: the ${caption} caption focuses its own row's field`).toBeFocused();
+    }
+  }
+});
+
 // R12 for the whole region annotation editor (OV-4565): every control shows a
 // caption, and its accessible name holds that caption. The caption comes from a
 // <label> or from aria-labelledby to text drawn on screen; an aria-label, a
