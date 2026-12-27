@@ -666,9 +666,12 @@ def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
         (f"chr\t0\t{2**63}\t6\n", "column 'end' holds"),
         (f"chr\t{2**63}\t{2**63 + 1}\t6\n", "column 'start' and column 'end' each hold"),
         (f"chr\t{2**63}\t{2**64 - 1}\t6\n", "column 'start' and column 'end' each hold"),
-        # pandas does not say which column holds a number past uint64, or past int64 below 0.
-        (f"chr\t0\t{2**64}\t6\n", "column 'start' or column 'end' holds"),
-        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' or column 'end' holds"),
+        # A number past uint64, or past int64 below 0, which pandas refuses without naming its column.
+        (f"chr\t0\t{2**64}\t6\n", "column 'end' holds"),
+        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' holds"),
+        # Where pandas stops at the first column it cannot read: every column that holds one is named.
+        (f"chr\t{2**63}\t5.5\t6\n", "column 'start' and column 'end' each hold"),
+        (f"chr\t2.5\t{2**64}\t6\n", "column 'start' and column 'end' each hold"),
         # A start or end that is not whole: its column, by name.
         ("chr\t2.5\t5\t6\n", "column 'start' holds"),
         ("chr\t0\t1e30\t6\n", "column 'end' holds"),
