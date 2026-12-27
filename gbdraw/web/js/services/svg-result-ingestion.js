@@ -47,7 +47,14 @@ import { diagnosticError } from '../utils/error-normalization.js';
 import { drawnLegendNames } from './legend-row-names.js';
 import { captionedRuleRows, drawnFeatureRowKeys, otherFeatureRowKey, resultLegendRowContexts } from './specific-color-rules.js';
 import { htmlWrittenAsXml, sanitizeSvgContent, unwrapSvgFragment, wrapSvgFragment } from './svg-sanitization.js';
-import { LEGEND_ORDER_RECORD, RESULT_BASE_SELECTOR, resultBaseAttribute } from './result-paint-bases.js';
+import {
+  highlightRecordAttribute,
+  LEGEND_ORDER_RECORD,
+  pythonDrawnAttribute,
+  RESULT_BASE_SELECTOR,
+  resultBaseAttribute,
+  unhighlightedAttribute
+} from './result-paint-bases.js';
 import { serializeCleanSvg } from './svg-serialization.js';
 import { LABEL_EDITABLE_ATTRIBUTE, recordLabelSourceTexts } from './preview-affordances.js';
 import { ownEntry } from '../utils/own-entry.js';
@@ -966,6 +973,16 @@ const sameAttributeValue = (name, left, right) => {
   return sameWrittenValue(name, a, b);
 };
 
+/**
+ * Write the value the executor set into the similarity-group highlight's record
+ * of `name`, when the element has one ('' : none), so the clear puts it back.
+ * @param {Element} element @param {string} name @param {string | null} value
+ */
+const keepHighlightRecord = (element, name, value) => {
+  const record = highlightRecordAttribute(name);
+  if (element.hasAttribute(record)) element.setAttribute(record, value ?? '');
+};
+
 // A paint attribute the executor changes keeps Python's value beside it
 // (`resultBaseAttribute`), recorded on the first change. A value back at the
 // recorded one (`sameWrittenValue`) writes Python's spelling (`writtenValue`:
@@ -974,7 +991,11 @@ const sameAttributeValue = (name, left, right) => {
 // drew it; any
 // other value the executor writes as the element's changes nothing. The index notes
 // each attribute an operation sets, so a reconcile leaves it alone, and
-// whether the pass changed the Result.
+// whether the pass changed the Result. While a similarity-group highlight
+// strokes the element, the drawing's value is the highlight's record: the
+// executor compares with it and writes each value it sets into it too
+// (`keepHighlightRecord`), so the record stays the drawing's in every order of
+// edit, withdrawal, highlight and clear.
 /**
  * @param {{ painted: Map<Element, Set<string>>, changed: boolean }} index
  * @param {Element} element
@@ -985,7 +1006,7 @@ const setPaintAttribute = (index, element, name, value) => {
   keepPaintAttribute(index, element, name);
   const base = resultBaseAttribute(name);
   const recorded = element.getAttribute(base);
-  const current = element.getAttribute(name);
+  const current = unhighlightedAttribute(element, name);
   const requested = value === null ? null : writtenValue(name, String(value));
   // '' records that Python drew no attribute.
   const back = recorded !== null && (recorded === '' || requested === null
@@ -994,9 +1015,10 @@ const setPaintAttribute = (index, element, name, value) => {
   const next = back ? (recorded ? writtenValue(name, recorded) : null) : requested;
   if (!back && (current === null || next === null ? current === next : sameWrittenValue(name, current, next))) return false;
   if (back) element.removeAttribute(base);
-  else if (recorded === null) element.setAttribute(base, current ?? '');
+  else if (recorded === null) element.setAttribute(base, pythonDrawnAttribute(element, name) ?? '');
   if (next === null) element.removeAttribute(name);
   else element.setAttribute(name, next);
+  keepHighlightRecord(element, name, next);
   index.changed = true;
   return true;
 };
@@ -1120,6 +1142,7 @@ const restorePaintBases = (root, domains, painted) => {
       if (value === null) return;
       if (value === '') element.removeAttribute(name);
       else element.setAttribute(name, value);
+      keepHighlightRecord(element, name, value);
       element.removeAttribute(base);
       changed = true;
       if (kind === 'row') rowsChanged = true;
