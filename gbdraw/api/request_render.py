@@ -153,7 +153,12 @@ from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pair
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
 from gbdraw.layout.record_units import left_off_circle, record_units, units_longest_first
-from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
+from gbdraw.linear_comparison import (
+    LinearComparison,
+    ProteinComparisonFrames,
+    auto_orient_reversed_records,
+    search_frame_linear_comparisons,
+)
 from gbdraw.mode_profiles import ComparisonThresholds
 from gbdraw.layout.record_placement import (
     FeatureAnchorPlacement,
@@ -289,8 +294,6 @@ from .requests import (
 )
 
 if TYPE_CHECKING:
-    from gbdraw.linear_comparison import LinearComparison
-
     from .requests import CircularBatchOutputPolicy
 
 logger = logging.getLogger(__name__)
@@ -2597,6 +2600,44 @@ def _load_linear_request(request: LinearDiagramRequest) -> _LoadedLinearRequest:
         )
 
 
+def refuse_unplaceable_linear_comparisons(plan: LinearRequestPlan) -> None:
+    """Raise the refusal the render gives the comparisons of ``plan`` before it draws (``COMPARISON_INPUT`` for
+    endpoints in one row or in rows that are not adjacent): the given comparisons, the comparison files and the
+    given protein comparisons, on the rows the plan places its records in. A Session writer runs it on the plan it
+    writes from, so a request the render refuses is refused at save, with no second record load (OV-4922)."""
+
+    options = plan.request.options
+    if not (options.linear_comparisons or options.blast_files or options.protein_comparisons):
+        return
+    given = options.protein_comparisons
+    proteins = ProteinComparisonFrames(ordered=tuple(given)) if given else None
+    _search_frame_comparisons(options, plan.records, plan.layout, proteins)
+
+
+def _search_frame_comparisons(
+    options: LinearDiagramOptions,
+    records: Sequence[SeqRecord],
+    layout: LinearMultiRecordOptions | None,
+    proteins: ProteinComparisonFrames | None,
+) -> tuple[tuple[LinearComparison, ...], tuple[int, ...]]:
+    """The comparisons of ``options`` (comparison files, ``proteins``, given comparisons) in the search frame, as
+    the render filters, merges and validates them (``search_frame_linear_comparisons``), and the row of each of
+    ``records`` under ``layout``."""
+
+    _ordered, rows_by_record = resolve_record_row_positions(
+        records, layout.multi_record_positions if layout is not None else None
+    )
+    comparisons = search_frame_linear_comparisons(
+        tuple(read_comparison_resource(path) for path in options.blast_files or ()),
+        proteins,
+        tuple(options.linear_comparisons or ()),
+        _resolved_thresholds(options),
+        rows_by_record,
+        len(set(rows_by_record)) < len(records),
+    )
+    return comparisons, rows_by_record
+
+
 GenomeScaleProgram: TypeAlias = Literal["losatn", "tlosatx", "losatp"]
 # The LOSAT programs whose searches pass an E-value scale of their genomes.
 GENOME_SCALE_PROGRAMS: tuple[GenomeScaleProgram, ...] = ("losatn", "tlosatx", "losatp")
@@ -2650,17 +2691,7 @@ def _auto_oriented_collection(
     if not options.auto_orient:
         return collection
     records = collection.records
-    _ordered, rows_by_record = resolve_record_row_positions(
-        records, layout.multi_record_positions if layout is not None else None
-    )
-    comparisons = search_frame_linear_comparisons(
-        tuple(read_comparison_resource(path) for path in options.blast_files or ()),
-        None,
-        tuple(options.linear_comparisons or ()),
-        _resolved_thresholds(options),
-        rows_by_record,
-        len(set(rows_by_record)) < len(records),
-    )
+    comparisons, rows_by_record = _search_frame_comparisons(options, records, layout, None)
     reversed_indexes = auto_orient_reversed_records(
         comparisons, rows_by_record, tuple(map(record_is_reverse_complemented, records))
     )

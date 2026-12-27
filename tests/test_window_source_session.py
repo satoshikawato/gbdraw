@@ -1673,6 +1673,69 @@ def test_a_session_of_given_back_window_units_replays_the_live_figure_or_is_refu
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
 
 
+def _compared(records: list[SeqRecord], tmp_path: Path, rows: tuple[int | None, ...], pair: tuple[int, int],
+              keys: str = "abr") -> LinearDiagramRequest:
+    """``records`` given as ``keys``, each in its grid row (none when ``None``), with one comparison of the drawn
+    records ``pair``."""
+
+    query, subject = pair
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(record), record_key=key, presentation=RecordPresentation(grid_row=row))
+            for record, key, row in zip(records, keys[: len(records)], rows, strict=True)
+        ),
+        options=LinearDiagramOptions(config_overrides=_TRACKS, linear_comparisons=(
+            _comparison(query, subject, (str(records[query].id), str(records[subject].id)), (1001, 2001)),
+        )),
+        output=_output(tmp_path), layout=LinearMultiRecordOptions(),
+    )
+
+
+def _two_records() -> list[SeqRecord]:
+    return [_record("src", "linear"), _record("other", "linear", seed=9)]
+
+
+# Each case: the request, and the live refusal its save gives, or "replay" where the comparison joins adjacent rows.
+_COMPARED_ROWS = {
+    "records-one-row": (lambda d: _compared(_two_records(), d, (1, 1), (0, 1)), "must be in different rows"),
+    "records-rows-apart": (
+        lambda d: _compared([*_two_records(), _record("third", "linear", seed=11)], d, (None, None, None), (0, 2)),
+        "must be in adjacent rows",
+    ),
+    # Units of a file planning side by side with a record between them, all in one row, the record compared with
+    # the second unit (fuzz seed 1136's form).
+    "units-one-row-record-between": (
+        lambda d: _compared(_between(_file_units(d)), d, (1, 1, 1), (2, 1)), "must be in different rows"
+    ),
+    "records-adjacent-rows": (lambda d: _compared(_two_records(), d, (1, 2), (0, 1)), "replay"),
+    "units-adjacent-rows": (lambda d: _compared(_between(_file_units(d)), d, (1, 1, 2), (2, 1)), "replay"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_COMPARED_ROWS))
+def test_a_comparison_the_render_refuses_by_its_rows_is_refused_at_save(case: str, tmp_path: Path) -> None:
+    """A comparison whose records the render places in one row, or in rows that are not adjacent, is refused live
+    with ``COMPARISON_INPUT``; the save refuses it with the same code and words before it writes a file, never a
+    Session that cannot be opened (OV-4922). Adjacent rows still save and replay the live figure."""
+
+    from gbdraw.exceptions import ValidationError, stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    make, expected = _COMPARED_ROWS[case]
+    request = make(tmp_path)
+    if expected == "replay":
+        live, replay = _replayed(request, tmp_path)
+        assert _without_record_keys(replay) == _without_record_keys(live)
+        return
+    with pytest.raises(ValidationError, match=expected) as live_refusal:
+        render_request(request)
+    assert stated_diagnostic(live_refusal.value) == {"code": "COMPARISON_INPUT"}
+    with pytest.raises(SessionConversionError, match=expected) as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value) == {"code": "COMPARISON_INPUT"}
+    assert not (tmp_path / "saved.gbdraw").exists()
+
+
 @pytest.mark.parametrize("qualifier,keys", [(_OUTSIDE, ("w",)), (_INSIDE, ("w", "a"))])
 def test_a_color_row_of_a_record_beside_its_window_is_written_for_the_records_that_hold_its_feature(
     qualifier: tuple[str, tuple[str, ...]], keys: tuple[str, ...], tmp_path: Path
