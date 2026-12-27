@@ -123,7 +123,10 @@ const saveInvariantIsIntact = (page) => page.evaluate(async () => {
     losatCache: before.losatCache === state.losatCache.value,
     losatEntries: JSON.stringify(before.losatEntries) === JSON.stringify([...state.losatCache.value]),
     proteinIdentityManifest: before.proteinIdentityManifest === state.proteinIdentityManifest.value,
-    undoCount: before.undoCount === history.getUndoCount(),
+    // Save itself adds no History step; naming the Session in its dialog is the
+    // one "Rename Session" project step (PD-OI-090), counted here.
+    undoStepsAdded: history.getUndoCount() - before.undoCount,
+    newestUndo: history.timeline().undo[0]?.label ?? null,
     redoCount: before.redoCount === history.getRedoCount()
   };
 });
@@ -232,7 +235,8 @@ test('Save Session is single-flight, paints pending state, and releases every se
     losatCache: true,
     losatEntries: true,
     proteinIdentityManifest: true,
-    undoCount: true,
+    undoStepsAdded: 1,
+    newestUndo: 'Rename Session',
     redoCount: true
   });
 

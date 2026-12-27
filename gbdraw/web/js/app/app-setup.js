@@ -3221,7 +3221,10 @@ export const createAppSetup = () => {
           return null;
         }
         title = normalizeSessionTitle(input);
-        await nameSession(title);
+        // A step the History refuses (a Load began while the dialog was open)
+        // names nothing, so Save saves nothing, as Rename then renames nothing.
+        const refused = await nameSession(title);
+        if (refused?.status === 'busy') return refused;
       }
       return title;
     },

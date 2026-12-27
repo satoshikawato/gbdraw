@@ -9742,7 +9742,8 @@ export const disposeSessionOperations = () => {
  * @property {() => readonly Readonly<ArtifactSlot>[]} [readKeptArtifacts]
  * @property {DraftRequestFacts['readOfDrawing']} readOfDrawing The reader of each drawing's artifact (the artifact
  *   slot store's, which `readKeptArtifacts` lists), through which a draft request reads its drawing's own values.
- * @property {() => Promise<string | null>} [resolveTitle] Null when the person canceled the title dialog.
+ * @property {() => Promise<string | null | SessionBusy>} [resolveTitle] Null when the person canceled the title
+ *   dialog; the busy outcome when the History refused the step that names the Session.
  * @property {(request: { draftRequest: boolean }) => Promise<Pick<ExportSessionDocumentOptions,
  *   'linearRecordCatalog' | 'omittedAnnotationRecordKeys'>>} [beforeExport]
  * @property {(result: Extract<SessionSaveResult, { status: 'saved' }>) => void} [onSaved]
@@ -9774,6 +9775,7 @@ export const exportSession = (titleOverride = null, options) => {
     if (!isCurrent()) return { status: 'canceled' };
     const title = options.resolveTitle ? await options.resolveTitle() : titleOverride;
     if (title === null && options.resolveTitle) return;
+    if (typeof title === 'object' && title) return title;
     if (!isCurrent()) return { status: 'canceled' };
     state.sessionSavePending.value = true;
     recordSessionLifecycleEvent('session-save-pending-published');
