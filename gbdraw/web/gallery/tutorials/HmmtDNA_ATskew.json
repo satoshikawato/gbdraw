@@ -732,7 +732,9 @@
               "mode": "circular",
               "form.track_type": "middle",
               "adv.circular_track_slots_enabled": true,
-              "adv.circular_track_slots.length": 4
+              "adv.circular_track_slots.length": 4,
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor"
             },
             "visibleText": [
               "Homo sapiens",
@@ -885,7 +887,10 @@
               "adv.circular_track_slots.4.params.nt": "AT",
               "adv.circular_track_slots.4.params.legend_label": "AT skew",
               "adv.circular_track_slots.4.params.positive_color": "#deaf6e",
-              "adv.circular_track_slots.4.params.negative_color": "#7294e3"
+              "adv.circular_track_slots.4.params.negative_color": "#7294e3",
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor",
+              "adv.circular_track_slots.4.width.unit": "factor"
             },
             "visibleControls": [
               {
@@ -1067,7 +1072,10 @@
               "adv.circular_track_slots.3.params.negative_color": "#7294e3",
               "adv.circular_track_slots.4.id": "ticks",
               "adv.circular_track_slots.4.enabled": true,
-              "adv.circular_track_slots.4.params.tick_label_layout": "label_in_tick_out"
+              "adv.circular_track_slots.4.params.tick_label_layout": "label_in_tick_out",
+              "adv.circular_track_slots.1.width.unit": "factor",
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor"
             },
             "visibleText": [
               "Homo sapiens",
