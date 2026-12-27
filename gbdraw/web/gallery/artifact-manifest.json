@@ -31,9 +31,9 @@
       "sha256": "fa54c402e3db32e2065fae3773aa5008bed1d1899dacffc0660f25545b319979"
     },
     "gallery/examples/HmmtDNA_basic_circular.svg": {
-      "asset": "4d49707e1fde-HmmtDNA_basic_circular.svg",
-      "bytes": 441553,
-      "sha256": "4d49707e1fde2a88116529a180430857448dd3e6d5691f121c25c6db32dd84e3"
+      "asset": "aef4ef758e69-HmmtDNA_basic_circular.svg",
+      "bytes": 441134,
+      "sha256": "aef4ef758e6995a14da637426ffa58dc30b386443581f911319bd9ae3c15b616"
     },
     "gallery/examples/Vnig_TUMSAT-TG-2018.svg": {
       "asset": "a3b7ef2176f4-Vnig_TUMSAT-TG-2018.svg",
@@ -76,9 +76,9 @@
       "sha256": "e8e78be9ece67518f53131ba018e9cb39cf0aa4d5899475a8c52ea8fbd4c7d88"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "asset": "36dbb6cc0c5e-tobacco-chloroplast.svg",
-      "bytes": 1412492,
-      "sha256": "36dbb6cc0c5eaa834894e61b5c8bb40be89787d4fd6bf030d418f74af0082a07"
+      "asset": "b3fb8acad047-tobacco-chloroplast.svg",
+      "bytes": 1411435,
+      "sha256": "b3fb8acad04731af6c5bd6c7ab7276980e132fd242f6ce17dacaaa7e32e0f974"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
       "asset": "8e4e0cf32e50-vibrio-harveyi-group-collinear.svg",
@@ -791,9 +791,9 @@
       "sha256": "98ca631db9d501e2651e7f5774989725f1b971a309695c39ba0c8cb52de8cea9"
     },
     "gallery/media/tobacco-chloroplast/manual-04-04-labels-preview.webp": {
-      "asset": "ba75f9c6f017-manual-04-04-labels-preview.webp",
-      "bytes": 385584,
-      "sha256": "ba75f9c6f017b4602af52e3046bf0641c3dae6bf522c251ed7b411cacd06ded9"
+      "asset": "ce7f1d4717a2-manual-04-04-labels-preview.webp",
+      "bytes": 381662,
+      "sha256": "ce7f1d4717a26ee47619fc6208794c31f4490c2f48dc9eff7172338cd4b02edf"
     },
     "gallery/media/tobacco-chloroplast/manual-05-01-preset-scheme.webp": {
       "asset": "566d61fe8df9-manual-05-01-preset-scheme.webp",
@@ -801,9 +801,9 @@
       "sha256": "566d61fe8df92d22a707e79b0b00b262792eeb262eba4c2e21849ea43f27d4d8"
     },
     "gallery/media/tobacco-chloroplast/manual-05-02-colors-preview.webp": {
-      "asset": "f18b67d59268-manual-05-02-colors-preview.webp",
-      "bytes": 376770,
-      "sha256": "f18b67d592680e183980cad5b8a76316647a57eeb26ad947cdc9f9b7d902d6db"
+      "asset": "b7bbb4c8dc08-manual-05-02-colors-preview.webp",
+      "bytes": 373566,
+      "sha256": "b7bbb4c8dc0839b6a8b78140281fea7dc155f93127bb2cacf4c6a74cefdac671"
     },
     "gallery/media/tobacco-chloroplast/manual-06-01-region-annotations.webp": {
       "asset": "dac6e7f1548b-manual-06-01-region-annotations.webp",
@@ -816,9 +816,9 @@
       "sha256": "2845a55eb20421de6c4835294512fc8cee2507bcc9a95d1b3446de4a56273135"
     },
     "gallery/media/tobacco-chloroplast/manual-06-03-regions-preview.webp": {
-      "asset": "746ebc9ab652-manual-06-03-regions-preview.webp",
-      "bytes": 422752,
-      "sha256": "746ebc9ab652b2e76c74d3ae9dd50d26a5016f5866b8d4646083473bac30c440"
+      "asset": "55f20f77bc56-manual-06-03-regions-preview.webp",
+      "bytes": 422014,
+      "sha256": "55f20f77bc5691fc64f303d54abd8ffd7e15b0cf2ef28902ba44d0f2c797acec"
     },
     "gallery/media/tobacco-chloroplast/manual-07-01-custom-track-slots.webp": {
       "asset": "d8c3acbc477d-manual-07-01-custom-track-slots.webp",
@@ -826,9 +826,9 @@
       "sha256": "d8c3acbc477d1d0f3f416b908424b54a47e087fbb5eb243976070a32ef5d29ea"
     },
     "gallery/media/tobacco-chloroplast/manual-07-02-tint-preview.webp": {
-      "asset": "4e9e8a8c84f8-manual-07-02-tint-preview.webp",
-      "bytes": 422024,
-      "sha256": "4e9e8a8c84f8faa7fdbf8d414a6dc80dd8b035d70d13393a73d2f94f87c423d2"
+      "asset": "37eeba1c0eff-manual-07-02-tint-preview.webp",
+      "bytes": 420906,
+      "sha256": "37eeba1c0eff99d4ba9adfe34fe8b166eb782de4f0fc357e4a50e1f0015b5d7e"
     },
     "gallery/media/tobacco-chloroplast/manual-08-01-layout-options.webp": {
       "asset": "3d6cf7331839-manual-08-01-layout-options.webp",
@@ -836,9 +836,9 @@
       "sha256": "3d6cf733183952b25271bd3c7e36159217506c771e09366dc825bdf25e41b32d"
     },
     "gallery/media/tobacco-chloroplast/manual-08-02-chloroplast-preview.webp": {
-      "asset": "3e40fa0983b4-manual-08-02-chloroplast-preview.webp",
-      "bytes": 456116,
-      "sha256": "3e40fa0983b4853007c5b2bbf78dc9591a83baec679e082815550549493629c8"
+      "asset": "a1db53b433bc-manual-08-02-chloroplast-preview.webp",
+      "bytes": 452434,
+      "sha256": "a1db53b433bc2196dff19edd5f580e1230c49478ba1069bb53538a950b7a72ec"
     },
     "gallery/media/vibrio-harveyi-group-collinear/manual-02-01-file1-defaults.webp": {
       "asset": "c8fafb278d8e-manual-02-01-file1-defaults.webp",
@@ -976,9 +976,9 @@
       "sha256": "b5435b9be67e9810b6474b5412ee3fdd967fea443b7fa874f00de86de72d560e"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "asset": "62dfa44f5764-HmmtDNA_basic_circular.gbdraw",
-      "bytes": 46874,
-      "sha256": "62dfa44f5764006823c0dbd1999c4047c5090bfcbd851dc68c89fd35a5b6c629"
+      "asset": "154469070e7d-HmmtDNA_basic_circular.gbdraw",
+      "bytes": 46758,
+      "sha256": "154469070e7d6b676e6af005f1bc709adf6ae5c52fc6276cae9a74898db3fba3"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
       "asset": "e75638f12670-Vnig_TUMSAT-TG-2018.gbdraw",
@@ -1021,9 +1021,9 @@
       "sha256": "6ad47ad21e4b64dd3e742ba348848d10867a18bf64a3d2a245e72ba5cd688ab1"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "asset": "fcc217316f95-tobacco-chloroplast.gbdraw",
-      "bytes": 195801,
-      "sha256": "fcc217316f953b4d07591ad48ee65dfd6c9b6ee08d924823e3edc271841d88a3"
+      "asset": "a3b12d222bbb-tobacco-chloroplast.gbdraw",
+      "bytes": 195458,
+      "sha256": "a3b12d222bbbd6836ce46f9faf6c80837ea8fce8c9b4a19b2aa79d143784fbf2"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "asset": "efed48df625a-vibrio-harveyi-group-collinear.gbdraw",
@@ -1046,9 +1046,9 @@
       "sha256": "6786faede4194bfedc3c55897be1ea883d6a71d6cf12fd343d1e160539a15f5e"
     },
     "gallery/sources/HmmtDNA_basic_circular.svg": {
-      "asset": "1f2c6922576e-HmmtDNA_basic_circular.svg",
-      "bytes": 80095,
-      "sha256": "1f2c6922576ef2132be11a9478690682878756ce669a59190d353843c72616d2"
+      "asset": "07b409b0468f-HmmtDNA_basic_circular.svg",
+      "bytes": 79676,
+      "sha256": "07b409b0468f6596a36b6a0631de923fc1b71fe8dd610588bde3acb8c62479af"
     },
     "gallery/sources/Vnig_TUMSAT-TG-2018.svg": {
       "asset": "ea657c8df5a3-Vnig_TUMSAT-TG-2018.svg",
@@ -1091,9 +1091,9 @@
       "sha256": "a2d71bc6b3091fb7cb448a21c2fe7b9064d64a3def3ce33d131f47e728c78d30"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "asset": "31d8a8402481-tobacco-chloroplast.svg",
-      "bytes": 235968,
-      "sha256": "31d8a8402481cc95c34eba423c22bbd94496416e0ed494c2067e8dfcc692e262"
+      "asset": "cf66e10b114d-tobacco-chloroplast.svg",
+      "bytes": 234911,
+      "sha256": "cf66e10b114dfe0ee59d6c76321208e9d1919b736bdf10fd498d186ecc172e62"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
       "asset": "eba50195ce28-vibrio-harveyi-group-collinear.svg",
@@ -1114,8 +1114,8 @@
       "sha256": "f853901dd2f19e36bcd3505c0ec005a344222ed520a4db135167e5633e8ee1a7"
     },
     "gallery/thumbnails/HmmtDNA_basic_circular.webp": {
-      "bytes": 18742,
-      "sha256": "86b9209722b0f4e4679af4107855de09e8c8fb0e6ca23b226f12791be87bcf90"
+      "bytes": 18466,
+      "sha256": "5533ee6148c2d1f4a0e2ff929a8f94d2f9f0bf4ee6c95983832554296e9e8044"
     },
     "gallery/thumbnails/Vnig_TUMSAT-TG-2018.webp": {
       "bytes": 28600,
@@ -1150,8 +1150,8 @@
       "sha256": "bb9b788d85156e5a1ff110b53cd03dbb40329c7a01c0c7adcf2b999211b7ca83"
     },
     "gallery/thumbnails/tobacco-chloroplast.webp": {
-      "bytes": 20726,
-      "sha256": "159cbccb60a06c852a8841aab19d8370113f1ae9a05d3204e6986e5c47e305b1"
+      "bytes": 20674,
+      "sha256": "f2abd5bf5d9a0ebd0687cb3f43192ffa13284e2aaf65b5e484825d0bcc7d6494"
     },
     "gallery/thumbnails/vibrio-harveyi-group-collinear.webp": {
       "bytes": 7740,

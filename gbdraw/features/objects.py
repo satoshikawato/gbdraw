@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, List, Literal, NamedTuple, Optional, Type
 
 from .shapes import FeatureGlyph
 from ..svg.arrows import in_drawing_order
-from ..layout.record_coordinates import DisplayFragment
+from ..layout.record_coordinates import DisplayFragment, end_over_origin
 
 
 if TYPE_CHECKING:
@@ -422,13 +422,6 @@ def _as_read(piece: RunPiece) -> RunPiece:
     return piece
 
 
-def end_over_origin(start: int, end: int, total_length: int) -> int:
-    """The end of one block from ``start`` to ``end`` over the origin: ``end``, or ``start`` plus the circle's length
-    when the block closes the circle (its two parts touch at both ends, OV-3866), which ``_span_bp`` and the label
-    embed check read as the whole circle instead of 0 bp."""
-    return end if (end - start) % total_length else start + total_length
-
-
 def run_ends(run: Sequence[RunPiece]) -> tuple[RunPiece, RunPiece]:
     """The pieces at the low and the high end of a run (``runs``) on the display axis."""
 
@@ -463,6 +456,17 @@ def run_location(run: Sequence[RunPiece], circle_length: int | None) -> FeatureL
     )
 
 
+def circular_drawn_parts(feature: FeatureObject, total_length: int) -> FeatureLocation:
+    """The parts a Circular feature is drawn with, on a circle of ``total_length`` and in drawing order
+    (``in_drawing_order``: lines under blocks): its pieces (``feature_pieces``: its display fragments when the record
+    is projected, a display start, a crop or a shared circle, else its location parts), each run of them
+    (``feature_runs``) as one part (``run_location``). The feature path, the leader anchor, the label candidate and
+    label placement read these parts."""
+
+    parts = [run_location(run, total_length) for run in feature_runs(feature, total_length)]
+    return in_drawing_order(parts, lambda part: part.kind)
+
+
 def linear_drawn_parts(feature: FeatureObject) -> list[LinearDrawnPart]:
     """The parts a Linear feature draws, in drawing order (``in_drawing_order``: lines under blocks): its pieces
     (``feature_pieces``), each run of them (``feature_runs``: touching parts in the feature's own order, on one row)
@@ -482,8 +486,8 @@ __all__ = [
     "RepeatObject",
     "RunPiece",
     "Strand",
+    "circular_drawn_parts",
     "display_run_piece",
-    "end_over_origin",
     "feature_pieces",
     "feature_runs",
     "goes_on",
