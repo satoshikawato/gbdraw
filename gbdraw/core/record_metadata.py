@@ -753,11 +753,13 @@ def region_frame(record: SeqRecord) -> RecordSourceFrame | None:
     coordinate map (:func:`_read_coord_map`). A record cut from another (a planned window, an ``apply_region_specs``
     crop, a unit given back or edited since) draws the bases of that record, so region 6001-9000 of a record drawing
     5001-15000 is its bases 1001-4000 (OV-4860, OV-4862), and a reversed one reads them in its map's direction.
-    ``None`` when the map is the identity (a whole record, or a forward cut from base 1), whose regions name its own
-    bases, which are the bases it draws. Which record a unit is a window of is :func:`held_window_of` (D-01), not
-    this. The one owner of this answer: region drawing reads it."""
+    ``None`` only when the frame is the identity (a whole record: its map starts at base 1 forward and its source is
+    the record itself), whose regions name its own bases. A forward cut from base 1 has a frame too: its regions name
+    the same bases, but a feature its edge cuts gives the part it draws. Which record a unit is a window of is
+    :func:`held_window_of` (D-01), not this. The one owner of this answer: region drawing reads it."""
 
-    return None if _read_coord_map(record) == (1, 1) else record_source_frame(record)
+    frame = record_source_frame(record)
+    return None if frame == (1, 1, len(record)) else frame
 
 
 def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:

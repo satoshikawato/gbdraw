@@ -350,7 +350,15 @@ def test_the_new_drawing_writes_a_reversed_window_in_the_form_the_web_cards_writ
 
 
 def test_the_new_drawing_carries_the_edits_of_the_reference_record(tmp_path: Path) -> None:
+    """The labels, annotations and color rows of the reference record that lie in the window come along; a color row
+    naming a feature in the window by its instance or its stable hash, as the Web's color edit of one feature
+    writes, keeps naming it."""
+
+    from pandas import DataFrame
+
     from gbdraw.annotations.models import AnnotationOptions, AnnotationSet, CoordinateSpan, RegionAnnotation
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import feature_instance
     from gbdraw.features.overrides import FeatureOverride
 
     paths = _genomes(tmp_path)
@@ -369,9 +377,17 @@ def test_the_new_drawing_carries_the_edits_of_the_reference_record(tmp_path: Pat
             RegionAnnotation("in", CoordinateSpan(None, 3001, 3300)),
             RegionAnnotation("out", CoordinateSpan(None, 9001, 9300)),
         )),)),
+        colors=ColorOptions(color_table=DataFrame(
+            [
+                ("CDS", "hash", feature_instance(inside.biological_feature_id, SOURCE_KEY), "#ff00ff", "instance"),
+                ("CDS", "hash", inside.stable_feature_id, "#00ff00", "stable"),
+            ],
+            columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+        )),
     ))
     files = {str(path): LocateFile(GenBankInputSource(str(path)), path.name) for path in paths.values()}
     derived = derive_locate_request(source, plan, files)
+    assert derived.request.options.colors is source.options.colors
 
     assert [(row.record_key, row.label_text) for row in derived.request.options.feature_overrides] == [(SOURCE_KEY, "kept")]
     assert derived.request.records[0].record_key == SOURCE_KEY

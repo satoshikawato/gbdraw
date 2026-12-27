@@ -67,6 +67,7 @@ from gbdraw.api.requests import (
     RecordPresentation,
     RenderOutputRequest,
     default_record_translations,
+    drawn_record_identity,
 )
 from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
 from gbdraw.auto_sizes import (
@@ -451,8 +452,10 @@ def _derive_selected(
     reverse_complement: bool | None,
     adapt_sizes: bool,
     settings: SettingsChoice,
+    own_keys: bool = False,
 ) -> RegionRequest:
-    """The request of a drawing of the resolved regions ``selected`` of ``source``."""
+    """The request of a drawing of the resolved regions ``selected`` of ``source``; with ``own_keys``, each record
+    draws under its own key (``_record_input``)."""
     if settings not in {"keep", "defaults"}:
         raise ValidationError(f"Unknown settings choice: {settings!r}.", diagnostic={"code": "INPUT_INVALID"})
     source_mode: DrawingMode = "linear" if isinstance(source, LinearDiagramRequest) else "circular"
@@ -466,7 +469,9 @@ def _derive_selected(
     if target_mode == "circular" and not (one_span or whole):
         raise CopyRefused("CIRCULAR_WHOLE_RECORDS")
     defaults = settings == "defaults"
-    records = tuple(_record_input(source, region, reverse_complement, defaults=defaults) for region in selected)
+    records = tuple(
+        _record_input(source, region, reverse_complement, defaults=defaults, own_key=own_keys) for region in selected
+    )
     # A Circular drawing of several records is a Multi-Record Canvas: the source canvas's layout with each record on
     # the row the source draws it on, its empty rows left out (OV-3533), else the canvas defaults.
     layout = (
@@ -849,9 +854,12 @@ def _record_input(
     reverse_complement: bool | None,
     *,
     defaults: bool = False,
+    own_key: bool = False,
 ) -> RecordInput:
     """The record input of ``region``: as the source draws the record, or, with ``defaults``, as a new drawing of
-    the record's file draws it (forward, with the record's own caption and topology)."""
+    the record's file draws it (forward, with the record's own caption and topology). With ``own_key`` it draws under
+    its own key even when the source draws it under another's (a unit given back whole while it is still a window of
+    another record): a pasted record draws under the key the paste gives it, in a row of its own."""
     item = region.item
     selector = item.selector
     if selector is None and item.source_record_count > 1:
@@ -865,15 +873,17 @@ def _record_input(
         reverse = window_drawn_reverse(
             bool(item.region and item.region.reverse_complement), item.presentation.reverse_complement
         )
-    # The windows of one record share its row in source order (D-01; the planner places them).
-    windows = () if region.whole else tuple(RecordWindow(start, end, reverse) for start, end in region.spans)
+    # The windows of one record share its row in source order (D-01; the planner places them). A whole record that
+    # draws under another record's key gets its one window to draw under its own (``drawn_record_identity``).
+    whole = region.whole and not (own_key and item.translation_key != item.record_identity_key)
+    windows = () if whole else tuple(RecordWindow(start, end, reverse) for start, end in region.spans)
     return RecordInput(
         source=source.records[item.input_index].source,
         selector=selector,
         windows=windows,
         presentation=replace(
             RecordPresentation() if defaults else item.presentation,
-            reverse_complement=reverse and region.whole,
+            reverse_complement=reverse and whole,
             grid_row=None,
             grid_column=None,
         ),
@@ -1372,6 +1382,7 @@ def paste_region_request(
         reverse_complement=reverse_complement,
         adapt_sizes=False,
         settings="keep" if edits == "edits" else "defaults",
+        own_keys=True,
     ).request
     keys = _fresh_record_keys(
         [record.record_key or "" for record in carried.records],
@@ -1672,15 +1683,11 @@ def _carried_colors(
     return replace(target or ColorOptions(), color_table=merged, color_table_file=None)
 
 
-def _drawn_record_keys(records: Sequence[RecordInput]) -> tuple[str, ...]:
-    """The key each of ``records`` draws its features under, from the plan that draws it (``translation_key``): a
-    record still a window of another (a unit given back whole) draws under that record's key, any other record under
-    its own."""
-    collection = resolve_request_records(LinearDiagramRequest(records=tuple(records)))
-    keys: dict[int, str] = {}
-    for item in collection.provenance:
-        keys.setdefault(item.input_index, item.translation_key)
-    return tuple(keys[index] for index in range(len(records)))
+def _drawn_record_keys(records: Sequence[RecordInput]) -> tuple[str | None, ...]:
+    """The key each of ``records`` draws its features under (:func:`drawn_record_identity`, the key the planner draws
+    it under, read from the input without a request or a load): a record still a window of another (a unit given back
+    whole) draws under that record's key, any other record under its own."""
+    return tuple(drawn_record_identity(record) for record in records)
 
 
 def _derived_colors(colors: ColorOptions | None, derived: DerivedRecords) -> ColorOptions | None:

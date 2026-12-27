@@ -2326,6 +2326,8 @@ def test_a_feature_of_a_cut_record_draws_the_bases_it_spans_in_the_source(
     ("w:6501-15000", 500, (6501, 7500)),
     ("w:6501-15000:rc", 500, (6501, 7500)),
     ("w:4001-6500", 500, (5501, 6500)),
+    ("w:1-6500", 0, (6001, 6500)),
+    ("w:1-6500", 500, (5501, 6500)),
 ])
 def test_a_feature_cut_by_the_edge_of_a_record_draws_the_part_the_record_draws(
     spec: str, margin: int, drawn: tuple[int, int], tmp_path: Path
@@ -2458,3 +2460,100 @@ def test_a_derived_part_of_a_unit_keeps_the_color_of_a_feature_named_by_the_key_
     derived = derive_region_request(source, [RegionSelection("a", start, end)]).request
     render_request(derived)
     assert "#ff00ff" in (tmp_path / "live.svg").read_text()
+
+
+def _origin_feature_record() -> SeqRecord:
+    """The circular 60 kb record with a feature across its origin, 59501-60000 and 1-500."""
+
+    from Bio.SeqFeature import CompoundLocation, FeatureLocation, SeqFeature
+
+    record = _circular_sixty_kb_record()
+    location = CompoundLocation([FeatureLocation(59500, 60000, 1), FeatureLocation(0, 500, 1)])
+    record.features.append(SeqFeature(location, type="CDS", qualifiers={"locus_tag": ["ORIGIN"]}))
+    return record
+
+
+@pytest.mark.parametrize("kind", ["crop", "unit"])
+@pytest.mark.parametrize(("source_start", "drawn"), [(6000, (6001, 6500)), (59500, (1, 500))])
+def test_a_feature_cut_by_the_edge_of_a_record_cut_from_base_1_draws_the_part_the_record_draws(
+    kind: str, source_start: int, drawn: tuple[int, int], tmp_path: Path
+) -> None:
+    """A record cut from base 1 of another draws the same bases as its own, but a feature its edge cuts still gives
+    the part it draws: on a crop or a unit given back drawing 1-6500, the feature at 6001-7000 draws 6001-6500, and
+    the feature across the origin of the circular record draws 1-500; neither is refused as outside its 6,500
+    bases."""
+
+    from gbdraw.api import apply_region_specs, parse_region_specs
+    from gbdraw.api.region_drawing import FeatureRegionSelection
+
+    if kind == "crop":
+        record = apply_region_specs([_origin_feature_record()], parse_region_specs(["w:1-6500"]))[0]
+    else:
+        record = _given_back_unit(tmp_path, (RecordWindow(1, 6500), RecordWindow(40001, 52000)), _origin_feature_record())
+    source = _unit_request(tmp_path, [_held(record, "a")])
+    selection = [FeatureRegionSelection("a", _source_feature(source, "a", source_start)[0])]
+    [derived] = derive_region_request(source, selection).request.records
+    # The record's own bases are its source bases, so the window names them (the figure writes no source span then).
+    assert [(window.start, window.end) for window in derived.windows] == [drawn]
+
+
+_FEATURE_GROUP = re.compile(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>')
+_FEATURE_FILL = re.compile(r'<path [^>]*data-gbdraw-feature-id="[^"]*"[^>]*data-gbdraw-record-index="(\d+)"[^>]*fill="([^"]*)"')
+
+
+def _feature_groups(svg: str) -> list[tuple[str | None, str, int, int]]:
+    """Each record's feature group in ``svg``: its record key (none in a drawing of one record), the height it is
+    drawn at (its row), and how many of its features are filled magenta and green."""
+
+    fills = _FEATURE_FILL.findall(svg)
+    groups = []
+    for tag in _FEATURE_GROUP.findall(svg):
+        key = re.search(r'data-record-key="([^"]*)"', tag)
+        index = re.search(r'data-gbdraw-record-index="(\d+)"', tag)
+        height = re.findall(r"translate\([^,]*,([^)]*)\)", tag)
+        assert index is not None and height
+        colors = [color for record, color in fills if record == index.group(1)]
+        groups.append((key and key.group(1), height[-1], colors.count("#ff00ff"), colors.count("#00ff00")))
+    return groups
+
+
+@pytest.mark.parametrize("edits", ["edits", "records"])
+@pytest.mark.parametrize("own_color", [None, "#00ff00"])
+def test_a_pasted_whole_unit_draws_under_its_own_key_beside_the_record_it_is_a_window_of(
+    edits: str, own_color: str | None, tmp_path: Path
+) -> None:
+    """A unit given back whole while it is still a window of record ``w`` draws under ``w``'s key in its source.
+    Pasted whole into a drawing of ``w`` itself, it draws under the key the paste gives it, in a row of its own: its
+    color comes with it by that key, and ``w``'s own feature keeps its color, none or the target's own row."""
+
+    from pandas import DataFrame
+
+    from gbdraw.api import ColorOptions
+    from gbdraw.api.region_drawing import paste_region_request
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    unit = _given_back_unit(tmp_path)
+    plain = _unit_request(tmp_path, [_held(unit, "a")])
+    first, _stable = _source_feature(plain, "a", 6000)
+
+    def colors(color: str) -> ColorOptions:
+        return ColorOptions(color_table=DataFrame(
+            [("CDS", "hash", exact_value_pattern(feature_instance(first, "w")), color, "mine")],
+            columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+        ))
+
+    source = _unit_request(tmp_path, [_held(unit, "a")], colors=colors("#ff00ff"))
+    target = _unit_request(
+        tmp_path, [_held(_sixty_kb_record(), "w")], **({} if own_color is None else {"colors": colors(own_color)})
+    )
+    render_request(target)
+    [(_key, _row, _magenta, green)] = _feature_groups((tmp_path / "live.svg").read_text())
+    pasted = paste_region_request(source, [RegionSelection("a", 5001, 15000)], target, edits=edits).request
+    render_request(pasted)
+    [(w_key, w_row, w_magenta, w_green), (a_key, a_row, a_magenta, a_green)] = _feature_groups(
+        (tmp_path / "live.svg").read_text()
+    )
+    assert (w_key, a_key) == ("w", "a")
+    assert w_row != a_row
+    assert (w_magenta, w_green) == (0, green)
+    assert (a_magenta, a_green) == ((1, 0) if edits == "edits" else (0, 0))
