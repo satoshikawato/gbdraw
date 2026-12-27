@@ -2679,6 +2679,53 @@ def _with_pairwise_match_style(cfg: GbdrawConfig, pairwise_match_style: str) -> 
     )
 
 
+class LinearShownTracks(NamedTuple):
+    """The tracks of a Linear drawing that sample its records' sequence: whether it shows each."""
+
+    gc: bool
+    skew: bool
+    depth: bool
+
+
+def linear_shown_tracks(
+    cfg: GbdrawConfig, slots: Sequence[LinearTrackSlot] | None, *, has_depth_input: bool
+) -> LinearShownTracks:
+    """The GC content, skew and Depth tracks a Linear drawing shows: those its track ``slots`` enable, else the
+    config's GC content and skew flags and whether it has a Depth input. ``_linear_tracks`` sets the config's show
+    flags by them, after it leaves out the Depth slots of tracks that no drawn record has rows of."""
+
+    if slots is None:
+        return LinearShownTracks(bool(cfg.canvas.show_gc), bool(cfg.canvas.show_skew), has_depth_input)
+    return LinearShownTracks(
+        _slots_have_renderer(slots, "dinucleotide_content"),
+        _slots_have_renderer(slots, "dinucleotide_skew"),
+        _slots_have_renderer(slots, "depth"),
+    )
+
+
+def linear_sample_windows(
+    cfg: GbdrawConfig,
+    record_lengths: Sequence[int],
+    window: int | None,
+    step: int | None,
+    *,
+    depth_window: int | None,
+    depth_step: int | None,
+) -> tuple[tuple[int, int], tuple[int, int]]:
+    """The (window, step) a Linear drawing samples its GC content and skew with, the given ones else the Auto ones
+    for its ``record_lengths`` (read only when one is not given), and the (window, step) of its Depth tracks, the
+    given ones else those for the first."""
+
+    if window is None or step is None:
+        auto_window, auto_step = record_sliding_windows("linear", record_lengths, cfg)[0]
+        window = auto_window if window is None else window
+        step = auto_step if step is None else step
+    depth = _resolve_depth_window_step(
+        window=int(window), step=int(step), depth_window=depth_window, depth_step=depth_step
+    )
+    return (window, step), depth
+
+
 def _linear_tracks(cfg: GbdrawConfig, records: Sequence[SeqRecord], inputs: LinearAssemblyInputs) -> _LinearTracks:
     """The depth tracks and track slots of a Linear assembly; the slots, else the depth input, set the show flags."""
 
@@ -2689,10 +2736,9 @@ def _linear_tracks(cfg: GbdrawConfig, records: Sequence[SeqRecord], inputs: Line
         inputs.linear_track_axis_index,
         parsed_linear_track_slots,
     )
+    shown = linear_shown_tracks(cfg, parsed_linear_track_slots, has_depth_input=record_depth_tracks is not None)
+    show_depth = shown.depth
     if parsed_linear_track_slots is not None:
-        show_depth = _slots_have_renderer(parsed_linear_track_slots, "depth")
-        show_gc = _slots_have_renderer(parsed_linear_track_slots, "dinucleotide_content")
-        show_skew = _slots_have_renderer(parsed_linear_track_slots, "dinucleotide_skew")
         if show_depth:
             if resolved_depth_tracks is None:
                 raise ValidationError(
@@ -2708,14 +2754,13 @@ def _linear_tracks(cfg: GbdrawConfig, records: Sequence[SeqRecord], inputs: Line
             canvas=replace(
                 cfg.canvas,
                 show_depth=show_depth,
-                show_gc=show_gc,
-                show_skew=show_skew,
+                show_gc=shown.gc,
+                show_skew=shown.skew,
             ),
         )
     else:
         if cfg.canvas.show_depth and record_depth_tracks is None:
             raise ValidationError("show_depth requires a depth_table, depth_file, or depth_track input.")
-        show_depth = record_depth_tracks is not None
         if show_depth != bool(cfg.canvas.show_depth):
             cfg = replace(cfg, canvas=replace(cfg.canvas, show_depth=show_depth))
     return _LinearTracks(cfg, record_depth_tracks, parsed_linear_track_slots, resolved_linear_track_axis_index, show_depth)
@@ -2854,10 +2899,10 @@ def _linear_drawing_config(
     records, inputs, modes, thresholds = assembly.records, assembly.inputs, assembly.modes, assembly.thresholds
     seq_len_dict = create_dict_for_sequence_lengths(records)
     # Use raw records to avoid collapsing lengths when IDs are duplicated.
-    auto_window, auto_step = record_sliding_windows("linear", [len(record.seq) for record in records], tracks.cfg)[0]
-    window = auto_window if inputs.window is None else inputs.window
-    step = auto_step if inputs.step is None else inputs.step
-    depth_window, depth_step = _depth_window_step(inputs, int(window), int(step))
+    (window, step), (depth_window, depth_step) = linear_sample_windows(
+        tracks.cfg, [len(record.seq) for record in records], inputs.window, inputs.step,
+        depth_window=inputs.depth_window, depth_step=inputs.depth_step,
+    )
     blast_config = BlastMatchConfigurator(
         evalue=thresholds.evalue,
         bitscore=thresholds.bitscore,

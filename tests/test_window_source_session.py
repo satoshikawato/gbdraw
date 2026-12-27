@@ -1622,6 +1622,48 @@ def _topology_option_on_first(tmp_path: Path) -> LinearDiagramRequest:
     return replace(request, records=(first, *request.records[1:]))
 
 
+def _topologies(
+    tmp_path: Path, topology: str, windows: tuple[tuple[int, int], ...], drawn: tuple[bool | None, ...],
+    **options: object,
+) -> LinearDiagramRequest:
+    """The planned ``windows`` of record ``w`` (60,000 bp, stating ``topology``) given back side by side, each drawn
+    circular or linear by its option in ``drawn`` (by its record's topology when ``None``); ``options`` are the
+    drawing's, with the GC content and skew tracks unless they say otherwise."""
+
+    from gbdraw.api.requests import RecordDisplayOptions
+
+    planned = resolve_request(LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(_record("src", topology)), record_key="w",
+                             windows=tuple(RecordWindow(start, end, False) for start, end in windows)),),
+        options=LinearDiagramOptions(), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    ))
+    units = [copy.deepcopy(record.source.record) for record in planned.records]  # type: ignore[union-attr]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(unit), record_key=key,
+                        **({} if option is None else {"display": RecordDisplayOptions(is_circular=option)}))
+            for unit, key, option in zip(units, "abc"[: len(units)], drawn, strict=True)
+        ),
+        options=LinearDiagramOptions(**{"config_overrides": _TRACKS, **options}),  # type: ignore[arg-type]
+        layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+
+
+def _depth_of_src(tmp_path: Path):
+    """A Depth track with rows of every 50th base of ``src``."""
+
+    from gbdraw.api.options import DepthTrackInput
+
+    path = tmp_path / "depth.tsv"
+    path.write_text("".join(f"src\t{base}\t{base % 97 + 1}\n" for base in range(1, 60_001, 50)))
+    return DepthTrackInput(source=str(path))
+
+
+_AWAY = ((5001, 15000), (40001, 52000))  # two windows far from both ends of their record
+_AT_ENDS = ((101, 10000), (40001, 59900))  # windows whose samples read past the record's ends
+_NO_TRACKS = {"canvas.show_gc": False, "canvas.show_skew": False}
+
+
 def _two_plannings_in_rows(tmp_path: Path) -> LinearDiagramRequest:
     """Units ``a`` and ``b`` of one planning of ``w`` side by side in row 1, and the first unit of another planning
     of ``w`` as ``c`` in row 2."""
@@ -1702,6 +1744,34 @@ _WRITTEN_UNITS = {
     "positions-one-row-unit-label-the-name": (lambda d: _labelled_row(d, ("L2", None, "L2"), ("#1@1", "#2@1")), "replay"),
     "positions-two-rows-unit-label": (lambda d: _labelled_row(d, ("L2", "L1", None), ("#1@2", "#2@1")), "replay"),
     "one-row-topology-option-on-first": (_topology_option_on_first, "replay"),
+    # Units whose topology options differ draw as their record where the topology changes nothing they draw: no
+    # window edge at the record's first or last base, the same length left out between them, no window across the
+    # origin drawn linear, and no GC content, skew or Depth sample whose window reaches a record end.
+    "topology-differs-away-from-ends": (lambda d: _topologies(d, "circular", _AWAY, (None, False)), "replay"),
+    "topology-differs-linear-record": (lambda d: _topologies(d, "linear", _AWAY, (True, None)), "replay"),
+    "topology-differs-first-across-origin": (
+        lambda d: _topologies(d, "circular", ((55001, 5000), (20001, 30000)), (None, False)), "replay"
+    ),
+    "topology-differs-at-ends-without-tracks": (
+        lambda d: _topologies(d, "circular", _AT_ENDS, (None, False), config_overrides=_NO_TRACKS), "replay"
+    ),
+    "topology-differs-at-ends-small-window": (
+        lambda d: _topologies(d, "circular", _AT_ENDS, (None, False), window=50, step=5), "replay"
+    ),
+    "topology-differs-at-ends-gc": (lambda d: _topologies(d, "circular", _AT_ENDS, (None, False)), "refuse"),
+    "topology-differs-at-ends-depth": (lambda d: _topologies(
+        d, "circular", _AT_ENDS, (None, False), config_overrides=_NO_TRACKS, depth_tracks=(_depth_of_src(d),),
+        depth_window=1000,
+    ), "refuse"),
+    "topology-differs-edge-at-first-base": (lambda d: _topologies(
+        d, "linear", ((40001, 52000), (1, 10000)), (None, True), config_overrides=_NO_TRACKS
+    ), "refuse"),
+    "topology-differs-unchanged-unit-at-first-base": (
+        lambda d: _topologies(d, "linear", ((1, 10000), (40001, 52000)), (None, True)), "replay"
+    ),
+    "topology-differs-second-across-origin": (
+        lambda d: _topologies(d, "circular", ((20001, 30000), (55001, 5000)), (None, False)), "refuse"
+    ),
     "two-plannings-in-rows": (_two_plannings_in_rows, "replay"),
     "one-row-subtitles": (lambda d: LinearDiagramRequest(
         records=tuple(RecordInput(InMemoryRecordSource(unit), record_key=key, presentation=RecordPresentation(subtitle=text))
@@ -1973,6 +2043,10 @@ _WRITTEN_RECORDS = {
         lambda d: _side_by_side(_three_units(d, file=False), d, ("L1", "L1")), [("w", 3, "L1")]
     ),
     "one-row-topology-option-on-first": (_topology_option_on_first, [("w", 2, None)]),
+    "topology-differs-away-from-ends": (lambda d: _topologies(d, "circular", _AWAY, (False, None)), [("w", 2, None)]),
+    "topology-differs-at-ends-without-tracks": (
+        lambda d: _topologies(d, "linear", _AT_ENDS, (True, None), config_overrides=_NO_TRACKS), [("w", 2, None)]
+    ),
     "two-plannings-in-rows": (_two_plannings_in_rows, [("w", 2, None), ("c", 1, None)]),
     "row-name-r-unit-label-the-name": (lambda d: _labelled_row(d, ("L1", None, "L1")), [("r", 0, "L1"), ("w", 2, None)]),
 }
@@ -1988,6 +2062,8 @@ def test_units_drawn_as_their_record_are_written_as_it_under_its_key(case: str, 
     ] == written
     if case == "one-row-topology-option-on-first":
         assert stored[0]["display"]["isCircular"] is False
+    if case.startswith("topology-differs"):  # the first unit's option, as the Session wrote it before
+        assert stored[0]["display"]["isCircular"] is (case == "topology-differs-at-ends-without-tracks")
 
 
 def _band_on(selector: str) -> LinearDiagramOptions:

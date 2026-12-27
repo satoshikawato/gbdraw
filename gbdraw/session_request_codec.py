@@ -70,7 +70,7 @@ from gbdraw.analysis.feature_density import (
     FeatureDensityTrack,
 )
 from gbdraw.analysis.ortholog_paths import OrthologPathCollection
-from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
+from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, SlidingWindows, WindowSource, sliding_windows
 from gbdraw.analysis.protein_colinearity import (
     ORTHOGROUP_MEMBERSHIP_MODE_SPELLINGS,
     ORTHOGROUP_MEMBERSHIP_MODES,
@@ -232,10 +232,14 @@ from .api.requests import (
     _with_legacy_similarity_alignment,
     drawn_identity_of,
 )
+from .api.diagram import linear_sample_windows, linear_shown_tracks
 from .features.colors import build_specific_color_rules
 from .features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern, feature_instances
+from .tracks.linear import parse_linear_track_slots
+from .layout.record_coordinates import RecordDisplayTransform
 from .layout.linear_row_windows import plan_row_windows
-from .layout.record_transform import detected_topology, drawn_circular
+from .layout.record_transform import detected_topology, drawn_circular, unset_record_transform
+from .layout.record_units import record_units
 from .layout.record_placement import record_row_number
 from .layout.record_units import RecordUnit
 from .layout.similarity_alignment import (
@@ -912,6 +916,7 @@ def _encode_canonical_request(
             else LinearRecordRows(tuple((position,) for position in range(len(request.records))), by_positions=False)
         ),
         named=_unit_keyed_records(request.options),
+        sampled=cache(partial(_topology_sample_windows, request)),
     )
     _refuse_moved_units(request, written)
     payload = {
@@ -1464,6 +1469,7 @@ def _encode_records(
     identities: Sequence[str | None],
     rows: LinearRecordRows | None,
     named: frozenset[str],
+    sampled: Callable[[], SampleWindows],
 ) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys, tuple[int, ...]]:
     """Encode records; the in-memory records of one source file share a resource.
 
@@ -1499,8 +1505,9 @@ def _encode_records(
     Given-back units of a record with windows (their held origin names the
     record) are written as that record with one window each only where the
     replay draws what the plan draws (``_written_unit_groups``, by the plan's
-    ``rows``, positions in drawing order, and the record keys ``named`` by
-    edits bound to a unit's own key); else each is a record of its own.
+    ``rows``, positions in drawing order, the record keys ``named`` by
+    edits bound to a unit's own key, and the windows its samples are ``sampled``
+    with); else each is a record of its own.
     ``origins`` are the records' held origins, ``identities`` the key of the
     record each draws (``drawn_record_identity``), read once by the caller.
     """
@@ -1593,7 +1600,9 @@ def _encode_records(
                         ),
                     )
             shared[position] = (source_payload, selector)
-    unit_groups, unit_key, absorbed = _written_units(records, identities, rows, named, origins, file_units, crops)
+    unit_groups, unit_key, absorbed = _written_units(
+        records, identities, rows, named, origins, file_units, crops, sampled
+    )
     for position in file_units:
         if position not in absorbed:
             units = unit_groups.get(position, (position,))
@@ -1755,6 +1764,7 @@ def _written_units(
     origins: Mapping[int, RecordOrigin],
     file_units: Mapping[int, object],
     crops: Mapping[int, tuple[SeqRecord, RecordInput]],
+    sampled: Callable[[], SampleWindows],
 ) -> tuple[dict[int, tuple[int, ...]], dict[int, str], set[int]]:
     """The given-back units of ``_encode_records`` written as one record with windows (``_written_unit_groups``), by
     the position of the first; the key each record of units is written with, by its first unit's position; and the
@@ -1772,7 +1782,7 @@ def _written_units(
            if (origin := origins.get(position)) is not None and origin.window_of is not None},
     }
     unit_groups = {
-        members[0]: members for members in _written_unit_groups(records, identities, rows, sources, named)
+        members[0]: members for members in _written_unit_groups(records, identities, rows, sources, named, sampled)
     }
     absorbed = {position for members in unit_groups.values() for position in members[1:]}
     firsts = {first for first in [*file_units, *unit_groups] if first not in absorbed}
@@ -1821,14 +1831,109 @@ def _unit_fields(record: RecordInput) -> tuple[object, ...]:
     """What a given-back unit of a record with windows keeps when it is written as one window of that record: all
     but its key, its orientation and column, which its window holds (``_record_of_units``); its subtitle, which a row
     of windows does not draw, and its label, which ``_unit_labels_kept`` compares (``plan_row_windows`` shows the
-    row's name and each window's label); and its topology option, of which the topology it draws counts
-    (``drawn_circular``; a unit keeps the topology its record states)."""
+    row's name and each window's label); and its topology option, whose drawing ``_unit_topologies_kept``
+    compares."""
 
-    unit = cast(InMemoryRecordSource, record.source).record
     return (
         replace(record.presentation, reverse_complement=False, grid_column=None, subtitle=None, label=None),
-        drawn_circular(record.display.is_circular, detected_topology(unit, "memory")),
         record.display.start_coordinate, record.cardinality, record.selector,
+    )
+
+
+# The (window, step) of each track a Linear drawing samples its records with by their topology, or None where the
+# writer cannot tell them without reading a record's file (``_topology_sample_windows``).
+SampleWindows = tuple[tuple[int, int], ...] | None
+
+
+def _topology_sample_windows(request: DiagramRequest) -> SampleWindows:
+    """The (window, step) of each track of ``request`` whose samples read past a record's end as its topology says
+    (``sliding_windows``: a circular record's windows wrap round its origin, a linear one's stop): the GC content
+    and skew tracks and the Depth tracks, each where the drawing shows it, at the windows the drawing samples with
+    (``linear_shown_tracks``, ``linear_sample_windows``). A Depth slot counts as shown even where the drawing leaves
+    it out for want of rows, which compares more. A feature density track on a window reads its own bases only,
+    whatever its topology (``spans_may_cross_origin``). Only Linear rows draw units of one record side by side.
+
+    None when the Auto window is to be read and a record is not one drawn unit in memory: its length is in its
+    file."""
+
+    if not isinstance(request, LinearDiagramRequest):
+        return ()
+    options = request.options
+    cfg = apply_config_overrides(options.config, options.config_overrides)
+    slots = options.tracks.linear_track_slots if options.tracks is not None else None
+    shown = linear_shown_tracks(
+        cfg, None if slots is None else parse_linear_track_slots(list(slots)),
+        has_depth_input=canonical_depth_tracks(options, record_count=len(request.records)) is not None,
+    )
+    if not (shown.gc or shown.skew or shown.depth):
+        return ()
+    lengths = [
+        len(record.source.record.seq) for record in request.records
+        if isinstance(record.source, InMemoryRecordSource) and not record.windows and record.selector is None
+        and record.cardinality is RecordCardinality.EXACTLY_ONE
+    ]
+    if (options.window is None or options.step is None) and len(lengths) != len(request.records):
+        return None
+    gc, depth = linear_sample_windows(
+        cfg, lengths, options.window, options.step,
+        depth_window=options.depth_window, depth_step=options.depth_step,
+    )
+    return (*([gc] if shown.gc or shown.skew else []), *([depth] if shown.depth else []))
+
+
+def _unit_topologies_kept(
+    first: RecordInput, units: Sequence[RecordInput], orders: Sequence[int], sampled: Callable[[], SampleWindows]
+) -> bool:
+    """Whether ``units`` (in drawing order, at ``orders`` in their row), written as one record drawn in the topology
+    of ``first`` (the unit whose display options the record is written with, ``_record_of_units``), draw what they
+    draw side by side. Where a unit's topology changes, each thing the topology changes is read from its owner:
+
+    - the mark at each window edge, a bar at the first or last base of a linear record, and the length left out
+      between two windows next to each other (``plan_row_windows``);
+    - a window across the origin, which only a record drawn circular has (``unset_record_transform``);
+    - the windows of its GC content, skew and Depth samples (``sliding_windows``, at ``sampled``): a circular
+      record's wrap round its origin, a linear one's stop at its ends."""
+
+    held = [cast(InMemoryRecordSource, unit.source).record for unit in units]
+    live = [
+        unset_record_transform(record, is_circular=unit.display.is_circular) for record, unit in zip(held, units)
+    ]
+    circular = drawn_circular(
+        first.display.is_circular, detected_topology(cast(InMemoryRecordSource, first.source).record, "memory")
+    )
+    if all(transform.is_circular == circular for transform in live):
+        return True
+    if any(transform.crosses_origin and not (circular and transform.is_circular) for transform in live):
+        return False
+    written = [replace(transform, is_circular=circular) for transform in live]
+
+    def marks(transforms: Sequence[RecordDisplayTransform]) -> object:
+        plan = plan_row_windows(record_units(held, transforms), [""] * len(held))
+        if plan is None:  # units of a record with windows always make a windowed row
+            return None
+        # A gap mark stands only between units next to each other in the row.
+        return plan.edges, [
+            gap for gap in plan.gaps if orders[gap.right_record_index] - orders[gap.left_record_index] == 1
+        ]
+
+    if marks(live) != marks(written):
+        return False
+    changed = [(record, before.is_circular) for record, before in zip(held, live) if before.is_circular != circular]
+    windows = sampled()
+    return windows is not None and all(
+        _same_samples(sliding_windows(record, window, step, circular=topology),
+                      sliding_windows(record, window, step, circular=circular))
+        for record, topology in changed
+        for window, step in windows
+    )
+
+
+def _same_samples(first: SlidingWindows, other: SlidingWindows) -> bool:
+    """Whether two drawings of one record's samples read the same bases for each."""
+
+    return (
+        bool((first.starts == other.starts).all() and (first.ends == other.ends).all())
+        and first.pieces == other.pieces
     )
 
 
@@ -1870,6 +1975,7 @@ def _written_unit_groups(
     rows: LinearRecordRows | None,
     sources: Mapping[int, tuple[str, object]],
     named: frozenset[str],
+    sampled: Callable[[], SampleWindows],
 ) -> list[tuple[int, ...]]:
     """The given-back units (``sources``: each one's file record or the record it was cut from) written as one record
     with windows, the positions of each (D-01).
@@ -1877,8 +1983,9 @@ def _written_unit_groups(
     ``rows`` are the plan's rows, positions in drawing order (``linear_record_rows``; ``None``: the layout's row
     positions place a record's units together, in rows only the loaded records resolve). Units of one record
     (``identities``) in a row are written as that record when it keeps all they draw: they draw one source, differ
-    only in what a row of windows does not draw apart (``_unit_fields``, ``_unit_labels_kept``), no edit is bound
-    to their own keys (``named``), and the replay draws each row in the plan's order
+    only in what a row of windows does not draw apart (``_unit_fields``, ``_unit_labels_kept``,
+    ``_unit_topologies_kept`` with the windows their samples are ``sampled`` with), no edit is bound to their own
+    keys (``named``), and the replay draws each row in the plan's order
     (``_in_drawing_order``). Records are counted by their first unit, so a record given between units of one record
     keeps its record index; the unit indexes that move are checked by ``_refuse_moved_units``. Two copies of a
     source are one source only where the plan draws the units side by side, as one record; elsewhere each is written
@@ -1922,7 +2029,10 @@ def _written_unit_groups(
                  given and all(same_source(positions[0], position, side_by_side) for position in positions[1:])),
                 ("they draw different labels or topologies, or differ in start coordinate or record selection",
                  not given or len({_unit_fields(records[position]) for position in positions}) == 1
-                 and _unit_labels_kept(records, None if rows is None else row, positions)),
+                 and _unit_labels_kept(records, None if rows is None else row, positions)
+                 and _unit_topologies_kept(
+                     records[positions[0]], [records[position] for _order, position in members], orders, sampled
+                 )),
                 ("edits name their own keys", not named.intersection(
                     given_record_key(records[position], position) for position in positions
                 )),
