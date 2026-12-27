@@ -79,9 +79,7 @@ def _drawn_parts(source, start: int | None) -> Counter[str]:
 def _features(record: SeqRecord, mode: str, start: int | None = None):
     """The feature objects of ``record`` as a ``mode`` ("circular" or "linear") diagram builds them, lanes resolved."""
     plan = _plan(InMemoryRecordSource(record), start)
-    layer_mode = (
-        FeatureLayerMode(joins_over_origin=True) if mode == "circular" else FeatureLayerMode(past_end_as_join=True)
-    )
+    layer_mode = FeatureLayerMode(joins_over_origin=True) if mode == "circular" else FeatureLayerMode()
     result = create_feature_layers(
         plan.records[0], {}, ["CDS"], {"CDS": "gray"}, False, True, {},
         layer_mode=layer_mode, record_transform=plan.transforms[0],
@@ -939,7 +937,7 @@ def _between_features(record: SeqRecord, mode: str, start: int | None):
                 "labels.linear.scope": "all", "canvas.show_gc": False, "canvas.show_skew": False,
             })),
         ))
-        layer_mode = FeatureLayerMode(past_end_as_join=True)
+        layer_mode = FeatureLayerMode()
     result = create_feature_layers(
         plan.records[0], {}, ["CDS", "misc_feature"], {"CDS": "gray", "misc_feature": "gray"}, False, True, {},
         layer_mode=layer_mode, record_transform=plan.transforms[0],
@@ -1050,7 +1048,7 @@ def _linear_blocks(record: SeqRecord, start: int | None, wrap: int | None) -> li
     transform = plan.transforms[0] if wrap is None else plan.transforms[0].with_wrap(wrap, len(record.seq))
     (feature,) = create_feature_layers(
         plan.records[0], {}, ["CDS"], {"CDS": "gray"}, False, True, {},
-        layer_mode=FeatureLayerMode(past_end_as_join=True), record_transform=transform,
+        layer_mode=FeatureLayerMode(), record_transform=transform,
     ).foreground_features.values()
     return [
         (part.row, int(part.location.start), int(part.location.end), part.location.open_start,

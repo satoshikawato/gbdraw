@@ -85,7 +85,7 @@ from gbdraw.comparisons.losat_runtime import (
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
     WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _mapped_feature_location_parts,
-    _read_coord_map, _source_period, location_over_origin, record_source_frame,
+    _on_one_turn, _read_coord_map, _source_period, location_over_origin, record_source_frame,
 )
 from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
@@ -3719,18 +3719,14 @@ _GAP_LEFT_OUT = (
 def _parts_in_one_turn(
     parts: tuple[tuple[int, int, int | None], ...], source_length: int
 ) -> tuple[CdsPart, ...]:
-    """``parts`` as CDS parts inside ``0..source_length``: a part written past a circular record's end is cut at the
-    origin into two parts in biological order. A part without a strand reads as plus, as Biopython extracts it."""
+    """``parts`` as CDS parts inside ``0..source_length``, each read on the record's own turn (``_on_one_turn``): a
+    part written past a circular record's end is cut at the origin into two parts in biological order. A part
+    without a strand reads as plus, as Biopython extracts it."""
 
     cut: list[CdsPart] = []
     for start, end, strand in parts:
         sign: Literal[1, -1] = -1 if strand == -1 else 1
-        if start >= source_length:
-            start, end = start - source_length, end - source_length
-        if end <= source_length:
-            cut.append(CdsPart(start, end, sign))
-            continue
-        pieces = [CdsPart(start, source_length, sign), CdsPart(0, end - source_length, sign)]
+        pieces = [CdsPart(low, high, sign) for low, high in _on_one_turn(start, end, source_length)[1]]
         cut.extend(pieces if sign == 1 else reversed(pieces))
     return tuple(cut)
 

@@ -1290,6 +1290,154 @@ def test_a_part_past_the_end_of_a_record_not_drawn_circular_is_left_out_in_linea
     assert any("drew 2 features (2 CDS)" in line for line in _lines(circular))
 
 
+def _gff3_one_turn_on(topology: str, past: tuple[int, int], strand: str = "+") -> str:
+    """A 100 bp GFF3 record with a CDS that fits and a two-part CDS ``x`` whose second part is ``past``, as NCBI
+    writes a part of a feature over the origin of a circular sequence one turn on (OV-4798)."""
+    circular = ";Is_circular=true" if topology == "circular" else ""
+    return (
+        f"##gff-version 3\n##sequence-region rec 1 100\nrec\t.\tregion\t1\t100\t.\t+\t.\tID=rec{circular}\n"
+        "rec\t.\tCDS\t41\t50\t.\t+\t0\tID=in;locus_tag=in\n"
+        f"rec\t.\tCDS\t61\t80\t.\t{strand}\t0\tID=x;locus_tag=x\n"
+        f"rec\t.\tCDS\t{past[0]}\t{past[1]}\t.\t{strand}\t0\tID=x;locus_tag=x\n"
+    )
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_a_gff3_part_one_turn_past_a_circular_record_draws_as_the_genbank_join(
+    tmp_path: Path, mode: str, strand: str
+) -> None:
+    """NCBI writes a part of a feature over the origin of a circular sequence one turn on, so the location stays in
+    increasing order (``121..130`` for ``21..30`` on 100 bp). On a circular record that part is the same bases one
+    turn back: the fit keeps the feature as written (the record itself, so its identity and selectors read the
+    location as written), it reads as the GenBank file's join, and nothing warns (OV-4798: it was left out as not
+    fitting the record). The rule follows the record, not the file kind: a circular GenBank record written the same
+    way draws the same paths, and both modes draw the GenBank join's paths (its blocks and connector lines, which
+    read the parts' positions, ``connector_gaps``, not the order the location writes them in)."""
+    from gbdraw.core.record_metadata import location_over_origin
+    from gbdraw.layout.record_transform import fit_as_drawn
+
+    (tmp_path / "rec.gff").write_text(_gff3_one_turn_on("circular", (121, 130), strand), encoding="utf-8")
+    (tmp_path / "rec.fa").write_text(">rec\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+    join = "join(61..80,21..30)" if strand == "+" else "complement(join(61..80,21..30))"
+    turn = join.replace("21..30", "121..130")
+    for name, location in (("join", join), ("turn", turn)):
+        (tmp_path / f"{name}.gb").write_text(
+            _genbank_text("rec", "circular", (("41..50", 'locus_tag="in"'), (location, 'locus_tag="x"'))),
+            encoding="utf-8")
+    (record,) = parse_gff_fasta(str(tmp_path / "rec.gff"), str(tmp_path / "rec.fa"))
+    (genbank,) = read_flat_file_records(str(tmp_path / "join.gb"))
+
+    fitted = fit_as_drawn(record, circle_diagram=True, is_circular=None, source_kind="gff_fasta")
+
+    assert fitted.outside == ()
+    assert fitted.record is record
+    assert fit_as_drawn(fitted.record, circle_diagram=True, is_circular=None, source_kind="gff_fasta").record is record
+    (kept,) = [feature for feature in record.features if feature.qualifiers.get("locus_tag") == ["x"]]
+    (expected,) = [feature for feature in genbank.features if feature.qualifiers.get("locus_tag") == ["x"]]
+    assert str(location_over_origin(kept.location, 100)) == str(expected.location)
+
+    gff = _gbdraw(mode, "--gff", "rec.gff", "--fasta", "rec.fa", "-o", "gff", "-f", "svg", cwd=tmp_path)
+    gb = _gbdraw(mode, "--gbk", "join.gb", "-o", "genbank", "-f", "svg", cwd=tmp_path)
+    gb_turn = _gbdraw(mode, "--gbk", "turn.gb", "-o", "turn", "-f", "svg", cwd=tmp_path)
+
+    for run in (gff, gb, gb_turn):
+        assert run.returncode == 0, run.stderr
+        assert not [line for line in _lines(run) if line.startswith("WARNING")]
+        assert any("drew 2 features (2 CDS)" in line for line in _lines(run))
+    drawn = _path_data(tmp_path / "gff.svg")
+    assert drawn == _path_data(tmp_path / "genbank.svg")
+    assert drawn == _path_data(tmp_path / "turn.svg")
+
+
+@pytest.mark.parametrize(("topology", "past", "mode", "written"), [
+    ("circular", (221, 230), "circular", "join(61..80,221..230)"),
+    ("circular", (221, 230), "linear", "join(61..80,221..230)"),
+    ("linear", (121, 130), "linear", "join(61..80,121..130)"),
+    ("linear", (121, 130), "circular", "join(61..80,121..130)"),
+], ids=["two-turns-circular", "two-turns-linear", "not-drawn-circular", "not-circular-in-a-circular-diagram"])
+def test_a_gff3_part_further_out_or_past_a_record_not_drawn_circular_is_left_out(
+    tmp_path: Path, topology: str, past: tuple[int, int], mode: str, written: str
+) -> None:
+    """Only a part one turn on reads one turn back, and only where the record itself is circular, not where the
+    diagram draws it as a circle: a part two turns on, or past the end of a record not stated circular, also in a
+    Circular diagram, is still left out with the warning (OV-4798, D-199's rejected option C)."""
+    (tmp_path / "rec.gff").write_text(_gff3_one_turn_on(topology, past), encoding="utf-8")
+    (tmp_path / "rec.fa").write_text(">rec\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+
+    run = _gbdraw(mode, "--gff", "rec.gff", "--fasta", "rec.fa", "-o", "out", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert (
+        f"WARNING: Record rec (rec.gff): left out 1 feature that does not fit in the record's 100 bp: CDS {written} (x)."
+    ) in _lines(run)
+
+
+@pytest.mark.parametrize("form", [
+    "gff3-longer-landmark-circular", "gff3-longer-landmark", "gff3-no-landmark", "genbank-linear", "longer-than-a-turn",
+])
+def test_a_part_past_the_end_is_left_out_in_a_circular_diagram_unless_the_record_is_circular(
+    tmp_path: Path, form: str
+) -> None:
+    """A Circular diagram draws every record as a circle, but only a record that is itself circular reads a part one
+    turn on as the same bases one turn back: a GFF3 whose landmark is longer than its FASTA (with or without
+    ``Is_circular=true``, which then states nothing), a GFF3 without a landmark, a GenBank record whose LOCUS says
+    linear, and on a circular record a location that covers more than one turn from its first base to its last all
+    keep dev's warning, never a feature drawn over other genes at a place modulo the length (OV-4798 review H1,
+    D-199's rejected option C)."""
+    (tmp_path / "rec.fa").write_text(">rec\n" + "acgtgcatgc" * 10 + "\n", encoding="utf-8")
+    rows = (
+        "rec\t.\tCDS\t41\t50\t.\t+\t0\tID=in;locus_tag=in\n"
+        "rec\t.\tCDS\t61\t80\t.\t+\t0\tID=x;locus_tag=x\nrec\t.\tCDS\t121\t130\t.\t+\t0\tID=x;locus_tag=x\n"
+    )
+    landmark = {
+        "gff3-longer-landmark-circular": "##sequence-region rec 1 150\nrec\t.\tregion\t1\t150\t.\t+\t.\tID=rec;Is_circular=true\n",
+        "gff3-longer-landmark": "##sequence-region rec 1 150\nrec\t.\tregion\t1\t150\t.\t+\t.\tID=rec\n",
+        "gff3-no-landmark": "",
+    }
+    written = "join(61..80,121..130)"
+    if form in landmark:
+        (tmp_path / "rec.gff").write_text("##gff-version 3\n" + landmark[form] + rows, encoding="utf-8")
+        inputs: tuple[str, ...] = ("--gff", "rec.gff", "--fasta", "rec.fa")
+    else:
+        topology, written = ("linear", written) if form == "genbank-linear" else ("circular", "join(1..80,101..160)")
+        (tmp_path / "rec.gb").write_text(
+            _genbank_text("rec", topology, (("41..50", 'locus_tag="in"'), (written, 'locus_tag="x"'))),
+            encoding="utf-8")
+        inputs = ("--gbk", "rec.gb")
+
+    run = _gbdraw("circular", *inputs, "-o", "out", "-f", "svg", cwd=tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert [
+        line for line in _lines(run)
+        if line.startswith("WARNING: Record rec") and line.endswith(f"CDS {written} (x).")
+    ], _lines(run)
+    assert any("drew 1 feature (1 CDS)" in line for line in _lines(run)), _lines(run)
+
+
+def test_a_site_at_the_end_of_a_circular_record_stays_where_it_is_written(tmp_path: Path) -> None:
+    """GenBank's ``100^1`` on a 100 bp circular record is a site between the last base and the first (Biopython reads
+    ``[100:100]``): it holds no base past the end, so it fits as written, nothing moves it to the start, and a second
+    fit returns the record itself (OV-4798 review M1: each fit flipped it between ``[100:100]`` and ``[0:0]``)."""
+    from gbdraw.core.record_metadata import location_over_origin
+    from gbdraw.layout.record_transform import fit_as_drawn
+
+    (tmp_path / "rec.gb").write_text(
+        _genbank_text("rec", "circular", (("41..50", 'locus_tag="in"'), ("100^1", 'locus_tag="site"'))),
+        encoding="utf-8")
+    (record,) = read_flat_file_records(str(tmp_path / "rec.gb"))
+    (site,) = [feature for feature in record.features if feature.qualifiers.get("locus_tag") == ["site"]]
+
+    for circle_diagram in (False, True):
+        fitted = fit_as_drawn(record, circle_diagram=circle_diagram, is_circular=None, source_kind="genbank")
+        assert fitted.record is record
+        assert fitted.outside == ()
+        assert fit_as_drawn(fitted.record, circle_diagram=circle_diagram, is_circular=None, source_kind="genbank").record is record
+    assert (int(site.location.start), int(site.location.end)) == (100, 100)
+    assert location_over_origin(site.location, 100) is site.location
+
+
 @pytest.mark.parametrize("regions", [("1-30",), ("1-100",), ("1-30", "41-70"), ("1-30", "71-100")])
 def test_a_linear_crop_leaves_out_a_part_past_the_end_of_a_linear_record_with_the_warning(
     tmp_path: Path, regions: tuple[str, ...]
@@ -1834,7 +1982,7 @@ def test_a_fuzzy_end_past_a_circular_record_draws_as_its_join_in_linear(tmp_path
 _REVERSED = (("reverse_complement",), ("1",))
 # Circular figures of features with a part past the record's end, as dev 1daeb52db drew them (one arc each; a
 # reversal keeps the span as written). tests/fixtures/circular_past_end_dev_paths.json holds dev's feature paths,
-# written by the step's make_dev_fixture.py from this table.
+# written by the step's make_dev_fixture.py from this table, for the cases not in _JOINS_OVER_ORIGIN.
 CIRCULAR_PAST_END_CASES: dict[str, tuple[str, tuple[tuple[str, ...], tuple[str, ...]] | None]] = {
     "past-end": ("51..150", None),
     "join": ("join(81..110,20..30)", None),
@@ -1844,6 +1992,12 @@ CIRCULAR_PAST_END_CASES: dict[str, tuple[str, tuple[tuple[str, ...], tuple[str, 
     "join-reversed": ("join(81..110,20..30)", _REVERSED),
     "complement-join-reversed": ("complement(join(81..110,20..30))", _REVERSED),
     "short-reversed": ("81..110", _REVERSED),
+}
+# A join with a part past the end draws as the same join written over the origin in a GenBank file. Dev drew its
+# connector line from the origin, under the block ``1..10``, which no pixel shows (OV-4798).
+_JOINS_OVER_ORIGIN = {
+    "join(81..110,20..30)": "join(81..100,1..10,20..30)",
+    "complement(join(81..110,20..30))": "complement(join(81..100,1..10,20..30))",
 }
 
 
@@ -1862,24 +2016,32 @@ def _feature_paths(svg: Path) -> list[list[str]]:
 
 @pytest.mark.parametrize("case", sorted(CIRCULAR_PAST_END_CASES))
 def test_circular_draws_a_part_past_the_end_as_dev_did(tmp_path: Path, case: str) -> None:
-    """Circular reads a part past the end by its angles, as dev does, also on a reversed record: ``51..150`` on
-    100 bp stays one block over the whole circle with no seam at the origin, and the joins keep their blocks. Only
-    Linear draws the join over the origin (review r1 MEDIUM-1, r2 HIGH-1). The feature paths equal dev's."""
+    """Circular draws a part past the end as dev does, also on a reversed record: ``51..150`` on 100 bp stays one
+    block over the whole circle with no seam at the origin, and the joins keep their blocks (review r1 MEDIUM-1, r2
+    HIGH-1). The feature paths equal dev's; a join draws the paths of the same join written over the origin."""
     import json
 
     location, rows = CIRCULAR_PAST_END_CASES[case]
-    (tmp_path / "rec.gb").write_text(_genbank_text("rec", "circular", ((location, 'locus_tag="x"'),)), encoding="utf-8")
-    args: tuple[str, ...] = ("--gbk", "rec.gb")
-    if rows:
-        (tmp_path / "records.tsv").write_text(
-            "gbk\t" + "\t".join(rows[0]) + "\nrec.gb\t" + "\t".join(rows[1]) + "\n", encoding="utf-8")
-        args = ("--records_table", "records.tsv")
+    names = ("rec", "over") if location in _JOINS_OVER_ORIGIN else ("rec",)
+    for name, written in zip(names, (location, _JOINS_OVER_ORIGIN.get(location))):
+        (tmp_path / f"{name}.gb").write_text(
+            _genbank_text("rec", "circular", ((written, 'locus_tag="x"'),)), encoding="utf-8")
+    runs = []
+    for name in names:
+        args: tuple[str, ...] = ("--gbk", f"{name}.gb")
+        if rows:
+            (tmp_path / f"{name}.tsv").write_text(
+                "gbk\t" + "\t".join(rows[0]) + f"\n{name}.gb\t" + "\t".join(rows[1]) + "\n", encoding="utf-8")
+            args = ("--records_table", f"{name}.tsv")
+        runs.append(_gbdraw("circular", *args, "-o", name, "-f", "svg", cwd=tmp_path))
 
-    run = _gbdraw("circular", *args, "-o", "out", "-f", "svg", cwd=tmp_path)
-
-    assert run.returncode == 0, run.stderr
+    for run in runs:
+        assert run.returncode == 0, run.stderr
+    if location in _JOINS_OVER_ORIGIN:
+        assert [d for _, d in _feature_paths(tmp_path / "rec.svg")] == [d for _, d in _feature_paths(tmp_path / "over.svg")]
+        return
     expected = json.loads((ROOT / "tests" / "fixtures" / "circular_past_end_dev_paths.json").read_text(encoding="utf-8"))
-    assert _feature_paths(tmp_path / "out.svg") == expected["cases"][case]
+    assert _feature_paths(tmp_path / "rec.svg") == expected["cases"][case]
 
 
 @pytest.mark.parametrize("mode", ["circular", "linear"])
@@ -2011,6 +2173,31 @@ def test_the_web_feature_listing_leaves_out_what_does_not_fit_as_the_drawing_doe
 
     tags = [tag for feature in payload["features"] for tag in feature.get("qualifiers", {}).get("locus_tag", ())]
     assert tags == ["ok"]
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_the_web_feature_listing_holds_a_part_one_turn_on_that_a_record_drawn_circular_draws(
+    tmp_path: Path, mode: str
+) -> None:
+    """The listing knows neither the mode nor the record card's topology, and a record card can draw any record
+    circular (its topology option, ``--record_topology`` here): a part one turn past the end of a record whose file
+    says linear is drawn there, so the listing holds that feature, as it holds every feature a drawing of the record
+    may draw (OV-4798). Without the option the drawing leaves it out with the warning (the ``genbank-linear`` case)."""
+    from gbdraw.web_support.feature_metadata import extract_features_from_genbank_payload
+
+    path = tmp_path / "rec.gb"
+    path.write_text(_genbank_text("rec", "linear", (
+        ("41..50", 'locus_tag="in"'), ("join(61..80,121..130)", 'locus_tag="x"'),
+    )), encoding="utf-8")
+
+    payload = extract_features_from_genbank_payload(path, None, None, None, include_biological_features=True)
+    run = _gbdraw(mode, "--gbk", "rec.gb", "--record_topology", "circular", "-o", "out", "-f", "svg", cwd=tmp_path)
+
+    tags = [tag for feature in payload["features"] for tag in feature.get("qualifiers", {}).get("locus_tag", ())]
+    assert tags == ["in", "x"]
+    assert run.returncode == 0, run.stderr
+    assert not [line for line in _lines(run) if line.startswith("WARNING: Record rec")]
+    assert any("drew 2 features (2 CDS)" in line for line in _lines(run))
 
 
 def _group_paths(svg: Path, suffix: str) -> list[str]:
@@ -2173,14 +2360,21 @@ def test_a_past_end_cds_translates_and_extracts_its_whole_join(tmp_path: Path) -
     # A past-end part once reversed (``reverse_records`` flips the location as written).
     (("-9..20", 1), "join{[90:100](+), [0:20](+)}"),
     (("121..240", 1), "[120:240](+)"),
-    (("101..110", 1), "[100:110](+)"),
+    # A part one turn on (NCBI's way to keep a location over the origin in increasing order) reads one turn back,
+    # and so does that part once reversed (OV-4798); a part two turns on does not fit.
+    (("101..110", 1), "[0:10](+)"),
+    (("191..210", 1), "join{[90:100](+), [0:10](+)}"),
+    (("-29..-20", 1), "[70:80](+)"),
+    (("201..210", 1), "[200:210](+)"),
     (("51..200", 1), "[50:200](+)"),
     (("21..90", 1), "[20:90](+)"),
-], ids=["past-plus", "past-minus", "reversed", "outside", "after-end", "longer", "inside"])
+], ids=["past-plus", "past-minus", "reversed", "outside", "one-turn-on", "one-turn-on-past", "one-turn-on-reversed",
+        "two-turns-on", "longer", "inside"])
 def test_only_a_location_that_fits_over_the_origin_reads_as_its_join(location: tuple[str, int], expected: str) -> None:
     """``location_over_origin`` splits a part at the origin only when it fits the record over its origin, as written
-    or reversed; a location outside the record or longer than it stays as it is, so no reader takes a feature that
-    does not fit at a place modulo the record's length (r3 MEDIUM-1 a, D-199's rejected option C)."""
+    or reversed, and reads a part one turn on one turn back; a location further out than one turn or longer than the
+    record stays as it is, so no reader takes a feature that does not fit at a place modulo the record's length
+    (r3 MEDIUM-1 a, D-199's rejected option C)."""
     from Bio.SeqFeature import SimpleLocation
 
     from gbdraw.core.record_metadata import location_over_origin
@@ -2188,6 +2382,19 @@ def test_only_a_location_that_fits_over_the_origin_reads_as_its_join(location: t
     text, strand = location
     start, end = (int(value) for value in text.split(".."))
     assert str(location_over_origin(SimpleLocation(start - 1, end, strand), 100)) == expected
+
+
+def test_a_part_of_another_sequence_never_reads_one_turn_back() -> None:
+    """A part that names another sequence (``J00194.1:121..130``) lies on no turn of the record: it does not fit one
+    turn back, and no reader moves it (OV-4798; ``_shift`` refuses such a part)."""
+    from Bio.SeqFeature import CompoundLocation, SimpleLocation
+
+    from gbdraw.core.record_metadata import location_fits_record, location_over_origin
+
+    location = CompoundLocation([SimpleLocation(60, 80, 1), SimpleLocation(120, 130, 1, ref="J00194.1")])
+
+    assert not location_fits_record(location.parts, 100, over_origin=True, circular=True)
+    assert location_over_origin(location, 100) is location
 
 
 # r3 MEDIUM-1: linear records with a CDS that fits and one that does not (wholly outside; past the end), and a
