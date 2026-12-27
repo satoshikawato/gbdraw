@@ -2,6 +2,7 @@
 /** @import { LegendFontMetricsTable, LegendFontFaceTable } from '../utils/legend-font-metrics.generated.js' */
 import { FALLBACK_FACE_PREFIX, bundledFacePrefix, comparableFamilyName, isGenericFamily, parseFontFamilyList } from './font-families.js';
 import { ITALIC_MARKUP_PATTERN } from '../contracts/schema.generated.js';
+import { diagnosticError } from '../utils/error-normalization.js';
 import { xmlSafeText } from '../utils/xml-text.js';
 
 // Python's Legend measurement and layout, ported operation for operation so
@@ -1479,11 +1480,13 @@ export const planLegendComposition = ({
 }) => {
   if (isEmptyBox(primary)) throw new Error('Primary bounds must have positive width and height.');
   // Python's `CompositionRequest` refuses the same: the corner Legend's
-  // outward search counts on every obstacle lying inside the primary.
+  // outward search counts on every obstacle lying inside the primary. The
+  // obstacles come from a Result's composition, so such a Result cannot be
+  // admitted.
   if (overlayObstacles.some((obstacle) => (
     obstacle.minX < primary.minX || obstacle.minY < primary.minY
     || obstacle.maxX > primary.maxX || obstacle.maxY > primary.maxY
-  ))) throw new Error("Overlay obstacles must lie inside the primary item's bounds.");
+  ))) throw diagnosticError('RESULT_INVALID', {}, { stage: 'result-admission' });
   /** @type {WorkingPlacement[]} */
   const working = [{ role: 'primary', dx: 0.0, dy: 0.0, local: primary, bounds: translatedBox(primary, 0.0, 0.0) }];
   /** @type {WorkingPlacement | null} */

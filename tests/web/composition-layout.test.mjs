@@ -743,7 +743,7 @@ const editLegendSide = (svg) => applyCompositionEdit(svg, {
     for (const legendSide of ['upper_left', 'right', 'none']) {
       assert.throws(
         () => planComposition({ ...request, legendSide, overlayObstacles: [outside] }),
-        /Overlay obstacles must lie inside the primary item's bounds/
+        { code: 'RESULT_INVALID', stage: 'result-admission' }
       );
     }
   }
