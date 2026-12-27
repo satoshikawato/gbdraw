@@ -1,8 +1,8 @@
 """The whole text of a LOSAT FASTA is built only where a reply needs a string, and that list only shrinks.
 
 :class:`gbdraw.comparisons.losat_fasta.LosatFasta` writes its bytes to a file and
-hashes them a span at a time, so a search never holds a whole record sequence as
-text. :meth:`LosatFasta.text` builds that whole text. This guard finds every
+hashes them a span at a time, without building the whole text of a record's
+sequence. :meth:`LosatFasta.text` builds that whole text. This guard finds every
 ``.text()`` call (no arguments) in ``gbdraw/`` and in the Worker's Python helpers
 (``PYTHON_HELPERS`` in ``gbdraw/web/js/app/python-helpers.js``) and compares the
 calls per function with ``CALLERS``. A new caller fails: write the FASTA with

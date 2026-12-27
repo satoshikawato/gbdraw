@@ -129,7 +129,9 @@ _EMPTY_LINE = FastaText("\n")
 
 
 class LosatFasta:
-    """The FASTA of one search side, as its entries; its bytes are written and hashed, never held whole.
+    """The FASTA of one search side, as its entries; it writes and hashes its bytes without building its whole text.
+
+    A record's bases are read a span at a time; a :class:`FastaText` entry is already text.
 
     Compares by identity: a run of searches finds a side again by the value (``LosatInputFiles``) without reading it.
     """

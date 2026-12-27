@@ -198,7 +198,7 @@ def test_replayed_session_resaves_losatn_edges_as_nucleotide_blast(tmp_path: Pat
 
 @pytest.mark.linear
 def test_a_record_in_two_pairs_is_written_once(tmp_path: Path) -> None:
-    """A run writes each record's FASTA once: the record between two others is one file in both of its searches."""
+    """A record that two consecutive searches share is written once: the record between two others is one file in both."""
 
     losat, log = _fake_losat(tmp_path)
     linear_main([
