@@ -102,6 +102,7 @@ from gbdraw.api.options import (
     AnnotationOptions,
     CircularDiagramOptions,
     CircularMultiRecordOptions,
+    CircularRibbonOptions,
     ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
@@ -171,6 +172,7 @@ from gbdraw.diagrams.circular.parts import (
     CircularTrackInputs,
 )
 from gbdraw.diagrams.circular.radial_layout import track_layout_reason
+from gbdraw.diagrams.circular.ribbons import circle_ribbons
 from gbdraw.diagrams.linear import assemble_linear_diagram
 from gbdraw.diagrams.linear.parts import (
     LinearAlignmentInputs,
@@ -3663,19 +3665,24 @@ def _one_circle_drawing(
         )
 
     circle_layout = one_circle_inputs.layout
+    placed_transforms = {
+        unit.record_index: one_circle_inputs.transforms[unit.record_index].with_circle(place, unit.length)
+        for unit, place in circle_layout.placed
+    }
+    ribbons = one_circle_inputs.ribbons or CircularRibbonOptions()
     return CircularOneCircle(
         units=tuple(
-            CircularCircleUnit(
-                unit_data(unit.record_index),
-                one_circle_inputs.transforms[unit.record_index].with_circle(place, unit.length),
-                unit.record_index,
-            )
-            for unit, place in circle_layout.placed
+            CircularCircleUnit(unit_data(index), transform, index) for index, transform in placed_transforms.items()
         ),
         display_length=circle_layout.display_length,
         hidden_count=len(circle_layout.hidden),
         min_length_bp=one_circle_inputs.min_length_bp,
         record_band=one_circle_inputs.record_band,
+        ribbons=circle_ribbons(
+            ribbons.comparisons, one_circle_inputs.records, placed_transforms,
+            display_length=circle_layout.display_length, set_color=ribbons.color,
+        ),
+        ribbon_opacity=ribbons.opacity,
     )
 
 
@@ -3722,7 +3729,8 @@ def _assemble_one_circle(
             record_transform=transforms[first],
             record_presentation=record_presentations[first] if record_presentations else None,
             one_circle=CircularOneCircleInputs(
-                tuple(records), transforms, circle_layout, layout.one_circle_min_length, layout.one_circle_record_band
+                tuple(records), transforms, circle_layout, layout.one_circle_min_length, layout.one_circle_record_band,
+                inputs.ribbons,
             ),
         ),
     )
@@ -5247,6 +5255,7 @@ def build_circular_multi_diagram(
             alignment_length=cast(int, options.alignment_length),
             _resolved_feature_inputs=feature_inputs,
             _resolved_record_features=_resolved_record_features,
+            ribbons=options.ribbons,
             _label_pass=label_pass,
             ),
             layout=layout,
@@ -5254,9 +5263,13 @@ def build_circular_multi_diagram(
             _record_presentations=_record_presentations,
         )
 
-    return _checked_circular_drawing(
+    drawing = _checked_circular_drawing(
         assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="maps"
     )
+    # The figure is assembled several times to size it and fit its labels; only the drawn one is reported.
+    if one_circle and not _require_circular_assembly_result(drawing).ribbons_have_room:
+        logger.warning("The tracks leave no room inside the circle for the ribbons, so none is drawn.")
+    return drawing
 
 
 __all__ = [

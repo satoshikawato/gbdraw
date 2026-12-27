@@ -39,6 +39,7 @@ from gbdraw.api.options import (
     CIRCULAR_DEFAULT_PLOT_TITLE_POSITION,
     LINEAR_DEFAULT_PLOT_TITLE_POSITION,
     AnnotationOptions,
+    CircularRibbonOptions,
     DepthTrackInput,
     LinearDiagramOptions,
     LosatSearchOptions,
@@ -140,6 +141,8 @@ class CircularAssemblyInputs(DiagramAssemblyInputs):
     bitscore: float = CIRCULAR_MODE_PROFILE.comparison.bitscore
     identity: float = CIRCULAR_MODE_PROFILE.comparison.identity
     alignment_length: int = CIRCULAR_MODE_PROFILE.comparison.alignment_length
+    # The ribbons between the records of one circle (another layout draws none).
+    ribbons: CircularRibbonOptions | None = None
     # Whether the horizontal labels may be packed; a figure-size search draws with today's placement first (CP-D11).
     _label_pass: DrawnLabelPass = "packed"
 
@@ -191,6 +194,8 @@ class CircularOneCircleInputs:
     min_length_bp: int
     # Whether a band outside the tracks tells the records apart and names them.
     record_band: bool
+    # The comparisons drawn as ribbons between the records.
+    ribbons: CircularRibbonOptions | None
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -87,6 +87,31 @@ class CircularCircleUnit:
     record_index: int
 
 
+class CircularRibbonEnd(NamedTuple):
+    """One end of a ribbon: its record, and its first and last base as the match names them on the drawn record
+    (1-based, the first greater than the last on the reverse strand)."""
+
+    record_index: int
+    record_key: str
+    record_id: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class CircularRibbon:
+    """One match between two spans of the records on one circle, as angles: the radius is the layout's to give.
+
+    ``pieces`` are the query's start and end and the subject's start and end in degrees (the SVG frame), one piece
+    per part of the match that neither end's record cuts.
+    """
+
+    query: CircularRibbonEnd
+    subject: CircularRibbonEnd
+    pieces: tuple[tuple[float, float, float, float], ...]
+    fill: str
+
+
 @dataclass(frozen=True, slots=True)
 class CircularOneCircle:
     """Several records drawn one after another on one circle (``gbdraw.layout.record_units.circle_units``).
@@ -94,6 +119,7 @@ class CircularOneCircle:
     ``units`` are the drawn records in drawing order; ``hidden_count`` records shorter than ``min_length_bp``
     are not drawn, and the definition says how many there are. ``display_length`` is the circle's length in
     display bases, records and gaps together. ``record_band``: a band outside the tracks names the records.
+    ``ribbons`` are the matches between drawn records, in drawing order, painted at ``ribbon_opacity``.
     """
 
     units: tuple[CircularCircleUnit, ...]
@@ -101,6 +127,8 @@ class CircularOneCircle:
     hidden_count: int
     min_length_bp: int
     record_band: bool
+    ribbons: tuple[CircularRibbon, ...]
+    ribbon_opacity: float
 
 
 class CircularPlannedTracks(NamedTuple):

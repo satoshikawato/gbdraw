@@ -121,33 +121,27 @@ def _record_indexes(table: RibbonTable, rows: DataFrame, index: TableIdIndex, dr
     return named
 
 
-def _bound_rows(
-    tables: Sequence[RibbonTable],
-    comparisons: Sequence[LinearComparison],
-    records: Sequence[RibbonRecord],
-    left_out_ids: Sequence[str],
-) -> DataFrame:
-    """Every row with its two record indexes and its source: the given comparisons, then the tables."""
+def check_ribbon_records(comparisons: Sequence[LinearComparison], record_count: int) -> None:
+    """Refuse a comparison that names a record past the figure's ``record_count`` records."""
 
-    frames: list[DataFrame] = []
     for comparison in comparisons:
         endpoints = (comparison.query_record_index, comparison.subject_record_index)
-        if max(endpoints) >= len(records):
+        if max(endpoints) >= record_count:
             raise ValidationError(
                 "A ribbon comparison names a record that is not drawn: "
-                f"query=#{endpoints[0] + 1}, subject=#{endpoints[1] + 1}, record_count={len(records)}.",
+                f"query=#{endpoints[0] + 1}, subject=#{endpoints[1] + 1}, record_count={record_count}.",
                 diagnostic={"code": "COMPARISON_INPUT", "field": "comparison"},
             )
-        frame = normalize_comparison_dataframe(comparison.matches)
-        frames.append(frame.assign(**dict(zip(_ENDPOINTS, endpoints, strict=True))))
-    index = table_id_index([[record.record_id] for record in records] + [[name] for name in left_out_ids])
-    for table in tables:
-        frame = normalize_comparison_dataframe(table.rows)
-        named = _record_indexes(table, frame, index, len(records))
-        frames.append(frame.assign(**{
-            column: frame[side].map(named).astype("int64")
-            for column, side in zip(_ENDPOINTS, ("query", "subject"), strict=True)
-        }))
+
+
+def _comparison_rows(comparison: LinearComparison) -> DataFrame:
+    endpoints = (comparison.query_record_index, comparison.subject_record_index)
+    return normalize_comparison_dataframe(comparison.matches).assign(**dict(zip(_ENDPOINTS, endpoints, strict=True)))
+
+
+def _joined(frames: Sequence[DataFrame]) -> DataFrame:
+    """The rows of ``frames`` as one frame, each with the place of its frame as its source."""
+
     sourced = [frame.assign(**{_SOURCE: source}) for source, frame in enumerate(frames)]
     # An empty frame has no column types to give; with no rows at all, any one of them is the result.
     with_rows = [frame for frame in sourced if len(frame)]
@@ -156,6 +150,27 @@ def _bound_rows(
     return DataFrame(columns=[*COMPARISON_COLUMNS, *_ENDPOINTS, _SOURCE]).astype({
         column: "int64" for column in ("qstart", "qend", "sstart", "send", *_ENDPOINTS, _SOURCE)
     })
+
+
+def _bound_rows(
+    tables: Sequence[RibbonTable],
+    comparisons: Sequence[LinearComparison],
+    records: Sequence[RibbonRecord],
+    left_out_ids: Sequence[str],
+) -> DataFrame:
+    """Every row with its two record indexes and its source: the given comparisons, then the tables."""
+
+    check_ribbon_records(comparisons, len(records))
+    frames = [_comparison_rows(comparison) for comparison in comparisons]
+    index = table_id_index([[record.record_id] for record in records] + [[name] for name in left_out_ids])
+    for table in tables:
+        frame = normalize_comparison_dataframe(table.rows)
+        named = _record_indexes(table, frame, index, len(records))
+        frames.append(frame.assign(**{
+            column: frame[side].map(named).astype("int64")
+            for column, side in zip(_ENDPOINTS, ("query", "subject"), strict=True)
+        }))
+    return _joined(frames)
 
 
 @dataclass(frozen=True)
@@ -207,6 +222,13 @@ def _longest_first(lengths: _Integers, ends: _Ends) -> _Integers:
     """
 
     return np.lexsort((ends.swapped, -lengths.max(axis=0), -lengths.min(axis=0))).astype(np.int64)
+
+
+def rows_longest_first(comparisons: Sequence[LinearComparison]) -> DataFrame:
+    """Every row of ``comparisons`` with its two record indexes, in the order the ribbons are drawn."""
+
+    rows = _joined([_comparison_rows(comparison) for comparison in comparisons])
+    return rows.iloc[_longest_first(_end_lengths(rows), _ends(rows))]
 
 
 def _repeats(ends: _Ends, order: _Integers) -> _Flags:
@@ -303,5 +325,7 @@ __all__ = [
     "RibbonRowCounts",
     "RibbonRows",
     "RibbonTable",
+    "check_ribbon_records",
+    "rows_longest_first",
     "select_ribbon_rows",
 ]

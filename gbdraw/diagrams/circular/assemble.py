@@ -257,6 +257,7 @@ from ...render.groups.circular.definition import (
     DefinitionRecordFacts,
     definition_record_facts,
 )
+from ...render.drawers.circular.ribbons import ribbons_group
 from ...svg.circular_tracks import circle_unit_arc
 from .one_circle import one_circle_definition_facts, record_band_names
 from .parts import (
@@ -293,6 +294,8 @@ LABEL_NUDGE_STEP_PX = 6.0
 MAX_LABEL_NUDGE_PX = 180.0
 MIN_LABEL_ORDER_GAP_RAD = 1e-4
 FEATURE_BAND_EPSILON = 1e-6
+# The room between the ribbons of one circle and what lies around them (tracks, tick labels, inner feature labels).
+RIBBON_DISC_GAP_PX = 6.0
 logger = logging.getLogger(__name__)
 
 
@@ -312,6 +315,7 @@ class _CircularPlotAssembly:
     track_slot_geometry: CircularTrackSlotGeometry
     label_layout: CircularLabelLayout | None
     definition_font_fit: CircularDefinitionFontFit | None = None
+    ribbons_have_room: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,6 +337,8 @@ class CircularAssemblyResult:
     label_layout: CircularLabelLayout | None = None
     # An Auto centre definition as drawn (None for a set font): a multi-record canvas draws one size on all records.
     definition_font_fit: CircularDefinitionFontFit | None = None
+    # False when the figure has ribbons between the records of one circle and its tracks leave them no room.
+    ribbons_have_room: bool = True
 
 
 def plan_circular_annotation_slots(
@@ -4094,13 +4100,57 @@ def _record_band_slot(cfg: GbdrawConfig) -> CircularTrackSlot:
     )
 
 
+def _ribbon_disc_radius_px(
+    radial_layout: CircularRadialLayout, labels: Sequence[CircularLabel], total_length: int, style: FeatureLabelStyle
+) -> float:
+    """The radius of the disc the ribbons are drawn in: ``RIBBON_DISC_GAP_PX`` inside the tracks' bands with their
+    tick labels (``_definition_clearance_px``), the axis and the inner feature labels, whose room no band holds.
+    0 or less: the figure leaves the ribbons no room."""
+
+    boxes = (
+        _external_label_paint_bounds_local(label, total_length, style)
+        for label in labels
+        if not label.get("is_embedded") and label["is_inner"]
+    )
+    nearest_label = min((
+        math.hypot(max(box.min_x, 0.0, -box.max_x), max(box.min_y, 0.0, -box.max_y)) for box in boxes
+    ), default=math.inf)
+    return min(
+        _definition_clearance_px(radial_layout), float(radial_layout.axis.radius_px), nearest_label
+    ) - RIBBON_DISC_GAP_PX
+
+
+def _add_ribbons(
+    canvas: Drawing,
+    canvas_config: CircularCanvasConfigurator,
+    one_circle: CircularOneCircle | None,
+    radial_layout: CircularRadialLayout,
+    labels: Sequence[CircularLabel],
+) -> bool:
+    """Draw the ribbons between the records of one circle inside its tracks and ``labels``. False when the figure
+    has ribbons and leaves them no room."""
+
+    if one_circle is None or not one_circle.ribbons:
+        return True
+    radius_px = _ribbon_disc_radius_px(
+        radial_layout, labels, one_circle.display_length, canvas_config.profile.label_style
+    )
+    if radius_px <= 0.0:
+        return False
+    canvas.add(center_group_on_canvas(
+        ribbons_group(one_circle.ribbons, radius_px=radius_px, opacity=one_circle.ribbon_opacity), canvas_config
+    ))
+    return True
+
+
 def _add_record_band(
     canvas: Drawing,
     canvas_config: CircularCanvasConfigurator,
     units: Sequence[_DrawnUnit],
     radial_layout: CircularRadialLayout,
 ) -> None:
-    """Draw the record band in the room its spacer kept (none when the band is off): each record's arc and name."""
+    """Draw the record band in the room its spacer kept (none when the band is off or the record has its circle to
+    itself): each record's arc and name."""
 
     band_slot = next((slot for slot in radial_layout.slots if slot.id == RECORD_BAND_SLOT_ID), None)
     band_room = None if band_slot is None else band_slot.reserved_band_px
@@ -4723,6 +4773,8 @@ def add_record_on_circular_canvas(
             display_length=display_length,
         )
 
+    ribbons_have_room = _add_ribbons(canvas, canvas_config, one_circle, radial_layout, placed_labels)
+
     drawable_slots = [
         slot for slot in resolved_track_slots
         if str(slot.renderer) != "feature_labels"
@@ -4755,8 +4807,7 @@ def add_record_on_circular_canvas(
                     record_key=unit.record_key,
                 )
 
-    if one_circle is not None:
-        _add_record_band(canvas, canvas_config, units, radial_layout)
+    _add_record_band(canvas, canvas_config, units, radial_layout)
 
     if show_external_labels:
         canvas = add_labels_group_on_canvas(
@@ -4870,6 +4921,7 @@ def add_record_on_circular_canvas(
         track_slot_geometry=track_slot_geometry,
         label_layout=label_layout,
         definition_font_fit=drawn_definition.fit,
+        ribbons_have_room=ribbons_have_room,
     )
 
 
@@ -4919,6 +4971,7 @@ def _compose_circular_plot(
         composition_plan=plan,
         label_layout=plot.label_layout,
         definition_font_fit=plot.definition_font_fit,
+        ribbons_have_room=plot.ribbons_have_room,
     )
     setattr(plot.drawing, "_gbdraw_circular_assembly_result", result)
     return result
