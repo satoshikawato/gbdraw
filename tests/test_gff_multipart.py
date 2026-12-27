@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from Bio import SeqIO
-from Bio.SeqFeature import CompoundLocation
+from Bio.Seq import Seq
+from Bio.SeqFeature import CompoundLocation, FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
 
 import pytest
 
@@ -282,3 +284,120 @@ def test_gff3_rows_shared_by_two_parents_load_as_one_feature_each(tmp_path: Path
     carried = [_source_feature_index(feature) for feature in drawn]
     assert carried == [index for index, _ in by_id["g1.e1"] + by_id["g1.cds"] + by_id["g2.cds"]]
     assert set(carried) <= set(load_catalogs[0].source_hashes)
+
+
+def _write_gff3(tmp_path: Path, name: str, rows: tuple[str, ...]) -> tuple[str, str]:
+    gff_path = tmp_path / f"{name}.gff3"
+    fasta_path = tmp_path / f"{name}.fasta"
+    gff_path.write_text("\n".join(("##gff-version 3", *rows, "")), encoding="utf-8")
+    fasta_path.write_text(">ctg1\n" + "ACGT" * 400 + "\n", encoding="utf-8")
+    return str(gff_path), str(fasta_path)
+
+
+_CDS_ROW = "ctg1\tsrc\tCDS\t101\t400\t.\t+\t0\tID=cds1;Parent={parents}"
+_T1_ROW = "ctg1\tsrc\tmRNA\t101\t400\t.\t+\t.\tID=t1"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param((_CDS_ROW.format(parents="t1,t2"),), id="both-parents-absent"),
+        pytest.param((_T1_ROW, _CDS_ROW.format(parents="t1,t2,t3")), id="one-parent-of-three-present"),
+        pytest.param((_T1_ROW, _CDS_ROW.format(parents="t1,t1")), id="parent-named-twice"),
+        pytest.param((_CDS_ROW.format(parents="t1,t1"),), id="absent-parent-named-twice"),
+    ],
+)
+def test_gff3_row_under_absent_or_repeated_parents_is_one_feature_once(tmp_path: Path, rows: tuple[str, ...]) -> None:
+    # BCBio-GFF lists a row once per absent parent at the top level, and twice under a parent named twice: each
+    # level must take the row once, never join it with itself (``join(101..400,101..400)``), so the CDS reads, is
+    # drawn and gives its protein as with ``Parent=t1`` alone.
+    from gbdraw.analysis.protein_colinearity import extract_cds_proteins
+    from gbdraw.features.source import SourceFeatureCatalog
+
+    single_gff, single_fasta = _write_gff3(tmp_path, "single", (_CDS_ROW.format(parents="t1"),))
+    single = load_gff_fasta([single_gff], [single_fasta], selected_features_set={"CDS"})
+    gff_path, fasta_path = _write_gff3(tmp_path, "shared", rows)
+    catalogs: list[SourceFeatureCatalog] = []
+    records = load_gff_fasta([gff_path], [fasta_path], selected_features_set={"CDS"}, source_feature_catalogs=catalogs)
+
+    assert [(feature.id, _parts(feature)) for feature in records[0].features] == [("cds1", [(100, 400, 1)])]
+    assert [(item.feature.id, _parts(item.feature)) for item in catalogs[0].captured if item.feature.type == "CDS"] == [
+        ("cds1", [(100, 400, 1)])
+    ]
+    proteins = extract_cds_proteins(records).proteins_by_record[0]
+    expected = extract_cds_proteins(single).proteins_by_record[0]
+    assert [protein.sequence for protein in proteins] == [protein.sequence for protein in expected]
+    assert len(proteins) == 1 and proteins[0].sequence
+
+
+def test_feature_types_left_out_counts_a_shared_row_once(tmp_path: Path) -> None:
+    # The shared exon is one object under both isoforms (OV-4799): it is one feature left out, not two.
+    from gbdraw.io.genome import feature_types_left_out, parse_gff_fasta
+
+    gff_path, fasta_path = _write_gff3(tmp_path, "isoforms", _SHARED_CHILD_ROWS[1:-1])
+    records = parse_gff_fasta(gff_path, fasta_path)
+    assert dict(feature_types_left_out(records[0].features, {"CDS"})) == {"exon": 1, "gene": 2, "mRNA": 4}
+
+
+def test_gff3_mrna_shared_by_two_genes_keeps_its_children_once(tmp_path: Path) -> None:
+    # A transcript that names two genes is one feature, and its exon and CDS rows are read once under it.
+    from gbdraw.features.source import SourceFeatureCatalog
+
+    rows = (
+        "ctg1\tsrc\tgene\t101\t900\t.\t+\t.\tID=gA",
+        "ctg1\tsrc\tgene\t101\t900\t.\t+\t.\tID=gB",
+        "ctg1\tsrc\tmRNA\t101\t900\t.\t+\t.\tID=t1;Parent=gA,gB",
+        "ctg1\tsrc\texon\t101\t400\t.\t+\t.\tID=e1;Parent=t1",
+        "ctg1\tsrc\texon\t601\t900\t.\t+\t.\tID=e2;Parent=t1",
+        "ctg1\tsrc\tCDS\t101\t400\t.\t+\t0\tID=c1;Parent=t1",
+        "ctg1\tsrc\tCDS\t601\t900\t.\t+\t0\tID=c1;Parent=t1",
+    )
+    gff_path, fasta_path = _write_gff3(tmp_path, "two-genes", rows)
+    catalogs: list[SourceFeatureCatalog] = []
+    records = load_gff_fasta(
+        [gff_path], [fasta_path], selected_features_set={"mRNA", "exon", "CDS"}, source_feature_catalogs=catalogs
+    )
+    assert [(feature.type, feature.id, _parts(feature)) for feature in records[0].features] == [
+        ("mRNA", "t1", [(100, 900, 1)]),
+        ("exon", "e1", [(100, 400, 1)]),
+        ("exon", "e2", [(600, 900, 1)]),
+        ("CDS", "c1", [(100, 400, 1), (600, 900, 1)]),
+    ]
+    assert [item.feature.id for item in catalogs[0].captured] == ["gA", "t1", "e1", "e2", "c1", "gB"]
+
+
+def _in_memory_record(features_of) -> SeqRecord:
+    record = SeqRecord(Seq("ACGT" * 400), id="ctg1", annotations={"molecule_type": "DNA"})
+    first = SeqFeature(FeatureLocation(100, 400, 1), type="CDS", qualifiers={"locus_tag": ["a"]})
+    second = SeqFeature(FeatureLocation(600, 900, 1), type="CDS", qualifiers={"locus_tag": ["b"]})
+    record.features = features_of(first, second)
+    return record
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+def test_a_record_listing_one_feature_object_twice_is_refused_in_both_modes(tmp_path: Path, mode: str) -> None:
+    # A caller's record that lists one feature object twice (``features=[f, g, f]``, or the record BCBio-GFF's own
+    # parser gives for a row whose parents are absent) is refused with a worded error, as before OV-4799; two equal
+    # copies are two features and draw.
+    import copy
+
+    import gbdraw
+    from BCBio import GFF
+
+    from gbdraw.exceptions import GbdrawError
+
+    draw = gbdraw.draw_circular if mode == "circular" else gbdraw.draw_linear
+    with pytest.raises(ValidationError, match="more than once") as refused:
+        draw(_in_memory_record(lambda f, g: [f, g, f]))
+    assert isinstance(refused.value, GbdrawError)
+
+    gff_path, fasta_path = _write_gff3(tmp_path, "absent", (_CDS_ROW.format(parents="t1,t2"),))
+    with open(fasta_path, encoding="utf-8") as fasta:
+        sequences = SeqIO.to_dict(SeqIO.parse(fasta, "fasta"))
+    with open(gff_path, encoding="utf-8") as gff:
+        (bcbio_record,) = GFF.parse(gff, base_dict=sequences)
+    assert len(bcbio_record.features) == 2 and bcbio_record.features[0] is bcbio_record.features[1]
+    with pytest.raises(ValidationError, match="more than once"):
+        draw(bcbio_record)
+
+    assert draw(_in_memory_record(lambda f, g: [f, g, copy.copy(f)])) is not None

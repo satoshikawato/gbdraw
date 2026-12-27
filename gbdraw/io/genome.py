@@ -457,7 +457,7 @@ def _order_gff3_feature_group(features: list[SeqFeature]) -> list[SeqFeature]:
 
 
 def _normalize_gff3_feature_list(
-    features: list[SeqFeature], joined: dict[tuple[int, ...], SeqFeature] | None = None,
+    features: list[SeqFeature], joined: dict[int | tuple[int, ...], SeqFeature] | None = None,
 ) -> tuple[list[SeqFeature], int]:
     """Collapse same-ID GFF3 rows into multipart Biopython features.
 
@@ -471,7 +471,9 @@ def _normalize_gff3_feature_list(
     grouped_features: list[list[SeqFeature]] = []
     group_indexes: dict[tuple[str, str], int] = {}
 
-    for feature in features:
+    # BCBio-GFF lists a row once per absent parent at the top level, and twice under a parent named twice: each row
+    # is read once per level, never joined with itself.
+    for feature in dict(zip(map(id, features), features)).values():
         feature_id = _gff3_feature_id(feature)
         location = getattr(feature, "location", None)
         if feature_id is None or location is None:
@@ -490,7 +492,7 @@ def _normalize_gff3_feature_list(
     merged_count = 0
     for feature_group in grouped_features:
         feature_group = _order_gff3_feature_group(feature_group)
-        rows = tuple(id(row) for row in feature_group)
+        rows = id(feature_group[0]) if len(feature_group) == 1 else tuple(map(id, feature_group))
         if rows in joined:
             normalized.append(joined[rows])
             continue
