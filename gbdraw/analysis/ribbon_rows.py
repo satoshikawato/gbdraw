@@ -2,8 +2,9 @@
 
 One decision for every surface: each row is bound to the two drawn records its IDs name, and a row that is not drawn is
 counted under the first reason that applies (the fields of :class:`RibbonRowCounts`, in their order). A match that the
-search lists in both directions is drawn once (:func:`_repeats`). The caller stores the selected rows as comparisons
-with record indexes, and selecting them again changes nothing, so a replay draws the same ribbons.
+search lists in both directions, or that is given twice, is drawn once (:func:`_repeats`). The caller stores the
+selected rows as comparisons with record indexes, and selecting them again changes nothing, so a replay draws the same
+ribbons.
 """
 
 from __future__ import annotations
@@ -209,15 +210,19 @@ def _longest_first(lengths: _Integers, ends: _Ends) -> _Integers:
 
 
 def _repeats(ends: _Ends, order: _Integers) -> _Flags:
-    """The rows that repeat a row of the other search direction.
+    """The rows that repeat a row before them in ``order``: the same match again, or its other search direction.
 
-    A search of records against each other lists most matches twice, with slightly different ends. Taking the rows in
-    ``order``, a row that stays makes each later row its repeat that has the same record pair, the other direction,
-    and the same relative strand, and whose middle lies inside it at both ends. A match found in one direction only
-    has no such row and stays.
+    A row with the same direction, the same two ends and the same relative strand is the same match, as when a table
+    is given twice; whatever makes the first of them a repeat makes the others repeats too. A search of records
+    against each other also lists most matches in both directions, with slightly different ends: a row that stays
+    makes each later row its repeat that has the same record pair, the other direction, and the same relative strand,
+    and whose middle lies inside it at both ends. A match found in one direction only has no such row and stays, and
+    so do two hits of one direction whose ends differ.
     """
 
     repeats = np.zeros(len(order), dtype=np.bool_)
+    matches = DataFrame(np.stack([ends.group, ends.swapped, *ends.low, *ends.high], axis=1)[order])
+    repeats[order] = matches.duplicated().to_numpy()
     rank = np.empty(len(order), dtype=np.int64)
     rank[order] = np.arange(len(order))
     by_group = order[np.argsort(ends.group[order], kind="stable")]

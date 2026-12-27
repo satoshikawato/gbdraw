@@ -155,6 +155,30 @@ def test_a_repeat_does_not_take_another_row_with_it() -> None:
     assert _spans(selected) == [(0, 1, 1, 10_000, 1, 10_000), (0, 1, 11_001, 13_000, 11_001, 13_000)]
 
 
+def test_a_row_listed_twice_with_the_same_ends_is_one_ribbon() -> None:
+    table = _rows(
+        ("a.1", "b.1", 1, 2_000, 1, 2_000),
+        ("a.1", "b.1", 1, 2_000, 1, 1_999),  # one other end: another hit
+        ("a.1", "a.1", 1, 2_000, 5_000, 3_001),
+        ("b.1", "a.1", 7_001, 8_000, 7_001, 8_000),
+    )
+    once = _select(table)
+    assert len(once.rows) == 4
+    for twice in (_select(table, table), _select(table, comparisons=once.comparisons)):
+        assert sorted(_spans(twice)) == sorted(_spans(once))
+        assert twice.counts == RibbonRowCounts(read=8, repeats=4)
+
+
+def test_a_row_with_the_ends_of_a_repeat_only_is_no_repeat() -> None:
+    # The second row repeats the first; the third has the second's ends, but the direction of the first.
+    selected = _select(_rows(
+        ("b.1", "a.1", 1, 10_000, 1, 10_000),
+        ("a.1", "b.1", 1_001, 3_000, 1_001, 3_000),
+        ("b.1", "a.1", 1_001, 3_000, 1_001, 3_000),
+    ))
+    assert _spans(selected) == [(1, 0, 1, 10_000, 1, 10_000), (1, 0, 1_001, 3_000, 1_001, 3_000)]
+
+
 def test_the_length_is_the_shorter_end() -> None:
     table = _rows(
         ("a.1", "b.1", 1, 1_000, 5_000, 4_001),

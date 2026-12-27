@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -74,6 +75,7 @@ from gbdraw.analysis.protein_colinearity import (
     validate_protein_raw_entry_references,
 )
 from gbdraw.analysis.record_order import OrderDrawnRecord, OrderReferenceRecord, decide_reference_order
+from gbdraw.analysis.ribbon_rows import RibbonRecord, RibbonRowCounts, RibbonTable, select_ribbon_rows
 from gbdraw.analysis.windows import window_source
 from gbdraw.annotations import (
     FeatureIdentitySpan,
@@ -140,7 +142,7 @@ from gbdraw.io.comparison_sequences import (
 )
 from gbdraw.io.comparisons import COMPARISON_COLUMNS, read_comparison_resource
 from gbdraw.io.filenames import given_file_name, given_input_names
-from gbdraw.io.genome import load_fasta, parse_gff_fasta, source_genome_length
+from gbdraw.io.genome import load_fasta, parse_gff_fasta, read_sequence_file_records, source_genome_length
 from gbdraw.io.record_select import select_record_units
 from gbdraw.labels.filtering import (
     read_filter_list_file,
@@ -211,6 +213,7 @@ from .options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
     CircularRecordOrderOptions,
+    CircularRibbonOptions,
     ColorOptions,
     LinearDiagramOptions,
     LinearMultiRecordOptions,
@@ -1059,6 +1062,9 @@ class CircularBatchRequestPlan:
         depth_cells = depth_track_cells(self.records, options)
         normalized_depth = None if depth_cells is None else depth_cells.specs
         item_options = without_depth_inputs(options) if normalized_depth is not None else options
+        # Ribbons join two records of the batch, by their indexes in it; a figure of one record has none.
+        if item_options.ribbons is not None:
+            item_options = replace(item_options, ribbons=None)
         for index, (record, output) in enumerate(
             zip(self.records, self.request.outputs, strict=True)
         ):
@@ -2267,6 +2273,123 @@ def _with_record_order(
     return replace(request, layout=replace(layout, multi_record_positions=positions)), collection
 
 
+def _left_out_record_ids(
+    inputs: Sequence[RecordInput], provenance: Sequence[ResolvedRecordProvenance]
+) -> tuple[str, ...]:
+    """The ID of every record of the input files that is not drawn, as often as such records have it.
+
+    The GFF3 parse keeps only the FASTA entries its GFF3 names, so the FASTA file is read for the others."""
+
+    drawn_by_source: dict[tuple[str, ...], list[ResolvedRecordProvenance]] = {}
+    for item in provenance:
+        drawn_by_source.setdefault(item.source_paths or item.source_record_ids, []).append(item)
+    left_out: list[str] = []
+    for drawn in drawn_by_source.values():
+        ids = Counter(drawn[0].source_record_ids)
+        source = inputs[drawn[0].input_index].source
+        if isinstance(source, GffFastaInputSource):
+            ids |= Counter(str(record.id) for record in read_sequence_file_records(str(source.fasta_path), "fasta"))
+        left_out.extend((ids - Counter(item.source_record_id for item in drawn)).elements())
+    return tuple(left_out)
+
+
+def _colored_ribbon_records(ribbons: CircularRibbonOptions, records: Sequence[SeqRecord]) -> tuple[int, ...]:
+    """The records of genome ``color_genome`` in file order, none when the figure holds one genome (one file is one
+    genome). An earlier plan's answer stands: a Session's records need not name their files."""
+
+    colored = ribbons.colored_records
+    if colored is not None:
+        if any(index >= len(records) for index in colored):
+            raise ValidationError(
+                f"ribbons.colored_records names a record that is not drawn: record_count={len(records)}.",
+                diagnostic={"code": "INPUT_INVALID"},
+            )
+        return colored
+    sources = losat_source_ids(records)
+    genomes = list(dict.fromkeys(sources))
+    if ribbons.color_genome > len(genomes):
+        raise ValidationError(
+            f"ribbons.color_genome is {ribbons.color_genome}, and the figure has {len(genomes)} "
+            f"genome{'' if len(genomes) == 1 else 's'} (one input file is one genome).",
+            diagnostic={"code": "INPUT_INVALID"},
+        )
+    if len(genomes) == 1:
+        return ()
+    chosen = genomes[ribbons.color_genome - 1]
+    return tuple(index for index, source in enumerate(sources) if source == chosen)
+
+
+def _log_ribbon_rows(counts: RibbonRowCounts, kept: int, ribbons: CircularRibbonOptions, names: Sequence[str]) -> None:
+    """One line on the rows of tables read or left out, and a warning when ``max_count`` left any out."""
+
+    reasons = [
+        f"{count:,} {reason}"
+        for count, reason in (
+            (counts.left_out_records, "of records that are not drawn"),
+            (counts.below_thresholds, "outside the thresholds"),
+            (counts.self_hits, f"exact self hit{'' if counts.self_hits == 1 else 's'}"),
+            (counts.short_records, "of records too short for the circle"),
+            (counts.below_length, f"under {ribbons.min_length:,} bp"),
+            (counts.repeats, "listed twice"),
+            (counts.over_cap, "over max_count"),
+        )
+        if count
+    ]
+    if names or reasons:
+        read_from = " and ".join(
+            part for part in (", ".join(names), "the given comparisons" if ribbons.comparisons else "") if part
+        )
+        logger.info(
+            "Ribbons from %s: %s of %s rows kept%s.",
+            read_from, f"{kept:,}", f"{counts.read:,}", f"; left out: {', '.join(reasons)}" if reasons else "",
+        )
+    if counts.over_cap:
+        logger.warning(
+            "Only the %s longest of %s ribbons %s kept; raise max_count to keep more.",
+            f"{kept:,}", f"{kept + counts.over_cap:,}", "is" if kept == 1 else "are",
+        )
+
+
+def _with_ribbons(request: _CircularRequestT, collection: ResolvedRecordCollection) -> _CircularRequestT:
+    """Resolve ``ribbons`` once: its tables and given comparisons become one comparison per table and record pair,
+    of the rows :func:`gbdraw.analysis.ribbon_rows.select_ribbon_rows` keeps, and the colored genome its records.
+    The request then names no table file, so a Session stores the rows the figure drew. Rows stay in the search
+    frame, and the records in file order, whatever order ``record_order`` draws them in. Another layout than one
+    circle keeps the ribbons without drawing them."""
+
+    ribbons = request.options.ribbons
+    if ribbons is None:
+        return request
+    assert ribbons.thresholds is not None  # resolved with the request (``resolve_circular_diagram_options``)
+    records = collection.records
+    too_short = _records_left_off_circle(
+        request.layout if isinstance(request, CircularDiagramRequest) else None, records, collection.transforms
+    )
+    tables = [
+        RibbonTable(given_file_name(request.file_names or {}, path), read_comparison_resource(path))
+        for path in ribbons.blast_files
+    ]
+    selected = select_ribbon_rows(
+        tables=tables,
+        comparisons=ribbons.comparisons,
+        records=[
+            RibbonRecord(search_record_id(record), too_short=index in too_short) for index, record in enumerate(records)
+        ],
+        left_out_ids=_left_out_record_ids(request.records, collection.provenance) if tables else (),
+        thresholds=ribbons.thresholds,
+        min_length=ribbons.min_length,
+        max_count=ribbons.max_count,
+    )
+    planned = replace(
+        ribbons,
+        comparisons=selected.comparisons,
+        blast_files=(),
+        colored_records=_colored_ribbon_records(ribbons, records),
+    )
+    _log_ribbon_rows(selected.counts, len(selected.rows), ribbons, [table.name for table in tables])
+    return replace(request, options=replace(request.options, ribbons=planned))
+
+
 @_names_given_inputs
 def plan_circular_request(
     request: CircularDiagramRequest,
@@ -2295,6 +2418,7 @@ def plan_circular_request(
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
         unordered = collection
         unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        unresolved_request = _with_ribbons(unresolved_request, collection)
         # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
         rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
@@ -2370,6 +2494,7 @@ def plan_circular_batch_request(
         unresolved_request, collection, rotated = _with_origin_feature(unresolved_request, collection)
         unordered = collection
         unresolved_request, collection = _with_record_order(unresolved_request, collection)
+        unresolved_request = _with_ribbons(unresolved_request, collection)
         # A record ``record_order`` turned is stored as the planned record, as a rotated one is.
         rotated = rotated or collection is not unordered
         inputs = _materialize_feature_inputs(unresolved_request, collection, inputs)
@@ -3884,12 +4009,24 @@ def _plan_depth_rows_absent(plan: CircularRequestPlan | LinearRequestPlan) -> tu
 def _plan_records_left_off_circle(plan: CircularRequestPlan | LinearRequestPlan) -> dict[int, int]:
     """The records one circle leaves out (by index), each with the shortest record it draws."""
 
-    if not isinstance(plan, CircularRequestPlan) or plan.layout is None or plan.layout.record_layout != "one_circle":
+    if not isinstance(plan, CircularRequestPlan):
         return {}
-    shortest = plan.layout.one_circle_min_length
+    return _records_left_off_circle(plan.layout, plan.records, plan.transforms)
+
+
+def _records_left_off_circle(
+    layout: CircularMultiRecordOptions | None,
+    records: Sequence[SeqRecord],
+    transforms: Sequence[RecordDisplayTransform],
+) -> dict[int, int]:
+    """:func:`_plan_records_left_off_circle` of records drawn in ``layout``."""
+
+    if layout is None or layout.record_layout != "one_circle":
+        return {}
+    shortest = layout.one_circle_min_length
     return {
         unit.record_index: shortest
-        for unit in record_units(plan.records, plan.transforms or None)
+        for unit in record_units(records, transforms or None)
         if left_off_circle(unit, shortest)
     }
 
