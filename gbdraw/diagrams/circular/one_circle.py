@@ -23,7 +23,7 @@ def one_circle_definition_facts(circle: CircularOneCircle, *, definition_shown: 
     without a replicon or organelle line, the drawn records' bases and their GC content, and a line that counts the
     records. A hidden definition (``definition_shown`` false) takes no GC content, so no base is counted for it, and
     keeps only that line when the circle leaves records out (``DefinitionRecordFacts.summary_only``), so they never
-    vanish without a word."""
+    vanish without a word; a circle that draws ribbons keeps none, and the INFO line of the build counts them."""
 
     facts = [definition_record_facts(unit.record.gb_record, gc_percent=False) for unit in circle.units]
     count = len(circle.units)
@@ -41,7 +41,7 @@ def one_circle_definition_facts(circle: CircularOneCircle, *, definition_shown: 
             gc_percent_of_sequences(unit.record.gb_record.seq for unit in circle.units) if definition_shown else None
         ),
         summary=summary,
-        summary_only=not definition_shown and bool(circle.hidden_count),
+        summary_only=not definition_shown and bool(circle.hidden_count) and not circle.ribbons,
     )
 
 

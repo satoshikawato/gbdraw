@@ -299,7 +299,8 @@ def _add_record_layout_args(parser: argparse.ArgumentParser) -> None:
         metavar='BP',
         help=(
             'Records shorter than this are left off the circle and counted in the centre text, also with '
-            f'--hide_definition (default: {defaults.one_circle_min_length}).'
+            '--hide_definition; a figure that draws ribbons counts them only in the log '
+            f'(default: {defaults.one_circle_min_length}).'
         ),
         type=argparse_integer,
         default=defaults.one_circle_min_length)

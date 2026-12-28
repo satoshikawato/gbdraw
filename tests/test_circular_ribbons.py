@@ -18,6 +18,7 @@ from gbdraw.api.diagram import build_circular_multi_diagram
 from gbdraw.api.options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
+    CircularOutputOptions,
     CircularRibbonOptions,
     CircularTrackOptions,
 )
@@ -278,3 +279,50 @@ def test_ribbons_without_a_match_draw_the_figure_without_ribbons() -> None:
     assert _svg(records) == build_circular_multi_diagram(
         records, options=CircularDiagramOptions(), layout=layout
     ).tostring()
+
+
+_HIDDEN = CircularDiagramOptions(config_overrides={"objects.definition.circular.show": False})
+
+
+_TITLED = CircularDiagramOptions(plot_title="Two genomes", output=CircularOutputOptions(plot_title_position="top"))
+
+
+def _without_ribbons_group(svg: str) -> str:
+    return re.sub(r'<g[^>]*\bid="ribbons"[^>]*>.*?</g>', "", svg, flags=re.S)
+
+
+@pytest.mark.circular
+def test_a_figure_that_draws_ribbons_has_nothing_in_its_centre_but_keeps_its_plot_title(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    records = [_record("a", 30_000), _record("tiny", 800), _record("b", 20_000)]
+    match = _comparison(0, 2, (1, 5_000, 1, 5_000))
+    with caplog.at_level("INFO", logger="gbdraw.api.diagram"):
+        svg = _svg(records, match, options=_TITLED)
+    assert len(_ribbons(svg)) == 1
+    # Neither the definition nor the count of the records left out: the INFO line counts them.
+    assert "not drawn)" not in svg and "50,000 bp" not in svg
+    assert "1 of 3 records are under 1,000 bp and not drawn" in caplog.text
+    assert "Two genomes" in svg
+    # The same figure with the definition hidden: the same bytes.
+    assert svg == _svg(records, match, options=replace(_TITLED, config_overrides=_HIDDEN.config_overrides))
+
+
+@pytest.mark.circular
+def test_a_ribbon_figure_is_placed_as_the_figure_with_the_definition_hidden() -> None:
+    records = [_record("a", 30_000, (100, 9_000)), _record("b", 20_000, (200, 4_000))]
+    layout = CircularMultiRecordOptions(record_layout="one_circle")
+    ribbons = _svg(records, _comparison(0, 1, (1, 5_000, 1, 5_000)))
+    hidden = build_circular_multi_diagram(records, options=_HIDDEN, layout=layout).tostring()
+    shown = build_circular_multi_diagram(records, options=CircularDiagramOptions(), layout=layout).tostring()
+    assert len(_ribbons(ribbons)) == 1 and hidden != shown
+    assert _without_ribbons_group(ribbons) == hidden
+
+
+@pytest.mark.circular
+def test_without_a_ribbon_drawn_the_centre_keeps_its_definition_and_its_count_line() -> None:
+    records = [_record("a", 30_000), _record("tiny", 800), _record("b", 20_000)]
+    unmatched = _comparison(0, 1, (1, 700, 1, 700))
+    assert "2 records (+1 under 1,000 bp not drawn)" in _svg(records, unmatched)
+    hidden = _svg(records, unmatched, options=_HIDDEN)
+    assert "2 records (+1 under 1,000 bp not drawn)" in hidden and "50,000 bp" not in hidden

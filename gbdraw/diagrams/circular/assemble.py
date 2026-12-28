@@ -3873,7 +3873,8 @@ class _CircleDrawing(NamedTuple):
     units: tuple[_DrawnUnit, ...]
     display_length: int
     definition_facts: DefinitionRecordFacts
-    # Whether the centre definition is drawn: as configured, or, hidden, its count of the records a circle leaves out.
+    # Whether the centre definition is drawn: as configured, or, hidden, its count of the records a circle leaves out;
+    # never on a circle that draws ribbons.
     definition_shown: bool
 
     @classmethod
@@ -3889,8 +3890,10 @@ class _CircleDrawing(NamedTuple):
         if one_circle is None:
             facts = definition_record_facts(record.gb_record, gc_percent=definition_shown)
             return cls(units, len(record.gb_record.seq), facts, definition_shown)
-        facts = one_circle_definition_facts(one_circle, definition_shown=definition_shown)
-        return cls(units, one_circle.display_length, facts, definition_shown or facts.summary_only)
+        # A circle that draws ribbons draws nothing in its centre: the path of a hidden definition (CR-D06, CR-D07).
+        shown = definition_shown and not one_circle.ribbons
+        facts = one_circle_definition_facts(one_circle, definition_shown=shown)
+        return cls(units, one_circle.display_length, facts, shown or facts.summary_only)
 
 
 def _record_feature_layers(

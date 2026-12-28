@@ -631,7 +631,8 @@ options:
   --one_circle_min_length BP
                         Records shorter than this are left off the circle and
                         counted in the centre text, also with
-                        --hide_definition (default: 1000).
+                        --hide_definition; a figure that draws ribbons counts
+                        them only in the log (default: 1000).
   --one_circle_no_record_band
                         Leave out the band that names each record on one
                         circle.
