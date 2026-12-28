@@ -1245,7 +1245,7 @@ describe('OV-4943: a Legend edit keyed by a name lands on a rule row by its rule
 test('the shown Legend row context is built once per change of the mounted root', async () => {
   const { loadPageVue } = await import('./helpers/vue-runtime.mjs');
   const { installSvgDom } = await import('../../tools/svg-dom.mjs');
-  const { createShownLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+  const { createShownLegendRowContext } = await import('../../gbdraw/web/js/app/legend.js');
   const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
   installSvgDom();
   const key = 'rule:["CDS","product","^A$"]';
@@ -1277,4 +1277,42 @@ test('the shown Legend row context is built once per change of the mounted root'
   } finally {
     globalThis.window = previousWindow;
   }
+});
+
+// D-119: the rows by the names the next Generate writes (`nextGenerateLegendRows`) read the mounted Result's Legend
+// once, also while a rule's caption has changed since the last Generate: the names pass renames the parse's rows.
+test('the rows by the next Generate\'s names parse the Legend once while a rule\'s caption changed', async () => {
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { displayedLegendRowContext, nextGenerateLegendRows } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+  const { pythonLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="Old"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">Old</text></g><g data-legend-key="tRNA" data-legend-name="tRNA"><path fill="#00ff00" transform="translate(0, 21)"/><text transform="translate(22, 21)">tRNA</text></g></g></g></svg>`).documentElement;
+  let parses = 0;
+  const byId = svg.getElementById.bind(svg);
+  svg.getElementById = (id) => { if (id === 'legend') parses += 1; return byId(id); };
+  const table = (cap) => ({
+    rules: [{ feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap }],
+    features: [{ type: 'CDS', svg_id: 'f1', fill_color: '#ff0000', qualifiers: { product: ['A'] } }],
+    palette: {}, originalLegendOrder: [key, 'tRNA']
+  });
+  const rows = nextGenerateLegendRows(svg, table('Q'));
+  assert.equal(parses, 1, 'one parse while the caption changed');
+  assert.equal(rows.get(key)?.name, 'Q');
+  assert.deepEqual(rows.get(key), pythonLegendRows(svg, new Map([[key, 'Q']])).get(key));
+  assert.deepEqual(rows.get('tRNA'), pythonLegendRows(svg).get('tRNA'));
+  parses = 0;
+  assert.deepEqual(nextGenerateLegendRows(svg, table('Old')), pythonLegendRows(svg));
+  assert.equal(parses, 2, 'one parse for the rows of the names Python wrote, one for the reference');
+  // The context's rows and its drawn rows (`drawnLegendRows`) read the one parse.
+  const { features, originalLegendOrder, rules } = table('Q');
+  const state = {
+    svgContainer: { value: { querySelector: () => svg } }, originalLegendOrder: { value: originalLegendOrder },
+    extractedFeatures: { value: features }, displayedResultMetadata: () => null
+  };
+  parses = 0;
+  const context = displayedLegendRowContext(state, { manualSpecificRules: rules });
+  assert.equal(parses, 1, 'one parse per build of the context');
+  assert.equal(context.pythonRows.get(key)?.name, 'Q');
+  assert.deepEqual([...context.drawnRows], [[key, key], ['tRNA', 'tRNA']]);
 });

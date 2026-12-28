@@ -17,9 +17,38 @@ import { legendEntryKey } from '../services/drawing/paint.js';
 import { legendRowIds } from '../services/legend-draft-rows.js';
 import { legendRowRules, reviseLegendRowRules } from '../services/specific-color-rules.js';
 import { displayedLegendRowContext } from '../services/feature-visibility.js';
+/** @import { DisplayedLegendDrawing, DisplayedLegendRowContext, DisplayedLegendState } from '../services/feature-visibility.js' */
 import { registeredLegendFaces } from '../services/font-store.js';
 import { msg } from '../utils/i18n.js';
 import { computed } from '../utils/reactivity.js';
+
+/**
+ * A count that rises at each change of the mounted root that no reactive state shows: an edit of it committed (R1,
+ * `resultEditRevision`) or a root the binder made ready (`mountedResultRevision`).
+ * @typedef {{ readonly value: number }} MountedRootRevision
+ */
+
+// The Legend row context of the shown drawing's displayed Result (`displayedLegendRowContext`), built once per change
+// of what it reads: the drawing's table and drawn state (reactive), and the mounted root, whose edits and mounts
+// `revisions` count. The Legend panel's readers of a row, the rows' colors and the Legend item popup read it, so a
+// pass over the rows builds one context, not one per row. A reader of another drawing, or of a root mounted since
+// the context was built (a History restore of the shown bytes, while it binds), gets a context of its own.
+/**
+ * @param {DisplayedLegendState & Pick<WebState, 'activeDrawing'>} state
+ * @param {readonly MountedRootRevision[]} revisions
+ * @returns {(drawing: DisplayedLegendDrawing) => DisplayedLegendRowContext}
+ */
+export const createShownLegendRowContext = (state, revisions) => {
+  const shown = computed(() => {
+    revisions.forEach((revision) => revision.value);
+    return { root: state.svgContainer.value?.querySelector('svg') ?? null, context: displayedLegendRowContext(state, state.activeDrawing()) };
+  });
+  return (drawing) => {
+    if (drawing !== state.activeDrawing()) return displayedLegendRowContext(state, drawing);
+    const { root, context } = shown.value;
+    return root === (state.svgContainer.value?.querySelector('svg') ?? null) ? context : displayedLegendRowContext(state, drawing);
+  };
+};
 
 /**
  * @typedef {object} LegendManagerOptions
@@ -42,7 +71,7 @@ import { computed } from '../utils/reactivity.js';
  * @property {() => unknown} showLegendStructure The root's show of the Legend structure intent (R1).
  * @property {import('./legend/entry-actions.js').LegendEntryActionsOptions['readHiddenTrackRows']} [readHiddenTrackRows]
  *   The root's keys of the rows whose drawn track a drawing hides (OV-1198), which the Legend list leaves out.
- * @property {import('./legend/stroke-actions.js').LegendStrokeActionsOptions['readLegendRowContext']} [readLegendRowContext]
+ * @property {(drawing: DrawingState) => DisplayedLegendRowContext} [readLegendRowContext]
  *   The root's Legend row context of the displayed Result for a drawing, built once per change of what it reads
  *   (`createShownLegendRowContext`); the row rules and the strokes read it, by default one of their own per read.
  */

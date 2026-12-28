@@ -184,14 +184,19 @@ const featureLegendRows = (svg) => getAllFeatureLegendGroups(svg).flatMap((group
 // each row the Legend shows, its own key; for each row the pass merged, the
 // key of the row it merged it into (after the Legend edits). A row a Legend
 // delete hid draws in no row.
+// `drawnLegendRowsOf`: the same over the rows of the Result's feature Legend groups (`featureLegendRows`), where the
+// reader read them (`parsePythonLegendRows`).
 /** @param {SVGSVGElement | null | undefined} svg @returns {DrawnLegendRows} */
-export const drawnLegendRows = (svg) => {
+export const drawnLegendRows = (svg) => drawnLegendRowsOf(featureLegendRows(svg));
+/** @param {readonly Element[]} rows @returns {DrawnLegendRows} */
+export const drawnLegendRowsOf = (rows) => {
   /** @type {Map<PythonLegendKey, PythonLegendKey>} */
   const drawn = new Map();
-  for (const row of featureLegendRows(svg)) {
+  for (const row of rows) {
+    const key = pythonLegendKey(row);
     const into = row.getAttribute(LEGEND_MERGED_ROW);
-    if (into) drawn.set(pythonLegendKey(row), /** @type {PythonLegendKey} */ (into));
-    else if (legendRowShown(row) && !drawn.has(pythonLegendKey(row))) drawn.set(pythonLegendKey(row), pythonLegendKey(row));
+    if (into) drawn.set(key, /** @type {PythonLegendKey} */ (into));
+    else if (legendRowShown(row) && !drawn.has(key)) drawn.set(key, key);
   }
   return drawn;
 };
@@ -582,9 +587,10 @@ export const rekeyLegendRecords = (records, rekeyed, { copy = false } = {}) => {
   return /** @type {Records} */ (next);
 };
 
-/** @param {Element} row @returns {Pick<PythonLegendRow, 'key' | 'color'>} */
-export const pythonLegendRow = (row) => {
-  const color = String(pythonDrawnAttribute(getLegendEntrySwatch(row), 'fill') ?? '').trim();
+// `swatch`: the row's swatch (`getLegendEntrySwatch`), where the reader holds it.
+/** @param {Element} row @param {Element | null} [swatch] @returns {Pick<PythonLegendRow, 'key' | 'color'>} */
+export const pythonLegendRow = (row, swatch = getLegendEntrySwatch(row)) => {
+  const color = String(pythonDrawnAttribute(swatch, 'fill') ?? '').trim();
   return {
     key: pythonLegendKey(row),
     color: color ? /** @type {SwatchColor} */ (color) : null
@@ -595,25 +601,30 @@ export const pythonLegendRow = (row) => {
 /** @param {Element} row */
 const pythonShowsLegendRow = (row) => row.hasAttribute(LEGEND_MERGED_ROW) || pythonDrawnAttribute(row, 'display') !== 'none';
 
+// What the naming rule reads of Python's rows of one feature Legend group (`addPythonLegendRowNames`): Python's shown
+// rows in Python's order, the solid rows first (`LegendTable.names`), each with its key, the name Python wrote it with
+// (Python's `data-legend-name`, its record where a rename wrote another, else its key) and the swatch Python drew.
+/** @param {Element} group @returns {PythonNamingRow[]} */
+const pythonNamingRows = (group) => {
+  const rows = pythonOrderedLegendRows(group).filter(pythonShowsLegendRow).map((row) => {
+    const key = pythonLegendKey(row);
+    const swatch = legendRowSwatch(row, pythonDrawnAttribute);
+    return { key, name: /** @type {LegendRowName} */ (pythonDrawnAttribute(row, 'data-legend-name') ?? key), swatch, solid: isSolidSwatch(swatch) };
+  });
+  return [...rows.filter(({ solid }) => solid), ...rows.filter(({ solid }) => !solid)].map(({ solid, ...row }) => row);
+};
+
 // The names of Python's rows of one feature Legend group as Python wrote and drew them before the Legend edits, by
-// Python's key: each row's written name (Python's `data-legend-name`, its record where a rename wrote another, else its
-// key; `written` names a row as the next Generate writes it: a rule row by its rule's caption, D-106), and the naming
-// rule's answer for Python's shown rows in Python's order with the swatches Python drew, the solid rows first
-// (`LegendTable.names`).
+// Python's key: each row's written name (`pythonNamingRows`; `written` names a row as the next Generate writes it: a
+// rule row by its rule's caption, D-106), and the naming rule's answer for them.
 /**
- * @param {Element} group @param {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} names
+ * @param {readonly PythonNamingRow[]} group @param {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} names
  * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} written
  */
 const addPythonLegendRowNames = (group, names, written) => {
-  const rows = pythonOrderedLegendRows(group).filter(pythonShowsLegendRow).map((row) => ({
-    key: pythonLegendKey(row),
-    name: written.get(pythonLegendKey(row))
-      ?? /** @type {LegendRowName} */ (pythonDrawnAttribute(row, 'data-legend-name') ?? pythonLegendKey(row)),
-    swatch: legendRowSwatch(row, pythonDrawnAttribute)
-  }));
-  const solidFirst = [...rows.filter(({ swatch }) => isSolidSwatch(swatch)), ...rows.filter(({ swatch }) => !isSolidSwatch(swatch))];
-  drawnLegendNames(solidFirst).forEach((drawnName, at) => {
-    const { key, name } = solidFirst[at];
+  const named = group.map((row) => ({ ...row, name: written.get(row.key) ?? row.name }));
+  drawnLegendNames(named).forEach((drawnName, at) => {
+    const { key, name } = named[at];
     if (!names.has(key)) names.set(key, { name, drawnName });
   });
 };
@@ -621,39 +632,66 @@ const addPythonLegendRowNames = (group, names, written) => {
 /** @param {LegendSwatchIdentity} swatch */
 const isSolidSwatch = (swatch) => JSON.parse(swatch)[0] === 'solid';
 
-// Python's rows of a mounted Result's feature Legend, by Python's key; a
-// Python row wins over an editor row of the same key, as the executor finds them.
-// `written`: the rows the next Generate writes with another name than this
-// Result's, by key (a rule row whose rule's caption changed, D-106), so an
-// edit's key reads them by the names Generate gives them (OV-4940).
+/**
+ * A shown row of a feature Legend group as the naming rule reads it, by Python's key.
+ * @typedef {{ key: PythonLegendKey, name: LegendRowName, swatch: LegendSwatchIdentity }} PythonNamingRow
+ */
+/**
+ * One parse of a mounted Result's feature Legend: Python's rows by key without their names, and each feature Legend
+ * group's rows the naming rule reads (`pythonNamingRows`), which `namedPythonLegendRows` names.
+ * @typedef {object} PythonLegendParse
+ * @property {ReadonlyMap<PythonLegendKey, Omit<PythonLegendRow, 'name' | 'drawnName'>>} rows
+ * @property {readonly (readonly PythonNamingRow[])[]} groups
+ * @property {readonly Element[]} elements The rows of the feature Legend groups (`featureLegendRows`) it read.
+ */
+
+// The parse of Python's rows of a mounted Result's feature Legend, by Python's key; a Python row wins over an editor
+// row of the same key, as the executor finds them. Its one reading of the rows' elements is named by
+// `namedPythonLegendRows`, once or, for the names the next Generate writes, again (`nextGenerateLegendRows`).
+/** @param {SVGSVGElement | null | undefined} svg @returns {PythonLegendParse} */
+export const parsePythonLegendRows = (svg) => {
+  /** @type {Map<PythonLegendKey, Omit<PythonLegendRow, 'name' | 'drawnName'>>} */
+  const rows = new Map();
+  const groups = getAllFeatureLegendGroups(svg);
+  const elements = groups.flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
+  const drawn = elements.map((row) => ({ row, editor: row.getAttribute('data-legend-owner') === 'direct-editor' }));
+  const block = drawnBlockStroke(svg);
+  const ruleLine = { stroke: block?.color, width: block?.width };
+  [...drawn.filter(({ editor }) => !editor), ...drawn.filter(({ editor }) => editor)].forEach(({ row: element }) => {
+    const swatch = getLegendEntrySwatch(element);
+    const row = pythonLegendRow(element, swatch);
+    if (!row.key || rows.has(row.key)) return;
+    rows.set(row.key, {
+      ...row,
+      ruleLine: sameLegendLine({ stroke: pythonDrawnAttribute(swatch, 'stroke'), width: pythonDrawnAttribute(swatch, 'stroke-width') }, ruleLine)
+    });
+  });
+  return { rows, groups: groups.map(pythonNamingRows), elements };
+};
+
+// Python's rows of one parse (`parsePythonLegendRows`) with their names (`addPythonLegendRowNames`). `written`: the
+// rows the next Generate writes with another name than this Result's, by key (a rule row whose rule's caption changed,
+// D-106), so an edit's key reads them by the names Generate gives them (OV-4940). A second naming of one parse reads
+// no element.
+/**
+ * @param {PythonLegendParse} parse
+ * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} [written]
+ * @returns {Map<PythonLegendKey, PythonLegendRow>}
+ */
+export const namedPythonLegendRows = ({ rows, groups }, written = new Map()) => {
+  /** @type {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} */
+  const names = new Map();
+  groups.forEach((group) => addPythonLegendRowNames(group, names, written));
+  return new Map([...rows].map(([key, { ruleLine, ...row }]) => [key, { ...row, ...(names.get(key) ?? { name: null, drawnName: null }), ruleLine }]));
+};
+
+// Python's rows of a mounted Result's feature Legend, by Python's key, named (`namedPythonLegendRows`) by `written`.
 /**
  * @param {SVGSVGElement | null | undefined} svg
  * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} [written]
  * @returns {Map<PythonLegendKey, PythonLegendRow>}
  */
-export const pythonLegendRows = (svg, written = new Map()) => {
-  /** @type {Map<PythonLegendKey, PythonLegendRow>} */
-  const rows = new Map();
-  const groups = getAllFeatureLegendGroups(svg);
-  /** @type {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} */
-  const names = new Map();
-  groups.forEach((group) => addPythonLegendRowNames(group, names, written));
-  const drawn = groups.flatMap((group) => Array.from(group.querySelectorAll('g[data-legend-key]')));
-  const editor = (/** @type {Element} */ row) => row.getAttribute('data-legend-owner') === 'direct-editor';
-  const block = drawnBlockStroke(svg);
-  const ruleLine = { stroke: block?.color, width: block?.width };
-  [...drawn.filter((row) => !editor(row)), ...drawn.filter(editor)].forEach((element) => {
-    const row = pythonLegendRow(element);
-    if (!row.key || rows.has(row.key)) return;
-    const swatch = getLegendEntrySwatch(element);
-    rows.set(row.key, {
-      ...row,
-      ...(names.get(row.key) ?? { name: null, drawnName: null }),
-      ruleLine: sameLegendLine({ stroke: pythonDrawnAttribute(swatch, 'stroke'), width: pythonDrawnAttribute(swatch, 'stroke-width') }, ruleLine)
-    });
-  });
-  return rows;
-};
+export const pythonLegendRows = (svg, written) => namedPythonLegendRows(parsePythonLegendRows(svg), written);
 
 // The three facts of a Legend row the naming rule reads and writes (D-09,
 // legend-row-names.js), each read from the row at one place. Its name is what

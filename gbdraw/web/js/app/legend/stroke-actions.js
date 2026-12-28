@@ -1,6 +1,6 @@
 // @ts-check
 import { drawnLegendRowStroke, legendRowKeys } from '../../services/legend-svg.js';
-import { displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { displayedNextGenerateRows } from '../../services/feature-visibility.js';
 import { clearStrokes, legendEntryKey, setLegendStroke } from '../../services/drawing/paint.js';
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { legendRowEditKeys } from '../../services/specific-color-rules.js';
@@ -15,10 +15,11 @@ import { storedOriginalStroke } from '../../services/style-overrides.js';
  * @typedef {object} LegendStrokeActionsOptions
  * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'legendStrokeOptionsOpen' | 'originalLegendOrder'>
  *   & DisplayedLegendState} state
- * @property {(drawing: DrawingState) => DisplayedLegendRowContext} [readLegendRowContext] The Legend row context of
- *   the displayed Result for a drawing, which the root builds once per change of what it reads
- *   (`createShownLegendRowContext`); by default one of its own per read.
+ * @property {(drawing: DrawingState) => LandedStrokeRows} [readLegendRowContext] What the strokes read of the Legend
+ *   row context of the displayed Result for a drawing, which the root builds once per change of what it reads
+ *   (`createShownLegendRowContext`); by default the displayed Result's rows of their own per read.
  */
+/** @typedef {Pick<DisplayedLegendRowContext, 'pythonRows' | 'originalLegendOrder'>} LandedStrokeRows */
 
 // The Legend row stroke edits write the editor intent only. The editor intent
 // shows them on the Result through the executor as one History step
@@ -32,7 +33,7 @@ import { storedOriginalStroke } from '../../services/style-overrides.js';
 // names the next Generate writes them with (the context's `pythonRows`, D-117).
 /**
  * @param {Pick<DrawingState, 'deletedLegendEntries' | 'legendStrokeOverrides'>} drawing
- * @param {Pick<DisplayedLegendRowContext, 'pythonRows' | 'originalLegendOrder'>} context
+ * @param {LandedStrokeRows} context
  * @returns {(key: PythonLegendKey) => PythonLegendKey[]}
  */
 const landedStrokes = (drawing, { pythonRows, originalLegendOrder }) => {
@@ -65,7 +66,10 @@ const shownStroke = (drawing, row, key) => row.strokesOn(key)
   .find(Boolean);
 
 /** @param {LegendStrokeActionsOptions} options */
-export const createLegendStrokeActions = ({ state, readLegendRowContext = (drawing) => displayedLegendRowContext(state, drawing) }) => {
+export const createLegendStrokeActions = ({
+  state,
+  readLegendRowContext = (drawing) => ({ pythonRows: displayedNextGenerateRows(state, drawing), originalLegendOrder: state.originalLegendOrder.value })
+}) => {
   const {
     svgContainer,
     legendStrokeOptionsOpen
