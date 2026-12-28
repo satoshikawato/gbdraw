@@ -27,21 +27,50 @@ test('production Worker reads plain/gzip magic and preserves whole JSON semantic
   }
 });
 
-test('malformed JSON/gzip and fatal UTF-8 stay structured failures', async () => {
-  for (const [bytes, stage] of [
-    ['{private broken data', 'parse'],
-    [new Uint8Array([0x1f, 0x8b, 1, 2, 3]), 'read'],
-    [new Uint8Array([0xff]), 'read'],
-    [gzipSync(new Uint8Array([0xc3])), 'read']
+// OV-4893: the Session reader names why it could not read a file: gzip data
+// that ends early or is damaged (an input file's sentence), or bytes that are
+// not UTF-8 text (also inside a gzip file), not the text of an unreadable input.
+// Node's gzip decoder refuses every damage at the close, as data cut off.
+const cutGzipSession = (() => {
+  const gzip = gzipSync(Buffer.from(JSON.stringify({ format: 'gbdraw-session', pad: 'x'.repeat(5000) })));
+  return gzip.subarray(0, gzip.length - 6);
+})();
+const SESSION_READ_TEXT = {
+  GZIP_DAMAGED: 'The gzip file ends early or is damaged: it may be an incomplete download. Download it again and choose the new file.',
+  SESSION_NOT_UTF8: 'This file is not a gbdraw Session: it is not UTF-8 text.'
+};
+test('malformed JSON/gzip and fatal UTF-8 stay structured failures that name their cause', async () => {
+  for (const [bytes, stage, reason] of [
+    ['{private broken data', 'parse', 'JSON_FORMAT'],
+    [new Uint8Array([0x1f, 0x8b, 1, 2, 3]), 'read', 'GZIP_DAMAGED'],
+    [cutGzipSession, 'read', 'GZIP_DAMAGED'],
+    [new Uint8Array([0xff]), 'read', 'SESSION_NOT_UTF8'],
+    [new Uint8Array([0x7b, 0xc3, 0x28, 0x7d]), 'read', 'SESSION_NOT_UTF8'],
+    [gzipSync(new Uint8Array([0xc3])), 'read', 'SESSION_NOT_UTF8']
   ]) {
     const reply = await decode(new Blob([bytes]));
     assert.equal(reply.status, 'error');
     assert.equal(reply.error.stage, stage);
     // X-01 (SE-09): the Worker's final diagnostic code reaches the normalizer.
-    assert.equal(reply.error.code, stage === 'parse' ? 'INPUT_INVALID' : 'INPUT_UNREADABLE');
-    assert.equal(normalizeUserFacingError(reply.error).code, reply.error.code);
-    assert.ok(!JSON.stringify(normalizeUserFacingError(reply.error)).includes('private broken data'));
+    assert.equal(reply.error.code, 'INPUT_INVALID');
+    assert.deepEqual(reply.error.context, { field: 'schema', reason });
+    const shown = normalizeUserFacingError(reply.error, { operation: 'session-load' });
+    assert.equal(shown.code, reply.error.code);
+    if (reason !== 'JSON_FORMAT') assert.equal(shown.summary, SESSION_READ_TEXT[reason]);
+    assert.ok(!JSON.stringify(shown).includes('private broken data'));
     assert.ok(!reply.error.message.includes('private broken data'));
+  }
+});
+
+// A read that fails for another cause than damaged data (here the file's own stream, plain or gzip; Chromium fails a
+// File it cannot read with a TypeError) keeps its error.
+test('a Session read that fails for another cause is not called damaged', async () => {
+  for (const [head, refused] of [
+    [new Blob(['{}']), new DOMException('The file could not be read.', 'NotReadableError')],
+    [new Blob([gzipSync(Buffer.from('{}'))]), new TypeError('network error')]
+  ]) {
+    const file = { size: 4, slice: () => head, stream: () => new ReadableStream({ pull() { throw refused; } }) };
+    await assert.rejects(readSessionText(/** @type {Blob} */ (/** @type {unknown} */ (file))), (error) => error === refused);
   }
 });
 

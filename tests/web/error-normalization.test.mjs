@@ -30,6 +30,21 @@ assert.equal(normalized.context.position, 1);
 const notSession = normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'parse', context: { field: 'schema', reason: 'JSON_FORMAT' } },
   { operation: 'session-load' });
 assert.equal(notSession.summary, 'This file is not a gbdraw Session: it is not valid JSON.');
+// OV-4893: a JSON Session whose gzip data ends early or is damaged, or that the page does not read, says so in an
+// input file's sentence, and one whose bytes are not UTF-8 text in its own, with the actions of the reason (choose
+// another file) or of the other refusals of a file that is not a Session (a damaged container).
+const containerDamaged = normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'read', context: { field: 'schema', reason: 'CONTAINER_DAMAGED' } },
+  { operation: 'session-load' });
+for (const [reason, summary, actions] of [
+  ['GZIP_DAMAGED', 'The gzip file ends early or is damaged: it may be an incomplete download. Download it again and choose the new file.', ['select-input']],
+  ['GZIP_MEMBERS', 'Decompress the gzip file and choose the plain file: the browser could not read it. This happens, for example, with several gzip files joined into one.', ['select-input']],
+  ['SESSION_NOT_UTF8', 'This file is not a gbdraw Session: it is not UTF-8 text.', containerDamaged.actions]
+]) {
+  const refused = normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'read', context: { field: 'schema', reason } },
+    { operation: 'session-load' });
+  assert.equal(refused.summary, summary);
+  assert.deepEqual(refused.actions, actions);
+}
 // Every other Session reason keeps its known correction.
 const obsoleteSlots = normalizeUserFacingError({ code: 'INPUT_INVALID', stage: 'request-validation', context: { field: 'schema', reason: 'TRACK_SCHEMA' } },
   { operation: 'session-load' });
@@ -104,6 +119,20 @@ assert.equal(normalizeUserFacingError(diagnosticError('INPUT_UNREADABLE',
 assert.equal(normalizeUserFacingError({ code: 'INPUT_UNREADABLE', stage: 'render', context: { reason: 'GZIP_EXPANDED_SIZE', limit: 512 } }).summary,
   'An input could not be read. Replace or reselect it. gbdraw reads gzip files that expand to at most 512 MiB. '
   + 'Decompress the gzip file and choose the plain file.');
+// A gzip input cut off or damaged (OV-4890), refused alike by the page's gzip reader and Python's: the file, then what
+// to do; Replace, since Retry would read the same bytes.
+const gzipDamaged = normalizeUserFacingError(diagnosticError('INPUT_UNREADABLE',
+  { reason: 'GZIP_DAMAGED', inputName: 'GCF_000146045.2_R64_genomic.gbff.gz' }, { stage: 'read' }));
+assert.equal(gzipDamaged.summary, 'An input could not be read. Replace or reselect it. File: GCF_000146045.2_R64_genomic.gbff.gz. '
+  + 'The gzip file ends early or is damaged: it may be an incomplete download. Download it again and choose the new file.');
+assert.deepEqual(gzipDamaged.actions, ['select-input']);
+// A gzip file a page reader with no Python twin does not read (OV-4936): bytes after its first gzip member, which the
+// browser's decoder does not read. The text claims no damage.
+const gzipMembers = normalizeUserFacingError(diagnosticError('INPUT_UNREADABLE',
+  { reason: 'GZIP_MEMBERS', inputName: 'queries.fasta.gz' }, { stage: 'read' }));
+assert.equal(gzipMembers.summary, 'An input could not be read. Replace or reselect it. File: queries.fasta.gz. '
+  + 'Decompress the gzip file and choose the plain file: the browser could not read it. This happens, for example, with several gzip files joined into one.');
+assert.deepEqual(gzipMembers.actions, ['select-input']);
 // PD-OI-118 in docs/internal/OPTION_INTEGRITY_PRODUCT_CONTRACT.md: a drawn diagram whose reply the page cannot
 // receive shows the approved text alone and offers Save Session only; Retry would fail the same way. Every other
 // RESULT_INVALID keeps its text and Retry. A live edit shows the same text and no Retry of the edit.

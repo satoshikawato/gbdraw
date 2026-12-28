@@ -23,7 +23,7 @@ import { msg } from '../../utils/i18n.js';
 
 /**
  * An annotation TSV that the import refuses: a table this codec refuses, or a read that the diagnostic model refuses
- * (a gzip file past the expanded cap, PD-OI-116; a file the browser refuses). Its words are kept as error text parts,
+ * (a gzip file past the expanded cap, PD-OI-116, cut off, or not read in the page; a file the browser refuses). Its words are kept as error text parts,
  * which name the row, the column and the cell's value as values (OV-2948), for the panel notice to word where it shows
  * (OV-3674, OV-3683); `message` is their English text.
  */

@@ -5,7 +5,7 @@ import os
 import logging
 from contextlib import contextmanager
 from collections import Counter
-from collections.abc import Iterator, Sequence, Set as AbstractSet
+from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 from itertools import islice
 import codecs
 from typing import Callable, List, Dict, Literal
@@ -29,7 +29,7 @@ from .input_text import (
 )
 from .record_sequences import first_base_beyond, read_fasta_records, read_flat_records, read_gff3_text, sequence_view
 from .record_select import parse_record_selector, reverse_records, select_record
-from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from ..exceptions import CopiedInputError, GbdrawError, InputFileError, ParseError, ValidationError
 
 from gbdraw.core.base_counts import NUCLEOTIDE, NUCLEOTIDE_CODES, PROTEIN, PROTEIN_CODES
 from gbdraw.core.sequence_spans import sequence_spans
@@ -69,6 +69,28 @@ _ABSENCE_MESSAGES = {
         "'LOCUS' and seven spaces (GenBank, DDBJ) or 'ID' and three spaces (EMBL)."
     ),
 }
+
+
+class UnreadableInputFileError(ParseError, CopiedInputError):
+    """An input file its parser refused, read from ``source_path``: the message is ``before``, the name ``name``
+    (the path given) and ``after``; the diagnostic names it ``inputName`` by its file name, which the Web shows for a
+    gzip file cut off or damaged (OV-4890). A copy is named by the name it was given (``given_input_names``)."""
+
+    source_path: str
+
+    def __init__(
+        self, before: str, name: str, after: str, *, diagnostic: Mapping[str, object], source_path: str
+    ) -> None:
+        super().__init__(
+            f"{before}{name}{after}", diagnostic={**diagnostic, "inputName": os.path.basename(name)}
+        )
+        self.before, self.after = before, after
+        self.source_path = source_path
+
+    def with_name(self, name: str) -> "UnreadableInputFileError":
+        return UnreadableInputFileError(
+            self.before, name, self.after, diagnostic=self.diagnostic or {}, source_path=self.source_path
+        )
 
 
 def _parser_reason(error: BaseException) -> str:
@@ -115,10 +137,12 @@ def read_flat_file_records(path: str, *, first_only: bool = False) -> list[SeqRe
         records = read_flat_records(path, parse, flat_file_format)
     except (ValueError, *GZIP_ERRORS) as e:
         name = FLAT_FILE_FORMAT_NAMES[fmt]
-        raise ParseError(
-            f"The {name} parser stopped: {_parser_reason(e)}. "
-            f"Error parsing {name} file {path}. It may be corrupt or in the wrong format.",
+        raise UnreadableInputFileError(
+            f"The {name} parser stopped: {_parser_reason(e)}. Error parsing {name} file ",
+            path,
+            ". It may be corrupt or in the wrong format.",
             diagnostic=_UNREADABLE_FLAT_FILE,
+            source_path=path,
         ) from e
     if not records:
         diagnostic = genbank_absence_diagnostic(path)
@@ -342,8 +366,8 @@ def _read_fasta_file(path: str) -> list[SeqRecord]:
     except GbdrawError:
         raise
     except (ValueError, *GZIP_ERRORS) as e:
-        raise ParseError(
-            f"Error parsing FASTA file {path}: {_parser_reason(e)}.", diagnostic=_UNREADABLE_INPUT
+        raise UnreadableInputFileError(
+            "Error parsing FASTA file ", path, f": {_parser_reason(e)}.", diagnostic=_UNREADABLE_INPUT, source_path=path
         ) from e
 
 

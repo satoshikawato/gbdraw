@@ -215,3 +215,49 @@ test('record discovery refuses a gzip input past the expanded cap without the Wo
     delete globalThis.__GBDRAW_TEST_HOOKS__;
   }
 });
+
+// A gzip input cut off before its end is refused by the browser reader as Python refuses it (OV-4890), with the
+// chosen file's name; the damagedGzip cases of the shared vector (tests/test_gzip_inputs.py reads them too) keep the
+// two readers equal. The fast path gives the refusal instead of declining to the Worker, which would read the same
+// bytes again.
+test('the browser readers refuse a gzip input cut off before its end as Python does, without the Worker', async () => {
+  const { checkInputExpansion, expandInputBytes } = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+  const calls = [];
+  const runHelperOperation = async (operation) => { calls.push(operation); return { result: { records: [] } }; };
+  for (const { fixture, format, code, context } of CASES.damagedGzip) {
+    const bytes = Uint8Array.from(readFileSync(new URL(`../fixtures/${fixture}`, import.meta.url)));
+    const name = context.inputName;
+    const file = { name, size: bytes.byteLength, async arrayBuffer() { return bytes.slice().buffer; }, async text() { return ''; } };
+    const refused = (error) => {
+      assert.deepEqual([error.code, error.stage, error.context], [code, 'read', context], fixture);
+      return true;
+    };
+    await assert.rejects(checkInputExpansion(name, bytes.slice()), refused);
+    await assert.rejects(expandInputBytes(name, bytes.slice()), refused);
+    await assert.rejects(format === 'fasta'
+      ? readAllSequenceRecords(file, 'fasta', runHelperOperation)
+      : discoverSequenceRecords({ file, format, runHelperOperation }), refused);
+  }
+  assert.deepEqual(calls, []);
+});
+
+// OV-4936: whole gzip forms of more than one member (the intactGzip cases of the shared vector), which Python reads in
+// full. The page reads a BGZF file member by member, with no Worker call, and lists the records Python reads. Node's
+// gzip decoder refuses bytes after a member at the close, where data cut off is refused too, so the cases the page
+// declines to the Worker ("page": "readOrDeclined") are checked in Chromium (record-display-discovery.playwright.spec.js).
+test('record discovery reads a BGZF gzip input member by member as Python reads it, without the Worker', async () => {
+  const { checkInputExpansion } = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+  const calls = [];
+  const runHelperOperation = async (operation) => { calls.push(operation); return { result: { records: [] } }; };
+  const read = CASES.intactGzip.filter(({ page }) => page === 'read');
+  assert.ok(read.length > 0);
+  for (const { fixture, format, records } of read) {
+    const bytes = Uint8Array.from(readFileSync(new URL(`../fixtures/${fixture}`, import.meta.url)));
+    const name = fixture.split('/').pop();
+    const file = { name, size: bytes.byteLength, async arrayBuffer() { return bytes.slice().buffer; }, async text() { return ''; } };
+    await checkInputExpansion(name, bytes.slice());
+    const found = await discoverSequenceRecords({ file, format, runHelperOperation });
+    assert.deepEqual(found.map(({ recordId, recordLength }) => ({ id: recordId, length: recordLength })), records, fixture);
+  }
+  assert.deepEqual(calls, []);
+});

@@ -728,7 +728,7 @@ const readFastPathText = async (file) => {
   return browserReaderText(await readFileBytes(file));
 };
 
-// A browser read that fails declines to the Worker, except the gzip cap refusal, which Python gives too (R4).
+// A browser read that fails declines to the Worker, except a gzip refusal Python gives too (past the cap, cut off; R4).
 /** @param {unknown} error @returns {null} */
 const declineUnlessRefused = (error) => {
   if (isInputExpansionRefusal(error)) throw error;

@@ -11,7 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def stored_json_files() -> list[Path]:
     """The JSON files of the folders that hold Sessions and requests: fixtures,
-    test inputs, documentation Sessions and the Gallery Sessions."""
+    test inputs, documentation Sessions and the Gallery Sessions. A gzip file
+    counts only as ``.json.gz``: the folders also hold gzip inputs (GenBank,
+    FASTA) that are not JSON."""
 
     return sorted(
         path
@@ -20,7 +22,7 @@ def stored_json_files() -> list[Path]:
             "gbdraw/web/gallery/sessions",
         )
         for path in (REPO_ROOT / folder).rglob("*")
-        if path.suffix in {".json", ".gz", ".gbdraw"}
+        if path.suffix in {".json", ".gbdraw"} or path.name.endswith(".json.gz")
     )
 
 

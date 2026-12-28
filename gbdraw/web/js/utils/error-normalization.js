@@ -215,6 +215,9 @@ const REASONS = Object.freeze({
   // whole: the sentence is the refusal (NOT_A_SESSION).
   CONTAINER_DAMAGED: SESSION_CONTAINER_DAMAGED_MESSAGE,
   CONTAINER_NO_DOCUMENT: SESSION_CONTAINER_NO_DOCUMENT_MESSAGE,
+  // A JSON Session that Load refuses while it reads it (services/session-file.js, OV-4893): the sentence is the
+  // refusal (NOT_A_SESSION). Its gzip data is refused with an input file's reasons (GZIP_DAMAGED, GZIP_MEMBERS).
+  SESSION_NOT_UTF8: 'This file is not a gbdraw Session: it is not UTF-8 text.',
   SESSION_TOO_NEW: 'This Session was saved by a newer gbdraw.',
   SESSION_VERSION_UNSUPPORTED: 'This gbdraw does not read this Session version.',
   SESSION_TOO_OLD: 'This Session was saved by gbdraw 0.11.0 or older, or by gbdraw.app before 0.12.0, and this version cannot read it. Generate the diagram again from its input files.',
@@ -241,6 +244,14 @@ const REASONS = Object.freeze({
   GENBANK_PARSE: 'The GenBank/DDBJ file could not be parsed: it may be cut off or damaged. Download or export it again.',
   // A gzip input that expands past its cap (gbdraw/io/input_text.py MAX_EXPANDED_INPUT_BYTES); the cap is PHRASES.gzipLimit.
   GZIP_EXPANDED_SIZE: 'Decompress the gzip file and choose the plain file.',
+  // A gzip input cut off or damaged, refused alike by the page's gzip reader (services/byte-utils.js) and Python's
+  // (gbdraw/web_support/error_adapter.py), ahead of the reason of the parser that read it (OV-4890); a JSON Session
+  // file too (NOT_A_SESSION).
+  GZIP_DAMAGED: 'The gzip file ends early or is damaged: it may be an incomplete download. Download it again and choose the new file.',
+  // A gzip file the browser's gzip decoder refuses before its end (mostly bytes after a gzip member: another member,
+  // zero padding; services/byte-utils.js GzipRefusals), refused by a page reader that has no Python twin, and by Load
+  // Session (NOT_A_SESSION). It claims no damage: Python reads such an input file, or refuses it with its own reason.
+  GZIP_MEMBERS: 'Decompress the gzip file and choose the plain file: the browser could not read it. This happens, for example, with several gzip files joined into one.',
   // A staging of the inputs for the diagram Worker that found no memory for their bytes (a RangeError in the page,
   // a failed read of a readable input in the Worker; OV-2749). It states the whole failure, so the code's message,
   // which asks to reselect the input, is not shown.
@@ -264,9 +275,11 @@ const REASONS = Object.freeze({
   LABEL_CAPACITY: 'Label fewer features, use a smaller Label Font Size, or draw a Linear map.'
 });
 // The actions of a reason in place of its code's, where Retry would fail the same way: a refused gzip file is
-// replaced by its plain file, and a reply too large for the page is drawn from a saved Session (PD-OI-118).
+// replaced (by its plain file, or by a complete download), and a reply too large for the page is drawn from a saved Session (PD-OI-118).
 /** @type {Readonly<Record<string, readonly string[]>>} */
-const REASON_ACTIONS = Object.freeze({ GZIP_EXPANDED_SIZE: ['select-input'], REPLY_TOO_LARGE: ['save-session'],
+const REASON_ACTIONS = Object.freeze({ GZIP_EXPANDED_SIZE: ['select-input'], GZIP_DAMAGED: ['select-input'],
+  GZIP_MEMBERS: ['select-input'],
+  REPLY_TOO_LARGE: ['save-session'],
   INPUT_MEMORY: ['retry', 'save-session', 'reload'] });
 // The reasons that state the whole failure: the code's message is not shown with them.
 const WHOLE_FAILURE_REASONS = new Set(['REPLY_TOO_LARGE', 'INPUT_MEMORY']);
@@ -700,7 +713,7 @@ const PHRASES = Object.freeze({
   storageNotSavedNoEstimate: 'The Session was not saved: the browser has no room for it (up to {need} MB).',
   storageSaveRemedy: 'Free up disk space, or close private windows, then save again.',
   largestInputs: 'Largest inputs: {inputs}.',
-  // INPUT_UNREADABLE of a gzip input over its expanded cap: the file the browser read, and the cap in MiB.
+  // INPUT_UNREADABLE of a gzip input refused: the file the browser read, and for one over its expanded cap the cap in MiB.
   inputFile: 'File: {name}.', gzipLimit: 'gbdraw reads gzip files that expand to at most {limit} MiB.',
   // LOSAT_RUNTIME of a LOSAT run that exited with an error (services/losat-runtime.js `losatRunFailure`): LOSAT's
   // own first error line, shown as written (`shownLosatMessage`).
@@ -748,7 +761,8 @@ const OPERATION_MESSAGES = Object.freeze({
 // The reasons whose Load refusal says the file is not a Session, and that sentence alone.
 /** @type {Readonly<Record<string, string>>} */
 const NOT_A_SESSION = Object.freeze({
-  JSON_FORMAT: PHRASES.notASession, CONTAINER_DAMAGED: REASONS.CONTAINER_DAMAGED, CONTAINER_NO_DOCUMENT: REASONS.CONTAINER_NO_DOCUMENT
+  JSON_FORMAT: PHRASES.notASession, CONTAINER_DAMAGED: REASONS.CONTAINER_DAMAGED, CONTAINER_NO_DOCUMENT: REASONS.CONTAINER_NO_DOCUMENT,
+  GZIP_DAMAGED: REASONS.GZIP_DAMAGED, GZIP_MEMBERS: REASONS.GZIP_MEMBERS, SESSION_NOT_UTF8: REASONS.SESSION_NOT_UTF8
 });
 /**
  * Shown items as one value of a text (file names, identifiers, version runs),
@@ -932,7 +946,8 @@ const FEATURE_TYPE = /^[A-Za-z0-9_'-]{1,40}$/;
  * @property {number} [storageFreeBytes] The free browser storage in bytes the browser estimated; absent with no estimate.
  * @property {readonly string[]} [largestInputs] The file names of the largest inputs of a Session that Save refused,
  *   largest first.
- * @property {string} [inputName] The name of the input file that could not be read (a gzip file over its expanded cap).
+ * @property {string} [inputName] The name of the input file that could not be read (a gzip file over its expanded cap,
+ *   cut off or damaged, or not read in the page).
  * @property {string} [losatMessage] The first line LOSAT wrote about a run that exited with an error, as written.
  * @property {number} [limit] An export format's size limit per side, in its unit (EXPORT_LIMIT), or the expanded size
  *   cap of a gzip input in MiB (GZIP_EXPANDED_SIZE).
@@ -1617,8 +1632,9 @@ export const normalizeUserFacingError = (value, {
     result.operation === 'align' && field === 'direction' && reason === 'SOURCE_VIEW_CONFLICT' && { text: PHRASES.applyAgain },
     sessionLoadRejected(result, field, reason) && { text: PHRASES.schema }
   ];
-  // A file chosen in Load Session that is not JSON, or a damaged container or one without
-  // gbdraw-session.json, is not a Session; every other Session reason keeps its correction.
+  // A file chosen in Load Session that is not JSON, gzip data cut off, damaged or not read in the page, bytes that are not UTF-8 text, or a
+  // damaged container or one without gbdraw-session.json, is not a Session; every other Session reason keeps its
+  // correction.
   const notASession = result.operation === 'session-load' && result.code === 'INPUT_INVALID' && field === 'schema'
     && reason !== undefined && Object.hasOwn(NOT_A_SESSION, reason) ? NOT_A_SESSION[reason] : null;
   result.summaryParts = capParts(notASession ? [{ text: notASession }] : sessionLimit

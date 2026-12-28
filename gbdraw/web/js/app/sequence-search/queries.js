@@ -81,8 +81,8 @@ export const createSearchQueries = (panel, runHelper, operation) => {
   const editQueryText = (text) => { panel.queryText = text; };
   /**
    * Reads a chosen query FASTA file through the page's reader of input files (`readFileText`): a gzip file reads as
-   * its plain text, and one past the expanded cap (PD-OI-116) is refused here, right after it is chosen, with its name
-   * and the cap; the query text stays (OV-2947).
+   * its plain text, and one past the expanded cap (PD-OI-116), cut off, or not read in the page is refused here, right
+   * after it is chosen, with its name and reason; the query text stays (OV-2947).
    * @param {{ target?: HTMLInputElement | null } | null | undefined} event
    */
   const chooseQueryFile = async (event) => {

@@ -18,7 +18,7 @@ const collectGarbage = runInNewContext('gc');
 
 const {
   chosenFileRefusal, contentTokenOfBytes, copyInputStream, holdFileCopy, holdReadBytes, inputContentBlob, keepFileCopy, readFileBytes,
-  readFileContentFacts, releaseFileCopy, storedFileBytes, useInputCopyStore
+  readFileContentFacts, releaseFileCopy, showChosenFileRefusal, storedFileBytes, useInputCopyStore
 } = await import('../../gbdraw/web/js/services/file-content-cache.js');
 const { createBrowserInputCopyStore } = await import('../../gbdraw/web/js/services/input-copies.js');
 
@@ -290,6 +290,17 @@ test('a gzip input is copied as its gzip bytes with their facts, reads expanded,
     assert.equal(await within(chosenFileRefusal(small)), null);
     await flush();
     assert.equal(fileSystem.copyFiles().length, 3, 'the admitted file is copied as chosen');
+    // OV-4890: a gzip file cut off before its end is refused right after it is chosen too, with its name, in the error
+    // panel of every field that refuses a chosen file (Numeric series, BLAST, comparison ring files).
+    const whole = gzipSync(plain.subarray(0, 1000));
+    const cut = chosenFile(new Uint8Array(whole.subarray(0, whole.byteLength - 6)), 'cut.tsv.gz');
+    keepFileCopy(cut);
+    const errorLog = { value: null };
+    await within(showChosenFileRefusal(errorLog, cut));
+    assert.deepEqual([errorLog.value?.code, errorLog.value?.context], ['INPUT_UNREADABLE', { reason: 'GZIP_DAMAGED', inputName: 'cut.tsv.gz' }]);
+    assert.match(errorLog.value.summary, /File: cut\.tsv\.gz\. The gzip file ends early or is damaged/);
+    await flush();
+    assert.equal(fileSystem.copyFiles().length, 3, 'the refused file keeps no copy');
   } finally {
     delete globalThis.__GBDRAW_TEST_HOOKS__;
   }
