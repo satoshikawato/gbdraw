@@ -519,3 +519,120 @@ test('the manifest names a resource by its File or Session resource view (OV-359
   assert.deepEqual(staged.resourceManifest.map(({ name }) => name),
     ['BGC0000708.gbk', 'BGC0000709.gbk', 'record-3-genbank-a.gbk', 'record-4-genbank-b.gbk']);
 });
+
+// The Worker reads a held token's bytes from the Blob the page sent, where they lie. A File's Blob is its
+// copy file (PD-OI-121), which reads only while a use holds the copy: the transport forgets a token once the page
+// deletes the copy its Blob is, and takes such a token as held only for an input that holds that copy itself.
+const copyTransportFixture = async () => {
+  const cache = await import('../../gbdraw/web/js/services/file-content-cache.js');
+  const listeners = new Set();
+  const copies = [];
+  cache.useInputCopyStore({
+    openWriter: async () => {
+      const pieces = [];
+      return {
+        write: async (buffer) => { pieces.push(new Uint8Array(buffer.slice(0))); return buffer; },
+        finish: async (token) => {
+          const copy = { token, file: new File(pieces, `copy-${copies.length + 1}.bin`), deleted: false };
+          copies.push(copy);
+          return {
+            read: async () => new Uint8Array(await copy.file.arrayBuffer()),
+            blob: async () => copy.file,
+            release: () => {
+              if (copy.deleted) return;
+              copy.deleted = true;
+              for (const listener of listeners) listener(token);
+            }
+          };
+        },
+        abort: () => {}
+      };
+    }
+  });
+  const request = { records: [{ source: { kind: 'genbank', resourceId: 'record-1-genbank' } }], diagramOptions: {} };
+  const text = 'LOCUS copied\nORIGIN\n//\n';
+  const chosen = (name) => {
+    const file = new File([text], name);
+    cache.keepFileCopy(file);
+    return { file, resources: { 'record-1-genbank': setResourcePayloadOwner({ ...descriptor(text), data: undefined }, file) } };
+  };
+  /** @type {object[]} */
+  let committed = [];
+  const transport = createDiagramResourceTransport({
+    readCommittedResourceSets: () => committed.map((resources) => ({ request, resources })),
+    watchCopyDeletions: (listener) => listeners.add(listener)
+  });
+  return { cache, copies, request, text, chosen, transport, commitResult: (resources) => { committed = [resources]; } };
+};
+
+test('a token whose copy the page deleted is no longer held, and the next request sends the new copy', async () => {
+  const { cache, copies, request, chosen, transport, commitResult } = await copyTransportFixture();
+  try {
+    const first = chosen('first.gb');
+    const generated = await transport.prepare({ request, resources: first.resources });
+    assert.equal(generated.stagedResources[0].blob, copies[0].file);
+    assert.equal(generated.commit(), true);
+    commitResult(first.resources);
+    // The user removes the file: nothing else uses its copy, which the page deletes.
+    cache.releaseFileCopy(first.file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copies[0].deleted, true);
+    const again = chosen('again.gb');
+    const regenerated = await transport.prepare({ request, resources: again.resources });
+    assert.equal(regenerated.stagedResources.length, 1, 'the Worker cannot read the deleted copy: the bytes are sent again');
+    assert.equal(regenerated.stagedResources[0].blob, copies[1].file, 'as the new copy, which the Worker reads in place');
+    assert.equal(copies[1].deleted, false);
+    assert.equal(regenerated.commit(), true);
+    cache.releaseFileCopy(again.file);
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});
+
+test('a shown Result\'s sequence read keeps the copy the Worker reads, and reads it held', async () => {
+  const { cache, copies, request, chosen, transport, commitResult } = await copyTransportFixture();
+  try {
+    const shown = chosen('shown.gb');
+    // The Result's descriptor reads its File (`describedFileReader`), a use of the copy while the Result lives.
+    const resultReader = cache.describedFileReader(shown.file);
+    const generated = await transport.prepare({ request, resources: shown.resources });
+    assert.equal(generated.commit(), true);
+    commitResult(shown.resources);
+    cache.releaseFileCopy(shown.file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copies[0].deleted, false, 'the shown Result uses the copy after the input store let the File go');
+    const sequenceRead = await transport.prepare({ request, resources: shown.resources, retain: true });
+    assert.deepEqual(sequenceRead.stagedResources, [], 'the Worker reads the held copy');
+    assert.equal(sequenceRead.commit(), true);
+    assert.equal(typeof resultReader, 'function');
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});
+
+test('a held copy is not taken as held for an input that does not hold that copy', async () => {
+  const { cache, copies, request, text, chosen, transport, commitResult } = await copyTransportFixture();
+  try {
+    const shown = chosen('shown.gb');
+    const generated = await transport.prepare({ request, resources: shown.resources });
+    assert.equal(generated.commit(), true);
+    commitResult(shown.resources);
+    // A Session resource of the same bytes inline: its request does not hold the File's copy, so its own
+    // bytes go, and the Worker then reads them from memory the page does not delete.
+    const inline = { 'record-1-genbank': descriptor(text) };
+    const loaded = await transport.prepare({ request, resources: inline });
+    assert.equal(loaded.stagedResources.length, 1);
+    assert.notEqual(loaded.stagedResources[0].blob, copies[0].file);
+    assert.equal(loaded.commit(), true);
+    commitResult(inline);
+    const again = await transport.prepare({ request, resources: inline });
+    assert.deepEqual(again.stagedResources, [], 'bytes held in memory stay held');
+    cache.releaseFileCopy(shown.file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copies[0].deleted, true);
+    const after = await transport.prepare({ request, resources: inline });
+    assert.deepEqual(after.stagedResources, [], 'deleting a copy the Worker no longer reads forgets nothing');
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});

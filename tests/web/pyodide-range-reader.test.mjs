@@ -6,7 +6,7 @@
 // heap that receives the bytes lies above 2 GiB. A Cancel the page writes into the interrupt buffer during a
 // parse stops it at its next block, so the Worker answers the drain and is kept instead of terminated.
 import assert from 'node:assert/strict';
-import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, ftruncateSync, openSync, readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { after, test } from 'node:test';
@@ -31,6 +31,37 @@ try {
   closeSync(sparse);
 }
 
+// The Worker's placement of a staged input (`placeInputBlob`, a WORKERFS file node over the Blob the page sent),
+// reached without a production export as tests/web/diagram-resource-recovery.test.mjs reaches its staging.
+globalThis.location ??= { href: 'https://example.test/gbdraw/web/' };
+globalThis.self ??= {};
+const workerUrl = new URL('../../gbdraw/web/js/workers/diagram-generation-worker.js', import.meta.url);
+const workerSource = readFileSync(workerUrl, 'utf8').replace(/from '([^']+)'/g, (_match, from) => `from '${new URL(from, workerUrl)}'`);
+const { placeInputBlob } = await import(`data:text/javascript;base64,${Buffer.from(
+  `${workerSource}\nexport { placeInputBlob };`).toString('base64')}`);
+// A Blob over a range of a file on disk, which FileReaderSync reads as the browser reads a File: Node has neither,
+// and a 5 GiB Blob in memory would not fit the test. `fail` stands for a copy the page deleted.
+class FileRange {
+  constructor(file, start, end, fail = false) { Object.assign(this, { file, start, end, fail }); }
+  get size() { return this.end - this.start; }
+  slice(from = 0, to = this.size) {
+    return new FileRange(this.file, this.start + from, this.start + Math.min(to, this.size), this.fail);
+  }
+}
+globalThis.FileReaderSync = class {
+  readAsArrayBuffer(range) {
+    if (range.fail) throw new DOMException('The copy was deleted.', 'NotFoundError');
+    const bytes = Buffer.alloc(range.size);
+    const descriptor = openSync(range.file, 'r');
+    try {
+      readSync(descriptor, bytes, 0, range.size, range.start);
+    } finally {
+      closeSync(descriptor);
+    }
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
+  }
+};
+
 const pyodide = await loadVendoredGbdraw();
 pyodide.FS.mkdirTree('/inputs');
 pyodide.FS.mount(pyodide.FS.filesystems.NODEFS, { root: folder }, '/inputs');
@@ -47,10 +78,10 @@ def read_markers(path, offsets):
     return [source.read_at(offset, 32).decode("ascii") for offset in offsets]
 `);
 
-const readMarkers = () => {
+const readMarkers = (at = '/inputs/sparse.bin') => {
   const read = pyodide.globals.get('read_markers');
   try {
-    return read('/inputs/sparse.bin', pyodide.toPy(OFFSETS)).toJs();
+    return read(at, pyodide.toPy(OFFSETS)).toJs();
   } finally {
     read.destroy();
   }
@@ -58,6 +89,62 @@ const readMarkers = () => {
 
 test('a record sequence reads the bytes at offsets past 2 GiB and past 4 GiB of its input', () => {
   assert.deepEqual(readMarkers(), OFFSETS.map((offset) => marker(offset).toString('ascii')));
+});
+
+test('a staged input placed as the Worker places it is read where it lies, at offsets past 4 GiB', () => {
+  pyodide.FS.mkdirTree('/placed');
+  placeInputBlob(pyodide, '/placed', 'sparse.bin', new FileRange(path.join(folder, 'sparse.bin'), 0, SIZE));
+  assert.deepEqual(readMarkers('/placed/sparse.bin'), OFFSETS.map((offset) => marker(offset).toString('ascii')));
+  pyodide.FS.unlink('/placed/sparse.bin');
+  assert.equal(pyodide.FS.analyzePath('/placed/sparse.bin').exists, false);
+});
+
+test('a placed input whose Blob no longer reads raises an OSError in Python, and the runtime lives on', () => {
+  placeInputBlob(pyodide, '/placed', 'gone.bin', new FileRange(path.join(folder, 'sparse.bin'), 0, SIZE, true));
+  assert.equal(pyodide.runPython(`
+try:
+    open("/placed/gone.bin", "rb").read(16)
+    _outcome = "read"
+except OSError as error:
+    _outcome = f"OSError {error.errno}"
+_outcome
+  `), 'OSError 29');
+  pyodide.FS.unlink('/placed/gone.bin');
+  assert.deepEqual(readMarkers(), OFFSETS.map((offset) => marker(offset).toString('ascii')));
+});
+
+// The site's storage cleared under the page: the copy a placed input reads is gone before its parse, or after it,
+// when the render reads a record's sequence. Either way the Worker answers INPUT_UNREADABLE, a coded refusal, as
+// the page answers a File the browser no longer reads, never UNKNOWN.
+test('a placed input whose copy is gone when a render reads it is refused as INPUT_UNREADABLE', () => {
+  pyodide.FS.mkdirTree('/placed');
+  const text = `>gone\n${'ACGTTGCA'.repeat(40_000).match(/.{1,60}/g).join('\n')}\n`;
+  for (const [name, bytes] of [['gone.fa', Buffer.from(text)], ['gone.fa.gz', gzipSync(text)]]) {
+    writeFileSync(path.join(folder, name), bytes);
+    const range = (fail) => new FileRange(path.join(folder, name), 0, bytes.length, fail);
+    placeInputBlob(pyodide, '/placed', `before-${name}`, range(true));
+    const after = placeInputBlob(pyodide, '/placed', `after-${name}`, range(false));
+    const codes = JSON.parse(pyodide.runPython(`
+from gbdraw.io.genome import _read_fasta_records
+from gbdraw.web_support.error_adapter import serialize_web_error
+
+def _code_of(read):
+    try:
+        read()
+    except Exception as error:
+        return serialize_web_error(error, operation="generate", stage="render")["code"]
+    return "read"
+
+_before = _code_of(lambda: _read_fasta_records("/placed/before-${name}"))
+_records = _read_fasta_records("/placed/after-${name}")
+json.dumps([_before])
+    `));
+    after.contents = range(true);
+    codes.push(pyodide.runPython(`_code_of(lambda: str(_records[0].seq[100_003:100_011]))`));
+    assert.deepEqual(codes, ['INPUT_UNREADABLE', 'INPUT_UNREADABLE'], name);
+    pyodide.FS.unlink(`/placed/before-${name}`);
+    pyodide.FS.unlink(`/placed/after-${name}`);
+  }
 });
 
 test('a gzip input is read at its offsets through the same reader', () => {

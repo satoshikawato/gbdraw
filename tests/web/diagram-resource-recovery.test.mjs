@@ -17,22 +17,55 @@ const loadStagingOwner = () => import(`data:text/javascript;base64,${Buffer.from
   `${workerSource}\nexport { prepareCanonicalResources, HELPER_OPERATION_SPECS };\n// instance ${++workerNumber}`
 ).toString('base64')}`);
 
+// The Worker places a staged Blob as a WORKERFS file node, which reads the Blob at each read (FileReaderSync,
+// which Node lacks): the fake reads each staged Blob's bytes before the owner places it (`readAhead`), and a
+// node reads them, or fails as the browser does once the Blob no longer reads.
+/** @type {WeakMap<Blob, Uint8Array | Error>} */
+const blobBytes = new WeakMap();
+const readAhead = async (payload) => {
+  const blobs = [...(payload?.stagedResources ?? []), ...(payload?.files ?? [])].map(({ blob }) => blob);
+  for (const blob of blobs) {
+    if (blob instanceof Blob) blobBytes.set(blob, await blob.arrayBuffer().then((bytes) => new Uint8Array(bytes), (error) => error));
+  }
+};
+class InputNode {
+  constructor(contents) { this.contents = contents; this.size = contents.size; this.stream_ops = null; }
+  bytes() {
+    const bytes = blobBytes.get(this.contents);
+    if (bytes instanceof Error) throw bytes;
+    assert.ok(bytes, 'the fake read this Blob ahead');
+    return bytes;
+  }
+}
 class MemoryFS {
   entries = new Map();
+  ErrnoError = class ErrnoError extends Error {};
+  filesystems = { WORKERFS: {
+    FILE_MODE: 0o100555, reader: {}, stream_ops: {},
+    createNode: (parent, name, _mode, _dev, contents) => {
+      const node = new InputNode(contents);
+      this.entries.set(`${parent}/${name}`, node);
+      return node;
+    }
+  } };
+  lookupPath(path) { return { node: path }; }
   analyzePath(path) { return { exists: this.entries.has(path) }; }
   mkdir(path) { this.entries.set(path, null); }
   writeFile(path, bytes) { this.entries.set(path, bytes); }
-  createDataFile(directory, name, bytes) { this.writeFile(`${directory}/${name}`, bytes); }
   unlink(path) { assert.ok(this.entries.delete(path), path); }
   symlink(target, path) { this.entries.set(path, target); }
   read(path) {
     const value = this.entries.get(path);
-    return typeof value === 'string' ? this.read(value) : value;
+    if (typeof value === 'string') return this.read(value);
+    return value instanceof InputNode ? value.bytes() : value;
   }
   cleanWorkspace(workspace) {
     for (const path of this.entries.keys()) if (path.startsWith(`${workspace}/`) || path === workspace) this.entries.delete(path);
   }
-  cacheFiles() { return [...this.entries].filter(([path, bytes]) => path.endsWith('.bin') && bytes instanceof Uint8Array); }
+  cacheFiles() {
+    return [...this.entries].filter(([path, node]) => path.endsWith('.bin') && node instanceof InputNode)
+      .map(([path, node]) => [path, node.bytes(), node]);
+  }
 }
 
 class StagingWorker {
@@ -71,6 +104,7 @@ class StagingWorker {
   async stageForHelper({ requestId, operation, payload }) {
     const workspace = `/helper-${requestId}`;
     const { prepareCanonicalResources, HELPER_OPERATION_SPECS } = await this.owner;
+    await readAhead(payload);
     if (operation === 'extractCdsProteinFasta') {
       const text = (path) => (path ? Buffer.from(this.fs.read(path)).toString() : null);
       const callWebJsonHelper = (_name, source, format, fasta) => JSON.stringify({ source: text(source), format, fasta: text(fasta) });
@@ -88,6 +122,7 @@ class StagingWorker {
     const workspace = `/request-${requestId}`;
     try {
       const { prepareCanonicalResources } = await this.owner;
+      await readAhead(payload);
       const paths = await prepareCanonicalResources({ FS: this.fs }, workspace, payload, { requestId, prune: true });
       const content = Object.fromEntries(Object.entries(paths).map(([id, path]) => [id, Buffer.from(this.fs.read(path)).toString()]));
       this.fs.cleanWorkspace(workspace);
@@ -177,11 +212,12 @@ test('W7: protocol failure after staging terminates the Worker and resets main k
 test('partial staging failure releases replaced files and cannot advertise the old cache', async () => {
   await run({ first: 'A', second: 'B' });
   const worker = current();
-  const create = worker.fs.createDataFile.bind(worker.fs);
+  const workerfs = worker.fs.filesystems.WORKERFS;
+  const create = workerfs.createNode;
   let writes = 0;
-  worker.fs.createDataFile = (...args) => {
+  workerfs.createNode = (...args) => {
     if (++writes === 2) throw new Error('Injected cache file creation failure');
-    create(...args);
+    return create(...args);
   };
   await assert.rejects(run({ first: 'C', second: 'D' }), error => error.code === 'UNKNOWN' && error.stage === 'resource-staging');
   assert.equal(writes, 2);
@@ -414,7 +450,7 @@ test('a resource sent again after a cancel keeps the cache file its earlier reco
     await runDiagramGeneration(a);
     committed.push(a);
     const worker = current();
-    const [[path, file]] = worker.fs.cacheFiles();
+    const [[path, , node]] = worker.fs.cacheFiles();
     worker.mode = 'hold';
     const staged = new Promise(resolve => { worker.staged = resolve; });
     const rejected = assert.rejects(run({ source: 'B' }), /canceled/);
@@ -425,49 +461,62 @@ test('a resource sent again after a cancel keeps the cache file its earlier reco
     assert.deepEqual(content(await runDiagramGeneration(a)), { source: 'A' });
     assert.equal(current(), worker);
     assert.deepEqual(transferred(worker), ['source'], 'the page sends A again after the cancel');
-    assert.equal(worker.fs.entries.get(path), file, 'the cached file of A was replaced');
+    assert.equal(worker.fs.entries.get(path), node, 'the cached file of A stays, and reads the Blob sent again');
   } finally {
     delete globalThis.crossOriginIsolated;
   }
 });
 
-// OV-2749: the page sends each input as a Blob (its copy's File, PD-OI-121), and the Worker reads it whole into
-// the cache file it owns. A copy deleted after that (its File no longer reads) leaves the cached resource that a
-// later Generate reuses intact; a staging whose Blob no longer reads fails with INPUT_UNREADABLE, and one with no
-// memory for the bytes says so.
-test('the Worker owns the bytes it read from a staged Blob, and names why a Blob does not read (OV-2749)', async () => {
+// OV-2749: the page sends each input as a Blob (its copy's File, PD-OI-121), and the Worker reads it where
+// it lies, through a WORKERFS file node, never whole: only a one-byte read checks at staging that the browser reads
+// it. A token's node reads the Blob the page sent last, so once the page deleted that copy (and forgot the token,
+// services/diagram-resource-staging.js) it sends the new copy's Blob, which the same node then reads. A staged
+// Blob that no longer reads fails with INPUT_UNREADABLE; no read of a whole input can run out of memory here.
+test('the Worker reads a staged Blob in place, reads the new copy the page sends for its token, and names a Blob that does not read (OV-2749)', async () => {
   const { prepareCanonicalResources } = await loadStagingOwner();
   const fs = new MemoryFS();
+  const reads = [];
   class CopyFile extends Blob {
-    failure = null;
+    deleted = false;
     async arrayBuffer() {
-      if (this.failure) throw this.failure();
+      reads.push(this.size);
+      if (this.deleted) throw new DOMException('The copy was deleted.', 'NotFoundError');
       return super.arrayBuffer();
     }
     slice(...args) {
-      const piece = super.slice(...args);
-      const gone = this.failure && this.failure().name === 'NotFoundError';
-      return gone ? Object.assign(new CopyFile([piece]), { failure: this.failure }) : piece;
+      const piece = Object.assign(new CopyFile([super.slice(...args)]), { deleted: this.deleted });
+      return piece;
     }
   }
-  const entry = (token, blob) => ({ resourceId: 'source', cacheToken: token, size: blob.size, name: 'a.gb', kind: 'genbank' });
-  const stage = (workspace, token, blob, staged) => prepareCanonicalResources({ FS: fs }, workspace, {
-    resourceManifest: [entry(token, blob)], stagedResources: staged ? [{ resourceId: 'source', cacheToken: token, blob }] : [],
-    retainedResourceTokens: []
-  }, { prune: true });
+  const token = 'a'.repeat(64);
+  const entry = (blob) => ({ resourceId: 'source', cacheToken: token, size: blob.size, name: 'a.gb', kind: 'genbank' });
+  const stage = async (workspace, blob, staged) => {
+    const stagedResources = staged ? [{ resourceId: 'source', cacheToken: token, blob }] : [];
+    // The fake node reads what the browser would read of the Blob now.
+    if (staged) blobBytes.set(blob, blob.deleted ? new DOMException('gone', 'NotFoundError') : new Uint8Array(await Blob.prototype.arrayBuffer.call(blob)));
+    return prepareCanonicalResources({ FS: fs }, workspace, {
+      resourceManifest: [entry(blob)], stagedResources, retainedResourceTokens: [] }, { prune: true });
+  };
   const copy = new CopyFile(['LOCUS A\n//\n']);
-  const first = await stage('/w1', 'a'.repeat(64), copy, true);
+  const first = await stage('/w1', copy, true);
   assert.equal(Buffer.from(fs.read(first.source)).toString(), 'LOCUS A\n//\n');
+  assert.deepEqual(reads, [1], 'the Worker read one byte of the input, not the whole Blob');
+  const [[path, , node]] = fs.cacheFiles();
+  assert.equal(node.contents, copy, 'the cache node reads the Blob the page sent');
   fs.cleanWorkspace('/w1');
-  copy.failure = () => new DOMException('The copy was deleted.', 'NotFoundError');
-  const again = await stage('/w2', 'a'.repeat(64), copy, false);
-  assert.equal(Buffer.from(fs.read(again.source)).toString(), 'LOCUS A\n//\n', 'the cache holds the bytes, not the Blob');
+  const held = await stage('/w2', copy, false);
+  assert.equal(Buffer.from(fs.read(held.source)).toString(), 'LOCUS A\n//\n', 'a held token reads its node');
   fs.cleanWorkspace('/w2');
-  await assert.rejects(stage('/w3', 'b'.repeat(64), copy, true), (error) => (
-    error.code === 'INPUT_UNREADABLE' && error.stage === 'resource-staging'));
+  // The page deleted the copy: the node's Blob no longer reads, and the page sends the new copy's Blob.
+  copy.deleted = true;
+  blobBytes.set(copy, new DOMException('gone', 'NotFoundError'));
+  const newCopy = new CopyFile(['LOCUS A\n//\n']);
+  const resent = await stage('/w3', newCopy, true);
+  assert.equal(fs.entries.get(path), node, 'the cache keeps its file: records read from it keep reading it');
+  assert.equal(node.contents, newCopy, 'which reads the new copy');
+  assert.equal(Buffer.from(fs.read(resent.source)).toString(), 'LOCUS A\n//\n');
   fs.cleanWorkspace('/w3');
-  const large = new CopyFile(['LOCUS B\n//\n']);
-  large.failure = () => new RangeError('Array buffer allocation failed');
-  await assert.rejects(stage('/w4', 'c'.repeat(64), large, true), (error) => (
-    error.code === 'RESOURCE_INVALID' && error.context.reason === 'INPUT_MEMORY'));
+  await assert.rejects(stage('/w4', copy, true), (error) => (
+    error.code === 'INPUT_UNREADABLE' && error.stage === 'resource-staging'));
+  assert.ok(reads.every((size) => size <= 1), 'no staging read a whole input');
 });

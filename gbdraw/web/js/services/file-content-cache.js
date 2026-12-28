@@ -972,6 +972,19 @@ export const inputContentBlob = async (file) => {
 };
 
 /**
+ * Whether `file`'s content Blob (`inputContentBlob`) is a copy file (PD-OI-121): a File's copy, once its first read
+ * has written it, or the file a Session resource view's stored bytes rest in (a Load's copy). Such a Blob reads
+ * only while a use holds its copy; any other content Blob holds its bytes itself.
+ * @param {FileLike} file
+ * @returns {Promise<boolean>}
+ */
+export const keepsInputCopy = async (file) => {
+  if (sessionResourceStoredBytes(file)?.blob) return true;
+  const key = asCacheKey(file);
+  return Boolean(key && await fileCopies.get(key));
+};
+
+/**
  * The bytes a History step keeps alive by naming `file`, as the History budget
  * counts them (OV-2750): none for a File, whose bytes stay on disk (the chosen
  * file, or its copy) and whose bytes this cache holds and lets go of on its
@@ -987,13 +1000,42 @@ export const residentBytesOf = (file) => {
   return Number(/** @type {{ readonly size?: unknown }} */ (key).size) || 0;
 };
 
+// The use of its File's copy each helper file holds (`helperInputFile`): the Worker reads the Blob where it lies,
+// so a running helper request is a use of the copy (PD-OI-121). The request ends it as it settles
+// (`endHelperInputHolds`); a file no request sent ends it once it is collected.
+/** @type {WeakMap<WorkerInputFile, () => void>} */
+const helperCopyHolds = new WeakMap();
+/** @type {FinalizationRegistry<() => void>} */
+const unsentHelperCopyHolds = new FinalizationRegistry((end) => end());
+
 /**
  * A Worker helper's file for `role`: `file`'s content Blob (`inputContentBlob`)
  * and its name, which a helper's refusal of the file names (a gzip input over
- * its cap, PD-OI-116).
+ * its cap, PD-OI-116). It holds the File's copy until its request settles.
  * @param {string} role @param {FileLike} file
  * @returns {Promise<WorkerInputFile>}
  */
-export const helperInputFile = async (role, file) => ({
-  role, name: String(file.name ?? ''), blob: await inputContentBlob(file)
-});
+export const helperInputFile = async (role, file) => {
+  const end = holdFileCopy(file);
+  try {
+    /** @type {WorkerInputFile} */
+    const input = { role, name: String(file.name ?? ''), blob: await inputContentBlob(file) };
+    helperCopyHolds.set(input, end);
+    unsentHelperCopyHolds.register(input, end, input);
+    return input;
+  } catch (error) {
+    end();
+    throw error;
+  }
+};
+
+/**
+ * Ends the copy uses of a settled helper request's files (`helperInputFile`); a file of another kind holds none.
+ * @param {readonly WorkerInputFile[]} files
+ */
+export const endHelperInputHolds = (files) => {
+  for (const input of files) {
+    helperCopyHolds.get(input)?.();
+    unsentHelperCopyHolds.unregister(input);
+  }
+};
