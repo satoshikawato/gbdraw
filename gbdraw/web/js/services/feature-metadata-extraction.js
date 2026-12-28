@@ -2,7 +2,7 @@
 import { runFeatureExtraction } from './diagram-generation.js';
 import { linearCardRegion } from './record-options.js';
 import { cloneJsonValue } from './json-clone.js';
-import { inputContentBlob } from './file-content-cache.js';
+import { holdFileCopy, inputContentBlob } from './file-content-cache.js';
 
 /** @import { FileLike } from './session-resource-backing.js' */
 
@@ -221,39 +221,47 @@ export const readFeatureExtractionData = async ({
   }
 
   const startedAt = getNow();
-  const requestFiles = [{
-    path,
-    name: file.name || path.split('/').pop() || 'input.gb',
-    blob: await inputContentBlob(file)
-  }];
-  if (fastaPath && fastaFile) {
-    requestFiles.push({
-      path: fastaPath,
-      name: fastaFile.name || fastaPath.split('/').pop() || 'input.fasta',
-      blob: await inputContentBlob(fastaFile)
-    });
-  }
-  if (featureVisibilityTablePath && featureVisibilityTsv) {
-    requestFiles.push({
-      path: featureVisibilityTablePath,
-      name: featureVisibilityTablePath.split('/').pop() || 'feature_visibility.tsv',
-      blob: new Blob([featureVisibilityTsv])
-    });
-  }
+  // The Worker reads an input's content Blob where it lies (a File's copy file, PD-OI-121): the request is a use of
+  // the copies it sends, so they are not deleted before the Worker answers.
+  const endHolds = [holdFileCopy(file), ...(fastaPath && fastaFile ? [holdFileCopy(fastaFile)] : [])];
+  let response;
+  try {
+    const requestFiles = [{
+      path,
+      name: file.name || path.split('/').pop() || 'input.gb',
+      blob: await inputContentBlob(file)
+    }];
+    if (fastaPath && fastaFile) {
+      requestFiles.push({
+        path: fastaPath,
+        name: fastaFile.name || fastaPath.split('/').pop() || 'input.fasta',
+        blob: await inputContentBlob(fastaFile)
+      });
+    }
+    if (featureVisibilityTablePath && featureVisibilityTsv) {
+      requestFiles.push({
+        path: featureVisibilityTablePath,
+        name: featureVisibilityTablePath.split('/').pop() || 'feature_visibility.tsv',
+        blob: new Blob([featureVisibilityTsv])
+      });
+    }
 
-  const response = await runFeatureExtractionImpl({
-    path,
-    format,
-    fastaPath,
-    mode,
-    files: requestFiles,
-    regionSpec: regionSpec || null,
-    recordSelector: recordSelector || null,
-    reverseFlag: Boolean(reverseFlag),
-    selectedFeatures: Array.isArray(selectedFeatures) && selectedFeatures.length ? selectedFeatures : null,
-    featureVisibilityTablePath: featureVisibilityTablePath || null,
-    includeBiologicalFeatures: Boolean(includeBiologicalFeatures)
-  });
+    response = await runFeatureExtractionImpl({
+      path,
+      format,
+      fastaPath,
+      mode,
+      files: requestFiles,
+      regionSpec: regionSpec || null,
+      recordSelector: recordSelector || null,
+      reverseFlag: Boolean(reverseFlag),
+      selectedFeatures: Array.isArray(selectedFeatures) && selectedFeatures.length ? selectedFeatures : null,
+      featureVisibilityTablePath: featureVisibilityTablePath || null,
+      includeBiologicalFeatures: Boolean(includeBiologicalFeatures)
+    });
+  } finally {
+    for (const end of endHolds) end();
+  }
   const featData = response?.result ?? response;
   if (Array.isArray(timingEntries)) {
     timingEntries.push({ label: timingLabel, ms: getNow() - startedAt, details: 'worker' });

@@ -128,9 +128,9 @@ const throwStagingFailure = (error) => {
  * The content the Worker reads for a resource, the bytes its descriptor counts
  * and its token hashes (a gzip input's gzip bytes, which Python expands): a
  * File the user chose, or a Session resource view, gives its content Blob
- * (`inputContentBlob`: a File's copy file, PD-OI-121), and then the page lets
- * go of any bytes it read of it, which the Worker now holds; other resources
- * give the bytes their token was hashed from.
+ * (`inputContentBlob`: a File's copy file, PD-OI-121), which the Worker reads
+ * where it lies, and then the page lets go of any bytes it read of it; other
+ * resources give the bytes their token was hashed from.
  * @param {ResourceDescriptor} descriptor
  * @param {ResourcePayloadOwner | ResourceDescriptor | null} owner
  * @param {Uint8Array<ArrayBuffer> | null} bytes
@@ -197,61 +197,80 @@ const stagingKeyOf = (descriptor) => (
 
 /**
  * What the Worker holds after the acknowledged requests: the tokens it reads, and the token of each payload identity
- * seen whose bytes it reads. It reads each token's bytes from the Blob sent last for it, where they lie. Of these,
- * the tokens whose Blob is a copy file (PD-OI-121) read only while a use holds the copy, so the page's deletion of
- * the copy ends the hold (`forget`), and a request takes such a token as held only when its own input holds that
- * copy (`keepsInputCopy`: one copy per content at a time), so the request is a use of it.
+ * seen. It reads each token's bytes from the Blob sent last for it, where they lie. Of these, the tokens whose Blob
+ * is a copy file (PD-OI-121) read only while a use holds the copy, so the page's deletion of the copy ends the hold
+ * (`forget`), also when the page deletes it while the request that sends it runs, and a request takes such a token
+ * as held only when its own input holds that copy (`keepsInputCopy`: one copy per content at a time), so the request
+ * is a use of it.
  */
 const createWorkerHeldSet = () => {
   /** @type {ReadonlySet<ResourceContentToken>} */
   let held = new Set();
-  /** @type {Map<string | object, ResourceContentToken>} */
-  let known = new Map();
+  // The token of each payload identity seen, a fact about bytes that never change. An object identity (the File
+  // the user chose, or a Session resource's source descriptor) is held weakly: the set keeps no File the page has
+  // let go of, so the use of its copy ends with it. An inline base64 text is kept while the Worker holds its token.
+  /** @type {WeakMap<object, ResourceContentToken>} */
+  let knownObjects = new WeakMap();
+  /** @type {Map<string, ResourceContentToken>} */
+  let knownTexts = new Map();
   /** @type {ReadonlySet<ResourceContentToken>} */
   let copies = new Set();
   // Counts the acknowledged requests and resets: a render preparation acknowledged after another is superseded.
   let acknowledged = 0;
   // A new Worker holds nothing: a helper staging prepared before the reset records nothing.
   let epoch = 0;
-  // The count of forgotten tokens, and when each was last forgotten: an acknowledgement does not hold again a
-  // token forgotten while its request ran.
+  // The count of the page's copy deletions, when it last deleted a copy of each token's content (`deletedAt`), and
+  // when it last deleted the copy a held token's Blob was (`forgottenAt`): an acknowledgement does not hold again a
+  // token forgotten while its request ran, nor a copy its request sent that the page deleted since its staging.
   let forgets = 0;
+  /** @type {Map<ResourceContentToken, number>} */
+  const deletedAt = new Map();
   /** @type {Map<ResourceContentToken, number>} */
   const forgottenAt = new Map();
   /** @param {ResourceContentToken} token @param {number} since */
   const readableSince = (token, since) => (forgottenAt.get(token) ?? 0) <= since;
+  /** @param {ReadonlySet<ResourceContentToken>} sentCopies @param {number} since */
+  const lostSince = (sentCopies, since) => new Set([...sentCopies].filter((token) => (deletedAt.get(token) ?? 0) > since));
   // A staged Blob that is not a copy holds its bytes itself; one that is reads while its copy lives.
-  /** @param {ReadonlySet<ResourceContentToken>} sent @param {ReadonlySet<ResourceContentToken>} sentCopies */
-  const recordSent = (sent, sentCopies) => {
+  /**
+   * @param {ReadonlySet<ResourceContentToken>} sent @param {ReadonlySet<ResourceContentToken>} sentCopies
+   * @param {ReadonlySet<ResourceContentToken>} lost
+   */
+  const recordSent = (sent, sentCopies, lost) => {
     acknowledged += 1;
-    copies = new Set([...[...copies].filter((token) => !sent.has(token)), ...sentCopies]);
+    copies = new Set([...[...copies].filter((token) => !sent.has(token)), ...[...sentCopies].filter((token) => !lost.has(token))]);
   };
+  /** @param {string | object} identity */
+  const knownToken = (identity) => (typeof identity === 'string' ? knownTexts.get(identity) : knownObjects.get(identity));
   return {
     reset() {
       held = new Set();
-      known = new Map();
+      knownObjects = new WeakMap();
+      knownTexts = new Map();
       copies = new Set();
       acknowledged += 1;
       epoch += 1;
     },
-    // The page deleted the copy a held token's Blob is: the Worker can no longer read it, so the next request
-    // that names the content sends its Blob again.
+    // The page deleted a copy of a token's content. When the copy is the Blob of a held token, the Worker can no
+    // longer read it, so the next request that names the content sends its Blob again.
     /** @param {ResourceContentToken} token */
     forget(token) {
-      if (!copies.has(token)) return;
       forgets += 1;
+      deletedAt.set(token, forgets);
+      if (!copies.has(token)) return;
       forgottenAt.set(token, forgets);
       held = new Set([...held].filter((other) => other !== token));
-      known = new Map([...known].filter(([, other]) => other !== token));
       copies = new Set([...copies].filter((other) => other !== token));
     },
-    /** @param {string | object} identity */
-    knownToken: (identity) => known.get(identity),
+    knownToken,
     /** @param {string | object} identity @param {ResourceContentToken} token */
-    learn: (identity, token) => { known.set(identity, token); },
+    learn: (identity, token) => {
+      if (typeof identity === 'string') knownTexts.set(identity, token);
+      else knownObjects.set(identity, token);
+    },
     /** @param {string | object} identity The token of `identity` when the Worker holds its bytes. */
     heldTokenOf: (identity) => {
-      const token = known.get(identity);
+      const token = knownToken(identity);
       return token && held.has(token) ? token : undefined;
     },
     /** @returns {WorkerHeldPreparation} */
@@ -264,15 +283,17 @@ const createWorkerHeldSet = () => {
         holds: (token, holdsCopy) => previous.has(token) && readableSince(token, since) && (holdsCopy || !copies.has(token)),
         retain(sent, sentCopies) {
           if (epoch !== preparedEpoch) return false;
-          recordSent(sent, sentCopies);
-          held = new Set([...held, ...sent]);
+          const lost = lostSince(sentCopies, since);
+          recordSent(sent, sentCopies, lost);
+          held = new Set([...held, ...[...sent].filter((token) => !lost.has(token))]);
           return true;
         },
         render(kept, sent, sentCopies) {
           if (acknowledged !== preparedAcknowledged) return false;
-          recordSent(sent, sentCopies);
-          held = new Set([...kept].filter((token) => sent.has(token) || readableSince(token, since)));
-          known = new Map([...known].filter(([, token]) => held.has(token)));
+          const lost = lostSince(sentCopies, since);
+          recordSent(sent, sentCopies, lost);
+          held = new Set([...kept].filter((token) => (sent.has(token) ? !lost.has(token) : readableSince(token, since))));
+          knownTexts = new Map([...knownTexts].filter(([, token]) => held.has(token)));
           copies = new Set([...copies].filter((token) => held.has(token)));
           return true;
         }

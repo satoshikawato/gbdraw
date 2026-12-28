@@ -86,7 +86,7 @@ from ..core.base_counts import (
 )
 from ..core.sequence_spans import sequence_spans
 from ..exceptions import InputFileError
-from .filenames import FileInputError
+from .filenames import FileInputError, UnreadableFileError
 from . import input_text
 from .input_text import (
     GZIP_ERRORS,
@@ -496,7 +496,10 @@ class _SequenceFile:
         self.encoding = "utf-8"
         self.key = next(_FILE_KEYS)
         self.stamp: _Stamp | None = None
-        self.gzip = is_gzip_file(self.path)
+        try:
+            self.gzip = is_gzip_file(self.path)
+        except OSError as error:  # the file does not read (a Web copy deleted under the page before its parse)
+            raise self.unreadable(error) from error
         # Where a read of a gzip input may start expanding, in expanded order: the start, then a point at least
         # every ``_POINT_BYTES`` the parse pass expanded.
         self.points: list[GzipPoint] = [GZIP_START]
@@ -523,10 +526,15 @@ class _SequenceFile:
                 self.stamp = stamp
             elif stamp != self.stamp:
                 raise self.changed()
-            with contextlib.closing(self._expanded(handle) if self.gzip else _plain_blocks(handle)) as blocks:
-                for block in blocks:
-                    _parse_block_hook()
-                    yield block
+            try:
+                with contextlib.closing(self._expanded(handle) if self.gzip else _plain_blocks(handle)) as blocks:
+                    for block in blocks:
+                        _parse_block_hook()
+                        yield block
+            except GZIP_ERRORS:
+                raise
+            except OSError as error:  # the file stopped reading under the pass (a Web copy deleted under the page)
+                raise self.unreadable(error) from error
             if _stamp(handle) != self.stamp:
                 raise self.changed()
 
@@ -560,9 +568,15 @@ class _SequenceFile:
             return False
 
     def changed(self) -> FileInputError:
-        return FileInputError(
+        return UnreadableFileError(
             "{file} changed after gbdraw read it, so its sequence can no longer be read from it. Read the file again.",
-            self.name, diagnostic={"code": "INPUT_UNREADABLE"},
+            self.name,
+        )
+
+    def unreadable(self, error: OSError) -> FileInputError:
+        return UnreadableFileError(
+            "gbdraw could not read {file} ({reason}). Read the file again.",
+            self.name, reason=str(error.strerror or error),
         )
 
 

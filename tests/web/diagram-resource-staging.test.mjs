@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash } from 'node:crypto';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 
 const metrics = [];
 const lifecycle = [];
@@ -533,11 +535,16 @@ const copyTransportFixture = async () => {
       return {
         write: async (buffer) => { pieces.push(new Uint8Array(buffer.slice(0))); return buffer; },
         finish: async (token) => {
-          const copy = { token, file: new File(pieces, `copy-${copies.length + 1}.bin`), deleted: false };
+          const copy = { token, file: new File(pieces, `copy-${copies.length + 1}.bin`), deleted: false, lost: false };
           copies.push(copy);
+          // A copy whose file is gone (deleted, or the site's storage cleared under the page) no longer opens.
+          const blob = async () => {
+            if (copy.deleted || copy.lost) throw new DOMException('The copy is gone.', 'NotFoundError');
+            return copy.file;
+          };
           return {
-            read: async () => new Uint8Array(await copy.file.arrayBuffer()),
-            blob: async () => copy.file,
+            read: async () => new Uint8Array(await (await blob()).arrayBuffer()),
+            blob,
             release: () => {
               if (copy.deleted) return;
               copy.deleted = true;
@@ -564,6 +571,7 @@ const copyTransportFixture = async () => {
   });
   return { cache, copies, request, text, chosen, transport, commitResult: (resources) => { committed = [resources]; } };
 };
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('a token whose copy the page deleted is no longer held, and the next request sends the new copy', async () => {
   const { cache, copies, request, chosen, transport, commitResult } = await copyTransportFixture();
@@ -632,6 +640,84 @@ test('a held copy is not taken as held for an input that does not hold that copy
     assert.equal(copies[0].deleted, true);
     const after = await transport.prepare({ request, resources: inline });
     assert.deepEqual(after.stagedResources, [], 'deleting a copy the Worker no longer reads forgets nothing');
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});
+
+test('a copy lost under an open page (site storage cleared) is not held, and the next request sends the File', async () => {
+  const { cache, copies, request, text, chosen, transport, commitResult } = await copyTransportFixture();
+  try {
+    const shown = chosen('shown.gb');
+    const generated = await transport.prepare({ request, resources: shown.resources });
+    assert.equal(generated.commit(), true);
+    commitResult(shown.resources);
+    // Clear site data with the tab open: the page still has the copy, and its file is gone.
+    copies[0].lost = true;
+    const again = await transport.prepare({ request, resources: shown.resources });
+    assert.equal(again.stagedResources.length, 1, 'the Worker cannot read the lost copy: the bytes are sent again');
+    assert.notEqual(again.stagedResources[0].blob, copies[0].file);
+    assert.equal(await again.stagedResources[0].blob.text(), text, 'the File\'s own bytes');
+    assert.equal(again.commit(), true);
+    const held = await transport.prepare({ request, resources: shown.resources });
+    assert.deepEqual(held.stagedResources, [], 'the bytes sent then are held where the page does not delete them');
+    cache.releaseFileCopy(shown.file);
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});
+
+test('a copy deleted while its request runs is not held once the Worker acknowledges the request', async () => {
+  const { cache, copies, request, chosen, transport } = await copyTransportFixture();
+  try {
+    const first = chosen('first.gb');
+    const generated = await transport.prepare({ request, resources: first.resources });
+    assert.equal(generated.stagedResources[0].blob, copies[0].file);
+    cache.releaseFileCopy(first.file);
+    await settled();
+    assert.equal(copies[0].deleted, true);
+    assert.equal(generated.commit(), true);
+    const again = chosen('again.gb');
+    const regenerated = await transport.prepare({ request, resources: again.resources });
+    assert.equal(regenerated.stagedResources.length, 1, 'the copy the Worker was sent is gone: the bytes are sent again');
+    assert.equal(regenerated.stagedResources[0].blob, copies[1].file);
+    cache.releaseFileCopy(again.file);
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});
+
+test('a File no page state names any more lets its copy go, though the Worker read its bytes', async () => {
+  setFlagsFromString('--expose-gc');
+  /** @type {() => void} */
+  const collectGarbage = runInNewContext('gc');
+  const { cache, copies, request, transport, commitResult } = await copyTransportFixture();
+  const backing = await import('../../gbdraw/web/js/services/session-resource-backing.js');
+  try {
+    // A Generate of a File as the page describes it (`serializeFile`), then the user removes the file and closes the
+    // drawing: no page state names the File.
+    const generate = async () => {
+      const file = new File(['LOCUS described\nORIGIN\n//\n'], 'described.gb');
+      cache.keepFileCopy(file);
+      const { byteLength } = await cache.readFileContentFacts(file);
+      const described = backing.fileBackedDescriptor(
+        { name: file.name, type: '', size: byteLength, lastModified: 0 }, cache.describedFileReader(file),
+        await cache.storedFileBytes(file)
+      );
+      setResourcePayloadOwner(described, file);
+      const resources = { 'record-1-genbank': cache.rememberFileDescriptor(file, described) };
+      const generated = await transport.prepare({ request, resources });
+      assert.equal(generated.commit(), true);
+      commitResult(resources);
+      cache.releaseFileCopy(file);
+    };
+    await generate();
+    commitResult(null);
+    for (let round = 0; round < 10 && !copies[0].deleted; round += 1) {
+      collectGarbage();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(copies[0].deleted, true, 'the held set does not keep the File, so its copy is deleted');
   } finally {
     cache.useInputCopyStore(null);
   }

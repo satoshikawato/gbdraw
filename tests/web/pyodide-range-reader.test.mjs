@@ -125,7 +125,7 @@ test('a placed input whose copy is gone when a render reads it is refused as INP
     placeInputBlob(pyodide, '/placed', `before-${name}`, range(true));
     const after = placeInputBlob(pyodide, '/placed', `after-${name}`, range(false));
     const codes = JSON.parse(pyodide.runPython(`
-from gbdraw.io.genome import _read_fasta_records
+from gbdraw.io.genome import load_fasta
 from gbdraw.web_support.error_adapter import serialize_web_error
 
 def _code_of(read):
@@ -135,8 +135,8 @@ def _code_of(read):
         return serialize_web_error(error, operation="generate", stage="render")["code"]
     return "read"
 
-_before = _code_of(lambda: _read_fasta_records("/placed/before-${name}"))
-_records = _read_fasta_records("/placed/after-${name}")
+_before = _code_of(lambda: load_fasta(["/placed/before-${name}"]))
+_records = load_fasta(["/placed/after-${name}"])
 json.dumps([_before])
     `));
     after.contents = range(true);
@@ -168,7 +168,8 @@ test('the reads are right when the bytes they return lie above 2 GiB of the heap
 });
 
 test('a Cancel during a parse stops it at its next block and keeps no parsed source', () => {
-  // The input lies in MEMFS, as the Worker stages it; its reads are counted, and the Cancel arrives in the second.
+  // The input is written to MEMFS so that its reads are counted (an input the Worker places reads through its
+  // mount, as the tests above read it); the Cancel arrives in the second read.
   const blocks = 12;
   const line = `${'ACGT'.repeat(15)}\n`;
   pyodide.FS.writeFile('/long.fa', `>long\n${line.repeat(Math.ceil((blocks * 2 ** 20) / line.length))}`);
