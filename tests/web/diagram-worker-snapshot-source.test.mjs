@@ -23,7 +23,10 @@ class ControlledWorker {
     this.listeners.get(type).add(listener);
   }
   removeEventListener(type, listener) { this.listeners.get(type)?.delete(listener); }
-  postMessage(message) { this.messages.push(message); }
+  postMessage(message) {
+    if (message.type === 'init' && ControlledWorker.refuseInit) throw new DOMException('cannot clone', 'DataCloneError');
+    this.messages.push(message);
+  }
   emit(data) {
     for (const listener of [...(this.listeners.get('message') || [])]) listener({ data });
   }
@@ -139,4 +142,54 @@ test('a snapshot error gives the replacement Worker no snapshot source', async (
   assert.deepEqual((await initPosted(await workerCount(3))).pyodideSnapshotSource, { kind: 'none' });
   disposeDiagramGenerationWorker();
   await later;
+});
+
+// A Worker that takes the check before the page's idle-time look starts takes
+// its own; the idle-time look then starts none, so a later Worker looks again
+// and is not handed an answer from before an earlier Worker's keep.
+test('no idle-time look starts once a Worker has taken one, so a later Worker looks again', async () => {
+  const page = await import('../../gbdraw/web/js/services/pyodide-assets.js?page=taken');
+  let kept = false;
+  let lookups = 0;
+  globalThis.caches = { match: async () => {
+    lookups += 1;
+    return kept ? new Response('', { headers: { [KEPT_PYODIDE_SNAPSHOT.keyHeader]: 'kept since' } }) : undefined;
+  } };
+  globalThis.document = { readyState: 'loading' };
+  const loaded = [];
+  globalThis.addEventListener = (type, listener) => { if (type === 'load') loaded.push(listener); };
+  const base = 'https://example.test/gbdraw/web/';
+  try {
+    page.checkKeptPyodideSnapshotWhenIdle();
+    assert.deepEqual(await page.pyodideSnapshotSourceFor(null, base, true), { kind: 'kept', presence: { found: 'absent' } });
+    loaded.forEach((listener) => listener());
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    kept = true;
+    assert.deepEqual(await page.pyodideSnapshotSourceFor(null, base, true),
+      { kind: 'kept', presence: { found: 'present', key: 'kept since' } });
+    assert.equal(lookups, 2);
+  } finally {
+    delete globalThis.caches;
+    delete globalThis.document;
+    delete globalThis.addEventListener;
+  }
+});
+
+// An init that cannot be posted (its manifest rejects, or postMessage throws)
+// fails the initialization: the caller's request rejects and the Worker is
+// ended, instead of waiting for an init reply that never comes.
+test('an init that cannot be posted rejects the request with WORKER_INIT and ends the Worker', async () => {
+  ControlledWorker.refuseInit = true;
+  try {
+    let settled = null;
+    const count = ControlledWorker.instances.length + 1;
+    listRecords('>a\nACGT\n').then((value) => { settled = value; });
+    const worker = await workerCount(count);
+    for (let i = 0; i < 1000 && settled === null; i += 1) await tick();
+    assert.equal(settled?.code, 'WORKER_INIT', `the request settled with ${settled}`);
+    assert.deepEqual([worker.terminated, worker.init()], [true, undefined]);
+  } finally {
+    ControlledWorker.refuseInit = false;
+    disposeDiagramGenerationWorker();
+  }
 });
