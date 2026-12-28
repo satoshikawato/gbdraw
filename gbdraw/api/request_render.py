@@ -3850,6 +3850,12 @@ def _build_request_plan_diagram(
                 )
                 for item_plan in plan.item_plans()
             )
+        # No figure of a batch takes its ribbons (``item_plans``): its first names them once.
+        first = items[0]
+        items = (
+            replace(first, input_summary=replace(first.input_summary, ribbons_not_drawn=_ribbons_not_drawn(plan.request))),
+            *items[1:],
+        )
         return PreparedCircularBatchRequest(
             request=plan.request,
             records=plan.records,
@@ -3969,7 +3975,8 @@ def _plan_input_summary(
     captions_left_out = linear_metadata.record_captions_left_out if linear_metadata is not None else ()
     if not plan.provenance:  # A plan built without record planning has no sources to name.
         return InputSummary(
-            (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted
+            (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted,
+            ribbons_not_drawn=_ribbons_not_drawn(plan.request),
         )
     inputs = plan.inputs
     summary = summarize_inputs(
@@ -3993,7 +4000,20 @@ def _plan_input_summary(
         record_captions_left_out=captions_left_out,
         one_circle_omitted=omitted,
         depth_rows_absent=() if one_circle else _plan_depth_rows_absent(plan),
+        ribbons_not_drawn=_ribbons_not_drawn(plan.request),
     )
+
+
+def _ribbons_not_drawn(request: DiagramRequest) -> tuple[str, ...]:
+    """The sources of the planned ribbons of ``request`` when its records are not on one circle, which alone draws
+    them (``InputSummary.ribbons_not_drawn``): each table's name once, "the given comparisons" for rows without one."""
+
+    ribbons = request.options.ribbons if isinstance(request.options, CircularDiagramOptions) else None
+    if ribbons is None or _draws_one_circle(request):
+        return ()
+    return tuple(dict.fromkeys(
+        comparison.source_name or "the given comparisons" for comparison in ribbons.comparisons
+    ))
 
 
 def _plan_depth_rows_absent(plan: CircularRequestPlan | LinearRequestPlan) -> tuple[DepthRowsAbsent, ...]:

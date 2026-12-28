@@ -4692,6 +4692,19 @@ def _circular_builder_options(
     raise ValidationError("options must be CircularDiagramOptions.")
 
 
+def _check_ribbon_tables_read(options: CircularDiagramOptions) -> None:
+    """Refuse ribbon tables a direct builder would not read: the request planner reads ``ribbons.blast_files``
+    (``gbdraw.api.request_render``); a builder draws the rows of ``ribbons.comparisons`` only."""
+
+    if options.ribbons is not None and options.ribbons.blast_files:
+        raise ValidationError(
+            "ribbons.blast_files are read when a request is planned; a diagram builder draws only "
+            "ribbons.comparisons. Build the figure from a request (build_request_diagram), or give the rows as "
+            "comparisons.",
+            diagnostic={"code": "COMPARISON_INPUT"},
+        )
+
+
 def _linear_builder_options(
     options: LinearDiagramOptions | None,
 ) -> LinearDiagramOptions:
@@ -4735,6 +4748,7 @@ def build_circular_diagram(
 
     options = _circular_builder_options(options)
     _check_single_circular_depth_options(options)
+    _check_ribbon_tables_read(options)
     output = options.output
     tracks = options.tracks
 
@@ -5180,6 +5194,7 @@ def build_circular_multi_diagram(
     layout = _multi_record_layout(layout)
     one_circle = layout.record_layout == "one_circle"
     options = _circular_builder_options(options, one_circle=one_circle)
+    _check_ribbon_tables_read(options)
     if one_circle:
         # One circle draws no depth, conservation ring or region annotation; the plan names what it left out
         # (``one_circle_omissions``).

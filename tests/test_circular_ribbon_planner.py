@@ -21,7 +21,13 @@ from gbdraw.api.options import (
     CircularRecordOrderOptions,
     CircularRibbonOptions,
 )
-from gbdraw.api.request_render import plan_circular_batch_request, plan_circular_request, resolve_request_records
+from gbdraw.api.input_summary import input_warnings, log_input_warnings
+from gbdraw.api.request_render import (
+    build_request_plan_diagram,
+    plan_circular_batch_request,
+    plan_circular_request,
+    resolve_request_records,
+)
 from gbdraw.api.requests import (
     CircularBatchOutputPolicy,
     CircularBatchRequest,
@@ -299,3 +305,45 @@ def test_a_batch_keeps_its_ribbons_and_no_figure_of_it_takes_them(tmp_path: Path
     assert ribbons is not None and ribbons.blast_files == () and ribbons.colored_records == (0,)
     assert _spans(ribbons) == [(0, 1, 1, 2_000, 1, 2_000)]
     assert [item.request.options.ribbons for item in plan.item_plans()] == [None, None]
+
+
+def _not_drawn(name: str) -> tuple[str, str]:
+    return ("WARNING", f"Ribbons from {name} are not drawn: ribbons are drawn only between the records of one circle.")
+
+
+@pytest.mark.parametrize("layout", [CircularMultiRecordOptions(), _ONE_CIRCLE])
+def test_ribbons_a_figure_does_not_draw_warn_once_for_each_table(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, layout: CircularMultiRecordOptions
+) -> None:
+    records = [_genbank(tmp_path / "genome.gb", _record("a.1"), _record("b.1"))]
+    first = _table(tmp_path / "first.tsv", ("a.1", "b.1", 1, 2_000, 1, 2_000))
+    second = _table(
+        tmp_path / "second.tsv", ("b.1", "a.1", 3_001, 5_000, 3_001, 5_000), ("a.1", "b.1", 6_001, 8_000, 6_001, 8_000)
+    )
+    given = LinearComparison(0, 1, pd.DataFrame(
+        [("a", "b", 99.0, 1_500, 0, 0, 1, 1_500, 1, 1_500, 0.0, 900.0)], columns=list(COMPARISON_COLUMNS)
+    ))
+    caplog.set_level(logging.WARNING)
+    prepared = build_request_plan_diagram(plan_circular_request(
+        _request(records, first, second, layout=layout, comparisons=(given,))
+    ))
+    expected = () if layout.record_layout == "one_circle" else ("the given comparisons", "first.tsv", "second.tsv")
+    assert prepared.input_summary.ribbons_not_drawn == expected
+    assert _ribbon_lines(caplog) == [_not_drawn(name) for name in expected]
+    warnings = [item for item in input_warnings(prepared.input_summary) if item.code == "ribbons_not_drawn"]
+    assert [item.message for item in warnings] == [_not_drawn(name)[1] for name in expected]
+    # The Python API writes the other warnings of the summary: these were written once.
+    log_input_warnings(prepared.input_summary)
+    assert len(_ribbon_lines(caplog)) == len(expected)
+
+
+def test_a_batch_warns_once_for_each_ribbon_table(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    table = _table(tmp_path / "hits.tsv", ("a.1", "b.1", 1, 2_000, 1, 2_000))
+    caplog.set_level(logging.WARNING)
+    prepared = build_request_plan_diagram(plan_circular_batch_request(CircularBatchRequest(
+        records=[_genbank(tmp_path / f"{name}.gb", _record(f"{name}.1")) for name in "ab"],
+        options=CircularDiagramOptions(ribbons=CircularRibbonOptions(blast_files=(table,))),
+        output_policy=CircularBatchOutputPolicy(output_prefix="out", formats=("svg",)),
+    )))
+    assert [item.input_summary.ribbons_not_drawn for item in prepared.items] == [("hits.tsv",), ()]
+    assert _ribbon_lines(caplog) == [_not_drawn("hits.tsv")]

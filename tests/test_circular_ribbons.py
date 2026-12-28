@@ -14,7 +14,7 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.api.diagram import build_circular_multi_diagram
+from gbdraw.api.diagram import build_circular_diagram, build_circular_multi_diagram
 from gbdraw.api.options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
@@ -326,3 +326,18 @@ def test_without_a_ribbon_drawn_the_centre_keeps_its_definition_and_its_count_li
     assert "2 records (+1 under 1,000 bp not drawn)" in _svg(records, unmatched)
     hidden = _svg(records, unmatched, options=_HIDDEN)
     assert "2 records (+1 under 1,000 bp not drawn)" in hidden and "50,000 bp" not in hidden
+
+
+@pytest.mark.circular
+@pytest.mark.parametrize("layout", ["one_circle", "grid", None])
+def test_a_direct_builder_refuses_ribbon_tables_it_does_not_read(layout: str | None) -> None:
+    records = [_record("a", 30_000), _record("b", 20_000)]
+    options = CircularDiagramOptions(ribbons=CircularRibbonOptions(blast_files=("hits.tsv",)))
+    with pytest.raises(ValidationError, match="ribbons.blast_files") as refused:
+        if layout is None:
+            build_circular_diagram(records[0], options=options)
+        else:
+            build_circular_multi_diagram(
+                records, options=options, layout=CircularMultiRecordOptions(record_layout=layout)  # type: ignore[arg-type]
+            )
+    assert refused.value.diagnostic["code"] == "COMPARISON_INPUT"

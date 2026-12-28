@@ -59,6 +59,7 @@ InputWarningCode = Literal[
     "one_circle_input_not_drawn",
     "scale_marks_thinned",
     "depth_rows_not_found",
+    "ribbons_not_drawn",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -72,6 +73,10 @@ RECORD_CAPTIONS_OVERLAP: InputWarningCode = "record_captions_overlap"
 ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
 SCALE_MARKS_THINNED: InputWarningCode = "scale_marks_thinned"
 DEPTH_ROWS_NOT_FOUND: InputWarningCode = "depth_rows_not_found"
+RIBBONS_NOT_DRAWN: InputWarningCode = "ribbons_not_drawn"
+# The warnings of inputs a figure does not draw in its layout: the build of a request writes them where it names
+# their sources (``log_one_circle_omissions``), so ``log_input_warnings`` leaves them out.
+_LAYOUT_WARNINGS: frozenset[InputWarningCode] = frozenset({ONE_CIRCLE_INPUT_NOT_DRAWN, RIBBONS_NOT_DRAWN})
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset(
     {COMPARISON_RECORD_ID_REPEATED, SCALE_MARKS_THINNED}
@@ -174,6 +179,9 @@ class InputSummary:
     # The drawn records whose Depth source holds no rows of them, so that track draws nothing for them
     # (``gbdraw.analysis.depth_tracks.depth_track_cells``); ``record_index`` is the place in ``records``.
     depth_rows_absent: tuple[DepthRowsAbsent, ...] = ()
+    # The sources of the ribbons a figure keeps but does not draw, as its layout is not one circle: each table's name
+    # once, or "the given comparisons" for rows given without one, in the order of the planned comparisons.
+    ribbons_not_drawn: tuple[str, ...] = ()
 
 
 class InputWarningPayload(TypedDict):
@@ -782,6 +790,10 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         for item in summary.one_circle_omitted
     )
     warnings.extend(
+        InputWarning(RIBBONS_NOT_DRAWN, _ribbons_not_drawn_message(name), ("ribbons", name))
+        for name in summary.ribbons_not_drawn
+    )
+    warnings.extend(
         InputWarning(COMPARISON_RECORD_ID_REPEATED, item.message, (item.source_path,))
         for item in summary.repeated_comparison_ids
     )
@@ -832,8 +844,13 @@ def _unsaid(warnings: Iterable[InputWarning], said: set[InputWarning]) -> Iterat
             yield warning
 
 
+def _ribbons_not_drawn_message(name: str) -> str:
+    return f"Ribbons from {name} are not drawn: ribbons are drawn only between the records of one circle."
+
+
 def log_one_circle_omissions(summary: InputSummary) -> None:
-    """Write one WARNING line for each input the summary's records on one circle do not draw.
+    """Write one WARNING line for each input the summary's records on one circle do not draw, and for each source
+    of the ribbons a figure in another layout does not draw.
 
     Every path writes them once, where the summary names its sources as they are shown: the build of a typed request
     (``gbdraw.api.request_render.build_request_plan_diagram``), which the CLI, the typed API and the Python API share,
@@ -842,18 +859,20 @@ def log_one_circle_omissions(summary: InputSummary) -> None:
 
     for item in summary.one_circle_omitted:
         logger.warning("%s", item.message)
+    for name in summary.ribbons_not_drawn:
+        logger.warning("%s", _ribbons_not_drawn_message(name))
 
 
 def log_input_warnings(summary: InputSummary, *, warned: set[InputWarning] | None = None) -> None:
     """Write the summary's warnings as WARNING lines (the Python API's ``draw_circular`` and ``draw_linear``), but
-    those of the inputs one circle does not draw, which :func:`log_one_circle_omissions` wrote.
+    those of the inputs the figure's layout does not draw, which :func:`log_one_circle_omissions` wrote.
 
     ``warned`` holds the warnings the earlier Results of a batch wrote: a warning a later Result repeats is written
     once, and the new ones join it (``_unsaid``).
     """
 
     for warning in _unsaid(input_warnings(summary), set() if warned is None else warned):
-        if warning.code != ONE_CIRCLE_INPUT_NOT_DRAWN:
+        if warning.code not in _LAYOUT_WARNINGS:
             logger.warning("%s", warning.message)
 
 
@@ -930,6 +949,7 @@ __all__ = [
     "RecordInputSummary",
     "RecordPayload",
     "RegionPayload",
+    "RIBBONS_NOT_DRAWN",
     "SCALE_MARKS_THINNED",
     "input_summary_lines",
     "input_summary_payload",
