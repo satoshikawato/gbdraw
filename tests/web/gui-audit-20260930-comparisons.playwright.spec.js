@@ -27,8 +27,7 @@ const openLinearWith = async (page, files) => {
   await page.waitForFunction(() => window.__GBDRAW_APP__?.mode === 'linear');
   await page.evaluate(async (items) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < items.length) app.addLinearSeq();
-    items.forEach((item, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File(
+    await app.addLinearSourceFiles(items.map((item, index) => new File(
       [item.text], item.name, { type: 'text/plain', lastModified: 1000 + index }
     )));
     await window.Vue.nextTick();

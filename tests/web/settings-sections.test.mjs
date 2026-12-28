@@ -146,6 +146,13 @@ test('every top-level child of the settings scroll area is a section, so a rail 
   assert.deepEqual(nested, ['comparison'], 'Comparison is the one section inside another');
 });
 
+// A component (`<file-uploader>`) stands in the page as its template's root
+// element, which is what the rail's rule matches.
+const renderedTag = (name) => {
+  const template = html.match(new RegExp(`<script type="text/x-template" id="${name}-template">\\s*<([a-z]+)`));
+  return template ? template[1] : name;
+};
+
 // With a nested section docked, the rail folds away what stands beside it:
 // the other children of the card, and the blocks beside the section inside the
 // card's block. The style rule names their tags, so a child with another tag
@@ -169,7 +176,7 @@ test('what stands beside a nested section has a tag the rail folds away', () => 
   for (const [holder, path] of [[card, ''], [block, 'div > ']]) {
     const folded = tagsAfter(path);
     assert.ok(folded.size > 0, `tags of "${path}"`);
-    assert.deepEqual([...new Set(childrenOf(holder).map((element) => element.name))].filter((name) => !folded.has(name)), [], `children of "${path || 'the card'}"`);
+    assert.deepEqual([...new Set(childrenOf(holder).map((element) => renderedTag(element.name)))].filter((name) => !folded.has(name)), [], `children of "${path || 'the card'}"`);
   }
 });
 

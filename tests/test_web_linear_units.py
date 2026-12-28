@@ -18,6 +18,7 @@ from gbdraw.api.record_planning import resolve_linear_options
 import gbdraw.api.request_render as request_render_module
 from gbdraw.api.request_render import LinearRequestPlan, plan_request, resolve_request_records
 from gbdraw.api.requests import LinearDiagramRequest, RecordInput, RecordPresentation
+from gbdraw.comparisons.losat_fasta import fasta_text
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.record_select import parse_record_selector
 from gbdraw.io.regions import RecordWindow
@@ -345,7 +346,7 @@ def test_the_cli_and_the_web_search_one_side_fasta_for_a_reversed_window_of_a_mu
 
     def capture(jobs, *, uids, record_fasta, protein=False):
         cli = prepare(jobs, uids=uids, record_fasta=record_fasta, protein=protein)
-        web = prepare(jobs, uids=uids, record_fasta=lambda index: web_fasta[str(uids[index])], protein=protein)
+        web = prepare(jobs, uids=uids, record_fasta=lambda index: fasta_text(web_fasta[str(uids[index])]), protein=protein)
         seen.append((cli, web))
         return cli
 
@@ -360,8 +361,9 @@ def test_the_cli_and_the_web_search_one_side_fasta_for_a_reversed_window_of_a_mu
     for cli_batches, web_batches in seen:
         assert any(len(batch.query.indexes) > 1 for batch in cli_batches)
         for cli_batch, web_batch in zip(cli_batches, web_batches, strict=True):
-            assert cli_batch.query.fasta == web_batch.query.fasta
-            assert cli_batch.subject.fasta == web_batch.subject.fasta
+            assert cli_batch.query.fasta.text() == web_batch.query.fasta.text()
+            assert cli_batch.subject.fasta.text() == web_batch.subject.fasta.text()
+            assert (cli_batch.query.hash, cli_batch.subject.hash) == (web_batch.query.hash, web_batch.subject.hash)
             assert cli_batch.search_context == web_batch.search_context
 
 

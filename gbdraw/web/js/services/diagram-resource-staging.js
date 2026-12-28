@@ -3,8 +3,9 @@ import { base64ToBytesInTasks } from './byte-utils.js';
 import { collectCanonicalResourceIds } from './canonical-resource-references.js';
 import { decodeDepthText, isEncodedDepthFileEntry } from './depth-file-codec.js';
 import {
-  contentTokenOfBytes, holdReadBytes, inputContentBlob, readFileContentFacts, releaseFileContentCache
+  contentTokenOfBytes, holdReadBytes, inputContentBlob, keepsInputCopy, readFileContentFacts, releaseFileContentCache
 } from './file-content-cache.js';
+import { watchInputCopyDeletions } from './input-copies.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { getResourcePayloadIdentity, getResourcePayloadOwner } from './resource-payload-owner.js';
 import { fileBackedReaderOf, isSessionResourceFileView } from './session-resource-backing.js';
@@ -15,6 +16,7 @@ import {
 } from './runtime-test-hooks.js';
 
 /** @import { DepthFilePayload } from './depth-file-codec.js' */
+/** @import { InputCopyDeletionListener } from './input-copies.js' */
 /** @import { ResourceContentToken } from './file-content-cache.js' */
 /** @import { ResourcePayloadOwner } from './resource-payload-owner.js' */
 /** @import { FileLike, RawSessionResourceDescriptor } from './session-resource-backing.js' */
@@ -33,7 +35,7 @@ import {
 /**
  * A resource the Worker receives with a request: its content as a Blob, which
  * postMessage passes as a handle (no input's bytes cross it, OV-2749); the
- * Worker reads it into its resource cache under `cacheToken`.
+ * Worker reads it where it lies, from its resource cache under `cacheToken`.
  * @typedef {{ resourceId: string, cacheToken: ResourceContentToken, blob: Blob }} StagedResource
  */
 
@@ -181,30 +183,125 @@ const stagingKeyOf = (descriptor) => (
   typeof descriptor.data === 'string' ? descriptor.data : getResourcePayloadIdentity(descriptor)
 );
 
-/** @param {{ readCommittedResourceSets?: ReadCommittedResourceSets, readDraftHeldFiles?: ReadDraftHeldFiles }} [ports] */
-export const createDiagramResourceTransport = ({ readCommittedResourceSets = () => [], readDraftHeldFiles = () => [] } = {}) => {
-  // The tokens the Worker holds after the last acknowledged request.
-  /** @type {ReadonlySet<ResourceContentToken>} */
-  let heldTokens = new Set();
-  // The token of each payload identity seen whose bytes the Worker holds.
-  /** @type {Map<string | object, ResourceContentToken>} */
-  let knownTokens = new Map();
-  // A new Worker holds nothing: a helper staging prepared before the reset records nothing.
-  let workerEpoch = 0;
+/**
+ * A preparation's view of what the Worker holds (`WorkerHeldSet.begin`): whether a token counts as held for it, and
+ * the acknowledgement of its request, which records what it sent. An acknowledgement returns false when a reset (a
+ * helper's) or another acknowledged request (a render's) superseded the preparation.
+ * @typedef {{
+ *   holds: (token: ResourceContentToken, holdsCopy: boolean) => boolean,
+ *   retain: (sent: ReadonlySet<ResourceContentToken>, sentCopies: ReadonlySet<ResourceContentToken>) => boolean,
+ *   render: (kept: ReadonlySet<ResourceContentToken>, sent: ReadonlySet<ResourceContentToken>,
+ *     sentCopies: ReadonlySet<ResourceContentToken>) => boolean
+ * }} WorkerHeldPreparation
+ */
 
-  const reset = () => {
-    heldTokens = new Set();
-    knownTokens = new Map();
-    workerEpoch += 1;
+/**
+ * What the Worker holds after the acknowledged requests: the tokens it reads, and the token of each payload identity
+ * seen whose bytes it reads. It reads each token's bytes from the Blob sent last for it, where they lie. Of these,
+ * the tokens whose Blob is a copy file (PD-OI-121) read only while a use holds the copy, so the page's deletion of
+ * the copy ends the hold (`forget`), and a request takes such a token as held only when its own input holds that
+ * copy (`keepsInputCopy`: one copy per content at a time), so the request is a use of it.
+ */
+const createWorkerHeldSet = () => {
+  /** @type {ReadonlySet<ResourceContentToken>} */
+  let held = new Set();
+  /** @type {Map<string | object, ResourceContentToken>} */
+  let known = new Map();
+  /** @type {ReadonlySet<ResourceContentToken>} */
+  let copies = new Set();
+  // Counts the acknowledged requests and resets: a render preparation acknowledged after another is superseded.
+  let acknowledged = 0;
+  // A new Worker holds nothing: a helper staging prepared before the reset records nothing.
+  let epoch = 0;
+  // The count of forgotten tokens, and when each was last forgotten: an acknowledgement does not hold again a
+  // token forgotten while its request ran.
+  let forgets = 0;
+  /** @type {Map<ResourceContentToken, number>} */
+  const forgottenAt = new Map();
+  /** @param {ResourceContentToken} token @param {number} since */
+  const readableSince = (token, since) => (forgottenAt.get(token) ?? 0) <= since;
+  // A staged Blob that is not a copy holds its bytes itself; one that is reads while its copy lives.
+  /** @param {ReadonlySet<ResourceContentToken>} sent @param {ReadonlySet<ResourceContentToken>} sentCopies */
+  const recordSent = (sent, sentCopies) => {
+    acknowledged += 1;
+    copies = new Set([...[...copies].filter((token) => !sent.has(token)), ...sentCopies]);
   };
+  return {
+    reset() {
+      held = new Set();
+      known = new Map();
+      copies = new Set();
+      acknowledged += 1;
+      epoch += 1;
+    },
+    // The page deleted the copy a held token's Blob is: the Worker can no longer read it, so the next request
+    // that names the content sends its Blob again.
+    /** @param {ResourceContentToken} token */
+    forget(token) {
+      if (!copies.has(token)) return;
+      forgets += 1;
+      forgottenAt.set(token, forgets);
+      held = new Set([...held].filter((other) => other !== token));
+      known = new Map([...known].filter(([, other]) => other !== token));
+      copies = new Set([...copies].filter((other) => other !== token));
+    },
+    /** @param {string | object} identity */
+    knownToken: (identity) => known.get(identity),
+    /** @param {string | object} identity @param {ResourceContentToken} token */
+    learn: (identity, token) => { known.set(identity, token); },
+    /** @param {string | object} identity The token of `identity` when the Worker holds its bytes. */
+    heldTokenOf: (identity) => {
+      const token = known.get(identity);
+      return token && held.has(token) ? token : undefined;
+    },
+    /** @returns {WorkerHeldPreparation} */
+    begin() {
+      const previous = held;
+      const since = forgets;
+      const preparedAcknowledged = acknowledged;
+      const preparedEpoch = epoch;
+      return {
+        holds: (token, holdsCopy) => previous.has(token) && readableSince(token, since) && (holdsCopy || !copies.has(token)),
+        retain(sent, sentCopies) {
+          if (epoch !== preparedEpoch) return false;
+          recordSent(sent, sentCopies);
+          held = new Set([...held, ...sent]);
+          return true;
+        },
+        render(kept, sent, sentCopies) {
+          if (acknowledged !== preparedAcknowledged) return false;
+          recordSent(sent, sentCopies);
+          held = new Set([...kept].filter((token) => sent.has(token) || readableSince(token, since)));
+          known = new Map([...known].filter(([, token]) => held.has(token)));
+          copies = new Set([...copies].filter((token) => held.has(token)));
+          return true;
+        }
+      };
+    }
+  };
+};
+
+/**
+ * @param {{
+ *   readCommittedResourceSets?: ReadCommittedResourceSets,
+ *   readDraftHeldFiles?: ReadDraftHeldFiles,
+ *   watchCopyDeletions?: (listener: InputCopyDeletionListener) => unknown
+ * }} [ports]
+ */
+export const createDiagramResourceTransport = ({
+  readCommittedResourceSets = () => [], readDraftHeldFiles = () => [], watchCopyDeletions = watchInputCopyDeletions
+} = {}) => {
+  const workerHeld = createWorkerHeldSet();
+  const reset = workerHeld.reset;
+  watchCopyDeletions((token) => workerHeld.forget(/** @type {ResourceContentToken} */ (token)));
 
   // Adds the token of `descriptor` when the Worker holds its bytes. Only tokens
   // already known count: hashing a payload here would read bytes the Worker may not hold.
   /** @param {unknown} descriptor @param {Set<ResourceContentToken>} into */
   const addHeldToken = (descriptor, into) => {
     if (!descriptor || typeof descriptor !== 'object') return;
-    const token = knownTokens.get(stagingKeyOf(/** @type {ResourceDescriptor} */ (descriptor)));
-    if (token && heldTokens.has(token)) into.add(token);
+    const token = workerHeld.heldTokenOf(stagingKeyOf(/** @type {ResourceDescriptor} */ (descriptor)));
+    if (token) into.add(token);
   };
 
   // The held tokens a drawing's committed request names.
@@ -238,8 +335,7 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
    * }} [payload]
    */
   const stage = async ({ request, resources, resourceNames = null, drawingId = null, retain = false } = {}) => {
-    const previousHeldTokens = heldTokens;
-    const preparedEpoch = workerEpoch;
+    const held = workerHeld.begin();
     const retained = committedHeldTokens();
     /** @type {Set<ResourceContentToken>} */
     const drawingHeldTokens = new Set();
@@ -251,6 +347,8 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
     const resourceManifest = [];
     /** @type {StagedResource[]} */
     const stagedResources = [];
+    /** @type {Set<ResourceContentToken>} */
+    const sentCopyTokens = new Set();
     /** @type {Set<ResourceContentToken>} */
     const manifestTokens = new Set();
     let referencedDeclaredBytes = 0;
@@ -266,7 +364,7 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
       const identity = stagingKeyOf(descriptor);
       /** @type {Uint8Array<ArrayBuffer> | null} */
       let bytes = null;
-      let cacheToken = knownTokens.get(identity);
+      let cacheToken = workerHeld.knownToken(identity);
       let hashedFile = false;
       if (!cacheToken) {
         // A File's token is known from its first read, or comes from a read the transfer below shares.
@@ -274,7 +372,7 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
         if (!hashedFile) bytes = await descriptorBytes(resourceId, descriptor);
         cacheToken = hashedFile ? (await readFileContentFacts(/** @type {FileLike} */ (owner))).token
           : await contentTokenOfBytes(/** @type {Uint8Array<ArrayBuffer>} */ (bytes));
-        knownTokens.set(identity, cacheToken);
+        workerHeld.learn(identity, cacheToken);
       }
       referencedDeclaredBytes += descriptor.size;
       resourceManifest.push({
@@ -289,7 +387,9 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
       });
       // Equal bytes under another resource ID of this request travel once, and bytes a helper
       // staged from a File stay held for the Generate that encodes that File (OV-1595).
-      const cacheHit = previousHeldTokens.has(cacheToken) || manifestTokens.has(cacheToken);
+      const fromFile = Boolean(owner && owner !== descriptor);
+      const holdsCopy = fromFile && await keepsInputCopy(/** @type {FileLike} */ (owner));
+      const cacheHit = manifestTokens.has(cacheToken) || held.holds(cacheToken, holdsCopy);
       manifestTokens.add(cacheToken);
       if (cacheHit) {
         // A File read for its digest alone gives its bytes back, as a transfer would.
@@ -307,6 +407,7 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
       recordStructuralMetric('resourceMaterializationCount', 1, { resourceId });
       recordStructuralMetric('transferredResourceBytes', blob.size, { resourceId });
       stagedResources.push({ resourceId, cacheToken, blob });
+      if (holdsCopy) sentCopyTokens.add(cacheToken);
     }
     recordSessionLifecycleEvent('resource-stage-end', { referencedResourceCount: referencedIds.length,
       referencedDeclaredBytes, bytesTransferred, materializationCount });
@@ -318,16 +419,9 @@ export const createDiagramResourceTransport = ({ readCommittedResourceSets = () 
       retainedResourceTokens: [...retained].filter((token) => !manifestTokens.has(token)),
       heldResourceTokens: [...drawingHeldTokens].filter((token) => !manifestTokens.has(token)),
       commit() {
-        if (retain) {
-          if (workerEpoch !== preparedEpoch) return false;
-          heldTokens = new Set([...heldTokens, ...stagedResources.map(({ cacheToken }) => cacheToken)]);
-          return true;
-        }
-        // A reset or another acknowledged request supersedes this preparation.
-        if (heldTokens !== previousHeldTokens) return false;
-        heldTokens = new Set([...manifestTokens, ...retained]);
-        knownTokens = new Map([...knownTokens].filter(([, token]) => heldTokens.has(token)));
-        return true;
+        const sent = new Set(stagedResources.map(({ cacheToken }) => cacheToken));
+        return retain ? held.retain(sent, sentCopyTokens)
+          : held.render(new Set([...manifestTokens, ...retained]), sent, sentCopyTokens);
       }
     };
   };

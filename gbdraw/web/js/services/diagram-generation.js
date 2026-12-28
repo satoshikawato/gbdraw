@@ -17,6 +17,7 @@ import {
   runtimeTestHooksEnabled
 } from './runtime-test-hooks.js';
 import { createDiagramResourceTransport } from './diagram-resource-staging.js';
+import { endHelperInputHolds } from './file-content-cache.js';
 import { markCurrentWorkerGenerationResponse, SEGMENTS } from './current-worker-result-source.js';
 import { normalizeLabelCapacityNotice, normalizeLabelFitFailure } from './label-fit.js';
 /** @import { LabelCapacityNotice } from './label-fit.js' */
@@ -1232,7 +1233,18 @@ const runAuxiliaryWorkerRequest = ({
  * @param {AuxiliaryPayload & HelperPayload} [payload]
  * @param {{ onProgress?: ((progress: RequestProgress) => void) | null }} [options]
  */
-export const runDiagramHelperOperation = (operation, payload = {}, { onProgress = null } = {}) => {
+export const runDiagramHelperOperation = (operation, payload = {}, options = {}) => {
+  // The Worker reads the request's files where they lie: their copies are held until it settles (`helperInputFile`).
+  const files = Array.isArray(payload?.files) ? payload.files : [];
+  return startDiagramHelperOperation(operation, payload, options).finally(() => endHelperInputHolds(files));
+};
+
+/**
+ * @param {unknown} operation
+ * @param {AuxiliaryPayload & HelperPayload} payload
+ * @param {{ onProgress?: ((progress: RequestProgress) => void) | null }} options
+ */
+const startDiagramHelperOperation = (operation, payload, { onProgress = null }) => {
   const normalizedOperation = String(operation || '').trim();
   if (!diagramHelperOperationNames.has(normalizedOperation)) {
     return Promise.reject(

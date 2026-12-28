@@ -602,3 +602,82 @@ def test_a_gzip_input_replaced_between_two_passes_is_refused(tmp_path: Path, mon
     monkeypatch.setattr(input_text.locale, "getpreferredencoding", replaced)
     with pytest.raises(InputFileError, match="changed after gbdraw read it"):
         read_flat_file_records(str(path))
+
+
+def _long_fasta(tmp_path: Path, name: str, bases: int, *, compressed: bool) -> tuple[Path, str]:
+    """A FASTA file of one record of ``bases`` random bases (2 bits a base, so gzip keeps about a quarter)."""
+
+    sequence = random.Random(11).randbytes(bases).translate(b"ACGT" * 64)
+    text = b">long\n" + b"\n".join(sequence[i: i + 60] for i in range(0, bases, 60)) + b"\n"
+    path = tmp_path / name
+    path.write_bytes(gzip.compress(text, compresslevel=1) if compressed else text)
+    return path, sequence.decode("ascii")
+
+
+def test_compressed_bytes_are_read_8_mib_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each gzip expansion reads its file 8 MiB at a time (on the Web, each read is one call into the browser): the
+    text readers, the parse pass and a read at an offset. 64 KiB reads took 1,142 calls for a 75 MB chr1.fa.gz."""
+
+    from gbdraw.io import input_text
+
+    path, expected = _long_fasta(tmp_path, "long.fa.gz", 12 << 20, compressed=True)
+    most = -(-path.stat().st_size // (8 << 20)) + 2
+    reads: list[int] = []
+    real_init = input_text.GzipExpansion.__init__
+
+    def counting_init(self, read, name, **options):
+        def counted(size: int) -> bytes:
+            data = read(size)
+            reads.append(len(data))
+            return data
+
+        real_init(self, counted, name, **options)
+
+    monkeypatch.setattr(input_text.GzipExpansion, "__init__", counting_init)
+    monkeypatch.setattr(record_sequences, "_CACHE", record_sequences._BlockCache())
+    assert input_text.read_input_bytes(path) == gzip.decompress(path.read_bytes())
+    assert len(reads) <= most
+    reads.clear()
+    records = _read_fasta_records(str(path))
+    assert len(reads) <= most
+    reads.clear()
+    assert str(records[0].seq) == expected
+    assert len(reads) <= most
+
+
+class _FakeEmscriptenFs:
+    """Emscripten's ``FS`` as the Worker's range reader calls it, over this process's own file descriptors."""
+
+    def getStream(self, fd: int) -> int:
+        return fd
+
+    def llseek(self, stream: int, offset: int, whence: int) -> int:
+        return os.lseek(stream, offset, whence)
+
+
+@pytest.mark.parametrize("reader", ["cli", "worker"])
+def test_the_range_reader_returns_what_a_seek_and_a_read_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    """``_read_range``, the one read at an offset below a record sequence, gives the bytes a seek and a read give;
+    so does the Web Worker's (``gbdraw.web_support.worker_reads``), which positions the file through ``FS``."""
+
+    if reader == "worker":
+        from types import SimpleNamespace
+
+        from gbdraw.web_support.worker_reads import use_worker_range_reads
+
+        monkeypatch.setitem(sys.modules, "pyodide_js", SimpleNamespace(FS=_FakeEmscriptenFs()))
+        monkeypatch.setattr(record_sequences, "_read_range", record_sequences._read_range)
+        use_worker_range_reads()
+        assert record_sequences._read_range.__module__ == "gbdraw.web_support.worker_reads"
+    data = random.Random(5).randbytes(3 << 20)
+    path = tmp_path / "data.bin"
+    path.write_bytes(data)
+    chooser = random.Random(9)
+    spans = [(0, 10), (len(data) - 5, 10), (len(data), 4), (1 << 20, 1 << 20), (0, len(data) + 1)]
+    spans += [(chooser.randrange(len(data)), chooser.choice((1, 4096, 1 << 20))) for _ in range(50)]
+    with open(path, "rb", buffering=0) as read, open(path, "rb", buffering=0) as seek:
+        for offset, size in spans:
+            seek.seek(offset)
+            assert record_sequences._read_range(read, offset, size) == seek.read(size)

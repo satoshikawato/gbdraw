@@ -32,6 +32,7 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.input_text import GZIP_ERRORS, read_sequence_text
+from gbdraw.io.filenames import FileValidationError
 
 ComparisonSequenceFormat = Literal["fasta", "genbank"]
 
@@ -293,9 +294,10 @@ def comparison_genome(files: Sequence[ComparisonSequenceFile]) -> ComparisonGeno
             record_id = str(record.id)
             first = owner.setdefault(record_id, index)
             if first != index:
-                raise ValidationError(
-                    f"The comparison genome has record {record_id} in {files[first].path} and "
-                    f"{file.path}; the files of one genome must not share a record ID.",
+                raise FileValidationError(
+                    "The comparison genome has record {record} in {first} and {second}; the files of one genome "
+                    "must not share a record ID.",
+                    files={"first": files[first].path, "second": file.path}, record=record_id,
                     diagnostic={
                         "code": "INPUT_INVALID",
                         "reason": "UNIQUE_IDS",

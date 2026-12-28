@@ -132,7 +132,7 @@
     },
     {
       "title": "Add the other four genomes",
-      "body": "Click Add sequence, then choose the next file in the new File card. Add the files one at a time in the table order: LOSAT compares neighboring rows, so the order decides which genomes are compared.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the next file; it becomes the next File card. Add the files in the table order, one pick each or all at once: LOSAT compares neighboring rows, so the order decides which genomes are compared.",
       "table": {
         "columns": [
           "Order",
@@ -162,8 +162,8 @@
           "dataDependent": true,
           "media": {
             "src": "./media/hepatoplasmataceae_collinear/manual-03-01-add-sequence.webp",
-            "alt": "The File 5 card with NZ_CP006932.gb, above the Add sequence button.",
-            "caption": "Click Add sequence, then choose the next file in the new File card; File 5 holds NZ_CP006932.gb."
+            "alt": "The File 5 card with NZ_CP006932.gb, above the Add GenBank/DDBJ files zone.",
+            "caption": "The Add GenBank/DDBJ files zone adds each next file as a new File card; File 5 holds NZ_CP006932.gb."
           },
           "capture": {
             "source": "webapp",
@@ -176,7 +176,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const cards = [...document.querySelectorAll('[data-linear-source-card]')]; const add = document.querySelector('button[data-linear-file-add]'); const last = cards[cards.length - 1]; if (cards.length !== 5 || !add || !last) throw new Error('Five Linear File cards and Add sequence were not found.'); last.dataset.capture = 'hep-last-file-card'; add.dataset.capture = 'hep-add-sequence'; add.scrollIntoView({ block: 'end' });"
+                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const cards = [...document.querySelectorAll('[data-linear-source-card]')]; const add = document.querySelector('button[data-linear-file-add]'); const last = cards[cards.length - 1]; if (cards.length !== 5 || !add || !last) throw new Error('Five Linear File cards and the Add files zone were not found.'); last.dataset.capture = 'hep-last-file-card'; add.dataset.capture = 'hep-add-sequence'; add.scrollIntoView({ block: 'end' });"
               }
             ],
             "clipSelectors": [
@@ -192,7 +192,7 @@
             },
             "visibleText": [
               "NZ_CP006932.gb",
-              "Add sequence"
+              "Add GenBank/DDBJ files"
             ]
           }
         }

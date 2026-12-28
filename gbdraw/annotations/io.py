@@ -13,6 +13,7 @@ from pandas import DataFrame
 
 from gbdraw.core.numeric import parse_ascii_float, parse_ascii_integer
 from gbdraw.exceptions import ValidationError, stated_diagnostic
+from gbdraw.io.filenames import FileValidationError
 from gbdraw.io.record_select import parse_record_selector
 from gbdraw.io.table_text import read_table_lines, strip_table_cell, table_invalid_diagnostic
 
@@ -379,6 +380,10 @@ def _annotation_sets(
     return sets
 
 
+# The refusal of an annotation table that cannot be read; ``{file!r}`` names it as the user gave it in a replay.
+_UNREADABLE_TABLE = "Unable to read annotation table {file!r}: {error}"
+
+
 def read_annotation_table(
     path: str | Path,
     *,
@@ -412,13 +417,11 @@ def read_annotation_table(
     except ValidationError:
         raise
     except OSError as exc:  # A missing or unreadable file; read_table_lines refuses bytes that are not UTF-8.
-        raise ValidationError(
-            f"Unable to read annotation table {str(path)!r}: {exc}", diagnostic={"code": "INPUT_UNREADABLE"}
+        raise FileValidationError(
+            _UNREADABLE_TABLE, path, error=exc, diagnostic={"code": "INPUT_UNREADABLE"}
         ) from exc
     except csv.Error as exc:  # A cell longer than the csv module's field limit.
-        raise ValidationError(
-            f"Unable to read annotation table {str(path)!r}: {exc}", diagnostic=table_invalid_diagnostic()
-        ) from exc
+        raise FileValidationError(_UNREADABLE_TABLE, path, error=exc, diagnostic=table_invalid_diagnostic()) from exc
     return _annotation_sets(pd.DataFrame(values, columns=header), row_numbers, mode=mode)
 
 

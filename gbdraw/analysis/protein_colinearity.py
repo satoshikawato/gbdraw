@@ -59,6 +59,7 @@ from gbdraw.analysis.protein_hsp_bands import (
 )
 from gbdraw.analysis.ortholog_paths import OrthologPath, OrthologPathCollection, ortholog_edge_id
 from gbdraw.contract_shapes import Spellings, read_spelling
+from gbdraw.comparisons.losat_fasta import FastaText, LosatFasta
 from gbdraw.comparisons.losat_jobs import (
     LOSAT_OUTFMT_EXTRA_COLUMNS,
     GenomeDatabaseSizes,
@@ -85,7 +86,7 @@ from gbdraw.comparisons.losat_runtime import (
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
     WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _mapped_feature_location_parts,
-    _read_coord_map, _source_period, location_over_origin, record_source_frame,
+    _on_one_turn, _read_coord_map, _source_period, location_over_origin, record_source_frame,
 )
 from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
@@ -3719,18 +3720,14 @@ _GAP_LEFT_OUT = (
 def _parts_in_one_turn(
     parts: tuple[tuple[int, int, int | None], ...], source_length: int
 ) -> tuple[CdsPart, ...]:
-    """``parts`` as CDS parts inside ``0..source_length``: a part written past a circular record's end is cut at the
-    origin into two parts in biological order. A part without a strand reads as plus, as Biopython extracts it."""
+    """``parts`` as CDS parts inside ``0..source_length``, each read on the record's own turn (``_on_one_turn``): a
+    part written past a circular record's end is cut at the origin into two parts in biological order. A part
+    without a strand reads as plus, as Biopython extracts it."""
 
     cut: list[CdsPart] = []
     for start, end, strand in parts:
         sign: Literal[1, -1] = -1 if strand == -1 else 1
-        if start >= source_length:
-            start, end = start - source_length, end - source_length
-        if end <= source_length:
-            cut.append(CdsPart(start, end, sign))
-            continue
-        pieces = [CdsPart(start, source_length, sign), CdsPart(0, end - source_length, sign)]
+        pieces = [CdsPart(low, high, sign) for low, high in _on_one_turn(start, end, source_length)[1]]
         cut.extend(pieces if sign == 1 else reversed(pieces))
     return tuple(cut)
 
@@ -3952,8 +3949,18 @@ def extract_cds_proteins(
     )
 
 
+def protein_fasta(proteins: Sequence[CdsProtein]) -> LosatFasta:
+    """The FASTA of CDS proteins, the LOSATP search input: the text of :func:`proteins_to_fasta`, built once."""
+
+    return LosatFasta((FastaText(proteins_to_fasta(proteins)),))
+
+
 def proteins_to_fasta(proteins: Sequence[CdsProtein]) -> str:
-    """Return FASTA text for CDS proteins."""
+    """The FASTA text of CDS proteins: ``>id label``, 80 columns, the sequence as extracted.
+
+    Legacy raw-cache promotion compares the hash of this text with the saved ``queryCanonicalHash``, and this
+    text with the caller's.
+    """
 
     lines: list[str] = []
     for protein in proteins:
@@ -3993,7 +4000,7 @@ def _numbered_in_search_frame(
     return numbered
 
 
-def search_frame_protein_fasta(record: SeqRecord, proteins: Sequence[CdsProtein]) -> str:
+def search_frame_protein_fasta(record: SeqRecord, proteins: Sequence[CdsProtein]) -> LosatFasta:
     """FASTA of ``record``'s proteins in its search frame: the text a LOSATP search of the record reads.
 
     The search frame is the record before its display reverse complement (PD-OI-073), and a record in its source's
@@ -4003,7 +4010,7 @@ def search_frame_protein_fasta(record: SeqRecord, proteins: Sequence[CdsProtein]
     records (OV-3457). The nucleotide twin is ``gbdraw.comparisons.losat_jobs.losat_search_frame_fasta``.
     """
 
-    return proteins_to_fasta(search_frame_proteins(record, proteins))
+    return protein_fasta(search_frame_proteins(record, proteins))
 
 
 def search_frame_proteins(record: SeqRecord, proteins: Sequence[CdsProtein]) -> list[CdsProtein]:
@@ -6897,8 +6904,8 @@ _BEST_HSP_SEARCH = LosatSearchArgs(max_hsps=1)
 
 
 def run_losatp_blastp(
-    query_fasta: str,
-    subject_fasta: str,
+    query_fasta: LosatFasta,
+    subject_fasta: LosatFasta,
     *,
     losatp_bin: str = "losat",
     ncbi_blastp_bin: str | None = None,
@@ -7051,9 +7058,9 @@ def _search_losatp_record_pairs(
     ``-dbsize`` searches without it, with a warning.
     """
 
-    fasta_by_record: dict[int, str] = {}
+    fasta_by_record: dict[int, LosatFasta] = {}
 
-    def record_fasta(index: int) -> str:
+    def record_fasta(index: int) -> LosatFasta:
         if index not in fasta_by_record:
             fasta_by_record[index] = search_frame_protein_fasta(records[index], extraction.proteins_by_record[index])
         return fasta_by_record[index]
@@ -7134,7 +7141,8 @@ def _search_losatp_record_pairs(
             # A side without a sequence (records without a CDS protein) has nothing to search (OV-3493).
             batch_hits = parse_losatp_outfmt6("", outfmt)
         elif runner is not None:
-            batch_hits = runner(batch.query.fasta, batch.subject.fasta)
+            # A caller's runner (the ``runner=`` parameter) takes each side's FASTA as text.
+            batch_hits = runner(batch.query.fasta.text(), batch.subject.fasta.text())
         else:
             batch_hits = run_losatp_blastp(
                 batch.query.fasta,
@@ -7894,6 +7902,7 @@ __all__ = [
     "parse_losatp_outfmt6",
     "parse_losat_fasta_ids",
     "percent_encode_losat_transport_field",
+    "protein_fasta",
     "proteins_to_fasta",
     "search_frame_protein_fasta",
     "search_frame_extraction",

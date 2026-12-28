@@ -121,14 +121,20 @@ several organisms shows each organism's name. The **Organism / strain** and
 **Subtitle / title** fields stay yours to fill: a subtitle names one replicon
 rather than the whole file. A name typed on an empty card is kept when its
 file is chosen: it stays the record's name for a one-record file and becomes
-the File-level name for a file with several records. The prominent
-**Add sequence** action appears below the Linear File list. A GenBank file may
+the File-level name for a file with several records. The **Add files**
+zone of the chosen input type, such as **Add GenBank/DDBJ files**, sits below
+the Linear File list: choose several files at once, or drop files or a folder
+on it, and each file becomes a File card, in the order the pick or the drop
+gives them, as one step that Undo reverses. With **GFF3 + FASTA**, a GFF3 file
+and a FASTA file of the same name before the extension make one card. A dropped
+folder adds its own files of the chosen input type in name order, and a line
+under the zone counts what it skipped. A GenBank file may
 contain several biological records. GFF3 input requires the matching FASTA
 sequence and exact sequence-ID agreement. See [Input formats and TSV
 schemas](input-formats-and-tsv-schemas.md) for the file format.
 
-The **Add sequence** action and the **Remove** action shown for multiple Files
-add or remove whole File cards. Clearing a populated Linear primary uploader
+The **Add files** zone and the **Remove** action in each File card's header
+(not shown on the only, blank File) add or remove whole File cards. Clearing a populated Linear primary uploader
 opens a choice: **Empty this slot** keeps a pristine blank File in the same
 position, while **Remove file**
 removes that File and all records it supplied. Either operation removes its
@@ -601,15 +607,15 @@ are `--depth_axis_labels` and `--gc_content_axis_labels`.
 
 Each series in **Numeric series tracks** (Circular) and **Depth track settings**
 (Linear) has, under **Per-track settings**, the settings of how its file is read
-and drawn. **Format** is how the file is read: **Auto** reads a file named
-`.bed` or `.bed.gz` as BED and tells samtools depth, bedGraph, and position and
+and drawn. **Format** is how the file is read: **Auto** reads a file whose
+name ends in `.bed` or `.bed.gz` as BED and tells samtools depth, bedGraph, and position and
 value files apart by their columns; choose **BED** for a BED file named
 otherwise and **samtools depth** for a samtools depth file of several samples
 (its first sample is drawn). **Window value** is the value of each
 window: **Mean**, **Max**, or **Sum**. **Style** draws the series as an
 **Area** or a **Line**. **Baseline** is the value the series is drawn from:
-**Auto** (0, or the bottom of a range above 0), **Mean**, or **Value**, a
-number you enter. **Min** and **Max** set the bottom and top of the series'
+**Auto** (0, or the bottom of the range when the range lies wholly above or
+below 0), **Mean**, or **Value**, a number you enter. **Min** and **Max** set the bottom and top of the series'
 value range: **Shared** takes **Depth Min** or **Depth Max**, **Auto** the
 series' own smallest or largest value (0 when none is below or above 0), and
 **Value** the number you enter. **Negative color** is the color below the
@@ -794,15 +800,19 @@ readability. Use preview zoom and pan to inspect individual features.
 The Circular input is a list of File cards, one per file (or per GFF3 and FASTA
 pair), in drawing order, as the command line takes `--gbk a.gb b.gb`. Above
 the cards, the **Add files** zone of the chosen input type, such as **Add
-GenBank/DDBJ files** with the line *Choose several or drop them here.* under
-it, adds cards; with no file yet, it is all that **Input Genomes** shows. While
+GenBank/DDBJ files** with the line *Choose several, or drop files or a folder
+here.* under it, adds cards; with no file yet, it is all that **Input Genomes** shows. While
 the list is empty, its **Files in this Session** list offers the files that
 other drawings of the Session hold, of every kind the input type reads; a file
 chosen there makes a card with the file in the slot of its kind, so a GFF3
 stays the GFF3 whatever its name. Choose several files at once
 in its file picker, or drop them on it: each file becomes a File card, in the
 order the picker or the drop gives them, and the whole pick is one step that
-Undo reverses. A genome whose chromosome and plasmids are in separate files is
+Undo reverses. A dropped folder adds its own files of the chosen input type,
+in name order as a file manager shows them (`isolate2` before `isolate10`), at
+its place in the drop; it does not open its subfolders. A line under the zone
+counts the subfolders and the files of another kind that it skipped, until the
+next pick or drop. A genome whose chromosome and plasmids are in separate files is
 drawn from those files as they are. With **GFF3 + FASTA**, a GFF3 file (named
 `.gff` or `.gff3`, also with `.gz`) and a FASTA file of the same name before
 the extension, such as `a.gff3` and `a.fasta`, make one card, whatever the
@@ -1014,8 +1024,9 @@ organism gets no row-level text.
 
 New Web diagrams and **Reset Settings** start with **Lock Definition Column**
 on. Definitions then share a left edge, with the configured definition gap
-before the nearest sequence, or before its depth or GC% axis labels when it
-draws them. Turn it off explicitly to use a common column
+before the nearest sequence, or before what that sequence draws left of its
+start: its depth or GC% axis labels, or the mark at the edge of its first
+window when the row is a Linear row of windows. Turn it off explicitly to use a common column
 center that follows each row's horizontal offset. Shorter text can leave more
 space; record-local text stays above its own sequence. Either selection
 redraws the current Result at once.
@@ -2207,7 +2218,7 @@ features, the shown tracks, the palette, or the color table change.
 ## Accessibility
 
 Primary controls have stable accessible names: **Circular**, **Linear** (the drawing tabs),
-**Add GenBank/DDBJ files**, **GenBank/DDBJ File**, **GenBank / DDBJ File**, **Add sequence**, **Output Prefix**,
+**Add GenBank/DDBJ files**, **GenBank/DDBJ File**, **GenBank / DDBJ File**, **Output Prefix**,
 **Species**, **Track Preset**, **Separate Strands**, **Hide GC Content**,
 **Hide GC Skew**, **Label Mode**, **Legend position**, **Generate Diagram**,
 **Result Preview**, and **SVG**. The visible **Show Coordinate Scale** control

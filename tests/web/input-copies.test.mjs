@@ -20,7 +20,7 @@ const {
   chosenFileRefusal, contentTokenOfBytes, copyInputStream, holdFileCopy, holdReadBytes, inputContentBlob, keepFileCopy, readFileBytes,
   readFileContentFacts, releaseFileCopy, storedFileBytes, useInputCopyStore
 } = await import('../../gbdraw/web/js/services/file-content-cache.js');
-const { createBrowserInputCopyStore } = await import('../../gbdraw/web/js/services/input-copies.js');
+const { createBrowserInputCopyStore, watchInputCopyDeletions } = await import('../../gbdraw/web/js/services/input-copies.js');
 
 const PIECE = 16 * 1024 * 1024;
 const notFound = () => new DOMException('missing', 'NotFoundError');
@@ -404,6 +404,29 @@ test('Files with the same content share one copy until the last of them is let g
   releaseFileCopy(second);
   await flush();
   assert.deepEqual(fileSystem.copyFiles(), []);
+});
+
+// The diagram Worker reads a held input from its copy's Blob, so it is told when the page deletes the copy.
+test('the page tells the token of a copy it deletes once its last File is let go, and only then', async () => {
+  const fileSystem = createFakeFileSystem();
+  useInputCopyStore(copyStoreOn(fileSystem));
+  const deleted = [];
+  const stop = watchInputCopyDeletions((token) => deleted.push(token));
+  try {
+    const bytes = new TextEncoder().encode('>told\nACGT\n');
+    const first = chosenFile(bytes);
+    const second = chosenFile(bytes);
+    await choose(first);
+    await choose(second);
+    releaseFileCopy(first);
+    await flush();
+    assert.deepEqual(deleted, [], 'a copy another File uses is not deleted');
+    releaseFileCopy(second);
+    await flush();
+    assert.deepEqual(deleted, [(await readFileContentFacts(second)).token]);
+  } finally {
+    stop();
+  }
 });
 
 test('the start sweep deletes the folders of tabs that are gone and keeps a live tab\'s', async () => {

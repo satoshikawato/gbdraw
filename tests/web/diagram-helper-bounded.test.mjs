@@ -7,6 +7,7 @@ globalThis.location = { href: 'https://example.test/gbdraw/web/' };
 class ReplyWorker {
   static instances = [];
   static malformed = false;
+  static gate = null;
   constructor() { this.listeners = new Map(); this.acks = 0; this.parts = 0; ReplyWorker.instances.push(this); }
   addEventListener(type, listener) {
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
@@ -29,6 +30,7 @@ class ReplyWorker {
           this.emit({ ...envelope, status: 'part', kind: 'batch', path: [], index: 7, value: [] });
           return;
         }
+        await ReplyWorker.gate;
         this.emit({ ...envelope, requestId: message.requestId + 1, status: 'part', kind: 'value', path: [], value: 'stale' });
         await sendBoundedJson(message.payload.expected, (part, transfer = []) => new Promise((resolve) => {
           this.ack = resolve;
@@ -43,6 +45,49 @@ class ReplyWorker {
 }
 globalThis.Worker = ReplyWorker;
 const { runDiagramHelperOperation, disposeDiagramGenerationWorker, DIAGRAM_HELPER_OPERATIONS } = await import('../../gbdraw/web/js/services/diagram-generation.js');
+const cache = await import('../../gbdraw/web/js/services/file-content-cache.js');
+
+// The Worker reads a helper's file where it lies, the File's copy (PD-OI-121): a running helper is a use of that
+// copy, so removing the file while the helper runs leaves the copy until the request settles.
+test('a running helper holds the copy its file reads and lets it go as the request settles', async () => {
+  const copies = [];
+  cache.useInputCopyStore({
+    openWriter: async () => {
+      const pieces = [];
+      return {
+        write: async (buffer) => { pieces.push(new Uint8Array(buffer.slice(0))); return buffer; },
+        finish: async () => {
+          const copy = { file: new File(pieces, 'copy.bin'), deleted: false };
+          copies.push(copy);
+          return { read: async () => new Uint8Array(await copy.file.arrayBuffer()), blob: async () => copy.file,
+            release: () => { copy.deleted = true; } };
+        },
+        abort: () => {}
+      };
+    }
+  });
+  const file = new File(['>chosen\nACGT\n'], 'chosen.fa');
+  let open;
+  ReplyWorker.gate = new Promise((resolve) => { open = resolve; });
+  try {
+    cache.keepFileCopy(file);
+    const input = await cache.helperInputFile('source', file);
+    assert.equal(input.blob, copies[0].file, 'the helper is sent the copy, which the Worker reads in place');
+    const running = runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.EXTRACT_FIRST_FASTA,
+      { expected: { done: true }, files: [input] });
+    cache.releaseFileCopy(file);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copies[0].deleted, false, 'the running helper still reads the copy');
+    open();
+    assert.deepEqual((await running).result, { done: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copies[0].deleted, true, 'the settled request gives the copy back');
+  } finally {
+    ReplyWorker.gate = null;
+    cache.useInputCopyStore(null);
+    disposeDiagramGenerationWorker();
+  }
+});
 
 test('the real helper client assembles large replies privately and releases listeners once', async () => {
   const expected = { text: 'α😀\ud800'.repeat(80000), rows: Array.from({ length: 2000 }, (_, index) => ({ index })) };

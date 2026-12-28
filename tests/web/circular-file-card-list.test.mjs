@@ -15,8 +15,10 @@ const Vue = loadPageVue();
 globalThis.window = { Vue };
 const { reactive } = Vue;
 const { createCircularFileCards } = await import('../../gbdraw/web/js/app/circular-file-cards.js');
-const { fileCardLine } = await import('../../gbdraw/web/js/app/file-card.js');
-const { pickedFileCards } = await import('../../gbdraw/web/js/services/input-types.js');
+const {
+  FileCard, addFilesZone, fileCardLine, fileCardLineParts, fileNameEnd, fittedStartWidth, slotAccept
+} = await import('../../gbdraw/web/js/app/file-card.js');
+const { SLOT_FILE_NAMES, pickedFileCards } = await import('../../gbdraw/web/js/services/input-types.js');
 const { createRecordSelection } = await import('../../gbdraw/web/js/app/record-selection.js');
 
 const file = (name) => ({ fileId: `id-${name}`, name });
@@ -26,6 +28,7 @@ const record = (uid, k, recordId, length, identity = uid) => ({
 
 const makeCards = ({ inputType = 'gb', sources, records = [], status = 'ready', failedSources = [], error = '' }) => {
   const drawing = reactive({
+    id: 'circular-a',
     inputType: { value: inputType },
     circularSources: sources,
     circularRecordList: { value: records }
@@ -64,6 +67,41 @@ test('the header line names the files of the slots the input type reads, as Line
   assert.equal(fileCardLine('gff', { gb: null, gff: file('a.gff3'), fasta: null }), 'a.gff3 + no FASTA');
   assert.equal(fileCardLine('gff', { gb: null, gff: file('a.gff3'), fasta: file('a.fasta') }), 'a.gff3 + a.fasta');
   assert.equal(fileCardLine('fasta', { gb: file('a.gb'), gff: null, fasta: null }), 'No file');
+  assert.deepEqual(fileCardLineParts('gff', { gb: null, gff: file('a.gff3'), fasta: file('a.fasta') }), ['a.gff3', 'a.fasta']);
+  assert.deepEqual(fileCardLineParts('gb', { gb: null, gff: null, fasta: null }), ['No file']);
+});
+
+// D-16: a folded header's chip shortens a name's start and keeps its end, the last four characters of the stem and
+// the extension, so names that differ only at their end stay apart.
+test('a file chip keeps the end of each name: the last four characters of the stem and the extension', () => {
+  const split = (name) => { const { start, end } = fileNameEnd(name); return [start, end]; };
+  assert.deepEqual(['BGC0000708.gbk', 'BGC0000709.gbk', 'BGC0000711.gbk'].map(split),
+    [['BGC000', '0708.gbk'], ['BGC000', '0709.gbk'], ['BGC000', '0711.gbk']]);
+  // A gzip file keeps its whole extension; a name without one keeps its last four characters.
+  assert.deepEqual(split('NC_013668.gff3.gz'), ['NC_01', '3668.gff3.gz']);
+  assert.deepEqual(split('contigs_final'), ['contigs_f', 'inal']);
+  // A name no longer than its end has no start; one of characters outside the BMP is split by character.
+  assert.deepEqual(split('a.gb'), ['', 'a.gb']);
+  assert.deepEqual(split('ゲノム𠮷𠮷𠮷𠮷.fasta'), ['ゲノム', '𠮷𠮷𠮷𠮷.fasta']);
+  // Shown side by side, the parts are the name.
+  for (const name of ['BGC0000708.gbk', 'my genome v2.gbk', '.gbk']) {
+    const { start, end } = fileNameEnd(name);
+    assert.equal(start + end, name);
+  }
+});
+
+test('a cut start keeps whole characters and the ellipsis, so its end follows the ellipsis with no gap (D-17)', () => {
+  const unit = 1 / 64;
+  // Characters 6 px wide, an ellipsis 9 px wide: a room of 40 px keeps five characters (30 + 9 <= 40), not 40.
+  const widths = [6, 12, 18, 24, 30, 36, 42];
+  assert.equal(fittedStartWidth(widths, 9, 40), 39 + unit);
+  // A room at a character's edge keeps that character.
+  assert.equal(fittedStartWidth(widths, 9, 33), 33 + unit);
+  // A start that fits shows as it is; a room narrower than the ellipsis is left to the chip's clip.
+  assert.equal(fittedStartWidth(widths, 9, 42), null);
+  assert.equal(fittedStartWidth(widths, 9, 8), null);
+  // Room for the ellipsis alone keeps no character.
+  assert.equal(fittedStartWidth(widths, 9, 10), 9 + unit);
 });
 
 test('one card per file in drawing order, each with its own records line, folded at first', () => {
@@ -176,15 +214,90 @@ test('Add files: one call of the writer for every file of a pick; a card still w
 
 test('the Add files zone names, accepts and offers the files of the input type', () => {
   const zoneOf = (inputType) => {
-    const { cards } = makeCards({ inputType, sources: [] });
-    const { label, fileKinds, accept } = cards.addZone.value;
-    return [label, fileKinds, accept.split(',').filter((entry) => entry.startsWith('.')).join(' ')];
+    const { label, fileKinds, accept, fileNames } = addFilesZone(inputType);
+    const names = accept.split(',').filter((entry) => entry.startsWith('.'));
+    // The picker filter lists the folder file names, then plain text and gzip.
+    assert.deepEqual(names.slice(0, fileNames.length), [...fileNames]);
+    return [label, fileKinds, names.join(' ')];
   };
   assert.deepEqual(zoneOf('gb'), ['GenBank/DDBJ files', ['genbank'], '.gb .gbk .gbff .genbank .ddbj .embl .emb .txt .gz']);
-  assert.deepEqual(zoneOf('gff'), ['GFF3 and FASTA files', ['gff', 'fasta'], '.gff .gff3 .fa .fas .fasta .fna .ffn .faa .txt .gz']);
+  // No protein FASTA in the GFF3 + FASTA filter, as in the FASTA one (D-08).
+  assert.deepEqual(zoneOf('gff'), ['GFF3 and FASTA files', ['gff', 'fasta'], '.gff .gff3 .fa .fas .fasta .fna .ffn .txt .gz']);
   assert.deepEqual(zoneOf('fasta'), ['FASTA files', ['fasta'], '.fa .fas .fasta .fna .ffn .txt .gz']);
-  // Once a card shows, the zone offers no Session file: the cards' own uploaders do.
-  assert.deepEqual(makeCards({ sources: SAKAI() }).cards.addZone.value.fileKinds, []);
+  // An unknown input type reads as GenBank, as the input type does.
+  assert.deepEqual(addFilesZone('unknown'), addFilesZone('gb'));
+  // The Circular zone is the shown drawing's, and offers this Session's files also while cards show (D-07).
+  assert.deepEqual(makeCards({ inputType: 'gff', sources: [] }).cards.addZone.value, addFilesZone('gff'));
+  assert.deepEqual(makeCards({ sources: SAKAI() }).cards.addZone.value, addFilesZone('gb'));
+  // It adds to the shown drawing, the drawing object itself for a folder drop's read (D-14, D-19): a drawing a Load
+  // or a new drawing makes is another object, also under the same id; with none shown, to none.
+  const shown = makeCards({ sources: [] });
+  assert.equal(shown.cards.addTarget.value, shown.drawing);
+  const none = createCircularFileCards({
+    shownDrawingOfMode: () => null, circularRecordDiscoveryState: { value: { status: 'idle', error: '', failedSources: [] } },
+    addCircularSourceFiles: async () => {}, removeCircularSourceCard: async () => {}
+  });
+  assert.equal(none.addTarget.value, null);
+  assert.deepEqual(none.addZone.value, addFilesZone('gb'));
+});
+
+// One rule per slot (D-21): a card's slot picker takes the slot's file names of the one table (`SLOT_FILE_NAMES`) and
+// plain text or gzip, as the zone does; the GFF3 + FASTA card's FASTA slot takes no protein FASTA, as its zone (D-08).
+test('each card slot picker accepts its slot\'s file names from the one table, and no slot picker spells its own', async () => {
+  for (const slot of /** @type {const} */ (['gb', 'gff', 'fasta'])) {
+    const names = slotAccept(slot).split(',');
+    assert.deepEqual(names.slice(0, SLOT_FILE_NAMES[slot].length), [...SLOT_FILE_NAMES[slot]]);
+    assert.deepEqual(names.slice(SLOT_FILE_NAMES[slot].length), addFilesZone('gb').accept.split(',').slice(SLOT_FILE_NAMES.gb.length));
+  }
+  assert.ok(!slotAccept('fasta').includes('.faa'));
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  // Every uploader of a Circular or Linear card slot (file-kind genbank, gff or fasta, outside the zones).
+  const slotUploaders = [...html.matchAll(/<file-uploader\b[^>]*>/g)].map(([tag]) => tag)
+    .filter((tag) => /file-kind="(genbank|gff|fasta)"/.test(tag));
+  assert.equal(slotUploaders.length, 8);
+  for (const tag of slotUploaders) {
+    assert.match(tag, /:accept="(circular|linear)FileCards\.slotAccept\('(gb|gff|fasta)'\)"/, tag);
+    assert.doesNotMatch(tag, /\saccept="/, tag);
+  }
+});
+
+// The folded header lays out again on an update only when what it shows changed (D-20): a render of the app root
+// that leaves the card's names, fold, state, buttons and label as they were costs it no layout; other size changes
+// come from its ResizeObserver.
+test('a File card update fits its folded header only when its layout key changed', () => {
+  const fit = FileCard.directives.fileCardFit;
+  let fits = 0;
+  const saved = { ResizeObserver: globalThis.ResizeObserver, requestAnimationFrame: globalThis.requestAnimationFrame };
+  globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.requestAnimationFrame = () => 1;
+  try {
+    // A card with no folded header: each fit clears the wrap mark once, then finds no names.
+    const card = { removeAttribute: () => { fits += 1; }, querySelectorAll: () => [], querySelector: () => null };
+    fit.mounted(card, { value: 'k1', oldValue: undefined });
+    assert.equal(fits, 1);
+    fit.updated(card, { value: 'k1', oldValue: 'k1' });
+    assert.equal(fits, 1);
+    fit.updated(card, { value: 'k2', oldValue: 'k1' });
+    assert.equal(fits, 2);
+    fit.unmounted(card);
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+  const props = {
+    mode: 'linear', uid: 'u', index: 0, count: 2, label: 'File 1', lineParts: ['a.gb'], ready: true, failed: false,
+    folded: true, disabled: false, canMoveUp: false, canMoveDown: true, moveBlockedReason: '', removable: true, describedby: ''
+  };
+  const keyOf = (changes) => FileCard.setup({ ...props, ...changes }).fitKey();
+  const key = keyOf({});
+  // Equal inputs in a new array are the same key; each input of the layout changes it.
+  assert.equal(keyOf({ lineParts: ['a.gb'] }), key);
+  assert.equal(keyOf({ disabled: true, canMoveDown: false, describedby: 'x' }), key);
+  // Three buttons, then none, Remove alone, and the two moves alone: each number of buttons is its own layout.
+  for (const changes of [{ lineParts: ['b.gb'] }, { folded: false }, { ready: false }, { failed: true }, { index: 1 },
+    { count: 1, removable: false }, { count: 1 }, { removable: false }]) {
+    assert.notEqual(keyOf(changes), key, JSON.stringify(changes));
+  }
 });
 
 test('Remove asks first: the dialog names the card and its records, Cancel removes nothing, Remove file removes that card', async () => {

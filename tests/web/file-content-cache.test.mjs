@@ -153,12 +153,21 @@ assert.equal(await readFileText(plainNamedGz), 'LOCUS plain');
 // module may be gzip (GenBank/DDBJ/EMBL, GFF3, FASTA, TSV tables, depth tables,
 // comparison tables), so every input picker of the page offers gzip files. The
 // Session picker reads Sessions, not input files, and the uploader template
-// binds the accept list its user passes.
+// binds the accept list its user passes. The File cards' slot pickers and the
+// Add files zones bind the filter app/file-card.js builds for their slot or
+// input type, so those are checked at that owner.
 {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   const pickers = [...html.matchAll(/\saccept="([^"]*)"/g)].map((match) => match[1])
     .filter((accept) => !accept.includes('.gbdraw') && !accept.startsWith('accept ||'));
-  assert.ok(pickers.length >= 20, `found ${pickers.length} input pickers`);
-  assert.deepEqual(pickers.filter((accept) => !accept.split(',').includes('.gz') || !accept.split(',').includes('application/gzip')), []);
+  assert.ok(pickers.length >= 17, `found ${pickers.length} input pickers`);
+  const offersGzip = (accept) => accept.split(',').includes('.gz') && accept.split(',').includes('application/gzip');
+  assert.deepEqual(pickers.filter((accept) => !offersGzip(accept)), []);
+  const bound = [...html.matchAll(/\s:accept="(?:circular|linear)FileCards\.(?:slotAccept\('\w+'\)|addZone\.value\.accept)"/g)];
+  assert.equal(bound.length, 10, `found ${bound.length} File card slot and Add files zone pickers`);
+  const { slotAccept, addFilesZone } = await import('../../gbdraw/web/js/app/file-card.js');
+  const { SLOT_FILE_NAMES } = await import('../../gbdraw/web/js/services/input-types.js');
+  for (const slot of Object.keys(SLOT_FILE_NAMES)) assert.ok(offersGzip(slotAccept(slot)), `slot ${slot}`);
+  for (const inputType of ['gb', 'gff', 'fasta']) assert.ok(offersGzip(addFilesZone(inputType).accept), `zone ${inputType}`);
 }

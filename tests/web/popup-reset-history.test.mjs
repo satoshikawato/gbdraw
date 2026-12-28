@@ -5,9 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRulePreparation, runWhenPrepared } from '../../gbdraw/web/js/app/rule-matching.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
+import { createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createHistoryManager } from '../../gbdraw/web/js/services/history.js';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { catalogRulesOver, groupColorRulesOver, ownCommittedRequest, synthesisOver } from './helpers/python-evaluator.mjs';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -29,9 +33,9 @@ test('a popup fill reset without a dialog commits inside its History step', asyn
   const manualSpecificRules = [savedRule, hashRule];
   const resetColorDialog = { show: false };
   const state = withDrawings({
-    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules,
+    errorLog: ref(null), extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules,
     svgResultIdentity: ref('one'), legendEntries: ref([{ caption: 'CDS', color: '#cccccc' }]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), results: ref([]), selectedResultIndex: ref(0), mode: ref('circular'), svgContent: ref(null),
     svgContainer: ref({ querySelector: () => null }),
     clickedFeature: ref({ feat: features[0], svg_id: features[0].svg_id, legendName: '' }),
@@ -56,7 +60,7 @@ test('a popup fill reset without a dialog commits inside its History step', asyn
     signatureFor: (value) => { stages.push('history:signature'); return JSON.stringify(value); },
     applyIntent: () => {}, buildCheckpoint: () => ({}), applyCheckpoint: () => {}
   });
-  const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
+  const actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
     state, nextTick: async () => {}, onLegendGeometryChanged: () => {}, extractLegendEntries: () => {},
     getFeatureElements: () => [], getFeatureFillElements: () => [],
     runWithRuleMatches: (rules, commit) => runWhenPrepared(state, () => [preparation.prepare(rules)], commit),

@@ -32,7 +32,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from gbdraw.comparisons.circular_losat import comparison_query_fasta  # noqa: E402
-from gbdraw.comparisons.losat_jobs import losat_fasta_text, sha256_text  # noqa: E402
+from gbdraw.comparisons.losat_fasta import losat_fasta  # noqa: E402
 from gbdraw.exceptions import ValidationError  # noqa: E402
 from gbdraw.io.comparison_sequences import read_comparison_sequence_file  # noqa: E402
 from gbdraw.session_io import (  # noqa: E402
@@ -1822,13 +1822,14 @@ def _session_sequence_fastas(session: Mapping[str, Any], directory: Path) -> dic
             sequences = read_comparison_sequence_file(path)
         except ValidationError:
             continue
-        for text in (
+        for fasta in (
             comparison_query_fasta(sequences, ordinal=1),
-            *(losat_fasta_text(str(record.id), str(record.seq)) for record in sequences.records),
+            *(losat_fasta(record.id, record.seq) for record in sequences.records),
         ):
-            digest = sha256_text(text)
+            digest = fasta.digest()
             fastas[digest] = directory / f"{digest}.fa"
-            fastas[digest].write_text(text, encoding="utf-8")
+            with fastas[digest].open("wb") as handle:
+                fasta.write(handle)
     return fastas
 
 

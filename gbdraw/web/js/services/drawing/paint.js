@@ -31,7 +31,7 @@ import { createSliceHandle, sliceMembers } from './slice-handle.js';
  * holds one (V-OD22): a row of Python's holds none, since its swatch is the
  * Result's (`originalLegendColors`), its user color the override's, and the
  * palette, the rules and the slots derive what it shows
- * (`displayedLegendRowColors` in app/candidate-render.js; OV-282, D-26).
+ * (`createShownLegendRowColors` in app/candidate-render.js; OV-282, D-26).
  * @typedef {string & { readonly __brand: 'UserLegendColor' }} UserLegendColor
  */
 /**

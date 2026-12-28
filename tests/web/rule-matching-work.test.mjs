@@ -8,12 +8,16 @@ import { createRulePreparation } from '../../gbdraw/web/js/app/rule-matching.js'
 import { compileDirectEditorMutationPlan } from '../../gbdraw/web/js/app/candidate-render.js';
 import { displayedFeatureAddressing } from '../../gbdraw/web/js/services/feature-override-identity.js';
 import { createFeatureColorActions } from '../../gbdraw/web/js/app/feature-editor/color-actions.js';
+import { createShownLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { createFeatureRuleActions } from '../../gbdraw/web/js/app/feature-editor/rule-actions.js';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import {
   catalogRulesOver, groupColorRulesOver, ownCommittedRequest, storedRowRulesOver, synthesisOver
 } from './helpers/python-evaluator.mjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 
 // The Legend owner's writer of a row's own color (app/feature-editor.js wires it); these tests record its calls.
 const legendRowColorWrites = [];
@@ -46,10 +50,12 @@ const setup = (count, count_) => {
   }));
   const rules = features.map((_, index) => count_.feature({ feat: 'CDS', qual: 'hash', val: hashOf(index), color: '#111111', cap: 'CDS' }));
   const state = withDrawings({
-    extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
+    errorLog: ref(null), extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([{ caption: 'CDS', color: '#111111' }]), deletedLegendEntries: ref([]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
-    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
+    addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0),
+    // No preview surface: `withDrawings` reads Python's Legend rows (none) over it, as state.js does.
+    svgContainer: ref(null)
   });
   return { features, rules, state };
 };
@@ -123,14 +129,14 @@ test('"All features with legend item" over K features with K hash rules does O(K
       show: true, feat: features[0], color: '#abcdef', legendName: 'CDS', defaultColorChanges: []
     };
     Object.assign(state, {
-      results: ref([]), selectedResultIndex: ref(0), svgContainer: ref(null), svgContent: ref(null), clickedFeature: ref(null),
+      results: ref([]), selectedResultIndex: ref(0), svgContent: ref(null), clickedFeature: ref(null),
       displayedResultMetadata: () => null,
       featureStyleScopeDialog, resetColorDialog: {}, legendRenameDialog: {}, originalLegendOrder: ref([]),
       originalLegendColors: ref({}), originalSvgStroke: ref({ color: null, width: null }), appliedPaletteColors: ref({}),
       skipCaptureBaseConfig: ref(false), skipExtractOnSvgChange: ref(false), hasPendingPaletteDraft: ref(false)
     });
     const caption = () => 'CDS';
-    const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
+    const actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: () => null,
       state, nextTick: async () => {}, onLegendGeometryChanged: () => {}, extractLegendEntries: () => {},
       getFeatureElements: () => [], getFeatureFillElements: () => [],
       readUserDefaultColor: () => null, setDefaultColor: () => assert.fail('the row is drawn by rules'),
@@ -160,7 +166,7 @@ test('the Legend item of K features, whose K hash rules name a row of another co
     const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: catalogRulesOver(() => features) });
     assert.equal(await preparation.prepare(rules), true);
     Object.assign(state, {
-      results: ref([]), files: { t_color: null }, originalLegendOrder: ref(['CDS']), svgContainer: ref(null),
+      results: ref([]), files: { t_color: null }, originalLegendOrder: ref(['CDS']),
       displayedResultMetadata: () => null
     });
     const actions = createFeatureRuleActions({
@@ -198,7 +204,7 @@ test('the rule preparation builds the feature union once per pair of array ident
   const state = withDrawings({
     extractedFeatures: ref(counted('catalog', rows)), biologicalFeatures: ref(counted('biology', rows.slice(0, 2))),
     manualSpecificRules: rules, svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
-    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides: {}, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
   // Python matches the rules over the rows of the request, so the preparation sends no features: the union it

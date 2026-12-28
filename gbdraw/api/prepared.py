@@ -34,7 +34,7 @@ from pandas import DataFrame
 
 from gbdraw.core.fonts import registered_fonts
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.record_sequences import sequence_files_unchanged
+from gbdraw.io.record_sequences import sequence_files_unchanged, use_parse_block_hook
 from gbdraw.features.source import SourceFeatureCatalog
 
 
@@ -1291,6 +1291,10 @@ def cancel_checkpoint() -> None:
     transaction = _ACTIVE_PREPARED_TRANSACTION.get()
     if transaction is not None:
         transaction.cache.check_cancel()
+
+
+# A parse pass checks at each block it reads: its state is local to the build (OV-4894).
+use_parse_block_hook(cancel_checkpoint)
 
 
 def active_render_stage_transaction() -> _PreparedCacheTransaction | None:

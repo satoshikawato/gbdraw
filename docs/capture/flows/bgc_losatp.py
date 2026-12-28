@@ -25,6 +25,7 @@ from config import (
     GUI_BGC_FIXTURES,
 )
 from flows.web_capture import (
+    linear_file_add_input,
     toggle_disclosure,
     assert_fixture_identity,
     capture_screenshot,
@@ -132,12 +133,9 @@ def _set_bgc_inputs(page: Page) -> None:
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
 
-    add_sequence = page.get_by_role("button", name="Add sequence", exact=True)
-    expect(add_sequence).to_have_count(1)
-    for _ in range(4):
-        add_sequence.click()
-    for index, fixture in enumerate(GUI_BGC_FIXTURES, start=1):
-        page.get_by_test_id(f"linear-genbank-{index}").set_input_files(fixture[0])
+    linear_file_add_input(page).set_input_files(
+        [fixture[0] for fixture in GUI_BGC_FIXTURES]
+    )
 
     selected_files = page.get_by_role(
         "group", name="GenBank / DDBJ File selection", exact=True

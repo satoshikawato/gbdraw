@@ -128,11 +128,10 @@ def test_first_linear_tutorial_controls_have_stable_accessible_selectors() -> No
     assert 'Comparison search method' not in index
     assert 'role="alert" :aria-label="title"' in index
     assert ':error="errorLog"' in index
-    assert (
-        'aria-label="Add sequence" data-linear-file-add '
-        '@click="addLinearSeq()"'
-    ) in index
-    assert index.count('aria-label="Add sequence"') == 1
+    # The Linear Add files zone replaces the Add sequence button and its row.
+    assert index.count("<file-uploader data-linear-file-add ") == 1
+    assert 'aria-label="Add sequence"' not in index
+    assert 'addLinearSeq()' not in index
 
 
 def test_file_card_header_actions_sit_outside_the_summary() -> None:
@@ -205,7 +204,7 @@ def test_linear_input_comparison_and_generate_controls_follow_semantic_dom_order
         'pair.edgeKey)"' in index
     )
 
-    add_action = index.index('aria-label="Add sequence"')
+    add_action = index.index("<file-uploader data-linear-file-add ")
     record_list = index.index("data-linear-record-list")
     comparison = index.index("data-linear-comparison-card")
     timeline = index.index("data-linear-comparison-timeline")
@@ -256,17 +255,15 @@ def test_phase_one_web_ergonomics_are_encoded_in_the_template() -> None:
         'data-linear-depth-settings' in index
     )
     # A File card shows its move buttons only while its list holds more than one
-    # file; a Linear card is never removable from its header.
+    # file; a Linear card is removable from its header unless it is the sole
+    # blank File 1 (`linearSourceRemovable`), which replaces the Remove last
+    # sequence button.
     assert '<template v-if="count > 1">' in index
     linear_card = index[index.index('v-for="(source, sourceIndex) in linearSourceGroups"'):]
     linear_card = linear_card[:linear_card.index(">")]
     assert ':count="linearSourceGroups.length"' in linear_card
-    assert "removable" not in linear_card
-    assert (
-        '<button v-if="linearSourceGroups.length > 1" type="button" '
-        'aria-label="Remove last sequence"' in index
-    )
-    assert 'class="btn btn-primary min-w-0 w-full bg-blue-600' in index
+    assert ':removable="linearSourceRemovable(source)"' in linear_card
+    assert 'aria-label="Remove last sequence"' not in index
     assert 'class="linear-secondary-summary"' in index
     assert 'label="GenBank / DDBJ File"' in index
     assert '{{ linearSourceDepthSummary(source) }}' in index

@@ -22,16 +22,18 @@ from dataclasses import dataclass
 from functools import lru_cache
 from os import PathLike, fspath
 from pathlib import Path
-from typing import Callable, Generator, Iterable, Iterator, Literal, Mapping, TypeAlias, get_args
+from typing import Callable, Generator, Iterable, Iterator, Literal, Mapping, TextIO, TypeAlias, get_args
 
 import numpy as np
 import pandas as pd
 from Bio.SeqRecord import SeqRecord
 from numpy.typing import NDArray
 from pandas import DataFrame
+from pandas.io.parsers import TextFileReader
 
 from gbdraw.analysis.windows import SlidingWindows, SourcePiece, sliding_windows
-from gbdraw.exceptions import ParseError, ValidationError
+from gbdraw.exceptions import ValidationError
+from gbdraw.io.filenames import FileParseError, FileRefusal
 from gbdraw.io.input_text import GZIP_ERRORS, open_input_text
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
 
@@ -105,8 +107,6 @@ _BLOCK_BITS = 12
 _COUNTS = np.dtype(np.uint32)
 # What a position (or a start or end) must be: the reader holds positions as int64.
 _POSITION_RANGE = f"a whole number from {np.iinfo(np.int64).min} to {np.iinfo(np.int64).max}"
-# The 0-based column pandas names in a value it cannot read as the column's type.
-_PANDAS_COLUMN = re.compile(r" in column (\d+)$")
 _COORDINATES = ("position", "start", "end")
 # Whole depths take the first of these that holds them all (signed when one is negative); others are float64.
 _WHOLE_DEPTH_DTYPES = (np.dtype(np.uint8), np.dtype(np.uint16), np.dtype(np.uint32))
@@ -121,8 +121,19 @@ _UNREADABLE = {"code": "INPUT_UNREADABLE"}
 _READ_ERRORS = (OSError, UnicodeDecodeError, *GZIP_ERRORS)
 
 
-def _unreadable(path: object, exc: BaseException) -> ParseError:
-    return ParseError(f"Unable to read depth file '{path}': {exc}", diagnostic=_UNREADABLE)
+def _unreadable(path: str | PathLike[str], exc: BaseException) -> FileParseError:
+    return FileParseError("Unable to read depth file '{file}': {error}", path, error=exc, diagnostic=_UNREADABLE)
+
+
+@contextmanager
+def _refused_by(path: str) -> Iterator[None]:
+    """A refusal of the file a reader read by its resolved path is named by ``path``, the path the reader was given
+    (so a copy is named by the name its file was given: :func:`gbdraw.io.filenames.named_input_error`)."""
+
+    try:
+        yield
+    except FileRefusal as error:
+        raise error.read_from(path) from error.__cause__
 
 
 def _invalid_depth(reason: str) -> dict[str, str]:
@@ -249,20 +260,20 @@ def _depth_form(path: Path, file_format: DepthFileFormat = "auto") -> _DepthForm
         if not line:
             return _DepthForm(columns[:needed], skipped, stacks)
         if len(fields) < needed:
-            raise ParseError(
-                f"Depth file '{path}' read as {file_format} must have {needed} or more tab-separated columns "
-                f"({', '.join(columns[:needed])}).",
-                diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
+            raise FileParseError(
+                "Depth file '{file}' read as {file_format} must have {needed} or more tab-separated columns "
+                "({columns}).",
+                path, file_format=file_format, needed=needed, columns=", ".join(columns[:needed]), diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
             )
         columns = _form_columns(fields, file_format)
         return _DepthForm(columns, skipped + int(_is_header(fields, columns, file_format)), stacks)
     if not line:
         return _DepthForm(tuple(DEPTH_COLUMNS), skipped)
     if len(fields) < 2:
-        raise ParseError(
-            f"Depth file '{path}' must have two tab-separated columns (position, value), three "
+        raise FileParseError(
+            "Depth file '{file}' must have two tab-separated columns (position, value), three "
             "(reference, position, value) or four (reference, start, end, value).",
-            diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
+            path, diagnostic={"code": "TABLE_INVALID", "reason": "DEPTH_COLUMNS"},
         )
     columns = tuple(DEPTH_COLUMNS) if samtools else _form_columns(fields)
     return _DepthForm(columns, skipped + int(_is_header(fields, columns)))
@@ -271,9 +282,9 @@ def _depth_form(path: Path, file_format: DepthFileFormat = "auto") -> _DepthForm
 def _depth_tsv_cache_key(path: str) -> tuple[str, int, int]:
     depth_path = Path(path)
     if not depth_path.exists():
-        raise ParseError(f"Depth file does not exist: {path}", diagnostic=_UNREADABLE)
+        raise FileParseError("Depth file does not exist: {file}", path, diagnostic=_UNREADABLE)
     if not depth_path.is_file():
-        raise ParseError(f"Depth path is not a file: {path}", diagnostic=_UNREADABLE)
+        raise FileParseError("Depth path is not a file: {file}", path, diagnostic=_UNREADABLE)
     try:
         file_stat = depth_path.stat()
     except OSError as exc:
@@ -976,34 +987,27 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
 
     depth_path = Path(resolved_path)
     form = _depth_form(depth_path, file_format)
-    columns = form.read_columns
-    # A BED score of ``.`` is no score; nothing else reads as missing there but an empty reference name.
-    missing = {"keep_default_na": False, "na_values": {"reference_name": [""], "depth": ["."]}} if form.stacks else {}
     failed: set[str] = set()
     last_ends: dict[str, int] = {}
+    # The rows read once the chunk being read is read: where a value pandas cannot read was met, at the latest.
+    reached = 0
     try:
-        with open_input_text(depth_path, encoding="utf-8") as handle:
-            reader = pd.read_csv(
-                handle,
-                sep="\t",
-                header=None,
-                names=list(columns),
-                usecols=[index for index, column in enumerate(form.columns) if column != "name"],
-                skiprows=form.skiprows,
-                dtype={column: _COLUMN_DTYPES[column] for column in columns},
-                chunksize=_CHUNK_ROWS,
-                **missing,
-                **EXACT_FLOAT_READ_OPTIONS,
-            )
-            with reader:
+        try:
+            with open_input_text(depth_path, encoding="utf-8") as handle, _read_rows(
+                handle, form, form.read_columns
+            ) as reader:
                 while True:
+                    reached += _CHUNK_ROWS
                     # pandas casts a number column that is not whole (1e30, -1e400) to int64 before it raises the
                     # ValueError reported below: the cast's numpy warning would print beside that report.
                     with np.errstate(invalid="ignore"):
                         read = next(reader, None)
                     if read is None:
                         break
-                    _refuse_past_largest_position(read)
+                    if any(read[column].dtype != np.int64 for column in _COORDINATES if column in read):
+                        # A coordinate past int64's largest, which pandas before 3.1 reads as uint64 and 3.1
+                        # refuses: refused below either way.
+                        raise OverflowError
                     chunk = _named_rows(_scored_rows(read) if form.stacks else read)
                     failed.update(_failed_depth_checks(chunk))
                     if (
@@ -1015,44 +1019,87 @@ def _depth_chunks(resolved_path: str, file_format: DepthFileFormat = "auto") -> 
                         failed.add("INTERVAL")
                     if not failed:
                         yield chunk
+        except _READ_ERRORS:
+            # Before ValueError: a UnicodeDecodeError is one.
+            raise
+        except (OverflowError, ValueError) as exc:
+            # A value pandas cannot read: each coordinate column that holds one, by name; else as pandas words it.
+            held = _coordinates_not_held(depth_path, form, reached)
+            reason = _not_positions(held) if held else str(exc)
+            raise _unreadable_values(resolved_path, reason) from exc
     except _READ_ERRORS as exc:
-        # Before ValueError: a UnicodeDecodeError is one.
         raise _unreadable(resolved_path, exc) from exc
-    except OverflowError as exc:
-        # pandas reads no integer above uint64 or below int64's minimum, and does not say in which column; only the
-        # coordinate columns are integers.
-        coordinates = [column for column in columns if column in _COORDINATES]
-        raise _unreadable_values(resolved_path, _not_positions(coordinates, each=False)) from exc
-    except ValueError as exc:
-        # A coordinate that is not whole (or missing) by its column's name; any other value as pandas words it.
-        named = _PANDAS_COLUMN.search(str(exc))
-        index = int(named.group(1)) if named else len(columns)
-        column = columns[index] if index < len(columns) else ""
-        reason = _not_positions([column], each=True) if column in _COORDINATES else str(exc)
-        raise _unreadable_values(resolved_path, reason) from exc
     _raise_first_failed_check(failed, bed=form.stacks)
 
 
-def _refuse_past_largest_position(read: DataFrame) -> None:
-    """Refuse a coordinate above int64's largest, each column that holds one: pandas reads those up to uint64's
-    largest as uint64."""
+def _read_rows(
+    handle: TextIO, form: _DepthForm, columns: tuple[str, ...], rows: int | None = None
+) -> TextFileReader:
+    """pandas' reader of the columns ``columns`` of ``form`` from ``handle``, each as its ``_COLUMN_DTYPES`` type,
+    ``_CHUNK_ROWS`` rows at a time up to ``rows`` (all when None)."""
 
-    past = [column for column in _COORDINATES if column in read and read[column].dtype != np.int64]
-    if past:
-        raise ValueError(_not_positions(past, each=True))
+    # A BED score of ``.`` is no score; nothing else reads as missing there but an empty reference name.
+    missing = {"keep_default_na": False, "na_values": {"reference_name": [""], "depth": ["."]}} if form.stacks else {}
+    return pd.read_csv(
+        handle,
+        sep="\t",
+        header=None,
+        names=list(columns),
+        usecols=[index for index, column in enumerate(form.columns) if column in columns],
+        skiprows=form.skiprows,
+        dtype={column: _COLUMN_DTYPES[column] for column in columns},
+        chunksize=_CHUNK_ROWS,
+        nrows=rows,
+        **missing,
+        **EXACT_FLOAT_READ_OPTIONS,
+    )
 
 
-def _not_positions(columns: list[str], *, each: bool) -> str:
-    """Why ``columns`` cannot be read: each of them holds a value out of ``_POSITION_RANGE``, or (not ``each``) one
-    of them does."""
+def _coordinates_not_held(path: Path, form: _DepthForm, rows: int) -> list[str]:
+    """The coordinate columns of ``form`` that hold, in the first ``rows`` rows, a value the reader cannot hold as a
+    position (``_POSITION_RANGE``).
+
+    Each column is read alone, so the columns named depend neither on the order in which pandas converts a row's
+    columns (it stops at the first it cannot read) nor on the pandas version (before 3.1 it reads a value past
+    int64's largest as uint64, 3.1 refuses it). Only a refusal reads the file again, and no further than ``rows``.
+    """
+
+    return [
+        column for column in form.read_columns if column in _COORDINATES and not _holds_positions(path, form, column, rows)
+    ]
+
+
+def _holds_positions(path: Path, form: _DepthForm, column: str, rows: int) -> bool:
+    """Whether the reader can hold every value of ``column`` in the first ``rows`` rows as a position."""
+
+    try:
+        with (
+            open_input_text(path, encoding="utf-8") as handle,
+            _read_rows(handle, form, (column,), rows) as reader,
+            np.errstate(invalid="ignore"),
+        ):
+            return all(read[column].dtype == np.int64 for read in reader)
+    except _READ_ERRORS:
+        raise
+    except pd.errors.ParserError:
+        # Rows pandas cannot split into columns (an unclosed quote): no value of this column.
+        return True
+    except (OverflowError, ValueError):
+        return False
+
+
+def _not_positions(columns: list[str]) -> str:
+    """Why ``columns`` cannot be read: each of them holds a value out of ``_POSITION_RANGE``."""
 
     named = [f"column {column!r}" for column in columns]
-    held = f"{' and '.join(named)} each hold" if each and len(named) > 1 else f"{' or '.join(named)} holds"
+    held = f"{' and '.join(named)} each hold" if len(named) > 1 else f"{named[0]} holds"
     return f"{held} a value that is not {_POSITION_RANGE}"
 
 
-def _unreadable_values(path: str, reason: str) -> ParseError:
-    return ParseError(f"Unable to parse depth file '{path}': {reason}", diagnostic=_invalid_depth("DEPTH_VALUES"))
+def _unreadable_values(path: str, reason: str) -> FileParseError:
+    return FileParseError(
+        "Unable to parse depth file '{file}': {reason}", path, reason=reason, diagnostic=_invalid_depth("DEPTH_VALUES")
+    )
 
 
 def _parse_depth_file(resolved_path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
@@ -1077,7 +1124,8 @@ def parse_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DepthCo
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, _mtime_ns, _size = _depth_tsv_cache_key(path)
-    return _parse_depth_file(resolved_path, file_format)
+    with _refused_by(path):
+        return _parse_depth_file(resolved_path, file_format)
 
 
 def read_cached_depth_coverage(path: str, file_format: DepthFileFormat = "auto") -> DepthCoverage:
@@ -1086,7 +1134,8 @@ def read_cached_depth_coverage(path: str, file_format: DepthFileFormat = "auto")
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, mtime_ns, size = _depth_tsv_cache_key(path)
-    return _read_depth_tsv_cached(resolved_path, mtime_ns, size, file_format)
+    with _refused_by(path):
+        return _read_depth_tsv_cached(resolved_path, mtime_ns, size, file_format)
 
 
 def read_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DataFrame:
@@ -1105,11 +1154,12 @@ def read_depth_tsv(path: str, file_format: DepthFileFormat = "auto") -> DataFram
 
     file_format = checked_depth_file_format(file_format)
     resolved_path, _mtime_ns, _size = _depth_tsv_cache_key(path)
-    chunks = [
-        spread
-        for chunk in _depth_chunks(resolved_path, file_format)
-        for spread in ([chunk] if "position" in chunk else _interval_bases(chunk))
-    ]
+    with _refused_by(path):
+        chunks = [
+            spread
+            for chunk in _depth_chunks(resolved_path, file_format)
+            for spread in ([chunk] if "position" in chunk else _interval_bases(chunk))
+        ]
     table = (
         pd.concat(chunks, ignore_index=True)
         if chunks

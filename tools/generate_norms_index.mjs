@@ -175,6 +175,11 @@ const contractRecords = (source) => {
   return records;
 };
 
+// True when `body` names `id` as a whole id: no letter, digit or `-` touches either end.
+export const mentionsId = (body, id) => new RegExp(
+  `(?<![\\p{L}\\p{N}-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}-])`, 'u'
+).test(body);
+
 const supersedes = (id, value) => {
   if (value === undefined || /^none\b/i.test(value)) return '—';
   const earlier = value.match(/^`(PD-OI-\d+)`, scenario revision `(\d+)`/);
@@ -196,7 +201,9 @@ const contractSection = ({ read, files, problems }) => {
   // One block per record, ended by a blank line, with no count that a citing
   // test elsewhere changes: two pull requests that change different records edit
   // lines that an unchanged line separates, so their changes to this file merge.
-  const recordBlocks = [...records.keys()].sort(byNumber).flatMap((id) => {
+  // The blocks keep the records' order in the Contract, where new records do not
+  // all go to one place; by number, every new record would be the last block.
+  const recordBlocks = [...records.keys()].flatMap((id) => {
     const { title, fields } = records.get(id);
     const earlier = supersedes(id, fields.Supersedes);
     const facts = [
@@ -223,7 +230,7 @@ const contractSection = ({ read, files, problems }) => {
     '### Cited ids without a record',
     '',
     ...(missing.length ? missing.flatMap((id) => {
-      const mentions = [...records.keys()].filter((other) => records.get(other).body.includes(id)).sort(byNumber);
+      const mentions = [...records.keys()].filter((other) => mentionsId(records.get(other).body, id)).sort(byNumber);
       return [
         `- ${code(id)}: no record. ${mentions.length ? `Records that mention it: ${mentions.map(recordLink).join(', ')}.` : 'No record mentions it.'}`,
         ...fileList(id)

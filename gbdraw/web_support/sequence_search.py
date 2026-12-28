@@ -30,7 +30,7 @@ from gbdraw.annotations.search_hits import (
     search_hit_annotation_set,
     search_program,
 )
-from gbdraw.comparisons.losat_jobs import losat_fasta_text
+from gbdraw.comparisons.losat_fasta import losat_fasta
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.comparisons import read_comparison_table
 from gbdraw.io.genome import load_query_fasta
@@ -150,7 +150,7 @@ def read_search_queries(path: str) -> SearchQueriesReply:
         "queries": [
             {
                 "name": query.name, "length": query.length, "program": query.program, "reach": query.reach,
-                "fasta": losat_fasta_text(query.name, str(record.seq)),
+                "fasta": losat_fasta(query.name, str(record.seq)).text(),
             }
             for record, query in queries
         ]

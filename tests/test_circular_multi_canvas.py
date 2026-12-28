@@ -324,12 +324,12 @@ def _with_mock_circular_result(
         canvas_bounds=Aabb(0.0, 0.0, width, height),
         view_box=(0.0, 0.0, width, height),
         primary_bounds=resolved_bounds,
-        primary_local_bounds=resolved_bounds,
         placements=(
             CompositionPlacement(
                 role="primary",
                 translation=(0.0, 0.0),
                 final_bounds=resolved_bounds,
+                local_bounds=resolved_bounds,
             ),
         ),
         spacing=DEFAULT_COMPOSITION_SPACING,
@@ -4944,7 +4944,9 @@ _GOLDEN_RECORD_ID_PLANS = {
     # Every slot group takes its slot's id without a stack too (OV-3084): the second record's slot groups, and the
     # label path ids derived from them, now share the first record's ids, so the plan renames those as well.
     "whole + region": ("2136eab09857e9d6b2b5821a36a8d4dfe1f26e49eb9dc47207d967007c612adb", [0, 26]),
-    "lambda twice, radial labels": ("68911758bc8a68cdd83b27c3af952b8141add7f21c8e84e8b6637bd29d6f8492", [0, 97]),
+    # orf-401's "tail fiber protein" label goes outside instead of running across orf206b, the feature drawn over it
+    # (OV-4182): the second record has one embedded label path fewer to rename (68911758..., 97 renames before).
+    "lambda twice, radial labels": ("915367d32de66939143a8a6d5cb9466e6c5e72a03b28672dace05f53e54650ec", [0, 96]),
 }
 
 

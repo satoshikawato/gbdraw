@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import importlib.util
 import inspect
 import json
 import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -21,7 +23,10 @@ import gbdraw.circular as circular_cli
 import gbdraw.linear as linear_cli
 
 
+# One row per public name, parameter, option, and default, so that pull requests
+# that change different ones edit different lines of the snapshot.
 SNAPSHOT_PATH = Path(__file__).parent / "fixtures" / "public_contract.json"
+WRITE_COMMAND = "PYTHONPATH=. python tests/test_public_contract.py"
 
 
 class _ParserCaptured(Exception):
@@ -47,9 +52,12 @@ def _json_value(value):
     return f"{module}.{name}" if module and name else str(value)
 
 
+def _compact_json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def _hash_json(value) -> str:
-    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return hashlib.sha256(_compact_json(value).encode("utf-8")).hexdigest()
 
 
 def _capture_parser(module) -> argparse.ArgumentParser:
@@ -87,62 +95,64 @@ def _parser_actions(parser: argparse.ArgumentParser) -> list[dict[str, object]]:
     ]
 
 
-def _namespace_contract(namespace: argparse.Namespace) -> dict[str, object]:
+def _namespace_contract(namespace: argparse.Namespace) -> dict[str, str]:
     return {
-        key: {"type": type(value).__name__, "value": _json_value(value)}
+        key: f"{type(value).__name__} {_compact_json(_json_value(value))}"
         for key, value in sorted(vars(namespace).items())
     }
 
 
-def _api_contract() -> list[dict[str, object]]:
-    contract = []
+def _api_contract() -> list[str]:
+    """One row per public name, then one per parameter of its signature, in their order."""
+
+    rows = []
     for name in public_api.__all__:
         value = getattr(public_api, name)
         try:
             signature = inspect.signature(value)
         except (TypeError, ValueError):
-            signature_contract = None
-        else:
-            signature_contract = {
-                "parameters": [
-                    {
-                        "name": parameter.name,
-                        "kind": parameter.kind.name,
-                        "default": _json_value(parameter.default),
-                        "annotation": _json_value(parameter.annotation),
-                    }
-                    for parameter in signature.parameters.values()
-                ],
-                "return": _json_value(signature.return_annotation),
+            signature = None
+        owner = {
+            "module": getattr(value, "__module__", None),
+            "qualname": getattr(value, "__qualname__", getattr(value, "__name__", None)),
+            "return": _json_value(signature.return_annotation) if signature else None,
+            "signature": signature is not None,
+        }
+        rows.append(f"{name} {_compact_json(owner)}")
+        for parameter in signature.parameters.values() if signature else ():
+            facts = {
+                "annotation": _json_value(parameter.annotation),
+                "default": _json_value(parameter.default),
+                "kind": parameter.kind.name,
             }
-        contract.append(
-            {
-                "name": name,
-                "module": getattr(value, "__module__", None),
-                "qualname": getattr(value, "__qualname__", getattr(value, "__name__", None)),
-                "signature": signature_contract,
-            }
-        )
-    return contract
+            rows.append(f"{name}({parameter.name}) {_compact_json(facts)}")
+    return rows
 
 
-def _cli_contract(module, minimal_args: list[str], representative_args: list[str]) -> dict[str, str]:
-    parser = _capture_parser(module)
+def _cli_contract(
+    module, minimal_args: list[str], representative_args: list[str]
+) -> dict[str, object]:
+    """One row per option in the parser's order, per default, and per value the arguments change."""
+
+    actions = _parser_actions(_capture_parser(module))
+    defaults = _namespace_contract(module._get_args(minimal_args))
+    representative = _namespace_contract(module._get_args(representative_args))
+    assert representative.keys() == defaults.keys()
     return {
-        "actions_sha256": _hash_json(_parser_actions(parser)),
-        "defaults_sha256": _hash_json(_namespace_contract(module._get_args(minimal_args))),
-        "representative_sha256": _hash_json(
-            _namespace_contract(module._get_args(representative_args))
-        ),
+        "actions": [
+            f"{'/'.join(action['options']) or action['dest']} {_hash_json(action)}"
+            for action in actions
+        ],
+        "defaults": defaults,
+        "representative": {
+            key: value for key, value in representative.items() if value != defaults[key]
+        },
     }
 
 
 def build_contract() -> dict[str, object]:
     return {
-        "api": {
-            "all": list(public_api.__all__),
-            "contract_sha256": _hash_json(_api_contract()),
-        },
+        "api": _api_contract(),
         "circular_cli": _cli_contract(
             circular_cli,
             ["--gbk", "contract.gb"],
@@ -167,9 +177,37 @@ def build_contract() -> dict[str, object]:
     }
 
 
+def _snapshot_text(contract: dict[str, object]) -> str:
+    return json.dumps(contract, ensure_ascii=False, indent=2) + "\n"
+
+
 def test_public_api_and_cli_contract_snapshot() -> None:
     expected = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-    assert build_contract() == expected
+    assert build_contract() == expected, f"for an intended change, run {WRITE_COMMAND}"
+
+
+def test_changes_to_different_options_merge_without_a_conflict(tmp_path: Path) -> None:
+    contract = build_contract()
+
+    def without(dest: str) -> str:
+        changed = copy.deepcopy(contract)
+        cli = changed["circular_cli"]
+        cli["actions"] = [
+            row for row in cli["actions"] if f"--{dest}" not in row.split()[0].split("/")
+        ]
+        del cli["defaults"][dest]
+        assert len(cli["actions"]) == len(contract["circular_cli"]["actions"]) - 1
+        return _snapshot_text(changed)
+
+    ours, base, theirs = (tmp_path / name for name in ("ours", "base", "theirs"))
+    ours.write_text(without("window"), encoding="utf-8")
+    base.write_text(_snapshot_text(contract), encoding="utf-8")
+    theirs.write_text(without("palette"), encoding="utf-8")
+    merged = subprocess.run(
+        ["git", "merge-file", "-p", ours, base, theirs], capture_output=True, text=True, check=False
+    )
+    assert merged.returncode == 0, f"conflicting hunks: {merged.returncode}"
+    assert not {"window", "palette"} & json.loads(merged.stdout)["circular_cli"]["defaults"].keys()
 
 
 def test_low_level_api_owners_are_explicit() -> None:
@@ -265,3 +303,7 @@ def test_low_level_api_owners_are_explicit() -> None:
     }.isdisjoint(library_api.__all__)
     assert library_api.render_to_bytes is api_render.render_to_bytes
     assert library_api.save_figure_to is api_render.save_figure_to
+
+
+if __name__ == "__main__":
+    SNAPSHOT_PATH.write_text(_snapshot_text(build_contract()), encoding="utf-8")

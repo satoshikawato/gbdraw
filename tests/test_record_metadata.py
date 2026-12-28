@@ -20,6 +20,7 @@ from gbdraw.core.record_metadata import (
 from gbdraw.core.text import parse_mixed_content_text
 from gbdraw.exceptions import GbdrawError
 from gbdraw.io.genome import load_gbks, load_gff_fasta
+from tests.utils.refusal_kind import refusal_kind
 
 # The Web upload fast path reimplements this inference in
 # gbdraw/web/js/services/record-discovery.js. Both suites assert the same table, so
@@ -241,7 +242,7 @@ def _loader_discovery(directory: Path, case: dict) -> dict:
     try:
         records = load_gbks(paths) if case["format"] == "genbank" else load_gff_fasta([paths[0]], [paths[1]])
     except GbdrawError as error:
-        return {"error": type(error).__name__}
+        return {"error": refusal_kind(error)}
     projected = []
     for record in records:
         entry = {"recordId": record.id, "recordLength": len(record.seq)}

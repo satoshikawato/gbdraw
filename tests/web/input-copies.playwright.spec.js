@@ -13,6 +13,7 @@ const { loadSessionFile, openFresh } = require('./helpers/audit-browser.cjs');
 const { generate } = require('./helpers/mode-transition.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 const { readSessionFileEntries } = require('./helpers/session-file.cjs');
 
 const SOURCE = path.resolve('tests/test_inputs/NC_001416.gb');
@@ -186,8 +187,7 @@ test('a Linear LOSATP Generate draws with a gzip GenBank input', async ({ page }
   await openFresh(page);
   await showDrawing(page, { kind: 'linear' });
   await page.getByTestId('linear-genbank-1').setInputFiles(SOURCE);
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
-  await page.getByTestId('linear-genbank-2').setInputFiles(gzipped);
+  await linearFileAdd(page).setInputFiles(gzipped);
   await page.getByRole('button', { name: 'Run LOSAT for all adjacent pairs', exact: true }).click();
   await page.evaluate(() => window.__GBDRAW_APP__.setLinearComparisonLosatMode('blastp'));
   const outcome = await evaluateWithRetainedPromise(page, async () => {

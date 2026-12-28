@@ -666,13 +666,19 @@ def test_a_position_past_int64_is_refused_as_a_value_the_reader_cannot_hold(
         (f"chr\t0\t{2**63}\t6\n", "column 'end' holds"),
         (f"chr\t{2**63}\t{2**63 + 1}\t6\n", "column 'start' and column 'end' each hold"),
         (f"chr\t{2**63}\t{2**64 - 1}\t6\n", "column 'start' and column 'end' each hold"),
-        # pandas does not say which column holds a number past uint64, or past int64 below 0.
-        (f"chr\t0\t{2**64}\t6\n", "column 'start' or column 'end' holds"),
-        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' or column 'end' holds"),
+        # A number past uint64, or past int64 below 0, which pandas refuses without naming its column.
+        (f"chr\t0\t{2**64}\t6\n", "column 'end' holds"),
+        (f"chr\t{-(2**63) - 1}\t5\t6\n", "column 'start' holds"),
+        # Where pandas stops at the first column it cannot read: every column that holds one is named.
+        (f"chr\t{2**63}\t5.5\t6\n", "column 'start' and column 'end' each hold"),
+        (f"chr\t2.5\t{2**64}\t6\n", "column 'start' and column 'end' each hold"),
         # A start or end that is not whole: its column, by name.
         ("chr\t2.5\t5\t6\n", "column 'start' holds"),
         ("chr\t0\t1e30\t6\n", "column 'end' holds"),
         ("chr\t-1e20\t5\t6\n", "column 'start' holds"),
+        # A start that is text or empty.
+        ("chr\tx\t5\t6\n", "column 'start' holds"),
+        ("chr\t\t5\t6\n", "column 'start' holds"),
     ],
 )
 def test_a_bedgraph_start_or_end_the_reader_cannot_hold_names_its_columns(
@@ -683,7 +689,27 @@ def test_a_bedgraph_start_or_end_the_reader_cannot_hold_names_its_columns(
     assert text == f"{columns} {_NOT_A_POSITION}"
 
 
-@pytest.mark.parametrize("position", ["-1e400", "1e30", "2.5", "nan"])
+@pytest.mark.parametrize("text", ['"chr\t0\t5\t1\nchr\t5\t6\t2\n', 'chr\t0\t5\t1\n"chr\t5\t6\t2\n'])
+def test_rows_pandas_cannot_split_into_columns_are_refused_in_its_words(text: str, tmp_path: Path) -> None:
+    """A reference name that opens a quote and never closes it, in the first row or a later one: about no column."""
+
+    assert _refusal_text(tmp_path / "quote.bedgraph", text).startswith("Error tokenizing data.")
+
+
+def test_the_columns_named_are_those_of_the_chunk_where_the_read_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal reads the file again chunk by chunk, and no further than the read that met the value."""
+
+    monkeypatch.setattr("gbdraw.analysis.depth._CHUNK_ROWS", 2)
+    rows = [f"chr\t{index}\t{index + 1}\t1\n" for index in range(6)]
+    rows[3] = "chr\t2.5\t4\t1\n"
+    rows[5] = f"chr\t5\t{2**63}\t1\n"
+
+    assert _refusal_text(tmp_path / "late.bedgraph", "".join(rows)) == f"column 'start' holds {_NOT_A_POSITION}"
+
+
+@pytest.mark.parametrize("position", ["-1e400", "1e30", "2.5", "nan", "x"])
 def test_a_position_that_is_not_whole_is_refused_without_a_warning(position: str, tmp_path: Path) -> None:
     """Refused by the name of its column, not by pandas' 0-based column number."""
 

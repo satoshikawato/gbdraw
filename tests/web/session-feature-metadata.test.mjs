@@ -84,6 +84,7 @@ await copyModule('gbdraw/web/js/mode-profiles.generated.js', 'mode-profiles.gene
 await copyModule('gbdraw/web/js/mode-slice-defaults.generated.js', 'mode-slice-defaults.generated.js');
 await copyModule('gbdraw/web/js/services/byte-utils.js', 'services/byte-utils.js');
 await copyModule('gbdraw/web/js/services/file-content-cache.js', 'services/file-content-cache.js');
+await copyModule('gbdraw/web/js/services/input-copies.js', 'services/input-copies.js');
 await copyModule('gbdraw/web/js/services/depth-file-codec.js', 'services/depth-file-codec.js');
 await copyModule('gbdraw/web/js/services/json-clone.js', 'services/json-clone.js');
 await copyModule('gbdraw/web/js/services/feature-identity.js', 'services/feature-identity.js');

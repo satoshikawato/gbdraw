@@ -711,9 +711,9 @@ def test_locate_query_writes_protein_or_coding_sequence_queries() -> None:
     assert [(gene.cds.start, gene.cds.end, gene.cds.strand, gene.cds.length_nt) for gene in protein.reference.genes] == [
         (1, 12, "+", 12), (21, 32, "-", 12),
     ]
-    assert [line.split()[0] for line in protein.fasta.splitlines() if line.startswith(">")] == [f">{i}" for i in ids]
-    assert "MKV" in protein.fasta
-    assert nucleotide.fasta == f">{ids[0]}\nATGAAAGTTTAA\n>{ids[1]}\nATGAAAGTTTAA\n"
+    assert [line.split()[0] for line in protein.fasta.text().splitlines() if line.startswith(">")] == [f">{i}" for i in ids]
+    assert "MKV" in protein.fasta.text()
+    assert nucleotide.fasta.text() == f">{ids[0]}\nATGAAAGTTTAA\n>{ids[1]}\nATGAAAGTTTAA\n"
 
 
 @pytest.mark.parametrize("form", ["join", "past_end"])
@@ -732,7 +732,7 @@ def test_a_cds_over_the_origin_is_the_same_gene_and_query_in_either_written_form
     assert [(gene.cds.start, gene.cds.end, gene.cds.strand, gene.cds.length_nt) for gene in query.reference.genes] == [
         (35, 6, "+", 12),
     ]
-    assert query.fasta == f">{query.reference.genes[0].protein_id}\n{coding}\n"
+    assert query.fasta.text() == f">{query.reference.genes[0].protein_id}\n{coding}\n"
 
 
 def test_a_gene_without_a_gene_name_or_locus_tag_is_named_by_the_record_protein_id() -> None:
@@ -759,10 +759,10 @@ def test_search_plan_runs_one_job_per_target_file_and_restores_record_ids() -> N
     )
 
     assert [job.file_key for job in plan.jobs] == ["a.gbk", "b.gbk"]
-    assert all(job.query_fasta == reference.fasta for job in plan.jobs)
+    assert all(job.query_fasta.text() == reference.fasta.text() for job in plan.jobs)
     first, second = plan.jobs
-    assert ">one" not in first.subject_fasta and first.subject_fasta.startswith(">n_")
-    assert second.subject_fasta.startswith(">three\n")
+    assert ">one" not in first.subject_fasta.text() and first.subject_fasta.text().startswith(">n_")
+    assert second.subject_fasta.text().startswith(">three\n")
     assert first.raw_key == nucleotide_losat_cache_key(
         program="tblastn", args=[], query_hash=first.batch.query.hash, subject_hash=first.batch.subject.hash,
         search_context=first.batch.search_context,

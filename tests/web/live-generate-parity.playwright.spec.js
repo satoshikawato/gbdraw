@@ -1852,7 +1852,8 @@ test.describe('Undo and Redo', () => {
 // back with an Undo of the Generate while Auto Reflow is on, which the allowed
 // difference does not cover.
 const LEADER_FEATURE = { biological_feature_id: 'f5aa08bf5', record_idx: 1 };
-const LEADER_TEXT = 'alpha protein, edited live';
+// Too long to fit inside the origin-spanning feature's drawn outline, whose own label fits inside it.
+const LEADER_TEXT = 'alpha protein, edited live with a longer text';
 const openLeaderCase = async (page, reflow) => {
   await open(page, { mode: 'circular', results: 'batch', reflow });
   await showResult(page, LEADER_FEATURE.record_idx);
@@ -2048,9 +2049,10 @@ test('Palette color None and the live edits after it show the Legend row Generat
   await page.evaluate(async ({ first, second }) => {
     const app = window.__GBDRAW_APP__;
     await window.Vue.nextTick();
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    app.setLinearSeqPrimaryFile(0, 'gb', new File([first], 'MjeNMV.gb', { type: 'text/plain' }));
-    app.setLinearSeqPrimaryFile(1, 'gb', new File([second], 'MelaMJNV.gb', { type: 'text/plain' }));
+    await app.addLinearSourceFiles([
+      new File([first], 'MjeNMV.gb', { type: 'text/plain' }),
+      new File([second], 'MelaMJNV.gb', { type: 'text/plain' })
+    ]);
     await window.Vue.nextTick();
   }, { first: readFileSync('examples/MjeNMV.gb', 'utf8'), second: readFileSync('examples/MelaMJNV.gb', 'utf8') });
   await generate(page);

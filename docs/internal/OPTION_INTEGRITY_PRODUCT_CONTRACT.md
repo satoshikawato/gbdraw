@@ -5886,10 +5886,10 @@ section the revision changes:
 - A change to a record: a `#### Revision #<number>` heading at the end of the
   record, after any receipt the change adds.
 - A new record: the record is numbered after its pull request, as
-  `PD-OI-<number>`, goes at the end of the records, and ends with the same
-  heading. It is not added to the approved decision ID lists in Authority
-  metadata; its entry records its approval. Records `PD-OI-001` to
-  `PD-OI-128` keep their numbers.
+  `PD-OI-<number>`, goes directly after the record whose concern is closest to
+  its own, never last among the records, and ends with the same heading. It is
+  not added to the approved decision ID lists in Authority metadata; its entry
+  records its approval. Records `PD-OI-001` to `PD-OI-128` keep their numbers.
 - A change to several records: an entry at the end of each, saying what
   changes in that record. One of them quotes the approval, and the others
   point to it.
@@ -5916,8 +5916,36 @@ adds a record is open names that record by its concern key, such as
 No line of this contract holds the latest revision, and no two pull requests
 can give a new record the same number, so pull requests that change different
 sections change different lines. Two pull requests that each add a record
-meet only at the end of the records; the one that merges second keeps both.
-The Git history of this file lists every revision in order.
+meet only when both add it after the same record; the one that merges second
+keeps both. The Git history of this file lists every revision in order.
+
+### Revision #2365
+
+A new record goes directly after the record whose concern is closest to its
+own, no longer at the end of the records, as
+[Recording a revision](#recording-a-revision) says, and the norms index lists
+the records in this contract's order. The contract test fails a record
+numbered from this pull request on that is the last record; records of pull
+requests opened earlier may still end the records. Records already in this
+contract keep their places and numbers.
+
+- On `2026-12-26` the Product Decision Owner `satoshikawato` answered 「A」 to
+  the question of the campaign `conflict-hotspots-20261226`
+  (`DECISIONS.md` `OD-01`):
+  「gbdraw の製品契約に新しい記録を足すとき、置き場所を「末尾」から「関係の近い記録の直後」に変えてよいですか？」
+  Its option A read
+  「新しい記録を、関係のいちばん近い記録の直後に置きます。末尾に置くとテストが落ちます。」
+- The same day the Product Decision Owner answered 「推奨通り」 to the same
+  question asked again (`DECISIONS.md` `OD-02`; session board message
+  `34286a19-26e5-4c87-9c5a-51ff3b3e2fd4`):
+  「Q1（前回と同じ問いです）：製品契約（gbdraw の動作について Owner が決めたことの記録）に新しい記録を足すとき、置き場所を「末尾」から「内容のいちばん近い記録の直後」に変えてよいですか？」
+  Its recommended option read
+  「A（推奨）：記録を足す PR 同士がぶつかりにくくなります。」
+- No record, receipt, or outcome is amended or retired.
+- This change is a static Product Contract co-change: the test that fails a
+  new record placed last and the norms index generator, which now lists the
+  records in this contract's order, change with it, and the Review is
+  `REQUIRED`.
 
 ## Cross-surface clauses
 
@@ -8072,6 +8100,27 @@ Decision date: 2026-11-10
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows three terms of this
+record, as its receipt's May retire says:
+
+- The Must preserve term
+  「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」
+  and the Accepted residual risk term
+  「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」
+  now read, in their part on starting no Python, as: the stored figure does
+  not wait for the Worker boot and the input preparation. Their exception for
+  Sessions 46 and 47 that hold protein comparison results stored on a
+  reversed record is unchanged.
+- The Rationale term 「保存済みプレビューの軽い閲覧」 now reads as: the stored
+  figure can be seen at once.
+- The May retire term 「実行中でない deferred discovery を loading と表す UI」
+  does not cover an input waiting for its preparation: that input is part of
+  a preparation that has started.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-045: Exclusive semantic Session operations with responsive browsing
 
 - Concern key: `web.session-operation-consistency`
@@ -8476,6 +8525,17 @@ Decision date: 2026-10-23
   "decisionDate": "2026-10-23"
 }
 ```
+
+#### Revision #2292
+
+`PD-OI-2292` (concern `web.composition-replan-exact-boxes`) retires one part
+of this record's scenario revision `2` Must preserve: the sentence
+「composition metadata に Linear scale の大きさを加えることだけ認める」 no longer refuses the
+three keys `legendLocalBounds`, `titleLocalBounds` and
+`overlayObstacleLocalBounds`, which hold the Legend, title and overlay
+obstacle boxes the planner used, in min/max form. It still refuses any other
+addition. Every other term of this record stays, and none is retired. The
+approval is quoted in the Revision #2292 entry of `PD-OI-2292`.
 
 ### PD-OI-053: Explicit Layout edit with discoverable targets
 
@@ -10288,23 +10348,30 @@ Decision date: 2026-09-30
 ### PD-OI-078: Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor
 
 - Concern key: `diagram-generation.circular-definition-fit`
-- Scenario revision: `3`
-- Supersedes: `PD-OI-078`, scenario revision `2`. Scenario revision `3` keeps
-  every field of scenario revision `2` except the Accepted residual risk, which
-  it replaces; V-D12 of the Revision 91 entry above approves it. Scenario
+- Scenario revision: `4`
+- Supersedes: `PD-OI-078`, scenario revision `3`. Scenario revision `4` repeats
+  the scenario revision `3` receipt, adds `AUTO-DEFINITION-FONT-SHRINK` to its
+  Choice and one paragraph each to its Rationale, Must preserve, May retire,
+  and Accepted residual risk, and replaces the two sentences of its Accepted
+  residual risk on MERS-CoV; its Revision #2223 entry below approves it.
+  Scenario revision `3` kept every field of scenario revision `2` except the
+  Accepted residual risk, which it replaced; V-D12 of the Revision 91 entry
+  above approves it. Scenario
   revision `2` supersedes scenario revision `1` and retires
   the wrap of the organism name line on fit failure and the narrowing of the
   inside tracks for the definition below the floor; the Owner replies of `2026-10-25` and
   `2026-10-26` quoted in the Revision 90 entry above approve it. Every term of
   scenario revision `1` that its May retire does not name stays in force.
 - Status: `ACCEPTED`
-- Selected outcome: `B / WRAP-DEFINITION-ON-FIT-FAILURE` (scenario revision `1`) and
+- Selected outcome: `B / WRAP-DEFINITION-ON-FIT-FAILURE` (scenario revision `1`),
   `L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS`
-  (scenario revisions `2` and `3`)
-- Normative outcome: exactly the approved scenario revision `1` and `3`
+  (scenario revisions `2` and `3`), and
+  `L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK`
+  (scenario revision `4`)
+- Normative outcome: exactly the approved scenario revision `1` and `4`
   `PRODUCT_DECISION` receipts and their nine-field JSON representations
-  below. The scenario revision `2` receipt is kept as it was approved;
-  scenario revision `3` replaces it.
+  below. The scenario revision `2` and `3` receipts are kept as they were
+  approved; scenario revision `4` replaces scenario revision `3`.
 - Decision source (scenario revision `1`): the complete `D-24` receipt in [`02_DECISION_PACK.md`](./web-gui-audit-20260930/02_DECISION_PACK.md) at P00 merge commit
   `e97d90fecfb327135eb50e85cfa9a87be3145823`, approved by `satoshikawato` on `2026-09-30` through the two
   Owner replies quoted verbatim in the Revision 29 entry above. The receipt and
@@ -10331,6 +10398,14 @@ Decision date: 2026-09-30
   supplies no runtime acceptance evidence.
 - Receipt SHA-256 (scenario revision `3`; UTF-8, excluding the final newline):
   `4bc39a18006bd1fbdb47c17e62d3b39933d1a54b08450917e2deefe03787647c`.
+- Decision source (scenario revision `4`): the Product Decision Owner's two
+  replies of `2026-12-11` quoted in its Revision #2223 entry below. The fourth
+  receipt and JSON below reproduce all nine fields of the approved receipt
+  without translation or additional terms. The runtime, tests, and
+  documentation that implement it merge with it (static Product Contract
+  co-change); this record supplies no runtime acceptance evidence.
+- Receipt SHA-256 (scenario revision `4`; UTF-8, excluding the final newline):
+  `666ba1f845c013d4f889edf4657fd7d2deadb6125ae0ba2d648788298733238e`.
 
 ```text
 PRODUCT_DECISION
@@ -10418,6 +10493,88 @@ Decision date: 2026-10-26
   "decisionDate": "2026-10-26"
 }
 ```
+
+Scenario revision `4` receipt (approved by `satoshikawato` on `2026-12-11`;
+its Revision #2223 entry below):
+
+```text
+PRODUCT_DECISION
+Concern: diagram-generation.circular-definition-fit
+Scenario revision: 4
+Choice: L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK
+Rationale: 中央の定義文が入りきらないときは、まず内側のトラックを幅を変えずに外側へ寄せ、それでも入らないときだけ、下限（既定 30 px）まで縮める。下限まで縮めても入らなければ、縮めずに元の幅のまま外側の限界に置き、定義文をトラックに重ねて描く（DF-D35、DF-D36）。縮める動作は止められ、下限も利用者が変えられる。定義文を自動で折り返すことはしない（DF-D25、DF-D26）。種名の行と株名の行は名前の規則（PD-OI-107）で分け、それぞれを 1 行で描く。文字が描いたトラックの線や面に触れるときは、直し方を示して知らせる（DF-D14、PD-OI-097）。既定の内側のトラックの並びは、鎖の数にかかわらず、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から始める（DF-D36）。設定は今は config の値と CLI のフラグで変え、Web の入力欄はあとで足す。定義文の文字の大きさを利用者が決めていない（Auto の）図では、内側のトラックを寄せて縮めても帯が空かず、18 px の定義文が描いたトラックの線や面に触れるとき、トラックは 18 px のときの位置と幅のまま描き、定義文だけを、どのトラックにも触れないいちばん大きい大きさで描く。直すのは重なった文字で、データを描くトラックは動かさない。小さい図（HmmtDNA を --figure_width 130mm で描くと、18 px では定義文がトラックに重なって知らせが出る）でも、描き直さずに重ならない図になる。利用者が決めた大きさは変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Must preserve: 既定の内側のトラックの並び（preset のレーン）は、定義文に関係なく、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から並べる（1 本鎖の図も --separate_strands の図も同じ。並びの間隔はそのまま）。定義文の帯が内側のトラックに届くときは、(1) 幅を変えずに外側の限界まで寄せ、(2) それでも届くときは、下限まで縮めれば帯が空く場合にだけ縮め、(3) 下限でも空かないときは、どのトラックも縮めずに外側の限界に置いて定義文を重ねて描く。縮める下限は既定 30 px。下限より細いトラックはその幅のまま縮めない。幅を明示したトラック（CLI の --gc_content_width、--gc_skew_width、--depth_width、--conservation_ring_width、--circular_track_slot の w=、Python の CircularTrackSlot(width=...)、Web の Width 欄、Session の slot の width）は縮めない（幅を保ったまま外側へ寄せることはある）。縮める動作を止めたときは (1) と (3) だけを行い、幅は定義文によって変わらない。設定の置き場所は config の canvas.circular.track_narrowing（true / false）と canvas.circular.track_narrowing_min_px（px）、CLI の --no_track_narrowing と --track_narrowing_min_px、Python の config_overrides（例 {"canvas.circular.track_narrowing_min_px": 30}）。CLI のフラグの名前は仮で、実装で変わることがある。この設定は今ある config の上書きとして Session に入り、Session と描画要求の形は変えない。半径を明示したトラック（CLI の --circular_track_slot の r= または radius=、--circular_track_table の slot の r、--gc_content_radius、--gc_skew_radius、Python の CircularTrackSlot(radius=...)、Web の custom track の Radius 欄と GC Content / GC Skew の Radius 欄、Session の slot の radius）は、その半径に置く。定義文の行は自動で折り返さない（definition_font_size を明示したときも、手で入力した Species のときも）。center_reserved_radius を明示したときは、今まで通りトラックを縮め（自動の縮小の下限と、縮める動作を止める設定には関係なく）、定義文を 1 行で描く（DF-D05）。定義の文字そのもの（手で入力した Species と Strain は、文字と書式とも入力どおり）。定義文の文字の大きさを決めた図（CLI の --definition_font_size、Python の config_overrides の objects.definition.circular.font_size、Web の Record Labels の Default font size 欄に入れた値、Session に保存したその値）は、その大きさで描き、文字がトラックに触れるときは今まで通り重ねて描いて小さい値を示して知らせる（PD-OI-097）。18 を決めたときも同じ。大きさを決めていない（Auto の）図は、(1) から (3) のあとで、どのレコードの 18 px の定義文もトラックに触れなければ、今まで通り 18 px で描き、図は今と同じ。触れるとき（知らせと同じ判定で、行を囲む箱が描いたトラックの線や面に 0.5 px を超えて入るとき）だけ、トラック、ラベル、目盛りは 18 px のときのまま変えず、17.5 px から 0.5 px 刻みで小さくして、図のすべてのレコードの定義文のどの行もどのトラックにも触れない最初の（いちばん大きい）大きさを 1 つ選び、すべてのレコードの定義文をその大きさで描く。変わるのは定義文の文字の大きさと行の位置だけ。行の間隔は、決めていなければ文字の大きさに合わせる。いちばん小さい刻み（6 px）でも触れるときは、今まで通り 18 px で重ねて描いて知らせる。縮める動作を止めた図も同じ。center_reserved_radius を明示した図は、文字の大きさを自動で変えない。選んだ大きさは要求、Session、Run info に書かず、Auto のまま残す（図の大きさを変えると選び直す）。Web の欄の Auto の表示は、表示している図で描いた大きさを示す（例「9.5 px (auto)」。図を描く前は「18 px (auto)」）。既定の値の説明は「18」から「Auto（18 px。定義文がトラックに触れるときは、触れないいちばん大きい大きさ）」にする（CLI の help と Web の表示）。Linear の定義文は変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+May retire: 定義文のために内側のトラックを下限なしで縮める動作（16 段階の縮小のうち、下限より細くする部分。調べた図では 28.5 px まで縮めていた）。1 本鎖の図で、既定の内側のトラックの並びが ticks の文字の帯から離れていたこと（ticks の文字の下の約 21 px のすき間、OV-1850）。scenario revision 1 の選択（入りきらないときに種名の行を折り返す）。定義文の帯が原因で図を作れない失敗（DEFINITION_RESERVED）と、その案内。scenario revision 1 の Must preserve のうち「これまで成功していた出力」（1 本鎖の図はトラックが外へ動き、下限まで縮めても入らない図は縮めずに重ねて描くので変わる）と「失敗したときの案内」（失敗しなくなる）。文字の大きさを決めていない図で、いちばん小さい刻みまでにトラックに触れない大きさがあるのに、18 px の定義文をトラックに重ねて描いていたことと、そのときの知らせ（HmmtDNA の --figure_width 174mm から 116.6mm、MERS-CoV の CLI と Web の既定など）。既定の値を「18」とだけ説明していたこと（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Accepted residual risk: 下限（30 px）まで縮めても定義文が入らない図は、縮めずに重ねて描く。定義文の帯と、文字がトラックに触れたときの知らせは、どちらも描いた文字を囲む箱の角から測る（OV-1854）。そのため、自動で縮めた図に知らせは出ない。箱の角は文字の形より 1〜3 px ほど外にあるので、帯はその分広い。調べた 175 件の描画（scenario revision 3 の調べ）では、定義文がトラックに重なるか文字が触れる図は 2 件で、どちらも MERS-CoV（CLI と Web の既定）。scenario revision 4 では、この 2 件は定義文の文字の大きさを決めていないので、GC のトラックを元の幅（74.1 px）のまま描き、定義文はどのトラックにも触れないいちばん大きい大きさで描く（CLI の既定では 14.5 px。Web の既定も同じ判定で選ぶ）。知らせは出ない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。scenario revision 3 では 18 px で描き、定義文の 1 行目が GC skew の輪を横切って PD-OI-097 の知らせが出ていた。自動で縮める図は 47 件で、いちばん細い幅は 34.0 px。文字の行の箱で測るより帯が広いので、その分 GC のトラックを細くする図がある（Staphylococcus aureus の 4 レコードの CLI 既定と MJNV の多くの Web 既定は 63.1 px。縮めないときは 74.1 px。MjeNMV と SARS-CoV-2 の Web 既定は 35.5 px。行の箱で測ると 46.5 px）。1 本鎖の図（CLI の既定。調べた 78 件すべて）では、内側のトラックが 21 px（短いゲノムでは 26 px）外へ動き、名前の短い図でも ticks の文字の下のすき間はなくなる。名前の短いゲノムの Web 既定 3 件（SARS-CoV-1、SARS-CoV-2、MERS-CoV）も 26 px 外へ動く。ticks の文字の帯は描いた文字の箱で測る（OV-165）ので、内側のトラックは多くの図でさらに約 2 px 外へ動く。ticks の文字と GC の線が 0.5 px 未満に近づく図は 9 件から 12 件に増える。Gallery Vnig_TUMSAT-TG-2018 は、4 プラスミドのうち 2 つを縮め（36.9 px と 34.0 px。今は 28.7 px と 28.5 px まで縮めている）、残りの 2 つ（今は 44.5 px と 38.1 px まで縮めている）は縮めずに描く（定義文はトラックに届かない）。ほかの Circular の Gallery Session 3 件は縮めない。下限は px なので、図の大きさによって意味が変わる（既定のトラックの幅は radius に比例する）。文字の大きさを決めていない図では、図が小さいほど定義文が小さくなることがある。HmmtDNA では --figure_width 176mm では今と同じ 18 px、174mm で 17.5 px、150mm で 13 px、130mm で 9.5 px、120mm で 7.5 px、いちばん小さく描ける 116.6mm で 6.5 px になる。mm で大きさを決めた図を印刷すると 1 px は 0.75 pt なので（PD-OI-072）、130mm で約 7.1 pt、120mm で約 5.6 pt、116.6mm で約 4.9 pt になり、目盛りの数字（14 px、10.5 pt）より小さい。トラックは 18 px の定義文に合わせた位置と幅のままなので、トラックを細くすればもっと大きく描ける図でも細くしない（MERS-CoV の CLI の既定では、GC のトラックを細くすれば 17.5 px で描けるが、14.5 px で描く）。小さくした図では、トラックの置き方は 18 px の定義文の帯で決め、知らせの判定は描いた文字で行う。長い行が 1 行あると、定義文のすべての行が小さくなる。大きさは図ごとに選ぶので、並べた図どうしで定義文の大きさがそろわないことがある（そろえたいときは大きさを決める）。選んだ大きさを知らせる行を CLI は出さない。18 を決めた図は今まで通り知らせが出て、知らせが示す値は Auto で描く大きさと違うことがある（MERS-CoV の既定の大きさでは 17.5 を示し、その値を決めると GC のトラックが細くなる）。いちばん小さい刻み（6 px）でも触れる図は、今まで通り重ねて描く（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。
+Owner: satoshikawato
+Decision date: 2026-12-11
+```
+
+```json
+{
+  "concern": "diagram-generation.circular-definition-fit",
+  "scenarioRevision": 4,
+  "choice": "L / LIMITED-NARROWING-FOR-DEFINITION ; NO-AUTOMATIC-WRAP ; ONE-LINE-OVERLAP ; LANES-UNDER-TICK-LABELS ; AUTO-DEFINITION-FONT-SHRINK",
+  "rationale": "中央の定義文が入りきらないときは、まず内側のトラックを幅を変えずに外側へ寄せ、それでも入らないときだけ、下限（既定 30 px）まで縮める。下限まで縮めても入らなければ、縮めずに元の幅のまま外側の限界に置き、定義文をトラックに重ねて描く（DF-D35、DF-D36）。縮める動作は止められ、下限も利用者が変えられる。定義文を自動で折り返すことはしない（DF-D25、DF-D26）。種名の行と株名の行は名前の規則（PD-OI-107）で分け、それぞれを 1 行で描く。文字が描いたトラックの線や面に触れるときは、直し方を示して知らせる（DF-D14、PD-OI-097）。既定の内側のトラックの並びは、鎖の数にかかわらず、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から始める（DF-D36）。設定は今は config の値と CLI のフラグで変え、Web の入力欄はあとで足す。定義文の文字の大きさを利用者が決めていない（Auto の）図では、内側のトラックを寄せて縮めても帯が空かず、18 px の定義文が描いたトラックの線や面に触れるとき、トラックは 18 px のときの位置と幅のまま描き、定義文だけを、どのトラックにも触れないいちばん大きい大きさで描く。直すのは重なった文字で、データを描くトラックは動かさない。小さい図（HmmtDNA を --figure_width 130mm で描くと、18 px では定義文がトラックに重なって知らせが出る）でも、描き直さずに重ならない図になる。利用者が決めた大きさは変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "mustPreserve": "既定の内側のトラックの並び（preset のレーン）は、定義文に関係なく、いちばん外のトラックが ticks の文字の帯のすぐ下に来る位置から並べる（1 本鎖の図も --separate_strands の図も同じ。並びの間隔はそのまま）。定義文の帯が内側のトラックに届くときは、(1) 幅を変えずに外側の限界まで寄せ、(2) それでも届くときは、下限まで縮めれば帯が空く場合にだけ縮め、(3) 下限でも空かないときは、どのトラックも縮めずに外側の限界に置いて定義文を重ねて描く。縮める下限は既定 30 px。下限より細いトラックはその幅のまま縮めない。幅を明示したトラック（CLI の --gc_content_width、--gc_skew_width、--depth_width、--conservation_ring_width、--circular_track_slot の w=、Python の CircularTrackSlot(width=...)、Web の Width 欄、Session の slot の width）は縮めない（幅を保ったまま外側へ寄せることはある）。縮める動作を止めたときは (1) と (3) だけを行い、幅は定義文によって変わらない。設定の置き場所は config の canvas.circular.track_narrowing（true / false）と canvas.circular.track_narrowing_min_px（px）、CLI の --no_track_narrowing と --track_narrowing_min_px、Python の config_overrides（例 {\"canvas.circular.track_narrowing_min_px\": 30}）。CLI のフラグの名前は仮で、実装で変わることがある。この設定は今ある config の上書きとして Session に入り、Session と描画要求の形は変えない。半径を明示したトラック（CLI の --circular_track_slot の r= または radius=、--circular_track_table の slot の r、--gc_content_radius、--gc_skew_radius、Python の CircularTrackSlot(radius=...)、Web の custom track の Radius 欄と GC Content / GC Skew の Radius 欄、Session の slot の radius）は、その半径に置く。定義文の行は自動で折り返さない（definition_font_size を明示したときも、手で入力した Species のときも）。center_reserved_radius を明示したときは、今まで通りトラックを縮め（自動の縮小の下限と、縮める動作を止める設定には関係なく）、定義文を 1 行で描く（DF-D05）。定義の文字そのもの（手で入力した Species と Strain は、文字と書式とも入力どおり）。定義文の文字の大きさを決めた図（CLI の --definition_font_size、Python の config_overrides の objects.definition.circular.font_size、Web の Record Labels の Default font size 欄に入れた値、Session に保存したその値）は、その大きさで描き、文字がトラックに触れるときは今まで通り重ねて描いて小さい値を示して知らせる（PD-OI-097）。18 を決めたときも同じ。大きさを決めていない（Auto の）図は、(1) から (3) のあとで、どのレコードの 18 px の定義文もトラックに触れなければ、今まで通り 18 px で描き、図は今と同じ。触れるとき（知らせと同じ判定で、行を囲む箱が描いたトラックの線や面に 0.5 px を超えて入るとき）だけ、トラック、ラベル、目盛りは 18 px のときのまま変えず、17.5 px から 0.5 px 刻みで小さくして、図のすべてのレコードの定義文のどの行もどのトラックにも触れない最初の（いちばん大きい）大きさを 1 つ選び、すべてのレコードの定義文をその大きさで描く。変わるのは定義文の文字の大きさと行の位置だけ。行の間隔は、決めていなければ文字の大きさに合わせる。いちばん小さい刻み（6 px）でも触れるときは、今まで通り 18 px で重ねて描いて知らせる。縮める動作を止めた図も同じ。center_reserved_radius を明示した図は、文字の大きさを自動で変えない。選んだ大きさは要求、Session、Run info に書かず、Auto のまま残す（図の大きさを変えると選び直す）。Web の欄の Auto の表示は、表示している図で描いた大きさを示す（例「9.5 px (auto)」。図を描く前は「18 px (auto)」）。既定の値の説明は「18」から「Auto（18 px。定義文がトラックに触れるときは、触れないいちばん大きい大きさ）」にする（CLI の help と Web の表示）。Linear の定義文は変えない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "mayRetire": "定義文のために内側のトラックを下限なしで縮める動作（16 段階の縮小のうち、下限より細くする部分。調べた図では 28.5 px まで縮めていた）。1 本鎖の図で、既定の内側のトラックの並びが ticks の文字の帯から離れていたこと（ticks の文字の下の約 21 px のすき間、OV-1850）。scenario revision 1 の選択（入りきらないときに種名の行を折り返す）。定義文の帯が原因で図を作れない失敗（DEFINITION_RESERVED）と、その案内。scenario revision 1 の Must preserve のうち「これまで成功していた出力」（1 本鎖の図はトラックが外へ動き、下限まで縮めても入らない図は縮めずに重ねて描くので変わる）と「失敗したときの案内」（失敗しなくなる）。文字の大きさを決めていない図で、いちばん小さい刻みまでにトラックに触れない大きさがあるのに、18 px の定義文をトラックに重ねて描いていたことと、そのときの知らせ（HmmtDNA の --figure_width 174mm から 116.6mm、MERS-CoV の CLI と Web の既定など）。既定の値を「18」とだけ説明していたこと（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "acceptedResidualRisk": "下限（30 px）まで縮めても定義文が入らない図は、縮めずに重ねて描く。定義文の帯と、文字がトラックに触れたときの知らせは、どちらも描いた文字を囲む箱の角から測る（OV-1854）。そのため、自動で縮めた図に知らせは出ない。箱の角は文字の形より 1〜3 px ほど外にあるので、帯はその分広い。調べた 175 件の描画（scenario revision 3 の調べ）では、定義文がトラックに重なるか文字が触れる図は 2 件で、どちらも MERS-CoV（CLI と Web の既定）。scenario revision 4 では、この 2 件は定義文の文字の大きさを決めていないので、GC のトラックを元の幅（74.1 px）のまま描き、定義文はどのトラックにも触れないいちばん大きい大きさで描く（CLI の既定では 14.5 px。Web の既定も同じ判定で選ぶ）。知らせは出ない（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。scenario revision 3 では 18 px で描き、定義文の 1 行目が GC skew の輪を横切って PD-OI-097 の知らせが出ていた。自動で縮める図は 47 件で、いちばん細い幅は 34.0 px。文字の行の箱で測るより帯が広いので、その分 GC のトラックを細くする図がある（Staphylococcus aureus の 4 レコードの CLI 既定と MJNV の多くの Web 既定は 63.1 px。縮めないときは 74.1 px。MjeNMV と SARS-CoV-2 の Web 既定は 35.5 px。行の箱で測ると 46.5 px）。1 本鎖の図（CLI の既定。調べた 78 件すべて）では、内側のトラックが 21 px（短いゲノムでは 26 px）外へ動き、名前の短い図でも ticks の文字の下のすき間はなくなる。名前の短いゲノムの Web 既定 3 件（SARS-CoV-1、SARS-CoV-2、MERS-CoV）も 26 px 外へ動く。ticks の文字の帯は描いた文字の箱で測る（OV-165）ので、内側のトラックは多くの図でさらに約 2 px 外へ動く。ticks の文字と GC の線が 0.5 px 未満に近づく図は 9 件から 12 件に増える。Gallery Vnig_TUMSAT-TG-2018 は、4 プラスミドのうち 2 つを縮め（36.9 px と 34.0 px。今は 28.7 px と 28.5 px まで縮めている）、残りの 2 つ（今は 44.5 px と 38.1 px まで縮めている）は縮めずに描く（定義文はトラックに届かない）。ほかの Circular の Gallery Session 3 件は縮めない。下限は px なので、図の大きさによって意味が変わる（既定のトラックの幅は radius に比例する）。文字の大きさを決めていない図では、図が小さいほど定義文が小さくなることがある。HmmtDNA では --figure_width 176mm では今と同じ 18 px、174mm で 17.5 px、150mm で 13 px、130mm で 9.5 px、120mm で 7.5 px、いちばん小さく描ける 116.6mm で 6.5 px になる。mm で大きさを決めた図を印刷すると 1 px は 0.75 pt なので（PD-OI-072）、130mm で約 7.1 pt、120mm で約 5.6 pt、116.6mm で約 4.9 pt になり、目盛りの数字（14 px、10.5 pt）より小さい。トラックは 18 px の定義文に合わせた位置と幅のままなので、トラックを細くすればもっと大きく描ける図でも細くしない（MERS-CoV の CLI の既定では、GC のトラックを細くすれば 17.5 px で描けるが、14.5 px で描く）。小さくした図では、トラックの置き方は 18 px の定義文の帯で決め、知らせの判定は描いた文字で行う。長い行が 1 行あると、定義文のすべての行が小さくなる。大きさは図ごとに選ぶので、並べた図どうしで定義文の大きさがそろわないことがある（そろえたいときは大きさを決める）。選んだ大きさを知らせる行を CLI は出さない。18 を決めた図は今まで通り知らせが出て、知らせが示す値は Auto で描く大きさと違うことがある（MERS-CoV の既定の大きさでは 17.5 を示し、その値を決めると GC のトラックが細くなる）。いちばん小さい刻み（6 px）でも触れる図は、今まで通り重ねて描く（AUTO-DEFINITION-FONT-SHRINK、OV-3323）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-11"
+}
+```
+
+#### Revision #2223
+
+`PD-OI-078` is replaced for scenario revision `4` (concern
+`diagram-generation.circular-definition-fit`). When the font of the Circular
+definition is not set (Auto) and, after the inside tracks have been moved
+outward, narrowed down to the floor, or left at their width as before, a
+line of the definition drawn at 18 px touches a drawn track by the test of
+the `PD-OI-097` warning (its box enters the track's lines or areas by more
+than 0.5 px), the tracks, labels, and ticks stay as they are in the 18 px
+figure, and only the definition is drawn smaller: at the largest size, in
+0.5 px steps from 17.5 px down to 6 px, at which no line of the definition
+of any record of the figure touches a track. Only the size and the line
+positions of the definition change; its line interval follows the size
+unless it is set. A set definition font (also a set 18), an explicit
+`center_reserved_radius`, a Linear definition, and a figure whose
+definition touches no track at 18 px are drawn as before. When even 6 px
+touches, the definition is drawn at 18 px over the tracks with the warning,
+as before. The request, the Session, and Run info keep Auto; the Web field
+shows the drawn size as its Auto value. It comes from the Product Decision
+Owner `satoshikawato`'s two replies of `2026-12-11` in the
+campaign `euk-feasibility-20261108` (`DECISIONS.md` D-89, OV-3323).
+
+- Q1 (`2026-12-11`). The session showed, for HmmtDNA at
+  `--figure_width 130mm` and `120mm` and for MERS-CoV at the default size,
+  the figure of today beside figures with a smaller definition, and asked
+  whether to keep the overlap (A); to draw an unset definition font at the
+  largest size that clears, narrowing the inside tracks as today (B); to
+  keep the tracks as they are and draw only the definition smaller, at the
+  largest size that touches no track (B2, recommended); to leave out the
+  length and GC lines (C); or to refuse figure sizes too small for the
+  definition (D). The Owner replied 「すべて推奨通り」 to the batch that held
+  this question, which answers Q1 with B2.
+- Receipt (`2026-12-11`). The session showed the complete receipt
+  above and asked for its approval. It also said that the MERS-CoV image of
+  the question had shown B2 at 11.5 px, the largest set size at which no
+  warning appears and the inside tracks are not narrowed, and that the B2
+  wording draws MERS-CoV at 14.5 px. The Owner replied 「euk-feasibility-202611088: Q-A=A2 受領文A2=承認 Q-B=14.5 受領文B2=承認」.
+- The receipt and JSON in the record reproduce the approved receipt byte for
+  byte, without translation or additional terms. New receipt SHA-256 (the
+  text block): `666ba1f845c013d4f889edf4657fd7d2deadb6125ae0ba2d648788298733238e`.
+- The documented default of the Circular definition font becomes Auto (18
+  px, or the largest smaller size at which no line touches a track), so a
+  set 18 is a valid value that differs from omission (`OIPC-C01`). The
+  requested Auto and the drawn size are both kept: the request, the Session,
+  and Run info keep Auto, and the Result keeps the drawn size (`OIPC-C02`).
+- `PD-OI-097` and `PD-OI-114` each end with a Revision #2223 entry that
+  points to this one; their receipts keep their text and their SHA-256. No
+  other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  changelog that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
 
 ### PD-OI-079: Generate before saving a legacy Session
 
@@ -11221,6 +11378,18 @@ Decision date: 2026-11-14
   `d09f505fae49174263fd90e142b86ccf746bec468cea335dfadb3f40f206a72a`.
 - No other record is amended or retired. The runtime that implements it merges with it (static Product Contract
   co-change); this entry supplies no runtime acceptance evidence.
+
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows two terms of this
+record, as its receipt's May retire says:
+
+- 「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」
+  now reads as: the stored figure is shown without waiting for the Worker
+  boot and the input preparation, which the Load starts.
+- 「Python を起動せずに移し」 now reads as: the conversion uses no Python.
+
+`OIC-030`, which states this record's obligations, says the same. The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
 
 ### PD-OI-091: Per-record draw ON/OFF
 
@@ -12732,6 +12901,30 @@ Product Decision Owner `satoshikawato`'s replies to the campaign
   documentation that implement it are in the same pull request, and the
   Review is `REQUIRED`.
 
+#### Revision #2223
+
+The sentence
+「定義文の警告は図を変えず、利用者が決めた文字の大きさは変えずに小さい値を示すだけにする。」
+of the Must preserve and the sentences
+「Circular の中央の定義文が内側のトラックの描画に触れるときは、図はそのまま描いたうえで警告し、定義文の文字を小さくする直し方を示す（OV-1606）。」
+and
+「Circular の中央の定義文が描いたトラックの線や面に触れるときは、図をそのまま描いて警告し、直し方として、定義文の文字を小さくする（1 行がトラックに触れない大きさ）、内側のトラックを縮める（1 行の定義文の帯の半径を center_reserved_radius に書く。自動の縮小の下限より細くなることがある）、Species と Strain を書き直す（ボタンで入力欄を開くだけで、Apply はしない）を示す。」
+of the Rationale of the scenario revision `30` receipt above keep their
+meaning for a definition font the user set (`--definition_font_size`, the
+Python config override `objects.definition.circular.font_size`, the Web
+field Default font size under Record Labels, or the value saved in a
+Session): the figure is drawn as it is, and the warning changes no figure
+and shows the smaller size. A Circular definition font that is not set is
+not a size the user chose: it follows `PD-OI-078` scenario revision `4`
+(concern `diagram-generation.circular-definition-fit`). When a line of that
+definition drawn at 18 px touches a drawn track by the test of this warning,
+the tracks stay as they are and the definition is drawn at the largest
+size, in 0.5 px steps down to 6 px, at which no line touches a track; the
+warning appears for it only when even 6 px touches, and the definition is
+then drawn at 18 px as before. The receipts above keep their text and their
+SHA-256; their other terms are unchanged. The approval is quoted in the
+Revision #2223 entry of `PD-OI-078`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`
@@ -13308,11 +13501,11 @@ Decision date: 2026-10-13
 ### PD-OI-106: Web UI language
 
 - Concern key: `product.web-ui-language`
-- Scenario revision: `9`
-- Supersedes: `PD-OI-106`, scenario revision `8`. Scenario revision `9` keeps
-  every outcome of scenario revision `8` and changes one thing: hi, bn, ar, fa
-  and ur ship in 0.16.0, not in 0.15.0; its Revision #2135 entry below says what
-  changes. As scenario revisions `1` to `8`, it narrows `PD-OI-093`: that
+- Scenario revision: `10`
+- Supersedes: `PD-OI-106`, scenario revision `9`. Scenario revision `10` keeps
+  every outcome of scenario revision `9` and changes one thing: hi and bn ship
+  in 0.15.0, not in 0.16.0; its Revision #2350 entry below says what
+  changes. As scenario revisions `1` to `9`, it narrows `PD-OI-093`: that
   record's limit of browser storage to one display choice no longer holds (see
   the receipt's May retire); `PD-OI-093` keeps its text and its stored display
   choice.
@@ -13320,9 +13513,11 @@ Decision date: 2026-10-13
 - Selected outcome: `WEB-UI-LANGUAGE-MANUAL`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its JSON representation below.
-- Decision source: the Owner statements of `2026-11-18` in the Claude Code
-  session gbdraw-work-05, quoted in its Revision #2135 entry below; scenario
-  revision `8` came from the Owner replies of `2026-11-08` and `2026-11-15` in
+- Decision source: the Owner statements of `2026-12-27` in the Claude Code
+  session "gbdraw PR #2307", quoted in its Revision #2350 entry below;
+  scenario revision `9` came from the Owner statements of `2026-11-18` in the
+  Claude Code session gbdraw-work-05 (Revision #2135 entry below), scenario
+  revision `8` from the Owner replies of `2026-11-08` and `2026-11-15` in
   the Claude Code sessions of the campaign `i18n-rtl-indic-20261108` (Revision
   #2056 entry below), scenario revision `7` from those of `2026-11-08`
   (Revision 150 entry), scenario revision `6` from those of
@@ -13340,19 +13535,19 @@ Decision date: 2026-10-13
   record supplies no runtime acceptance evidence. The JSON `concern` holds the
   concern key without the receipt's parenthetical description.
 - Receipt SHA-256 (UTF-8, excluding the final newline):
-  `6406059f0b3b8f013c57fa2775eedf9e1d5ca054a56a8bdbed42ecb1e0e479ce`.
+  `667617ac9816eebef10a850a0f2b2958c829dc02472909845edf7673b9fe1cf9`.
 
 ```text
 PRODUCT_DECISION
 Concern: product.web-ui-language (language of the Web UI text)
-Scenario revision: 9
+Scenario revision: 10
 Choice: WEB-UI-LANGUAGE-MANUAL. A header Language menu (English,
   Bahasa Indonesia, Deutsch, Español, Français, Italiano, Polski,
   Português, Tiếng Việt, Türkçe, Русский, Українська, اردو,
   العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文, 한국어)
   switches the Web UI text at once, without reload, and without
   changing the Result, the settings or the History; switching is
-  not a History step. hi and bn ship together in 0.16.0; ar and fa
+  not a History step. hi and bn ship together in 0.15.0; ar and fa
   ship together in 0.16.0; ur ships in 0.16.0 with its bundled
   typeface. English is shown on a first visit; the browser
   language never chooses. The chosen language is remembered per
@@ -13422,20 +13617,20 @@ Accepted residual risk: Python-produced warnings, Gallery
   other languages; a translation report needs a GitHub account and
   is public.
 Owner: satoshikawato
-Decision date: 2026-11-18
+Decision date: 2026-12-27
 ```
 
 ```json
 {
   "concern": "product.web-ui-language",
-  "scenarioRevision": 9,
-  "choice": "WEB-UI-LANGUAGE-MANUAL. A header Language menu (English, Bahasa Indonesia, Deutsch, Español, Français, Italiano, Polski, Português, Tiếng Việt, Türkçe, Русский, Українська, اردو, العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文, 한국어) switches the Web UI text at once, without reload, and without changing the Result, the settings or the History; switching is not a History step. hi and bn ship together in 0.16.0; ar and fa ship together in 0.16.0; ur ships in 0.16.0 with its bundled typeface. English is shown on a first visit; the browser language never chooses. The chosen language is remembered per browser and is not part of the Session, History or any export. Names fixed in English by PD-OI-093 and PD-OI-105 keep that English in the English UI and are translated in the other languages. pt follows the Brazilian norm; one Portuguese catalog. A language with singular and plural forms shows the form its own plural rule selects for the count, including the few and many forms of pl, ru and uk and the zero, two, few and many forms of ar. Numbers keep the digits 0-9, the English decimal point and the English digit grouping in every language; a number field reads Persian, Arabic-Indic, Bengali and Devanagari digits and the Arabic decimal separator, typed on a keyboard or pasted into it, as 0-9 and the English decimal point. In ar, fa and ur the Web UI reads from right to left: panes, menus, lists, dialogs and controls are mirrored, and arrows that mean back, forward, open or move point the other way; the figure, the Preview and every view drawn in the figure's shape, every export, the command, recipe and replay text, sequences, coordinates, colors and number fields keep their left-to-right order, and a file, record or feature name keeps the direction of its own letters. Thai, Devanagari and Bengali text, and the Arabic-script text of ar and fa, is shown in the typeface of the user's system for its script; Urdu text is shown in the bundled Nastaliq typeface, and in a Naskh typeface of the user's system while that typeface loads; Vietnamese, Polish and Turkish letters and Cyrillic text are shown in the bundled Latin typeface; every script is shown at the sizes and line heights it needs, with no mark cut off; the figure is unchanged. No text states that the translations are reviewed. Beside the Language menu, in every language, a link named \"Suggest a translation fix\" opens the GitHub translation feedback issue form in a new tab with the shown language and the gbdraw version filled in; no file, setting, Result or Session content is put in the link.",
+  "scenarioRevision": 10,
+  "choice": "WEB-UI-LANGUAGE-MANUAL. A header Language menu (English, Bahasa Indonesia, Deutsch, Español, Français, Italiano, Polski, Português, Tiếng Việt, Türkçe, Русский, Українська, اردو, العربية, فارسی, हिन्दी, বাংলা, ไทย, 日本語, 简体中文, 繁體中文, 한국어) switches the Web UI text at once, without reload, and without changing the Result, the settings or the History; switching is not a History step. hi and bn ship together in 0.15.0; ar and fa ship together in 0.16.0; ur ships in 0.16.0 with its bundled typeface. English is shown on a first visit; the browser language never chooses. The chosen language is remembered per browser and is not part of the Session, History or any export. Names fixed in English by PD-OI-093 and PD-OI-105 keep that English in the English UI and are translated in the other languages. pt follows the Brazilian norm; one Portuguese catalog. A language with singular and plural forms shows the form its own plural rule selects for the count, including the few and many forms of pl, ru and uk and the zero, two, few and many forms of ar. Numbers keep the digits 0-9, the English decimal point and the English digit grouping in every language; a number field reads Persian, Arabic-Indic, Bengali and Devanagari digits and the Arabic decimal separator, typed on a keyboard or pasted into it, as 0-9 and the English decimal point. In ar, fa and ur the Web UI reads from right to left: panes, menus, lists, dialogs and controls are mirrored, and arrows that mean back, forward, open or move point the other way; the figure, the Preview and every view drawn in the figure's shape, every export, the command, recipe and replay text, sequences, coordinates, colors and number fields keep their left-to-right order, and a file, record or feature name keeps the direction of its own letters. Thai, Devanagari and Bengali text, and the Arabic-script text of ar and fa, is shown in the typeface of the user's system for its script; Urdu text is shown in the bundled Nastaliq typeface, and in a Naskh typeface of the user's system while that typeface loads; Vietnamese, Polish and Turkish letters and Cyrillic text are shown in the bundled Latin typeface; every script is shown at the sizes and line heights it needs, with no mark cut off; the figure is unchanged. No text states that the translations are reviewed. Beside the Language menu, in every language, a link named \"Suggest a translation fix\" opens the GitHub translation feedback issue form in a new tab with the shown language and the gbdraw version filled in; no file, setting, Result or Session content is put in the link.",
   "rationale": "Let users work in their own language while every scientific output stays identical in all languages.",
   "mustPreserve": "the English UI text and accessible names; the figure, every export, the Session, CLI / Source recipe / Exact replay text and diagnostics are identical in every language; the stored settings-pane display choice of PD-OI-093.",
   "mayRetire": "PD-OI-093's limit of browser storage to one display choice; storage now holds that choice and the UI language.",
   "acceptedResidualRisk": "Python-produced warnings, Gallery tutorials and the docs stay English inside a translated UI; translated wording may contain errors until corrected; the es, fr, pt, ko, id, vi, th, de, it, pl, tr, ru, uk, hi, bn, ar, fa and ur wording is drafted and checked without a native reviewer until one corrects it; id, vi, de, it, pl, tr, ru and uk readers see the English number format (1,000.5) where their convention writes 1.000,5 or 1 000,5; hi and bn readers see 1,234,567 where their convention writes 12,34,567; bn and fa readers see the digits 0-9 where their convention writes ০-৯ or ۰-۹, ar readers see them where their regional convention writes ٠-٩, and fa readers see 1,234.5 where their convention writes ۱٬۲۳۴٫۵; digits that an input method composes reach a number field as the browser reads them: Chromium leaves them out, and Firefox leaves out the Arabic decimal separator unless the UI is Persian; in Chromium, Undo after a paste that a number field reads this way also removes the digits typed just before it; the number-field reading, the right-to-left layout and the Urdu typeface are not checked in Safari or on macOS, iOS or Android; es, fr, it and pt readers see their usual plural sentence for counts that are exact multiples of a million, where their grammar adds de or di before the noun; Urdu rows and buttons are taller than in the other languages; a translation report needs a GitHub account and is public.",
   "owner": "satoshikawato",
-  "decisionDate": "2026-11-18"
+  "decisionDate": "2026-12-27"
 }
 ```
 
@@ -13543,6 +13738,39 @@ Claude Code session gbdraw-work-05 on `2026-11-18` (campaign
   `PD-OI-093` and `PD-OI-105` keep their text.
 - This change is authority only, a Product Contract change without runtime
   (the route of `Revision #2056`; `docs/internal/NORMS_INDEX.md` is
+  regenerated). It changes no runtime, no Language menu and no catalog, and it
+  supplies no runtime acceptance evidence. The Review is `REQUIRED`.
+
+#### Revision #2350
+
+`PD-OI-106` is replaced for scenario revision `10` (concern
+`product.web-ui-language`). The receipt keeps every outcome of scenario
+revision `9` word for word and changes one sentence, the release in which two
+of the five new languages ship: hi and bn ship together in 0.15.0, not in
+0.16.0. ar and fa still ship together in 0.16.0, and ur still ships in 0.16.0
+with its bundled typeface. The Revision #2135 entry above records scenario
+revision `9` as approved; this entry replaces its statements about hi and bn.
+It comes from the Product Decision Owner `satoshikawato`'s statements in the
+Claude Code session "gbdraw PR #2307" on `2026-12-27` (campaign
+`i18n-rtl-indic-20261108`; `DECISIONS.md` `D-24` and `D-25`):
+
+- About #2307, the pull request that adds hi and bn to the Language menu:
+  「これ出来上がってるならv0.15.0に入れていいのでは」 ("if this is finished,
+  it may as well go into v0.15.0").
+- The session showed the complete text of this receipt and asked to approve
+  it. The Owner answered 「Q1=A」, whose option A was to approve the receipt in
+  full. The shown text's last line was the placeholder
+  `Decision date: <date of the Owner's approval of this text>`. The serialized
+  receipt fills it with the date of the approval, `2026-12-27`, and changes
+  nothing else (shown text SHA-256
+  `06a8ca6b4d9f35540860da9efac6233b12243ee0ba859deb047cd9dbe9fb669c`).
+- New receipt SHA-256: `PD-OI-106` scenario revision `10`
+  `667617ac9816eebef10a850a0f2b2958c829dc02472909845edf7673b9fe1cf9`.
+- `PD-OI-106` scenario revision `10` supersedes scenario revision `9`; the
+  former text stays in the Git history. No other record is amended or retired;
+  `PD-OI-093` and `PD-OI-105` keep their text.
+- This change is authority only, a Product Contract change without runtime
+  (the route of `Revision #2135`; `docs/internal/NORMS_INDEX.md` is
   regenerated). It changes no runtime, no Language menu and no catalog, and it
   supplies no runtime acceptance evidence. The Review is `REQUIRED`.
 
@@ -14349,6 +14577,26 @@ Decision date: 2026-11-07
 }
 ```
 
+#### Revision #2223
+
+The term
+「文字の大きさと線の太さは変えず、地図（Circular の半径、Linear の配列の幅）を枠に合わせる。」
+of the second Choice item and the term
+「大きさを指定しない図のラベルの判断と、その直し方の文言（今と同じ）。」
+of the Must preserve of the scenario revision `3` receipt above follow
+`PD-OI-078` scenario revision `4` (concern
+`diagram-generation.circular-definition-fit`) for the centre definition of a
+Circular drawing whose definition font is not set: fitting the figure to its
+size still scales no text, and when that definition drawn at 18 px touches
+a track of the fitted map, it is drawn at the largest size at which it
+touches none, with the tracks where they are in the 18 px figure. A smaller
+figure size can therefore draw it smaller, and such a figure (HmmtDNA at
+`--figure_width 130mm`, MERS-CoV at the default size) draws it smaller
+instead of over the tracks with the warning. A set definition font keeps
+its size. The receipts above keep their text and their SHA-256; their other
+terms are unchanged. The approval is quoted in the Revision #2223 entry of
+`PD-OI-078`.
+
 ### PD-OI-115: Select region on the drawing
 
 - Concern key: `web.result.region-select`
@@ -14466,6 +14714,16 @@ Decision date: 2026-11-14
   `17dd4b66ad4c39cb8196610c1e46fda59e7fede013a9521f8602e5d28499f5f0`.
 - No other record is amended or retired. The runtime that implements it merges with it (static Product Contract
   co-change); this entry supplies no runtime acceptance evidence.
+
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says: 「Load starts no Python.」 now reads as: the
+input preparation that a Load starts does not make Select region available.
+A saved Result without axis positions still shows "Generate to enable region
+selection" after that preparation ends; a Generate enables it.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
 
 ### PD-OI-116: gzip input expansion cap
 
@@ -15151,6 +15409,22 @@ Decision date: 2026-11-09
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows or reads three terms of
+this record:
+
+- 「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」
+  now reads, as its receipt's May retire says, as: when that card's set is
+  complete.
+- In 「ファイル名と 512 MiB を示して断り」, 512 MiB reads, as its receipt's
+  Choice says, as the cap `PD-OI-116` sets (now 2 GiB expanded, shown as
+  2048 MiB).
+- 「そのファイルを初めて読むとき」 is, for a Session input, the input
+  preparation that the Load starts, as its receipt's Choice says.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-122: Windows in a Linear row
 
 - Concern key: `diagram-generation.linear-row-windows`
@@ -15458,6 +15732,19 @@ Decision date: 2026-11-09
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says. In the Accepted residual risk term
+「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」,
+the part on input preparation is replaced: the file whose preparation ran
+out of memory shows this record's reason, and the other files then being
+prepared or waiting show "Preparation stopped",
+"The engine was restarted. Retry to prepare this file again." and Retry.
+Other work waiting on the replaced engine is unchanged.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-126: Feature density track editor
 
 - Concern key: `web.feature-density.track-editor`
@@ -15600,6 +15887,15 @@ Decision date: 2026-11-08
 }
 ```
 
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows one term of this record,
+as its receipt's May retire says: 「保存済みの図を見るだけの Load が Python を起動しないこと」
+(in both places) now reads as: the stored figure is shown without waiting
+for the Worker boot and the input preparation, which the Load starts.
+
+The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
+
 ### PD-OI-128: Feature sequences read from Python on demand
 
 - Concern key: `web.feature-sequence.on-demand`
@@ -15660,6 +15956,29 @@ Decision date: 2026-11-08
   "decisionDate": "2026-11-08"
 }
 ```
+
+#### Revision #2356
+
+`PD-OI-2356` (concern `web.input-preparation.at-choice`) narrows four groups of terms of
+this record, as its receipt's May retire says:
+
+- 「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」
+  and 「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」
+  now read as: wait for the end of the input preparation that the Load
+  started.
+- 「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」
+  and the Must preserve term
+  「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」
+  are narrowed in their Load part only: opening a popup still starts no
+  Python.
+- 「Generate した後は待たない（Worker が入力を持っている）」 and
+  「2 回目以降は、同じ Result の間、待たない」 no longer hold while another
+  file's preparation is being stopped, or after the preparation's result was
+  dropped at its memory limit (and, as that receipt's Choice says, after the
+  Worker was recreated).
+
+The values of the sequences and the five places that need them are
+unchanged. The Revision #2356 entry of `PD-OI-2356` records the Owner's approval. The receipt above keeps its text and its SHA-256; its other terms are unchanged.
 
 ### PD-OI-2108: Reset fill color dialog asks by the feature's Legend row
 
@@ -16665,6 +16984,192 @@ Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
   that implement it are in the same pull request, and the Review is
   `REQUIRED`.
 
+### PD-OI-2292: The Web replans a Legend with the boxes Python placed it with
+
+- Concern key: `web.composition-replan-exact-boxes`
+- Scenario revision: `1`
+- Supersedes: none. It retires one part of the scenario revision `2` Must
+  preserve of `PD-OI-052`, as the Revision #2292 entry of that record says;
+  every other term of `PD-OI-052` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `A / RECORD-PLANNER-BOXES`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2292 entry below. The receipt and JSON below
+  reproduce all nine fields of the approved receipt without translation or
+  additional terms. The runtime that implements it merges with it (static
+  Product Contract co-change); this record supplies no runtime acceptance
+  evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `4039e94953d02b7fa347d1eb40df25be7991d81f0f48c86342382258e927f067`.
+
+```text
+PRODUCT_DECISION
+Concern: web.composition-replan-exact-boxes
+Scenario revision: 1
+Choice: A / RECORD-PLANNER-BOXES
+Rationale: Web で凡例の位置を変えると、Web は図の composition metadata から凡例・題の置き場所を計算し直す。今の metadata は凡例・題と、それらが避ける領域の箱を x・y・幅・高さで持つので、Web が端の座標を足し算で作り直すと Python の値と最小桁でずれ、別の候補を選ぶことがある（dev で無作為 1,500 例中 6〜10 例、凡例が最大 129 px 別の場所に置かれる）。Python が配置に使った箱を最小・最大の座標のまま metadata に書き、Web はそれで計算し直す。Owner は 2026-12-13 にこの 3 項目を加えることを認めた（「3 項目を足すのはいいけど」）。同じ回答で、凡例が設定した高さから上下に動くことを誤りとした。その規則はこの記録ではなく、別の記録（Concern: legend.corner-keeps-height）に定める。
+Must preserve: 図の描画（図形・文字・キャンバスの大きさ）は変えない。今ある metadata の項目は残す（凡例・題の localBounds の数値は最小桁で変わることがある）。加えるのは legendLocalBounds・titleLocalBounds・overlayObstacleLocalBounds の 3 項目だけにする。この 3 項目がない保存 Result は今までどおり読む。Session の版は上げない。PD-OI-052 の Must preserve は、この 3 項目を加えることを除いてすべて保つ。
+May retire: PD-OI-052 scenario revision 2 の Must preserve「composition metadata に Linear scale の大きさを加えることだけ認める」が、この 3 項目を加えることを認めない部分だけ。
+Accepted residual risk: 凡例・題・避ける領域のある図はすべて、SVG の composition metadata の属性のバイト列が変わる（見た目は同じ）。この 3 項目がない保存 Result では、次の Generate まで今までどおり食い違うことがある。
+Owner: satoshikawato
+Decision date: 2026-12-14
+```
+
+```json
+{
+  "concern": "web.composition-replan-exact-boxes",
+  "scenarioRevision": 1,
+  "choice": "A / RECORD-PLANNER-BOXES",
+  "rationale": "Web で凡例の位置を変えると、Web は図の composition metadata から凡例・題の置き場所を計算し直す。今の metadata は凡例・題と、それらが避ける領域の箱を x・y・幅・高さで持つので、Web が端の座標を足し算で作り直すと Python の値と最小桁でずれ、別の候補を選ぶことがある（dev で無作為 1,500 例中 6〜10 例、凡例が最大 129 px 別の場所に置かれる）。Python が配置に使った箱を最小・最大の座標のまま metadata に書き、Web はそれで計算し直す。Owner は 2026-12-13 にこの 3 項目を加えることを認めた（「3 項目を足すのはいいけど」）。同じ回答で、凡例が設定した高さから上下に動くことを誤りとした。その規則はこの記録ではなく、別の記録（Concern: legend.corner-keeps-height）に定める。",
+  "mustPreserve": "図の描画（図形・文字・キャンバスの大きさ）は変えない。今ある metadata の項目は残す（凡例・題の localBounds の数値は最小桁で変わることがある）。加えるのは legendLocalBounds・titleLocalBounds・overlayObstacleLocalBounds の 3 項目だけにする。この 3 項目がない保存 Result は今までどおり読む。Session の版は上げない。PD-OI-052 の Must preserve は、この 3 項目を加えることを除いてすべて保つ。",
+  "mayRetire": "PD-OI-052 scenario revision 2 の Must preserve「composition metadata に Linear scale の大きさを加えることだけ認める」が、この 3 項目を加えることを認めない部分だけ。",
+  "acceptedResidualRisk": "凡例・題・避ける領域のある図はすべて、SVG の composition metadata の属性のバイト列が変わる（見た目は同じ）。この 3 項目がない保存 Result では、次の Generate まで今までどおり食い違うことがある。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-14"
+}
+```
+
+#### Revision #2292
+
+`PD-OI-2292` is added (`A / RECORD-PLANNER-BOXES`, concern
+`web.composition-replan-exact-boxes`). It comes from two replies of the
+Product Decision Owner `satoshikawato` to the campaign
+`region-select-seq-search-20261104` (`DECISIONS.md` `D-191` and `D-195`).
+
+- Question (`2026-12-13`). A Claude Code session asked
+  「Q1（OV-4186：Web で凡例を置き直すと Python と別の場所になることがある）」, with the option
+  「A（推奨）：下の受領文を承認し、3 項目を足す。」 and an earlier text of the receipt,
+  and the answer template 「Q1=A 受領文1=承認」 / 「Q1=B」. The Owner answered
+  「A1、 受領文A: 3 項目を足すのはいいけど、そもそもラベルが設定した高さから垂直方向に動くのはダメでしょ。」
+  (`2026-12-13`, about 22:2x JST, in the Claude Code conversation `99af175b`).
+  The reply accepted the three keys but did not approve that text, and it
+  named a separate defect (a corner Legend that moves vertically), which this
+  record does not decide.
+- Receipt (`2026-12-14`). The Claude Code session `779a0224` showed the
+  complete text of the receipt above, with `<approval date>` in its Decision
+  date line and the Rationale's last three sentences added to the earlier
+  text, as
+  「受領文 1（OV-4186 の PR と一緒に、新しい記録として入れる全文。2026-12-13 にお見せした文に、Rationale の最後の 3 文だけを足しました）」,
+  with the answer template 「Q1=A 受領文1=承認 受領文2=承認」, its recommended
+  answer. The Owner answered 「推奨通り」 (`2026-12-14`, 14:03 JST, from the
+  session board to that session), which approved the receipt; its Decision
+  date is the date of that answer. The other keys of the template answer
+  another question and another receipt.
+- The shown text's SHA-256 (of the file as shown, with its final newline) is
+  `5de492bf1234ceedbc84dfa5fc0e719c8dc93c771ad679c3f023b0fb6ee95a80`; the
+  recorded text, with the approval date `2026-12-14` filled in, has
+  `4039e94953d02b7fa347d1eb40df25be7991d81f0f48c86342382258e927f067`. It retires
+  one part of the scenario revision `2` Must preserve of `PD-OI-052`, as the
+  Revision #2292 entry of that record says. No other record is amended or
+  retired.
+- This change is a static Product Contract co-change: the runtime and tests
+  that implement it are in the same pull request, and the Review is
+  `REQUIRED`.
+
+### PD-OI-2356: Prepare the inputs for Generate when a file is chosen and when a Session loads
+
+- Concern key: `web.input-preparation.at-choice`
+- Scenario revision: `1`
+- Supersedes: none. It narrows terms of `PD-OI-044`, `PD-OI-090`,
+  `PD-OI-115`, `PD-OI-121`, `PD-OI-125`, `PD-OI-127` and `PD-OI-128`, as its
+  receipt's May retire (and, for `PD-OI-121`, its Choice) says; the
+  Revision #2356 entries of those records record this. Their receipts keep
+  their text and their SHA-256.
+- Status: `ACCEPTED`
+- Selected outcome: `A PREPARE-AT-CHOICE-AND-LOAD`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2356 entry below. The receipt below
+  reproduces the approved text byte for byte, and the JSON below reproduces
+  all nine fields of it without translation or additional terms. This record
+  merges as an authority-only change: the runtime that implements it follows
+  in later pull requests that cite `PD-OI-2356`, and this record supplies no
+  runtime acceptance evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9`.
+
+```text
+PRODUCT_DECISION
+Concern: web.input-preparation.at-choice（ファイルを選んだときと Session を Load したときに、Generate の準備を始める）
+Scenario revision: 1
+Choice: A PREPARE-AT-CHOICE-AND-LOAD
+  - 始めるとき。配列の入力ファイル（GenBank・DDBJ・EMBL、FASTA、GFF3 と FASTA の組。gzip のものを含む）を選ぶと（ドロップと置き換えを含む）、そのファイルの準備を始める。対象は、図に描く record のファイル（Circular と Linear の File カード）で、比較リングの比較配列のファイルは含まない。準備とは、Generate に要る仕事を前もって進めることで、描画用の Worker と Python の起動、入力の読み込み、record の解析と、塩基を数えることを含む。GFF3 と FASTA の組は、両方を選んだときに 1 つの準備として始める。Session を Load したときは、保存された図があれば、それを示した後で、Session のすべての drawing の配列の入力の準備を始める。今の drawing の入力をカードの順に先にし、ほかの drawing の入力はその後にする。配列の入力のない Session では何も始めない。Load の前の確認の dialog（PD-OI-098 の font、PD-OI-099）に答えるまでは始めず、Cancel では何も始めない。準備を止めておくボタンや設定はなく、ブラウザのデータ節約の設定（Save-Data）のときも準備する。表のファイル（注釈、色、ラベル、Depth、BLAST など）の読み方は変えない。
+  - 1 つずつ。Worker での準備は 1 ファイルずつ進め、待っているファイルの行は "Waiting to prepare"（準備待ち）を示す。drawing を切り替えるか、"Inspect source records" または "Inspect again" を押すと、その drawing の入力を先にする。ファイルの中身を一時ファイル（PD-OI-121）に書くことと、GenBank と GFF3 の record の一覧を出すことは、今までどおり、すべてのファイルで選んですぐに進む。準備の間に、Generate のほかに描画用の Worker を使う操作（PNG と PDF の書き出し、配列の読み出し、すぐ反映される設定による再描画、ラベルの再配置など）をしたときは、その準備を途中で止めて先に行い、その後で準備し直す。その操作が準備中か準備待ちのファイルを読むときは、そのファイルの準備を先にし、その終わりを待つ。
+  - ファイルの行。ファイルの行（Circular と Linear の File カードの見出し。カードを畳んでも見える）は、ファイル名の下の 1 行に準備の状態を示す。状態は "Waiting to prepare"（準備待ち）、"Preparing 45%"（準備中45%）、"Ready"（準備完了）、"Preparation failed"（準備に失敗）、"Preparation stopped"（準備を中断）。行の印は、準備待ちと準備中の間は灰色で読み込み中の印、準備完了で今の緑のチェック、失敗と中断で今の赤の印になる。百分率は、準備の段階（読み込み、起動、解析）ごとの見込みの時間で重みをつけた進み具合で、1 回の準備の中では減らない。スクリーンリーダーには状態が変わったときだけ知らせ、百分率が進むたびには知らせない。行の見た目（文字だけか、文字と細い棒か）はこの受領書では決めない。Owner が、マージの前に実際の画面の Before/After の画像で決める。
+  - record の一覧。Circular の Source records の行と、Linear の Record の select と、カードの record の数は、GenBank と GFF3 では今までどおりの速さで出る（準備の終わりを待たない）。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は "Inspecting source records…" と "Loading records..." を示す。Session を Load した後も同じで、GenBank と GFF3 の一覧と record の数は、保存された図を示した後、準備の終わりを待たずに出る。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は "Inspecting source records…" と "Loading records..." を示す。準備待ちの入力は始まった準備の一部で、diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の May retire の「実行中でない deferred discovery を loading と表す UI」の deferred discovery には当たらない。一覧が出ても、保存された選択（record の選択と ON/OFF、並び順、crop、表示開始位置、向き、一件・grid・batch）は変えず、History の step にもならず、Load した Session は変更のない状態のままである（PD-OI-099）。
+  - Generate。準備中に Generate を押すと、その準備の続きを使い、最初からやり直さない。処理中の表示の状態の行は "Waiting for <ファイル名> to finish preparing: 45%" を示し、その後は今と同じ描画の段階を示す。Cancel は Generate だけを止め、ファイルの準備は続く。その Generate が読まないファイルの準備は、Generate が終わるまで止めて "Waiting to prepare" を示し、その後で準備し直す。準備が終わったファイルでは、Generate は、Worker の起動と、図を描くためのそのファイルの読み込みと解析を待たない。ただし、準備の結果をメモリの上限で捨てた後と、Worker を作り直した後は、行が "Ready" でも、次の Generate で起動か解析をやり直す。LOSAT の比較に使う配列と表のファイルは、今までどおり Generate のときに読む。
+  - 外すとき。ファイルを外すか置き換えると、そのファイルの準備を止める。Undo で戻せる間も止める。ほかの drawing かカードが同じ中身のファイルを使っているときは止めない。外したファイルを Undo で戻したとき、準備が終わっていたファイルはすぐに "Ready" を示し、途中で止めたファイルは準備を始め直す。
+  - 失敗。準備に失敗したファイルは、行に "Preparation failed" を示し、カードの下に、読んだ処理が示す理由（たとえば gzip のファイルが途中で終わっている）と、Retry、Details と Copy diagnostics（PD-OI-046）を出す。Source records の行は "Source inspection failed. Retry or replace the input." を示し、理由は繰り返さない。Linear の Record の select は "Records could not be loaded" を示す。失敗は覚えておかず、自動ではやり直さないが、そのファイルを読む Generate は準備からやり直し、また失敗したら同じ理由で止まる（直前の Result、draft、History は変わらない。PD-OI-016）。ファイルを選ぶ欄で選んだ gzip の入力で、展開後が上限（PD-OI-116）を超えるものは、今までどおり選んだ直後に断り、Circular でファイルカードが複数あるときも、そのカードの組がそろったときに断る。Session の入力で上限を超えるものは、Load で始まる準備で断り、その行に理由を示す（PD-OI-121 の「そのファイルを初めて読むとき」が、この準備になる）。メモリが足りずに描画用の Worker を作り直したとき（PD-OI-125）、その準備のファイルは PD-OI-125 の理由を示し、そのとき準備中か準備待ちだったほかのファイルの行は "Preparation stopped" と "The engine was restarted. Retry to prepare this file again." と Retry を示す。Worker が異常終了したときは、準備中と準備待ちのすべてのファイルの行がそれを示す。中断したファイルでは、まだ出ていない一覧は、Source records の行が "Records not inspected" と "Inspect source records"（押すと Retry と同じく準備をやり直す）に、Linear の Record の select が "Not inspected" に戻り、すでに出ていた一覧はそのまま残る。中断も自動ではやり直さないが、そのファイルを読む Generate は準備からやり直す。
+  - Session の Load。保存された図は、Worker の起動と入力の準備を待たずにすぐに示す。準備の間も、図、popup、設定の編集、Save Session は今までどおり使える（PD-OI-045）。ただし、version 27〜44 の Session と、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものは、今までどおり、読み込み時の変換の間（約 8 秒）は編集を待つ（PD-OI-044）。popup を開くことは Python を起動しない（PD-OI-128）。準備が終わる前に配列が要ったとき（PD-OI-128 の 5 か所）は、その準備の終わりを待ち、配列の場所に "Reading the sequence…" を示す。そのファイルの準備が終わった後は待たない（ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後か Worker を作り直した後を除く）。軸の位置を持たない保存済みの Result では、準備が終わっても Select region は使えず、今までどおり "Generate to enable region selection" を示す（PD-OI-115）。
+  - 変えないもの。図と Generate の結果（同じ入力と設定なら、準備の後の Generate と準備なしの Generate の図はバイトまで同じ）、Session の中身と形式（版 51）、gzip の展開の上限（PD-OI-116）、一時ファイル（PD-OI-121）、入力ファイルをアップロードしないこと、CLI と Python の図と出力。準備はファイルの中身で見分け、ファイル名やカードの位置では見分けない。
+  - 記録の直し。input.file-changed-after-choosing の receipt（PD-OI-121）の「ファイル名と 512 MiB を示して断り」の 512 MiB は、PD-OI-116 が定める上限の値（今は展開後 2 GiB で、示す値は 2048 MiB）と読む。
+Rationale: Owner は 2026-11-10 に、Generate の前にデータの読み込みなどを前もって進めることを選んだ（「A」）。止めるボタンと設定はなく、ファイルを選ぶか Session を Load すると準備を始め、ファイルの行に進み具合を示し、準備中に押した Generate は同じ仕事を続け、ファイルを外すと準備を止める。いまは最初の Generate を押してから描画を始めるまでに、負荷のある PC で 32〜78 秒（Session を Load した後は 58〜76 秒。ほとんどが Worker の起動）、続いて GenBank の解析に（酵母で 11〜24 秒、シロイヌナズナの第 1 染色体で 32〜46 秒）かかる。準備をファイルを選んだときに始めると、これらは、ファイルを選んでから Generate を押すまでの間に進む。GenBank と GFF3 の record の一覧は今の速さ（測った GenBank で 0.8〜3.7 秒、78 MiB の gzip で 14.6 秒。GFF3 は測っていない）のままにする。Python だけで一覧を作ると、最初の一覧に 33〜73 秒かかる（今の FASTA の計測）。解析は Python の 1 か所で行い、その結果を Generate と配列の読み出しが使う。FASTA では、最初の Generate までに同じファイルを丸ごと 4 回読み、1 回文字に直していたが、ページで 1 回と Worker で 1 回読むだけになる。Worker は入力を一時ファイルから読み、メモリに丸ごとの写しを持たない。ヒトの第 1 染色体の FASTA では、今は、待っている間に約 250 MiB の写しを持ち、最初の Generate の最大でさらに 405〜487 MiB 増える。これらはなくなる見込みだが、新しい形では測っていない（計測用の版では、準備の解析の間に一時的に 212〜309 MiB 増えた）。保存された図をすぐに示すことは、図が Worker の起動と準備を待たないことで保つ。
+Must preserve: 保存された図を、Worker の起動と入力の準備を待たずにすぐに示すこと（PD-OI-044、PD-OI-090、PD-OI-127）。valid な入力の自動 record discovery と Generate 前の rotation controls、保存された選択（PD-OI-044）。GenBank と GFF3 の record の一覧の速さ。図と Generate の結果、CLI の図が今と同じこと。失敗しても直前の Result、draft、History を保つこと（PD-OI-016）。Details と Copy diagnostics（PD-OI-046）。Save と Load が整合した 1 つの操作であること（PD-OI-045）。popup を開くことが Python を起動しないこと（PD-OI-128）。配列の値と、配列が要る 5 か所（PD-OI-128）。Select region を使える条件（PD-OI-115）。gzip の展開の上限とその断り方（PD-OI-116）。一時ファイルと、選んだ時点の中身で描くこと（PD-OI-121）。Session の器と版 51（PD-OI-127）。ファイルを中身で見分けること。入力ファイルをアップロードしないこと。keyboard と 390 px での操作。
+May retire: diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の Must preserve の「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」と、Accepted residual risk の「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」のうち、Python を起動しないことの部分（どちらも、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものを除く、という部分は変えない）。これらは、保存された図が Worker の起動と準備を待たないことと読む。同じ receipt の Rationale の「保存済みプレビューの軽い閲覧」も、保存された図をすぐに見られることと読む。session.project-drawings の receipt（PD-OI-090）の「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」。同じ receipt の「Python を起動せずに移し」は、移すのに Python を使わないことと読む。web.result.region-select の receipt（PD-OI-115）の "Load starts no Python."。session.file-container の receipt（PD-OI-127）の「保存済みの図を見るだけの Load が Python を起動しないこと」（2 か所）。受け入れの条件 OIC-030 の "a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker"。Web の設計規則（gbdraw/web/CLAUDE.md）の "Loading a saved preview that needs no Python must leave the Worker unconstructed."。Product Impact の対応表の EFF-REGEN-SAVED-PREVIEW-LAZY "The saved preview becomes interactive without constructing the diagram Worker." のうち、Worker を起動しないことの部分。PD-OI-090、PD-OI-127、OIC-030、この設計規則と対応表の上の項は、保存された図を、Worker の起動と入力の準備を待たずに示すこと、に替わる。PD-OI-115 の項は、Load で始まる準備では Select region を使えるようにしないこと、に替わる。web.feature-sequence.on-demand の receipt（PD-OI-128）の「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」と、「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」（どちらも、Load で始まった準備の終わりを待つことに替わる）。同じ receipt の「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」と、Must preserve の「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」は、どちらも Load の部分だけ（popup を開くことの部分は残る）。同じ receipt の「Generate した後は待たない（Worker が入力を持っている）」と「2 回目以降は、同じ Result の間、待たない」のうち、ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後（下の Accepted residual risk）。diagram-generation.engine-out-of-memory の receipt（PD-OI-125）の Accepted residual risk の「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」のうち、入力の準備の部分（"Preparation stopped" に替わる）。input.file-changed-after-choosing の receipt（PD-OI-121）の「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」（そのカードの組がそろったときに断ることに替わる）。ファイルを選んだ直後に行の印が緑のチェックになること。Session を Load した後、Generate まで Source records の行が "Records not inspected" を示し、Linear の Record の select とカードの record の数が "Not inspected" を示すこと。読み込みに失敗した理由を Source records の行に示すこと（カードの下に移る）。Worker の起動と、入力の読み込みと解析を、最初の Generate まで始めないこと。ファイルを選んだときと Load の後に起動のファイルを先読みすることと、ブラウザのデータ節約の設定（Save-Data）のときに先読みしないこと。
+Accepted residual risk: Gallery の例を開くことや、図を見るだけの Load でも、Worker の起動と、Session のすべての drawing の配列の入力の準備を始める。初めてのときは起動のためのファイル（約 33 MiB。今も Load の後に先読みしている）を読み込む。ページのメモリは、起動と小さな入力の準備で約 225〜300 MiB 増え、大きな GenBank では解析の結果のぶんも増える（95 MiB の GenBank で、Python のメモリが 103 MiB から 852 MiB になった）。負荷のある PC で、起動に 26〜75 秒（load 143 のときは 134 秒）、その後の解析に酵母の GenBank で 11〜24 秒、78 MiB の gzip の GenBank で 132 秒かかり、その間 CPU を使う。図はその間も見られる。ブラウザのデータ節約の設定（Save-Data）でも読み込む。ファイルを選んですぐに Generate を押すと、起動と解析には同じだけかかるので、図が出るまでの時間は今と同じくらいである。準備は 1 ファイルずつなので、多くのファイルを選ぶと、後のファイルは前のファイルの準備を待つ（FASTA の record の一覧も、その分遅く出る）。準備を止めて先に行う操作（ほかのファイルを読む Generate、書き出し、配列の読み出しなど）は、準備が止まるまで待つ（見積もりで、FASTA では 0.25 秒まで、gzip の GenBank では約 1〜3 秒）。3 秒たっても止まらないとき（準備中のファイルを外したときも同じ）は、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。準備した解析の結果をメモリに置く量には上限（見積もりで約 1 GiB）があり、それを超えると、今の図とその入力で使っていない古いものから捨てる。捨てたファイルの行は "Ready" のままで、次にそのファイルを読む Generate か配列の読み出しで、もう一度解析する（その分遅い）。CLI で作った Session に Web で扱えない大きさの入力が入っていると、Load で始まる準備で失敗し、その行に理由が出る（保存された図は見える）。メモリが足りなくなると Worker を作り直し、ほかのファイルの行は "Preparation stopped" になる。百分率は見込みの時間で重みをつけた値で、残り時間のとおりには進まない（速い段階では先に進み、遅い段階では止まって見える）。COOP/COEP の header を送らないサーバー（静的なホストなど）では、準備中のファイルを外すか、準備を止めて先に行う操作をすると、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。新しい文言は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。時間とメモリは、今の版を Chromium で、負荷のある共用の PC（load 26〜143）で測った値で、静かな PC、Firefox、390 px の端末では測っていない。この変更は、Chromium と Firefox では PR で確かめる予定で、まだ動かしていない。Safari は確かめていない。
+Owner: satoshikawato
+Decision date: 2026-12-28
+```
+
+```json
+{
+  "concern": "web.input-preparation.at-choice（ファイルを選んだときと Session を Load したときに、Generate の準備を始める）",
+  "scenarioRevision": 1,
+  "choice": "A PREPARE-AT-CHOICE-AND-LOAD\n  - 始めるとき。配列の入力ファイル（GenBank・DDBJ・EMBL、FASTA、GFF3 と FASTA の組。gzip のものを含む）を選ぶと（ドロップと置き換えを含む）、そのファイルの準備を始める。対象は、図に描く record のファイル（Circular と Linear の File カード）で、比較リングの比較配列のファイルは含まない。準備とは、Generate に要る仕事を前もって進めることで、描画用の Worker と Python の起動、入力の読み込み、record の解析と、塩基を数えることを含む。GFF3 と FASTA の組は、両方を選んだときに 1 つの準備として始める。Session を Load したときは、保存された図があれば、それを示した後で、Session のすべての drawing の配列の入力の準備を始める。今の drawing の入力をカードの順に先にし、ほかの drawing の入力はその後にする。配列の入力のない Session では何も始めない。Load の前の確認の dialog（PD-OI-098 の font、PD-OI-099）に答えるまでは始めず、Cancel では何も始めない。準備を止めておくボタンや設定はなく、ブラウザのデータ節約の設定（Save-Data）のときも準備する。表のファイル（注釈、色、ラベル、Depth、BLAST など）の読み方は変えない。\n  - 1 つずつ。Worker での準備は 1 ファイルずつ進め、待っているファイルの行は \"Waiting to prepare\"（準備待ち）を示す。drawing を切り替えるか、\"Inspect source records\" または \"Inspect again\" を押すと、その drawing の入力を先にする。ファイルの中身を一時ファイル（PD-OI-121）に書くことと、GenBank と GFF3 の record の一覧を出すことは、今までどおり、すべてのファイルで選んですぐに進む。準備の間に、Generate のほかに描画用の Worker を使う操作（PNG と PDF の書き出し、配列の読み出し、すぐ反映される設定による再描画、ラベルの再配置など）をしたときは、その準備を途中で止めて先に行い、その後で準備し直す。その操作が準備中か準備待ちのファイルを読むときは、そのファイルの準備を先にし、その終わりを待つ。\n  - ファイルの行。ファイルの行（Circular と Linear の File カードの見出し。カードを畳んでも見える）は、ファイル名の下の 1 行に準備の状態を示す。状態は \"Waiting to prepare\"（準備待ち）、\"Preparing 45%\"（準備中45%）、\"Ready\"（準備完了）、\"Preparation failed\"（準備に失敗）、\"Preparation stopped\"（準備を中断）。行の印は、準備待ちと準備中の間は灰色で読み込み中の印、準備完了で今の緑のチェック、失敗と中断で今の赤の印になる。百分率は、準備の段階（読み込み、起動、解析）ごとの見込みの時間で重みをつけた進み具合で、1 回の準備の中では減らない。スクリーンリーダーには状態が変わったときだけ知らせ、百分率が進むたびには知らせない。行の見た目（文字だけか、文字と細い棒か）はこの受領書では決めない。Owner が、マージの前に実際の画面の Before/After の画像で決める。\n  - record の一覧。Circular の Source records の行と、Linear の Record の select と、カードの record の数は、GenBank と GFF3 では今までどおりの速さで出る（準備の終わりを待たない）。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は \"Inspecting source records…\" と \"Loading records...\" を示す。Session を Load した後も同じで、GenBank と GFF3 の一覧と record の数は、保存された図を示した後、準備の終わりを待たずに出る。FASTA と、すぐには一覧を出せないファイルでは、準備が終わったときに出て、それまで（準備待ちの間も）は \"Inspecting source records…\" と \"Loading records...\" を示す。準備待ちの入力は始まった準備の一部で、diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の May retire の「実行中でない deferred discovery を loading と表す UI」の deferred discovery には当たらない。一覧が出ても、保存された選択（record の選択と ON/OFF、並び順、crop、表示開始位置、向き、一件・grid・batch）は変えず、History の step にもならず、Load した Session は変更のない状態のままである（PD-OI-099）。\n  - Generate。準備中に Generate を押すと、その準備の続きを使い、最初からやり直さない。処理中の表示の状態の行は \"Waiting for <ファイル名> to finish preparing: 45%\" を示し、その後は今と同じ描画の段階を示す。Cancel は Generate だけを止め、ファイルの準備は続く。その Generate が読まないファイルの準備は、Generate が終わるまで止めて \"Waiting to prepare\" を示し、その後で準備し直す。準備が終わったファイルでは、Generate は、Worker の起動と、図を描くためのそのファイルの読み込みと解析を待たない。ただし、準備の結果をメモリの上限で捨てた後と、Worker を作り直した後は、行が \"Ready\" でも、次の Generate で起動か解析をやり直す。LOSAT の比較に使う配列と表のファイルは、今までどおり Generate のときに読む。\n  - 外すとき。ファイルを外すか置き換えると、そのファイルの準備を止める。Undo で戻せる間も止める。ほかの drawing かカードが同じ中身のファイルを使っているときは止めない。外したファイルを Undo で戻したとき、準備が終わっていたファイルはすぐに \"Ready\" を示し、途中で止めたファイルは準備を始め直す。\n  - 失敗。準備に失敗したファイルは、行に \"Preparation failed\" を示し、カードの下に、読んだ処理が示す理由（たとえば gzip のファイルが途中で終わっている）と、Retry、Details と Copy diagnostics（PD-OI-046）を出す。Source records の行は \"Source inspection failed. Retry or replace the input.\" を示し、理由は繰り返さない。Linear の Record の select は \"Records could not be loaded\" を示す。失敗は覚えておかず、自動ではやり直さないが、そのファイルを読む Generate は準備からやり直し、また失敗したら同じ理由で止まる（直前の Result、draft、History は変わらない。PD-OI-016）。ファイルを選ぶ欄で選んだ gzip の入力で、展開後が上限（PD-OI-116）を超えるものは、今までどおり選んだ直後に断り、Circular でファイルカードが複数あるときも、そのカードの組がそろったときに断る。Session の入力で上限を超えるものは、Load で始まる準備で断り、その行に理由を示す（PD-OI-121 の「そのファイルを初めて読むとき」が、この準備になる）。メモリが足りずに描画用の Worker を作り直したとき（PD-OI-125）、その準備のファイルは PD-OI-125 の理由を示し、そのとき準備中か準備待ちだったほかのファイルの行は \"Preparation stopped\" と \"The engine was restarted. Retry to prepare this file again.\" と Retry を示す。Worker が異常終了したときは、準備中と準備待ちのすべてのファイルの行がそれを示す。中断したファイルでは、まだ出ていない一覧は、Source records の行が \"Records not inspected\" と \"Inspect source records\"（押すと Retry と同じく準備をやり直す）に、Linear の Record の select が \"Not inspected\" に戻り、すでに出ていた一覧はそのまま残る。中断も自動ではやり直さないが、そのファイルを読む Generate は準備からやり直す。\n  - Session の Load。保存された図は、Worker の起動と入力の準備を待たずにすぐに示す。準備の間も、図、popup、設定の編集、Save Session は今までどおり使える（PD-OI-045）。ただし、version 27〜44 の Session と、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものは、今までどおり、読み込み時の変換の間（約 8 秒）は編集を待つ（PD-OI-044）。popup を開くことは Python を起動しない（PD-OI-128）。準備が終わる前に配列が要ったとき（PD-OI-128 の 5 か所）は、その準備の終わりを待ち、配列の場所に \"Reading the sequence…\" を示す。そのファイルの準備が終わった後は待たない（ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後か Worker を作り直した後を除く）。軸の位置を持たない保存済みの Result では、準備が終わっても Select region は使えず、今までどおり \"Generate to enable region selection\" を示す（PD-OI-115）。\n  - 変えないもの。図と Generate の結果（同じ入力と設定なら、準備の後の Generate と準備なしの Generate の図はバイトまで同じ）、Session の中身と形式（版 51）、gzip の展開の上限（PD-OI-116）、一時ファイル（PD-OI-121）、入力ファイルをアップロードしないこと、CLI と Python の図と出力。準備はファイルの中身で見分け、ファイル名やカードの位置では見分けない。\n  - 記録の直し。input.file-changed-after-choosing の receipt（PD-OI-121）の「ファイル名と 512 MiB を示して断り」の 512 MiB は、PD-OI-116 が定める上限の値（今は展開後 2 GiB で、示す値は 2048 MiB）と読む。",
+  "rationale": "Owner は 2026-11-10 に、Generate の前にデータの読み込みなどを前もって進めることを選んだ（「A」）。止めるボタンと設定はなく、ファイルを選ぶか Session を Load すると準備を始め、ファイルの行に進み具合を示し、準備中に押した Generate は同じ仕事を続け、ファイルを外すと準備を止める。いまは最初の Generate を押してから描画を始めるまでに、負荷のある PC で 32〜78 秒（Session を Load した後は 58〜76 秒。ほとんどが Worker の起動）、続いて GenBank の解析に（酵母で 11〜24 秒、シロイヌナズナの第 1 染色体で 32〜46 秒）かかる。準備をファイルを選んだときに始めると、これらは、ファイルを選んでから Generate を押すまでの間に進む。GenBank と GFF3 の record の一覧は今の速さ（測った GenBank で 0.8〜3.7 秒、78 MiB の gzip で 14.6 秒。GFF3 は測っていない）のままにする。Python だけで一覧を作ると、最初の一覧に 33〜73 秒かかる（今の FASTA の計測）。解析は Python の 1 か所で行い、その結果を Generate と配列の読み出しが使う。FASTA では、最初の Generate までに同じファイルを丸ごと 4 回読み、1 回文字に直していたが、ページで 1 回と Worker で 1 回読むだけになる。Worker は入力を一時ファイルから読み、メモリに丸ごとの写しを持たない。ヒトの第 1 染色体の FASTA では、今は、待っている間に約 250 MiB の写しを持ち、最初の Generate の最大でさらに 405〜487 MiB 増える。これらはなくなる見込みだが、新しい形では測っていない（計測用の版では、準備の解析の間に一時的に 212〜309 MiB 増えた）。保存された図をすぐに示すことは、図が Worker の起動と準備を待たないことで保つ。",
+  "mustPreserve": "保存された図を、Worker の起動と入力の準備を待たずにすぐに示すこと（PD-OI-044、PD-OI-090、PD-OI-127）。valid な入力の自動 record discovery と Generate 前の rotation controls、保存された選択（PD-OI-044）。GenBank と GFF3 の record の一覧の速さ。図と Generate の結果、CLI の図が今と同じこと。失敗しても直前の Result、draft、History を保つこと（PD-OI-016）。Details と Copy diagnostics（PD-OI-046）。Save と Load が整合した 1 つの操作であること（PD-OI-045）。popup を開くことが Python を起動しないこと（PD-OI-128）。配列の値と、配列が要る 5 か所（PD-OI-128）。Select region を使える条件（PD-OI-115）。gzip の展開の上限とその断り方（PD-OI-116）。一時ファイルと、選んだ時点の中身で描くこと（PD-OI-121）。Session の器と版 51（PD-OI-127）。ファイルを中身で見分けること。入力ファイルをアップロードしないこと。keyboard と 390 px での操作。",
+  "mayRetire": "diagram-generation.circular-transform-discoverability の receipt（PD-OI-044）の Must preserve の「現在の形式（version 46 以降）の Session の preview-only Load の Python Worker 0」と、Accepted residual risk の「現在の形式（version 46 以降）の Session の preview-only Load による Python 初期化は受容しない」のうち、Python を起動しないことの部分（どちらも、version 46 と 47 の Session で、逆向きにした record を含むタンパク質比較の保存された結果を持つものを除く、という部分は変えない）。これらは、保存された図が Worker の起動と準備を待たないことと読む。同じ receipt の Rationale の「保存済みプレビューの軽い閲覧」も、保存された図をすぐに見られることと読む。session.project-drawings の receipt（PD-OI-090）の「version 46、47、48 と 49 の Session の preview だけの Load は Python を起動しない（PD-OI-044 revision 4）」。同じ receipt の「Python を起動せずに移し」は、移すのに Python を使わないことと読む。web.result.region-select の receipt（PD-OI-115）の \"Load starts no Python.\"。session.file-container の receipt（PD-OI-127）の「保存済みの図を見るだけの Load が Python を起動しないこと」（2 か所）。受け入れの条件 OIC-030 の \"a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker\"。Web の設計規則（gbdraw/web/CLAUDE.md）の \"Loading a saved preview that needs no Python must leave the Worker unconstructed.\"。Product Impact の対応表の EFF-REGEN-SAVED-PREVIEW-LAZY \"The saved preview becomes interactive without constructing the diagram Worker.\" のうち、Worker を起動しないことの部分。PD-OI-090、PD-OI-127、OIC-030、この設計規則と対応表の上の項は、保存された図を、Worker の起動と入力の準備を待たずに示すこと、に替わる。PD-OI-115 の項は、Load で始まる準備では Select region を使えるようにしないこと、に替わる。web.feature-sequence.on-demand の receipt（PD-OI-128）の「Session を Load した後で最初に配列が要ったときは、そこで Python を起動し」と、「待ちの目安は PD-OI-044 の「約 8 秒」と同じで、測定した値ではない」（どちらも、Load で始まった準備の終わりを待つことに替わる）。同じ receipt の「Load と popup を開くことは Python を起動しない（PD-OI-044、PD-OI-105）」と、Must preserve の「preview-only Load と popup を開くことが Python を起動しないこと（PD-OI-044、PD-OI-105）」は、どちらも Load の部分だけ（popup を開くことの部分は残る）。同じ receipt の「Generate した後は待たない（Worker が入力を持っている）」と「2 回目以降は、同じ Result の間、待たない」のうち、ほかのファイルの準備を止めるまでの間と、準備の結果をメモリの上限で捨てた後（下の Accepted residual risk）。diagram-generation.engine-out-of-memory の receipt（PD-OI-125）の Accepted residual risk の「取り替えたエンジンで待っていたほかの処理（ファイルの読み込みなど）は、原因を言わない失敗（UNKNOWN）になる」のうち、入力の準備の部分（\"Preparation stopped\" に替わる）。input.file-changed-after-choosing の receipt（PD-OI-121）の「Circular でファイルカードが複数あるときは、すべてのカードの組がそろったとき」（そのカードの組がそろったときに断ることに替わる）。ファイルを選んだ直後に行の印が緑のチェックになること。Session を Load した後、Generate まで Source records の行が \"Records not inspected\" を示し、Linear の Record の select とカードの record の数が \"Not inspected\" を示すこと。読み込みに失敗した理由を Source records の行に示すこと（カードの下に移る）。Worker の起動と、入力の読み込みと解析を、最初の Generate まで始めないこと。ファイルを選んだときと Load の後に起動のファイルを先読みすることと、ブラウザのデータ節約の設定（Save-Data）のときに先読みしないこと。",
+  "acceptedResidualRisk": "Gallery の例を開くことや、図を見るだけの Load でも、Worker の起動と、Session のすべての drawing の配列の入力の準備を始める。初めてのときは起動のためのファイル（約 33 MiB。今も Load の後に先読みしている）を読み込む。ページのメモリは、起動と小さな入力の準備で約 225〜300 MiB 増え、大きな GenBank では解析の結果のぶんも増える（95 MiB の GenBank で、Python のメモリが 103 MiB から 852 MiB になった）。負荷のある PC で、起動に 26〜75 秒（load 143 のときは 134 秒）、その後の解析に酵母の GenBank で 11〜24 秒、78 MiB の gzip の GenBank で 132 秒かかり、その間 CPU を使う。図はその間も見られる。ブラウザのデータ節約の設定（Save-Data）でも読み込む。ファイルを選んですぐに Generate を押すと、起動と解析には同じだけかかるので、図が出るまでの時間は今と同じくらいである。準備は 1 ファイルずつなので、多くのファイルを選ぶと、後のファイルは前のファイルの準備を待つ（FASTA の record の一覧も、その分遅く出る）。準備を止めて先に行う操作（ほかのファイルを読む Generate、書き出し、配列の読み出しなど）は、準備が止まるまで待つ（見積もりで、FASTA では 0.25 秒まで、gzip の GenBank では約 1〜3 秒）。3 秒たっても止まらないとき（準備中のファイルを外したときも同じ）は、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。準備した解析の結果をメモリに置く量には上限（見積もりで約 1 GiB）があり、それを超えると、今の図とその入力で使っていない古いものから捨てる。捨てたファイルの行は \"Ready\" のままで、次にそのファイルを読む Generate か配列の読み出しで、もう一度解析する（その分遅い）。CLI で作った Session に Web で扱えない大きさの入力が入っていると、Load で始まる準備で失敗し、その行に理由が出る（保存された図は見える）。メモリが足りなくなると Worker を作り直し、ほかのファイルの行は \"Preparation stopped\" になる。百分率は見込みの時間で重みをつけた値で、残り時間のとおりには進まない（速い段階では先に進み、遅い段階では止まって見える）。COOP/COEP の header を送らないサーバー（静的なホストなど）では、準備中のファイルを外すか、準備を止めて先に行う操作をすると、Worker を作り直し、その操作もほかのファイルの準備も起動からやり直す（26〜75 秒）。新しい文言は、次のリリースの前の翻訳の作業までは、英語以外の表示でも英語で出る。時間とメモリは、今の版を Chromium で、負荷のある共用の PC（load 26〜143）で測った値で、静かな PC、Firefox、390 px の端末では測っていない。この変更は、Chromium と Firefox では PR で確かめる予定で、まだ動かしていない。Safari は確かめていない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-28"
+}
+```
+
+#### Revision #2356
+
+`PD-OI-2356` is added (`A PREPARE-AT-CHOICE-AND-LOAD`, concern
+`web.input-preparation.at-choice`). It comes from two replies of the Product Decision
+Owner `satoshikawato`:
+
+- Choice (`2026-11-10`). The Claude Code session `gbdraw-work-af` asked, as
+  its Q1 on the Web speed target
+  (「Generate前にデータの読み込みとかを事前に進めるべき」), with option A: no
+  button and no setting to turn it off; choosing a file, or loading a
+  Session, starts the preparation work Generate needs; the file row shows its
+  progress; a Generate pressed meanwhile continues the same job; removing the
+  file stops its preparation; the look of the file row is shown to the Owner
+  as real-app Before/After images before merge. The Owner answered 「A」
+  (21:58 JST), which chose A and did not approve a receipt text.
+- Receipt (`2026-12-28`). The Claude Code session `1de7d57c` showed the
+  complete text of the receipt above in its report and asked, on the Owner's
+  session board (03:20 JST):
+  「前の報告の 2 問に、まだお答えをいただいていません。 / Q1：ファイルの行の見た目。推奨は A（文字だけ）です。比較画像は …/mock/index.html にあります。 / Q2：受領書の全文の承認。全文は …/RECEIPT-G3-shown.txt にあり、SHA-256 は 229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9 です。 / 回答の書き方：「Q1=A Q2=承認」、または「すべて推奨通り」。」
+  (two local paths shortened to `…`). The Owner answered 「推奨通り」 from the
+  session board (08:01 JST, board record
+  `ec86a90a-55c8-4269-ac46-559813bb8487`), which approved the receipt
+  (Q2 = 承認). The same answer chose A (text only) for the file row's look
+  from mock images; as the receipt says, the Owner still decides that look on
+  real-app Before/After images before the runtime that draws the row merges.
+- The receipt's SHA-256 is `229abf43bbc853a50f579d362bd18e8e41998360e911a00793cceea178a89ec9`. It
+  narrows terms of `PD-OI-044`, `PD-OI-090`, `PD-OI-115`, `PD-OI-121`,
+  `PD-OI-125`, `PD-OI-127` and `PD-OI-128`, as the Revision #2356 entry of each
+  of those records says. No other record is amended or retired: the records
+  the receipt only cites (`PD-OI-016`, `PD-OI-045`, `PD-OI-046`,
+  `PD-OI-098`, `PD-OI-099`, `PD-OI-105`, `PD-OI-116`) keep their terms.
+  `PD-OI-098`'s 「この確認では描画用の Worker を起動しない」 stays true: the
+  preparation starts only after the dialogs before Load are answered.
+- This change is an authority-only Product Contract change: this pull request
+  adds this record, the Revision #2356 entries and the matching text of
+  `OIC-030`, and changes no runtime. The matching texts of
+  `gbdraw/web/CLAUDE.md` and of the Product Impact map's
+  `EFF-REGEN-SAVED-PREVIEW-LAZY`, and the policy row that lets
+  `js/services/input-preparation.js` import `services/diagram-generation.js`,
+  follow in their own authority pull requests, since a Product Contract change
+  merges apart from other guard and authority files. The runtime and tests
+  that implement it follow in later pull requests that cite `PD-OI-2356`; until
+  they merge, the Web still behaves as the narrowed terms said.
+
 ## Acceptance contract catalog
 
 | Contract | Required meaning |
@@ -16698,7 +17203,7 @@ Owner `satoshikawato`'s replies to the campaign `euk-feasibility-20261108`
 | `OIC-027` | `PD-OI-066` scenario revision `2`: a live-edited Result, including after Session load and export, agrees with a Result freshly generated from the same draft in the meaning (position, color, text, and visibility) of every edited element when no pending Applies on Generate value changes those elements; otherwise it agrees with a Generate of the committed Session plus the applied live values. Settings shown as Applies on Generate do not change the Result before Generate. A live edit that the Generate compiler cannot reproduce is shown as Applies on Generate instead. |
 | `OIC-028` | `PD-OI-088`: the color scope, Legend name, and Reset fill color dialogs, whether opened from the feature popup's fill color, the Features drawer color input, a popup stroke edit, or a Legend panel rename (`Merge into "<name>"` or `Keep both: name it "<name 2>"`), open from the saved rules before the rules a choice may add are prepared. A choice is one History step and Cancel records none. From a choice until its step ends, the dialog stays open, its choices and Cancel are disabled, it states that the edit is applying, and no second choice, Cancel, Escape, or backdrop click starts or closes anything; the dialog closes when the step ends. |
 | `OIC-029` | `PD-OI-089`: a user default color is a Default colors value that differs from the selected palette's color (case, named colors, and `#rgb` compared as one color; Auto is none). A palette switch with user colors opens one dialog: Keep my N colors (the new palette plus the user colors), Use the palette's colors, or Cancel (no change, no History step, the select shows the old palette); without user colors it switches as one step. Switching back to the applied palette while another is queued asks the same when user colors exist; the queued palette is dropped and the kept colors apply now. Default colors Reset with user colors asks first. Dialog bodies name up to three keys. `Legend item "<legend name>" (N)` on a Legend row that no Specific color rule draws sets that feature type's default color as one History step and writes no Specific color rule; the scope dialog shows under it "Sets the <type> default color (<type> features without their own color or rule, also hidden ones)." or, when the type has a user color, "Replaces your <type> default color ■ #hex." While a palette is queued, that choice sets the color in the queued palette's colors and in the shown Result now. A rename, in the Legend tab or the popup's Legend name, of a Legend row that no Specific color rule draws (a feature type's default row) changes only the row's name and writes no Specific color rule: Python draws the name on the type's row, or, while a rule with a Legend name draws some of the type's features in another row, on the row of the rest (such as `other proteins`); typing the default name gives the default name back. Under the same condition as the color above, the rename of a row that a per-feature color edit draws writes rules. Generate and the Source recipe write `-p` and only the user colors as `-d`. |
-| `OIC-030` | `PD-OI-090`: an edit, Generate, failure, cancel, or Undo/Redo of a step in one drawing leaves every other drawing's settings, Legend edits, History, and Result unchanged, and Reset all drawings is the only action that resets more than the shown drawing; Reset this drawing keeps the values that are one per Session (LOSAT execution and threads, Rich Feature Popup, Auto Reflow, PNG DPI, Instant Preview), and Reset all drawings resets them as 0.14.0 Reset Settings did; Undo/Redo in any drawing walks the shown drawing's steps and the project steps (drawing add, duplicate, rename, reorder, delete, Reset all drawings, replacing an input file for every drawing that uses it, and edits that change only the Session title, Auto Reflow, PNG DPI, palette Instant Preview, LOSAT execution and threads, or input drafts) newest first, one step per operation; the Undo of a drawing add, duplicate, or delete shows the drawing that was shown before it, and its Redo the drawing shown after it; deleting the shown drawing shows the next tab's drawing, else the previous tab's; the Undo of a delete restores that drawing with its settings, edits, Result, and History; the Default colors, Specific rules, Blacklist, Whitelist, and Priority files change only the shown drawing; an operation that also changes a drawing value is one step of that drawing; turning Instant Preview on applies every drawing's queued palette in that one step; a drawing switch writes no setting and is not an Undo step; a drawing switch is refused while a color rule table edit is being matched, and that edit becomes one History step of its drawing; Save and a fresh Load restore every saved drawing, its Result, and the drawing that was shown, or, when the shown drawing had no file, changed setting, edit, or Result and was not saved, the saved drawing of the next tab, else of the previous tab; when no drawing qualifies, Save writes the shown drawing; each Session 27-44 fixture and each Session 46, 47, and 48 fixture converts with no saved value lost and its first drawing renders as the old Session replays; a converted Session opens the drawing of the mode shown at Save, or, when that mode has no stored Result and the other mode has one, that Result's drawing, and still creates the shown mode's drawing; the drawing it opens is the first tab and the other drawing the second; a Session 46, 47, 48, or 49 preview-only Load starts no Python Worker, except that a Session 46 or 47 holding protein comparison results stored on a reversed record shows its stored figure first and then starts it once to convert them; the Python and CLI replay and render one or all drawings with distinct output paths; a region drawing keeps the source coordinates and carries over exactly what `PD-OI-090` lists. |
+| `OIC-030` | `PD-OI-090`: an edit, Generate, failure, cancel, or Undo/Redo of a step in one drawing leaves every other drawing's settings, Legend edits, History, and Result unchanged, and Reset all drawings is the only action that resets more than the shown drawing; Reset this drawing keeps the values that are one per Session (LOSAT execution and threads, Rich Feature Popup, Auto Reflow, PNG DPI, Instant Preview), and Reset all drawings resets them as 0.14.0 Reset Settings did; Undo/Redo in any drawing walks the shown drawing's steps and the project steps (drawing add, duplicate, rename, reorder, delete, Reset all drawings, replacing an input file for every drawing that uses it, and edits that change only the Session title, Auto Reflow, PNG DPI, palette Instant Preview, LOSAT execution and threads, or input drafts) newest first, one step per operation; the Undo of a drawing add, duplicate, or delete shows the drawing that was shown before it, and its Redo the drawing shown after it; deleting the shown drawing shows the next tab's drawing, else the previous tab's; the Undo of a delete restores that drawing with its settings, edits, Result, and History; the Default colors, Specific rules, Blacklist, Whitelist, and Priority files change only the shown drawing; an operation that also changes a drawing value is one step of that drawing; turning Instant Preview on applies every drawing's queued palette in that one step; a drawing switch writes no setting and is not an Undo step; a drawing switch is refused while a color rule table edit is being matched, and that edit becomes one History step of its drawing; Save and a fresh Load restore every saved drawing, its Result, and the drawing that was shown, or, when the shown drawing had no file, changed setting, edit, or Result and was not saved, the saved drawing of the next tab, else of the previous tab; when no drawing qualifies, Save writes the shown drawing; each Session 27-44 fixture and each Session 46, 47, and 48 fixture converts with no saved value lost and its first drawing renders as the old Session replays; a converted Session opens the drawing of the mode shown at Save, or, when that mode has no stored Result and the other mode has one, that Result's drawing, and still creates the shown mode's drawing; the drawing it opens is the first tab and the other drawing the second; a Session 46, 47, 48, or 49 preview-only Load shows its stored figure before, and independent of, the Worker boot and the input preparation (`PD-OI-2356`), except that a Session 46 or 47 holding protein comparison results stored on a reversed record shows its stored figure first and then converts them in the Python Worker once; the Python and CLI replay and render one or all drawings with distinct output paths; a region drawing keeps the source coordinates and carries over exactly what `PD-OI-090` lists. |
 | `OIC-031` | `PD-OI-099`: a Load of a file with something it cannot fully restore lists it in one dialog before any setting, Result, input file, History, or screen changes, and Cancel changes none of them. Every Gallery Session, and every Session fixture that loses nothing, loads with no row; a fixture that is lossy on purpose lists exactly its loss. A refusal of the Web Load comes before the dialog, never after [Load]. No file the Web loaded before the dialog existed is refused. The receipt's 〔拒否〕 classes are refused; once the interim of its Accepted residual risk ends, they are the only refusals of the Web Load. |
 
 These new acceptance entries are obligations for dependent runtime work, not

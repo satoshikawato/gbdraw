@@ -22,8 +22,7 @@ const openTwoMitogenomes = async (page) => {
   await showDrawing(page, { kind: 'linear' });
   await page.evaluate(async (files) => {
     const app = window.__GBDRAW_APP__;
-    if (app.linearSeqs.length < 2) app.addLinearSeq();
-    files.forEach(({ name, text }, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File([text], name, { type: 'text/plain' })));
+    await app.addLinearSourceFiles(files.map(({ name, text }) => new File([text], name, { type: 'text/plain' })));
     await window.Vue.nextTick();
   }, INPUTS.map((file) => ({ name: path.basename(file), text: readFileSync(file, 'utf8') })));
   await settle(page);
