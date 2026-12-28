@@ -260,3 +260,19 @@ def test_the_given_frames_are_not_changed() -> None:
     before = table.copy(deep=True)
     _select(table, comparisons=[LinearComparison(0, 1, table)])
     pd.testing.assert_frame_equal(table, before)
+
+
+def test_the_rows_of_many_tables_are_joined_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OV-4905: columns added to each table copy it again, so a draft with a table per contig pair pays for each."""
+
+    added: list[int] = []
+    assign = pd.DataFrame.assign
+    monkeypatch.setattr(pd.DataFrame, "assign", lambda frame, **new: (added.append(len(frame)), assign(frame, **new))[1])
+    counts = []
+    for tables in (1, 5):
+        frames = [_rows(("a.1", "b.1", 1, 100, 1, 100)) for _ in range(tables)]
+        added.clear()
+        _select(*frames, comparisons=[LinearComparison(0, 1, frame) for frame in frames])
+        counts.append(len(added))
+
+    assert counts[0] == counts[1]

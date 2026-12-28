@@ -13,6 +13,7 @@ import logging
 import math
 import random
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -182,6 +183,58 @@ def test_extra_columns_are_reported_in_an_info_log(
         _read_with_blast_option(path)
 
     assert "ignoring 2 extra column(s)" in caplog.text
+
+
+def test_typing_a_small_table_takes_less_work_than_its_parse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """OV-4905: a Session of one table per contig pair pays the cost of a table a thousand times. Work is counted in
+    function calls, against those of the ``pandas.read_csv`` that parses the same table."""
+
+    from io import StringIO
+
+    from gbdraw.io.comparisons import read_comparison_table
+
+    text = _table_text([["SA", "SB", "95.0", "200", "0", "0", "101", "300", "1101", "1300", "1e-50", "300"]] * 5)
+    read_comparison_table(StringIO(text))  # the first read also imports and compiles
+    calls = {"parse": 0, "rest": 0}
+    part = ["rest"]
+    read_csv = pd.read_csv
+
+    def parse(*args, **kwargs):
+        part[0] = "parse"
+        try:
+            return read_csv(*args, **kwargs)
+        finally:
+            part[0] = "rest"
+
+    def count(_frame, event: str, _argument) -> None:
+        if event in ("call", "c_call"):
+            calls[part[0]] += 1
+
+    monkeypatch.setattr(pd, "read_csv", parse)
+    before = sys.getprofile()
+    sys.setprofile(count)
+    try:
+        read_comparison_table(StringIO(text))
+    finally:
+        sys.setprofile(before)
+
+    # The typing took 1.8 (pandas 2) to 2.4 (pandas 3) times the calls of the parse; it now takes 0.9 to 1.0 times.
+    assert 0 < calls["rest"] < 1.5 * calls["parse"], calls
+
+
+def test_the_typed_columns_do_not_share_memory_with_the_given_frame() -> None:
+    from gbdraw.io.comparisons import normalize_comparison_dataframe
+
+    given = pd.DataFrame(
+        [("SA", "SB", 95.0, 200, 0, 0, 101, 300, 1101, 1300, 1e-50, 300.0)] * 2, columns=list(COMPARISON_COLUMNS)
+    )
+    for frame in (given, given.set_axis(range(12), axis=1), given.iloc[::-1]):
+        expected = frame.copy()
+        typed = normalize_comparison_dataframe(frame)
+        assert list(typed.index) == [0, 1]
+        for column in COMPARISON_COLUMNS[2:]:
+            typed.loc[0, column] = 7
+        pd.testing.assert_frame_equal(frame, expected)
 
 
 def test_normalized_dataframe_uses_first_twelve_positional_columns() -> None:
@@ -701,9 +754,9 @@ def test_outfmt_table_columns_have_one_reader() -> None:
         "a mapping onto COMPARISON_COLUMNS outside gbdraw/io/comparisons.py (file:function): call the owner, "
         "or register the twin in tools/twins.json"
     )
-    # The file reader (its column names, and the position of an invalid cell's column) and the DataFrame normalizer.
+    # The file reader (the position of an invalid cell's column; its column names are a zip) and the DataFrame normalizer.
     assert {site: count for site, count in readers.items() if site.startswith(f"{_OWNER_MODULE}:")} == {
-        f"{_OWNER_MODULE}:read_comparison_table": 2,
+        f"{_OWNER_MODULE}:read_comparison_table": 1,
         f"{_OWNER_MODULE}:normalize_comparison_dataframe": 1,
     }
 
