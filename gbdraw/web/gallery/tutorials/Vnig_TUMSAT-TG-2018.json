@@ -368,7 +368,7 @@
         },
         {
           "type": "select",
-          "selector": "select[aria-label='Palette']",
+          "selector": "#color-palette",
           "value": "orchid"
         },
         {
@@ -393,7 +393,7 @@
             },
             "openSelect": {
               "selectedLabel": "orchid",
-              "selector": "select[aria-label='Palette']",
+              "selector": "#color-palette",
               "minWidth": 150,
               "placement": "right"
             },

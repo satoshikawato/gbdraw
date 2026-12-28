@@ -454,6 +454,7 @@ const LINKED_AREAS = [
   { setting: 'advanced-comparison', mode: 'linear' },
   { setting: 'legend', mode: null },
   { setting: 'plot-title', mode: null },
+  { setting: 'feature-density', mode: null },
 ];
 /** @typedef {{ setting: string, mode: 'circular' | 'linear' | null }} LinkedArea */
 const MODE_CONDITION = /\bmode === '(circular|linear)'/;
@@ -593,5 +594,35 @@ test('the Linear File card Depth tracks summary keeps the text it shows at the s
       `line ${lineOf(summary.at)}: the name "${name}" starts with the shown text "${shown}" as whole words`
     );
     assert.match(name.slice(shown.length), /\b1\b/, `the name "${name}" says which File after the shown text`);
+  }
+});
+
+// The colour value control (OV-4567): a caller names it as it names an <input>, by `<label for="x">` and `id="x"` (or
+// `:for` and `:id`) on the component, and the component gives the id to its mode select. Every one of its users in
+// index.html is linked so (its aria-label stays the name of each field, and says which of the two fields it is).
+test('every <color-value-control> index.html writes is linked to its caption by <label for>', () => {
+  const controls = all.filter((node) => node.tag === 'color-value-control');
+  assert.ok(controls.length > 0, 'index.html writes color-value-control');
+  const unlinked = controls.filter((control) => linkOf(control) !== '<label for>')
+    .map((control) => `line ${lineOf(control.at)}: ${control.attrs[':aria-label'] ?? control.attrs['aria-label'] ?? ''}`.trim());
+  assert.deepEqual(unlinked, []);
+});
+/** The component export of a tag (<color-value-control>: ColorValueControl), or undefined. @param {string} tag */
+const componentOf = (tag) => Object.entries(componentExports)
+  .find(([name]) => name.replace(/\B([A-Z])/g, '-$1').toLowerCase() === tag)?.[1];
+test('a component linked by <label for> takes an id prop and gives it to the first labelable element of its template', () => {
+  const forValues = new Set(all.filter((node) => node.tag === 'label')
+    .flatMap((label) => [label.attrs.for, label.attrs[':for']?.trim()].filter(Boolean)));
+  const linked = all.filter((node) => templateOf(node) !== undefined
+    && [node.attrs.id, node.attrs[':id']?.trim()].some((id) => id !== undefined && forValues.has(id)));
+  assert.ok(linked.some((node) => node.tag === 'color-value-control'), 'a <label for> names a color-value-control');
+  for (const tag of new Set(linked.map((node) => node.tag))) {
+    const component = componentOf(tag);
+    assert.ok(component?.props && 'id' in component.props, `${tag} declares an id prop`);
+    const template = templates.get(tag);
+    assert.ok(template, `${tag} has a template`);
+    const first = descendants(template).find(isLabelable);
+    assert.ok(first, `${tag} holds a labelable element`);
+    assert.equal(first.attrs[':id']?.trim(), 'id', `the first labelable element of ${tag} (<${first.tag}>) takes the id`);
   }
 });

@@ -197,10 +197,10 @@ def test_track_capture_accessibility_labels_are_part_of_the_public_ui() -> None:
     source = read_english_index(INDEX_PATH)
     for label in (
         'aria-label="Numeric series tracks"',
-        'aria-label="Depth Window"',
-        'aria-label="Depth Step"',
-        'aria-label="Depth Min"',
-        'aria-label="Depth Max"',
+        '<label for="circular-depth-window">Depth Window</label>',
+        '<label for="circular-depth-step">Depth Step</label>',
+        '<label for="circular-depth-min">Depth Min</label>',
+        '<label for="circular-depth-max">Depth Max</label>',
         'aria-label="Region Annotations"',
         'aria-label="Dinucleotide content/skew"',
         'aria-label="New circular track renderer"',

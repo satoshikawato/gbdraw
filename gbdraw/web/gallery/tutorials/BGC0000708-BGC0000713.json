@@ -1226,7 +1226,7 @@
         },
         {
           "type": "select",
-          "selector": "select[aria-label=\"Palette\"]",
+          "selector": "#color-palette",
           "value": "orange"
         },
         {

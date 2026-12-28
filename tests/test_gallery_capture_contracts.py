@@ -511,7 +511,7 @@ PROGRESSIVE_TUTORIALS = {
         "required_selectors": {
             "role=button[name='Choose Numeric series'] >> visible=true",
             "role=checkbox[name='Show Depth'] >> visible=true",
-            "input[aria-label='Depth Window'] >> visible=true",
+            "#circular-depth-window",
             "input[aria-label='Depth large tick']",
         },
     },
@@ -1579,7 +1579,7 @@ def test_capture_finds_its_card_by_section_identity_not_by_text() -> None:
         result, _manual_context(4), step({"openSelect": {"selectedLabel": "orchid", "cardTitle": "Colors", "selectIndex": 1}})
     )
     capture_tool.add_step_text_validation(
-        result, _manual_context(5), step({"openSelect": [{"selectedLabel": "orchid", "selector": "select[aria-label='Palette']"}]})
+        result, _manual_context(5), step({"openSelect": [{"selectedLabel": "orchid", "selector": "#color-palette"}]})
     )
 
     assert [error.split(":")[0] for error in result.errors] == [_manual_context(2).label, _manual_context(4).label]

@@ -891,3 +891,49 @@ test('Label Not Shown Cancel applies nothing and returns focus to the label text
       undo: window.__GBDRAW_HISTORY__.getUndoCount() }))).toEqual(before);
   } finally { await page.context().close(); }
 });
+
+// Each Depth series row's captions name that row's own fields (a `:for` built from the row's key), and the shared
+// Depth Window caption names its field, in both modes; a feature colour row's caption focuses its colour value
+// control's mode select (OV-4567).
+test('a Depth series caption focuses its own series field, and a feature colour caption its mode select', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  for (const mode of ['circular', 'linear']) {
+    await loadMode(page, mode);
+    await page.evaluate(async (diagramMode) => {
+      const app = window.__GBDRAW_APP__;
+      if (diagramMode === 'circular') app.addCircularDepthTrack(); else app.addLinearDepthTrack();
+      await window.Vue.nextTick();
+      document.querySelectorAll('details').forEach((details) => { details.open = true; });
+      await window.Vue.nextTick();
+    }, mode);
+    const window_ = page.getByRole('spinbutton', { name: 'Depth Window', exact: true }).locator('visible=true');
+    await expect(window_).toHaveCount(1);
+    await reveal(window_);
+    await window_.locator('xpath=ancestor::div[1]').locator('label', { hasText: /^Depth Window$/ }).click();
+    await expect(window_, `${mode}: the Depth Window caption focuses its field`).toBeFocused();
+    for (const index of [0, 1]) {
+      const series = index === 0 ? 'Depth' : `Depth ${index + 1}`;
+      const title = page.getByRole('textbox', { name: `${series} legend title`, exact: true }).locator('visible=true');
+      await expect(title).toHaveCount(1);
+      const row = page.locator('div.space-y-1').filter({ has: title }).last();
+      for (const [caption, field] of [
+        ['Legend title', title],
+        ['Large Tick', row.getByRole('spinbutton', { name: `${series} large tick`, exact: true })],
+        ['Format', row.getByRole('combobox', { name: `${series} format`, exact: true })],
+        ['Unit', row.getByRole('textbox', { name: `${series} unit`, exact: true })],
+      ]) {
+        await reveal(field);
+        await row.locator('label', { hasText: new RegExp(`^${caption}$`) }).click();
+        await expect(field, `${mode} series ${index + 1}: the ${caption} caption focuses its own field`).toBeFocused();
+      }
+    }
+  }
+  const colors = page.locator('[data-setting="colors"]');
+  const select = colors.getByRole('combobox', { name: 'CDS feature color mode', exact: true });
+  await reveal(select);
+  await colors.locator('label', { hasText: /^CDS$/ }).click();
+  await expect(select, 'the CDS caption focuses its colour mode select').toBeFocused();
+  await colors.locator('label', { hasText: /^Palette$/ }).click();
+  await expect(colors.locator('#color-palette'), 'the Palette caption focuses the Palette select').toBeFocused();
+});

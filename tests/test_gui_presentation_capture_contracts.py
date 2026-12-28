@@ -187,7 +187,7 @@ def test_presentation_accessibility_labels_are_public_ui_contracts() -> None:
     source = read_english_index(INDEX_PATH)
     for label in (
         'summary aria-label="Colors"',
-        'aria-label="Palette"',
+        '<label for="color-palette" class="input-label text-[10px] !mb-0">Palette</label>',
         'summary aria-label="Features"',
         'aria-label="Arrow head length ratio"',
         'aria-label="Arrow shaft width ratio"',

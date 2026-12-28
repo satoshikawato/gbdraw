@@ -780,13 +780,17 @@ export const DefaultColorScopeLine = {
   `
 };
 
+// A shown caption names the control with `<label :for="x">` and `:id="x"` on the control, as on an <input>: the id
+// goes to its mode select, the first of its fields, so a click on the caption focuses the select (OV-4567). Its
+// aria-label stays each field's name: the caption alone does not say which of the two fields it is.
 export const ColorValueControl = {
   props: {
     modelValue: { default: null },
     fallback: { type: String, default: '#000000' },
     allowNone: { type: Boolean, default: true },
     ariaLabel: { type: String, default: '' },
-    ariaDescribedby: { type: String, default: null }
+    ariaDescribedby: { type: String, default: null },
+    id: { type: String, default: null }
   },
   emits: ['update:modelValue'],
   /**
@@ -829,6 +833,7 @@ export const ColorValueControl = {
   template: `
     <div class="flex flex-wrap gap-1 items-center">
       <span class="hint-width-field flex-grow"><span data-hint-width aria-hidden="true"></span><select
+        :id="id"
         :value="mode"
         v-hint-width
         :disabled="!controlAvailable"

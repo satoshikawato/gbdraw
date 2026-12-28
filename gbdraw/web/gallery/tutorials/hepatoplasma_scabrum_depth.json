@@ -330,12 +330,12 @@
    "replay": [
     {
      "type": "fill",
-     "selector": "input[aria-label='Depth Window'] >> visible=true",
+     "selector": "#circular-depth-window",
      "value": 1
     },
     {
      "type": "fill",
-     "selector": "input[aria-label='Depth Step'] >> visible=true",
+     "selector": "#circular-depth-step",
      "value": 1000
     },
     {
@@ -421,12 +421,12 @@
    "replay": [
     {
      "type": "fill",
-     "selector": "input[aria-label='Depth Max'] >> visible=true",
+     "selector": "#circular-depth-max",
      "value": 80
     },
     {
      "type": "fill",
-     "selector": "input[aria-label='Depth Width'] >> visible=true",
+     "selector": "#circular-depth-width",
      "value": 60
     },
     {
@@ -488,11 +488,11 @@
       ],
       "visibleControls": [
        {
-        "selector": "[data-capture='depth-card'] input[aria-label='Depth Max']",
+        "selector": "[data-capture='depth-card'] #circular-depth-max",
         "value": "80"
        },
        {
-        "selector": "[data-capture='depth-card'] input[aria-label='Depth Width']",
+        "selector": "[data-capture='depth-card'] #circular-depth-width",
         "value": "60"
        },
        {

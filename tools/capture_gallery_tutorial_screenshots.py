@@ -553,7 +553,7 @@ def add_step_text_validation(
     if any("cardTitle" in spec or "selectIndex" in spec for spec in open_selects):
         result.errors.append(
             f"{context.label}: an openSelect finds its select by card text and position (cardTitle, "
-            "selectIndex); give its selector, for example \"select[aria-label='Palette']\"."
+            "selectIndex); give its selector, for example \"#color-palette\"."
         )
     actions = [json.dumps(action, ensure_ascii=False) for capture in captures for action in as_array(capture.get("actions"))]
     if any(CAPTURE_POSITION_PICK.search(action) for action in actions):
