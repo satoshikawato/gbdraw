@@ -517,10 +517,11 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
  * @param {Parameters<typeof displayedLegendRowContext>[1] & Pick<DrawingState,
  *   'legendEntries' | 'deletedLegendEntries' | 'dormantLegendEntries' | 'legendColorOverrides'>} drawing
  * @param {readonly DrawnTrack[]} drawnTracks The tracks of the request that drew the displayed Result.
+ * @param {ReturnType<typeof displayedLegendRowContext> | null} [context] The displayed Result's Legend row context,
+ *   where the reader holds it (the root's, `createShownLegendRowContext`); none without a displayed Result.
  * @returns {LegendRowColors}
  */
-export const displayedLegendRowColors = (state, drawing, drawnTracks) => {
-  const context = state.svgContent.value ? displayedLegendRowContext(state, drawing) : null;
+export const displayedLegendRowColors = (state, drawing, drawnTracks, context = state.svgContent.value ? displayedLegendRowContext(state, drawing) : null) => {
   const colors = context ? draftLegendPanelColors({
     ...context, originalLegendOrder: [...context.originalLegendOrder],
     legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,

@@ -16,6 +16,7 @@ import { normalizeTsvCell as normalizeCell } from '../utils/tsv-cell.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
 import { drawnLegendRows, pythonLegendRows } from './legend-svg.js';
+import { computed } from '../utils/reactivity.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
@@ -999,7 +1000,12 @@ export const nextGenerateLegendRows = (svg, table) => {
  * @param {DisplayedLegendState} state @param {DisplayedLegendDrawing} drawing
  * @param {SVGSVGElement | null | undefined} [svg]
  */
-export const displayedNextGenerateRows = (state, drawing, svg = state.svgContainer.value?.querySelector('svg')) => nextGenerateLegendRows(svg, {
+export const displayedNextGenerateRows = (state, drawing, svg = state.svgContainer.value?.querySelector('svg')) => (
+  nextGenerateLegendRows(svg, displayedLegendTable(state, drawing))
+);
+// The shown drawing's table over its drawn state, which its displayed Result's rows are read in.
+/** @param {DisplayedLegendState} state @param {DisplayedLegendDrawing} drawing @returns {Omit<LegendRowContext, 'pythonRows'>} */
+const displayedLegendTable = (state, drawing) => ({
   rules: drawing.manualSpecificRules, ...displayedDrawnState(state, drawing), originalLegendOrder: state.originalLegendOrder.value
 });
 
@@ -1011,15 +1017,45 @@ export const displayedNextGenerateRows = (state, drawing, svg = state.svgContain
  * @param {DisplayedLegendDrawing} drawing
  * @returns {DisplayedLegendRowContext}
  */
-export const displayedLegendRowContext = (state, drawing) => ({
-  rules: drawing.manualSpecificRules,
-  pythonRows: displayedNextGenerateRows(state, drawing),
-  drawnRows: drawnLegendRows(state.svgContainer.value?.querySelector('svg')),
-  ...displayedDrawnState(state, drawing),
-  originalLegendOrder: state.originalLegendOrder.value,
-  sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
-    ?? NO_LEGEND_KEYS
-});
+export const displayedLegendRowContext = (state, drawing) => {
+  const svg = state.svgContainer.value?.querySelector('svg');
+  const table = displayedLegendTable(state, drawing);
+  return {
+    ...table,
+    pythonRows: nextGenerateLegendRows(svg, table),
+    drawnRows: drawnLegendRows(svg),
+    sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
+      ?? NO_LEGEND_KEYS
+  };
+};
+
+/**
+ * A count that rises at each change of the mounted root that no reactive state shows: an edit of it committed (R1,
+ * `resultEditRevision`) or a root the binder made ready (`mountedResultRevision`).
+ * @typedef {{ readonly value: number }} MountedRootRevision
+ */
+
+// The Legend row context of the shown drawing's displayed Result (`displayedLegendRowContext`), built once per change
+// of what it reads: the drawing's table and drawn state (reactive), and the mounted root, whose edits and mounts
+// `revisions` count. The Legend panel's readers of a row, the rows' colors and the Legend item popup read it, so a
+// pass over the rows builds one context, not one per row. A reader of another drawing, or of a root mounted since
+// the context was built (a History restore of the shown bytes, while it binds), gets a context of its own.
+/**
+ * @param {DisplayedLegendState & Pick<WebState, 'activeDrawing'>} state
+ * @param {readonly MountedRootRevision[]} revisions
+ * @returns {(drawing: DisplayedLegendDrawing) => DisplayedLegendRowContext}
+ */
+export const createShownLegendRowContext = (state, revisions) => {
+  const shown = computed(() => {
+    revisions.forEach((revision) => revision.value);
+    return { root: state.svgContainer.value?.querySelector('svg') ?? null, context: displayedLegendRowContext(state, state.activeDrawing()) };
+  });
+  return (drawing) => {
+    if (drawing !== state.activeDrawing()) return displayedLegendRowContext(state, drawing);
+    const { root, context } = shown.value;
+    return root === (state.svgContainer.value?.querySelector('svg') ?? null) ? context : displayedLegendRowContext(state, drawing);
+  };
+};
 
 /**
  * The color-rule Legend groups of the displayed Result for features of `types`, all of them: the types join the drawn

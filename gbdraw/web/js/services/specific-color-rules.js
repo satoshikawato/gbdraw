@@ -679,11 +679,15 @@ export const drawnFeatureRowKeys = (context, { editRowOf = () => undefined } = {
  * @typedef {{ palette: FeatureTypeColors, types: readonly string[] }} RuleFills
  */
 
-// The drawn types of a Legend row context, in the order they first appear.
+// The drawn types of a Legend row context, in the order they first appear, read from its features once, when a
+// reader first needs them: only a rule for every type of the type color value draws a row per drawn type
+// (`typedRowFills`), so the rows of other rules are keyed without a pass over the features.
 /** @param {DrawnLegendState} context @returns {RuleFills} */
-export const ruleFillsOf = ({ features = [], palette }) => ({
-  palette, types: [...new Set(Array.from(features, (feature) => normalizeText(feature.type)))]
-});
+export const ruleFillsOf = ({ features = [], palette }) => {
+  /** @type {readonly string[] | null} */
+  let types = null;
+  return { palette, get types() { return (types ??= [...new Set(Array.from(features, (feature) => normalizeText(feature.type)))]); } };
+};
 
 // A rule as the row it draws for a feature of `type` reads it, normalized:
 // of the type color value, in the color of its own type, or, a rule for every
@@ -1300,7 +1304,8 @@ export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts
 // The rules each Legend row of the Legend state `context` draws, by the row's
 // key, in table order: editing a row edits its rules. A rule's row is its
 // selector's row id (`ruleRowId`), never a caption, so a rule's color or name
-// never moves it. One reading keys every row: `context.features` is read once,
+// never moves it. One reading keys every row: `context.features` is read at
+// most once, and only for a rule that draws a row per drawn type (`ruleFillsOf`),
 // so a reader of many rows (the Legend tab's names, OV-4201) reads the state
 // once.
 /**
@@ -1309,12 +1314,10 @@ export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts
  * @returns {ReadonlyMap<PythonLegendKey, readonly Partial<SpecificColorRule>[]>}
  */
 export const legendRowRulesByKey = (context) => {
-  const { features = [] } = context;
-  const read = { ...context, features: [...features] };
-  const fills = ruleFillsOf(read);
+  const fills = ruleFillsOf(context);
   /** @type {Map<PythonLegendKey, Partial<SpecificColorRule>[]>} */
   const byKey = new Map();
-  for (const rule of read.rules || []) {
+  for (const rule of context.rules || []) {
     for (const key of new Set(ruleRowFills(rule, fills).map((each) => ruleRowId(each)))) {
       const rules = byKey.get(key);
       if (rules) rules.push(rule);

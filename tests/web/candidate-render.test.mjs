@@ -1238,3 +1238,43 @@ describe('OV-4943: a Legend edit keyed by a name lands on a rule row by its rule
       [ruleRow('#0000ff'), otherRow]);
   });
 });
+
+// The Legend panel's readers of a row, the rows' colors and the Legend item popup read one Legend row context per
+// change of what it reads (`createShownLegendRowContext`), not one per row: a pass over the rows builds it once, a
+// committed edit or a mount of the root builds it again, and a root mounted since, or another drawing, reads its own.
+test('the shown Legend row context is built once per change of the mounted root', async () => {
+  const { loadPageVue } = await import('./helpers/vue-runtime.mjs');
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { createShownLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+  const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const root = (name) => new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="${name}"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">${name}</text></g></g></g></svg>`).documentElement;
+  const previousWindow = globalThis.window;
+  const Vue = loadPageVue();
+  globalThis.window = { Vue };
+  try {
+    let mounted = root('Old');
+    const drawing = { manualSpecificRules: [{ feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'Q' }] };
+    const edits = Vue.shallowRef(0);
+    const state = {
+      svgContainer: { value: { querySelector: () => mounted } }, originalLegendOrder: { value: [key] },
+      extractedFeatures: { value: [{ type: 'CDS', svg_id: 'f1', fill_color: '#ff0000', qualifiers: { product: ['A'] } }] },
+      displayedResultMetadata: () => null, activeDrawing: () => drawing
+    };
+    const read = createShownLegendRowContext(state, [edits]);
+    const shown = read(drawing);
+    assert.equal(shown.pythonRows.get(key)?.name, 'Q', 'the rows by the names the next Generate writes');
+    const rows = Array.from({ length: 20 }, () => read(drawing));
+    assert.ok(rows.every((each) => each === shown), 'a pass over 20 rows reads one context');
+    assert.deepEqual(rows.map((each) => legendRowRules(key, each).length), Array(20).fill(1));
+    edits.value += 1;
+    assert.notEqual(read(drawing), shown, 'a committed edit of the root builds it again');
+    const edited = read(drawing);
+    mounted = root('Q');
+    assert.notEqual(read(drawing), edited, 'a root mounted since reads its own');
+    assert.notEqual(read({ manualSpecificRules: [] }), read({ manualSpecificRules: [] }), 'another drawing reads its own');
+  } finally {
+    globalThis.window = previousWindow;
+  }
+});
