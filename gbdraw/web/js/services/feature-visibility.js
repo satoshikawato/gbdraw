@@ -17,6 +17,7 @@ import { pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
 import { pythonLegendRows } from './legend-svg.js';
+import { computed } from '../utils/reactivity.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
@@ -907,26 +908,40 @@ export const ruleWriteDrawsFeature = ({ now, next, rule }, features) => {
   return false;
 };
 
-// The features the displayed Result draws, as its Legend rows are read
-// (`LegendRowContext.features`, N-06): those Python drew in it at its last
-// render (the rendered IDs of its committed metadata; every read feature for a
-// Result without them) that are still drawn (`resolveFeatureDrawn`; an unknown
-// answer keeps a feature). Read when iterated.
+// The features a Result draws, as its Legend rows are read
+// (`LegendRowContext.features`, N-06): of the read features, those Python drew
+// in it at its last render (its rendered IDs; every read feature for a Result
+// without them) that are still drawn (`resolveFeatureDrawn`; an unknown answer
+// keeps a feature). The one pass for the displayed Result
+// (`displayedDrawnFeatures`) and for the Legend panel's cached reader
+// (app/candidate-render.js `createShownLegendRowColors`).
+/**
+ * @param {readonly ExtractedFeature[]} features The read features (`extractedFeatures`).
+ * @param {ReadonlySet<unknown> | undefined} renderedIds The rendered IDs of the Result's committed metadata.
+ * @param {Parameters<typeof featureDrawnContext>[0]} drawing
+ * @returns {Generator<ExtractedFeature, void, undefined>}
+ */
+export function* drawnFeaturesOf(features, renderedIds, drawing) {
+  const context = featureDrawnContext(drawing);
+  for (const feature of features) {
+    if (renderedIds instanceof Set && !renderedIds.has(feature?.svg_id)) continue;
+    if (resolveFeatureDrawn(feature, context) !== false) yield feature;
+  }
+}
+/**
+ * The rendered IDs of the displayed Result's committed metadata (`drawnFeaturesOf`).
+ * @param {Pick<WebState, 'displayedResultMetadata'>} state
+ * @returns {ReadonlySet<unknown> | undefined}
+ */
+export const displayedRenderedIds = (state) => state.displayedResultMetadata()?.renderedFeatureIdentities.renderedIds;
+// The features the displayed Result draws (`drawnFeaturesOf`). Read when iterated.
 /**
  * @param {Pick<WebState, 'extractedFeatures' | 'displayedResultMetadata'>} state
  * @param {Parameters<typeof featureDrawnContext>[0]} drawing
  * @returns {Iterable<{ svg_id?: unknown, type?: unknown, fill_color?: unknown }>}
  */
 export const displayedDrawnFeatures = (state, drawing) => ({
-  * [Symbol.iterator]() {
-    /** @type {ReadonlySet<unknown> | undefined} */
-    const renderedIds = state.displayedResultMetadata()?.renderedFeatureIdentities.renderedIds;
-    const context = featureDrawnContext(drawing);
-    for (const feature of state.extractedFeatures.value) {
-      if (renderedIds instanceof Set && !renderedIds.has(feature?.svg_id)) continue;
-      if (resolveFeatureDrawn(feature, context) !== false) yield feature;
-    }
-  }
+  [Symbol.iterator]: () => drawnFeaturesOf(state.extractedFeatures.value, displayedRenderedIds(state), drawing)
 });
 
 // What the shown drawing holds of its Results, in which its rule rows are
@@ -969,7 +984,7 @@ export const drawingDrawnResults = (state, drawing, mode, pythonRowsByResult) =>
 /**
  * What `displayedLegendRowContext` reads of the app state.
  * @typedef {Parameters<typeof displayedDrawnFeatures>[0] & Parameters<typeof appliedFeatureColors>[0]
- *   & Pick<WebState, 'svgContainer' | 'originalLegendOrder'>} DisplayedLegendState
+ *   & Pick<WebState, 'displayedPythonLegendRows' | 'originalLegendOrder'>} DisplayedLegendState
  */
 
 /** @type {ReadonlySet<PythonLegendKey>} */
@@ -991,12 +1006,39 @@ const NO_LEGEND_KEYS = new Set();
  */
 export const displayedLegendRowContext = (state, drawing) => ({
   rules: drawing.manualSpecificRules,
-  pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
+  pythonRows: state.displayedPythonLegendRows.value,
   ...displayedDrawnState(state, drawing),
   originalLegendOrder: state.originalLegendOrder.value,
-  sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
-    ?? NO_LEGEND_KEYS
+  sharedLegendKeys: displayedSharedLegendKeys(state)
 });
+// OV-3738: Python's rows of the displayed Result's Legend, read from its mounted surface (none without
+// one): the one read for `displayedLegendRowContext` and the Legend panel's cached reader
+// (app/candidate-render.js `createShownLegendRowColors`), which state.js builds as
+// `state.displayedPythonLegendRows`. Read again when the surface or the mounted root changes: a new
+// surface, an edit of the mounted root in place (the executor adds, converts, recolors and removes Legend
+// rows: `editRevision`, which every commit of such an edit bumps) or a root the binder made ready
+// (`mountedRevision`); the rows read before are kept when equal, so their readers derive nothing again.
+// A similarity-group highlight, which strokes the feature paths and moves no revision, changes no row: the
+// rows read Python's strokes through it (`pythonDrawnAttribute`).
+/**
+ * @param {{ surface: { readonly value: HTMLElement | null }, editRevision: { readonly value: number },
+ *   mountedRevision: { readonly value: number } }} sources
+ * @returns {{ readonly value: ReadonlyMap<PythonLegendKey, PythonLegendRow> }}
+ */
+export const createDisplayedPythonLegendRows = ({ surface, editRevision, mountedRevision }) => computed((
+  /** @type {ReadonlyMap<PythonLegendKey, PythonLegendRow> | undefined} */ previous
+) => {
+  void editRevision.value;
+  void mountedRevision.value;
+  const next = pythonLegendRows(surface.value?.querySelector('svg'));
+  return previous && JSON.stringify([...previous]) === JSON.stringify([...next]) ? previous : next;
+});
+// Python's keys of the displayed Result's Legend that no row draws (`DisplayedLegendRowContext`), for
+// `displayedLegendRowContext` and the Legend panel's cached reader.
+/** @param {Pick<WebState, 'displayedResultMetadata'>} state @returns {ReadonlySet<PythonLegendKey>} */
+export const displayedSharedLegendKeys = (state) => (
+  /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed) ?? NO_LEGEND_KEYS
+);
 
 /**
  * What `displayedDrawnState` reads of the app state.

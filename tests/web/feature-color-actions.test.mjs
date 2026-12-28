@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 import { ruleOwnerPorts } from './helpers/rule-preparation-ports.mjs';
 
@@ -27,10 +27,13 @@ await writeFile(join(tempDir, 'package.json'), '{"type":"module"}\n', 'utf8');
 await cp(sourceDir, tempDir, { recursive: true });
 const colorActionsSource = await readFile(join(sourceDir, 'app', 'feature-editor', 'color-actions.js'), 'utf8');
 
-const { LIVE_EDIT_DOMAINS } = await import(pathToFileURL(join(tempDir, 'app', 'candidate-render.js')));
+const { createShownLegendRowColors, LIVE_EDIT_DOMAINS } = await import(pathToFileURL(join(tempDir, 'app', 'candidate-render.js')));
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 const { createFeatureColorActions } = await import(
   pathToFileURL(join(tempDir, 'app', 'feature-editor', 'color-actions.js'))
 );
+// The color actions with the Legend panel's reader of the shown Legend row colors (app-setup.js), uncached here.
+const colorActionsOn = (ports) => createFeatureColorActions({ readLegendRowColors: (drawing) => shownLegendRowColors(ports.state, drawing, []), ...ports });
 const { getFeatureColorRuleHash } = await import(pathToFileURL(join(tempDir, 'services', 'feature-utils.js')));
 const { colorRuleLegendGroups, legendRowRules, ruleCommitLegendRows } = await import(pathToFileURL(join(tempDir, 'services', 'specific-color-rules.js')));
 const { diagnosticError } = await import(pathToFileURL(join(tempDir, 'utils', 'error-normalization.js')));
@@ -159,7 +162,7 @@ const actionsPreparation = createRulePreparation({ committedRequest: ownCommitte
 const runWithRuleMatchesForActions = runWithRuleMatchesOf(actionsPreparation, preparationState);
 // The key of the row `single feature` holds in `#123456`, as the case sets that Legend table.
 let singleFeatureRowKey = 'single feature';
-const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: (typed, color) => (typed === 'single feature' && color === '#123456' ? singleFeatureRowKey : ({ Core: 'Core' })[typed] ?? null),
+const actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: (typed, color) => (typed === 'single feature' && color === '#123456' ? singleFeatureRowKey : ({ Core: 'Core' })[typed] ?? null),
   state: withDrawings({
     errorLog: ref(null),
     results: ref([]),
@@ -967,7 +970,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     evaluate: catalogOf(resetState),
     synthesize: synthesisOf(resetState)
   });
-  const resetActions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
+  const resetActions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
       errorLog: ref(null),
       results: ref([]),
@@ -1134,7 +1137,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     }) : null;
     // History's checkpoint steps the owner runs, by label.
     const checkpoints = [];
-    const renameActions = createFeatureColorActions({ readDrawnTracks: () => [],
+    const renameActions = colorActionsOn({
       runUndoableCheckpoint: (label, fn) => { checkpoints.push(label); return fn(); }, writeLegendRowColor: recordLegendRowColor, legendRowIsNamed, legendRowName, legendEntryName, findLegendRowNamed, keepBothNamesOf,
       state: withDrawings({
         results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref(appliedPaletteColors),
@@ -1254,6 +1257,40 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   assert.equal(gc.stateLegendEntries.value[1].caption, 'GC percent');
   assert.equal(gc.stateLegendEntries.value[1].originalCaption, 'GC content');
   assert.deepEqual(gc.originalOrder.value, ['CDS', 'GC content']);
+  // OV-3738: the rename reads the color a row shows through the Legend panel's cached reader
+  // (`readLegendRowColors`, app-setup.js), never a derivation of its own.
+  const shownReads = [];
+  const viaReader = build({
+    entries: [{ caption: 'CDS', color: '#54bcf8' }, { caption: 'GC content', color: '#a1a1a1' }],
+    order: ['CDS', 'GC content'],
+    ruleOverrides: { readLegendRowColors: (drawing) => {
+      shownReads.push(drawing);
+      return { listed: () => '#0a0b0c', deleted: () => undefined };
+    } }
+  });
+  await viaReader.renameActions.renameLegendEntry(1, 'GC percent');
+  assert.equal(viaReader.derivations.count, 0, 'no derivation of its own');
+  assert.equal(shownReads.length, 1, 'one read of the shown colors');
+  assert.equal(viaReader.stateLegendEntries.value[1].caption, 'GC percent');
+  // A rename onto the name a deleted row holds reads that row's color through the same reader's
+  // `deleted`, as the color the deleted row shows, not the entry's own color.
+  const deletedReads = [];
+  const ontoDeletedViaReader = build({
+    entries: [{ caption: 'Leu A', color: '#e8b441', featureIds: ['t1'] }],
+    deleted: [{ caption: 'Leu B', originalCaption: 'tRNA', color: '#71ee7d', featureIds: ['t2'] }],
+    order: ['tRNA'],
+    features: [{ ...trna, legendCaption: 'Leu A' }, { ...trna, id: 't2', svg_id: 't2', legendCaption: 'tRNA' }],
+    findLegendRowNamed: (typed) => ({ 'Leu B': 'tRNA' })[typed] ?? null,
+    keepBothNamesOf: (rename) => ({ keepBothName: rename.name, targetNameAfter: null, restores: false }),
+    ruleOverrides: { readLegendRowColors: () => ({
+      listed: () => '#e8b441',
+      deleted: (entry) => { deletedReads.push(entry.caption); return '#0d0e0f'; }
+    }) }
+  });
+  await ontoDeletedViaReader.renameActions.renameLegendEntry(0, 'Leu B');
+  assert.equal(ontoDeletedViaReader.derivations.count, 0, 'a deleted target: no derivation of its own');
+  assert.deepEqual(deletedReads, ['Leu B'], 'one read of the deleted row\'s shown color');
+  assert.equal(ontoDeletedViaReader.legendRenameDialog.targetColor, '#0d0e0f', 'the dialog shows the deleted row\'s shown color');
   const gcPlan = compileDirectEditorMutationPlan({
     catalogAdmission: { resultNames: ['a.svg'], renderedTargetsByOverrideKey: new Map(), resultIndexesByRenderedId: new Map(), renderedFeaturesByResult: [new Map()] },
     legendEntries: gc.stateLegendEntries.value,
@@ -2471,7 +2508,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
   const fl1Features = ref([fl1]);
   const fl1Rules = [];
   const fl1State = { ...preparationMembers(), extractedFeatures: fl1Features, biologicalFeatures: fl1Features, manualSpecificRules: fl1Rules };
-  const fl1Actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
+  const fl1Actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
     state: withDrawings({
       errorLog: ref(null),
       results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),
@@ -2539,7 +2576,7 @@ assert.equal(legendAttributes.get('data-legend-key'), 'Short caption');
     const gc = { caption: 'GC content', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
     const rRna = { caption: 'rRNA', originalCaption: 'rRNA', color: '#7cecd5', featureIds: [feature.svg_id] };
     const preparationState = { ...preparationMembers(), extractedFeatures: features, biologicalFeatures: features, manualSpecificRules: rules };
-    const actions = createFeatureColorActions({ readDrawnTracks: () => [], writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
+    const actions = colorActionsOn({ writeLegendRowColor: recordLegendRowColor, findLegendRowNamed: noRowNamed,
       state: withDrawings({
         errorLog: ref(null),
         results: ref([]), svgContent: ref(null), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#cccccc' }),

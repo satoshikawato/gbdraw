@@ -132,6 +132,9 @@ const orthogroupSource = (await readFile(
   "from './feature-editor-svg-actions.js';"
 );
 await writeFile(join(tempDir, 'app', 'orthogroups.js'), orthogroupSource, 'utf8');
+// orthogroups.js names its highlight record with the reader of drawn values.
+await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
+await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 // The member actions read through the one owner of a popup's member read (D5 review r1, MEDIUM-4).
 await copyModule('gbdraw/web/js/app/sequence-reads.js', 'app/sequence-reads.js');
 await copyModule('gbdraw/web/js/services/pairwise-match-popup.js', 'services/pairwise-match-popup.js');

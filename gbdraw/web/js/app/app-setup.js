@@ -27,7 +27,7 @@
 /** @import { RecordIdentitySources } from '../services/record-draw-selection.js' */
 /** @import { RegionSourceFeature } from './region-drawing.js' */
 import { createRulePreparation } from './rule-matching.js';
-import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
+import { createShownLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
 import { createMountedLegendBinding, createMountedResultReadiness, mountBindsComposition } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
@@ -69,7 +69,7 @@ import {
   createFeatureRecordRotationAction,
   createFeatureRecordRotationWorkflow
 } from './record-display/feature-record-rotation.js';
-import { createDrawingState, drawingHasEdits, state, sessionOperationAvailability } from '../state.js';
+import { createDrawingState, drawingHasEdits, previewSurfaceWriter, state, sessionOperationAvailability } from '../state.js';
 import { createDrawingBar, createDrawingList, createInputReplacement, moveTabFocus } from './drawing-list.js';
 import { createDrawingSwitch } from './drawing-switch.js';
 import { createInputReplacementPorts } from './input-replacement-ports.js';
@@ -808,6 +808,8 @@ export const createAppSetup = () => {
     filteredFeatures,
     featureListState
   } = state;
+  // The preview surface's function ref (index.html): it never shows no surface while a Result is shown.
+  const bindPreviewSurface = previewSurfaceWriter(svgContent, svgContainer);
   /** @type {ReturnType<typeof createSimilarityAlignmentActions> | null} */
   let similarityAlignmentActions = null;
   // R13 port: the drawer, the preview binder, the result watchers, and the
@@ -966,11 +968,8 @@ export const createAppSetup = () => {
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
     refreshLinearRecords: linearRecordSelector.refresh
   });
-  // Bumped by each edit of the displayed Result's root (R1).
-  const resultEditRevision = shallowRef(0);
-  // Counts the Result roots the binder made ready: a History restore can mount a root whose content equals the
-  // content the preview already held (its live edits were never serialized), which neither ref above shows.
-  const mountedResultRevision = shallowRef(0);
+  // The revisions of the displayed Result's root (state.js), which Python's Legend rows are read again on.
+  const { resultEditRevision, mountedResultRevision } = state;
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg, editRevision: resultEditRevision });
   setPreviewRuntime({
     clearActiveRuntime: previewRuntime.clearActiveRuntime,
@@ -1295,7 +1294,7 @@ export const createAppSetup = () => {
   // through `readLegendRowColors`; a drawing that is not shown has no
   // displayed Result, and its rows show the user's colors and Python's
   // swatches of the Result it keeps (its artifact slot's Legend).
-  const legendRowColors = computed(() => displayedLegendRowColors(state, state.activeDrawing(), readDrawnTracks()));
+  const legendRowColors = createShownLegendRowColors({ state, readDrawnTracks });
   /** @type {import('./candidate-render.js').ReadLegendRowColorsPort} */
   const readLegendRowColors = (drawing) => (drawing === state.activeDrawing() ? legendRowColors.value
     : keptLegendRowColors(drawing, keptSetLegend(historySnapshots.artifactSlots, drawing.id, state.activeDrawingId.value)));
@@ -1393,7 +1392,7 @@ export const createAppSetup = () => {
     runUndoableCheckpoint: history.runUndoableCheckpoint,
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,
     getCommittedRequest: getCommittedCanonicalRenderRequest,
-    readDrawnTracks,
+    readLegendRowColors,
     getCommittedSession: getCommittedCanonicalSession,
     readResourceRecordCount: readCommittedResourceRecordCount,
     readFeatureOverrideTable: (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE,
@@ -4390,6 +4389,7 @@ export const createAppSetup = () => {
     setFeatureColor: setFeatureColorWithHistory,
     getEditableLabelByFeatureId,
     svgContainer,
+    bindPreviewSurface,
     clickedFeature,
     clickedFeaturePos,
     clickedPairwiseMatch,

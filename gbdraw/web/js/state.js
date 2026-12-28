@@ -11,6 +11,7 @@ import { COMPARISON_COLOR_KEYS } from './utils/color-utils.js';
 import { collectFeatureQualifierNames, specificColorQualifierSuggestions } from './services/feature-selector.js';
 import { BUILTIN_COLOR_TABLES } from './builtin-color-tables.generated.js';
 import {
+  createDisplayedPythonLegendRows,
   featureDrawnContext,
   listFeatureRows,
   normalizeFeatureVisibilityRule
@@ -428,6 +429,29 @@ const undoneTrackHides = typedRef(/** @type {Map<string, ReadonlySet<UndoneTrack
 
 // SVG Feature Click state
 const svgContainer = typedRef(/** @type {HTMLElement | null} */ (null));
+/**
+ * The writer of a preview surface ref (OV-3738): index.html binds `bindPreviewSurface` as the
+ * surface's function ref. A new Result remounts the surface (its key); Vue then gives the old
+ * element null and the new element in one patch, and the ref keeps the old element until the new
+ * one is written, so no reader sees no surface while a Result is shown (a reader that did derived
+ * the Legend row colors from an empty Legend, then again). Null is written as Vue gives it when no
+ * Result is shown, the surface's v-if: the preview runtime then clears its bound Result.
+ * @param {{ readonly value: unknown }} shown The shown Result's text; empty when none is shown.
+ * @param {{ value: HTMLElement | null }} surface The ref the readers read.
+ * @returns {(element: HTMLElement | null) => void}
+ */
+export const previewSurfaceWriter = (shown, surface) => (element) => {
+  if (element || !shown.value) surface.value = element;
+};
+// Bumped by each edit of the displayed Result's root (R1; `commitActiveResultEdit`, app/preview-runtime.js).
+const resultEditRevision = typedShallowRef(0);
+// Counts the Result roots the binder made ready: a History restore can mount a root whose content equals the
+// content the preview already held (its live edits were never serialized), which neither its text nor `resultEditRevision` shows.
+const mountedResultRevision = typedShallowRef(0);
+// Python's rows of the displayed Result's Legend, read again when the surface or its root changes.
+const displayedPythonLegendRows = createDisplayedPythonLegendRows({
+  surface: svgContainer, editRevision: resultEditRevision, mountedRevision: mountedResultRevision
+});
 /** @import { FeaturePopup } from './services/feature-popup.js' */
 // The open feature popup (the SVG owner writes it; its fields are edited while it is open).
 const clickedFeature = typedRef(/** @type {FeaturePopup | null} */ (null));
@@ -1509,6 +1533,9 @@ export const state = Object.freeze({
   labelReflowLastError,
   undoneTrackHides,
   svgContainer,
+  resultEditRevision,
+  mountedResultRevision,
+  displayedPythonLegendRows,
   clickedFeature,
   clickedFeaturePos,
   clickedPairwiseMatch,
