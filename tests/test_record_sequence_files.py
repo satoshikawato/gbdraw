@@ -9,6 +9,7 @@ the number of inputs is not bounded by the files a process may hold open.
 
 from __future__ import annotations
 
+import gc
 import gzip
 import io
 import os
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import weakref
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -614,35 +616,62 @@ def _long_fasta(tmp_path: Path, name: str, bases: int, *, compressed: bool) -> t
     return path, sequence.decode("ascii")
 
 
-def test_compressed_bytes_are_read_8_mib_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each gzip expansion reads its file 8 MiB at a time (on the Web, each read is one call into the browser): the
-    text readers, the parse pass and a read at an offset. 64 KiB reads took 1,142 calls for a 75 MB chr1.fa.gz."""
+def test_each_gzip_expansion_asks_its_file_for_64_kib_at_most(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each gzip expansion asks its file for 64 KiB at most, the bytes zlib takes at once: the text readers, the parse
+    pass and reads at offsets, forward and back. An open input keeps no more compressed bytes than one such read; with
+    8 MiB reads 16 open inputs held 47 MiB instead of 4."""
 
     from gbdraw.io import input_text
 
-    path, expected = _long_fasta(tmp_path, "long.fa.gz", 12 << 20, compressed=True)
-    most = -(-path.stat().st_size // (8 << 20)) + 2
-    reads: list[int] = []
+    path, expected = _long_fasta(tmp_path, "long.fa.gz", 14 << 20, compressed=True)
+    asked: list[int] = []
     real_init = input_text.GzipExpansion.__init__
 
     def counting_init(self, read, name, **options):
         def counted(size: int) -> bytes:
-            data = read(size)
-            reads.append(len(data))
-            return data
+            asked.append(size)
+            return read(size)
 
         real_init(self, counted, name, **options)
 
     monkeypatch.setattr(input_text.GzipExpansion, "__init__", counting_init)
+    monkeypatch.setattr(record_sequences, "_OPEN", record_sequences._OpenFiles())
     monkeypatch.setattr(record_sequences, "_CACHE", record_sequences._BlockCache())
     assert input_text.read_input_bytes(path) == gzip.decompress(path.read_bytes())
-    assert len(reads) <= most
-    reads.clear()
     records = _read_fasta_records(str(path))
-    assert len(reads) <= most
-    reads.clear()
+    assert len(records[0].seq._data._bases.source.points) >= 4
+    assert max(asked) <= input_text._COMPRESSED_CHUNK
+    asked.clear()
+    for start in (6_000_000, 13_000_000, 1_000_000):
+        assert str(records[0].seq[start: start + 100]) == expected[start: start + 100]
     assert str(records[0].seq) == expected
-    assert len(reads) <= most
+    assert asked
+    assert max(asked) <= input_text._COMPRESSED_CHUNK == 64 * 1024
+
+
+def test_a_released_gzip_input_frees_its_expansion_without_the_collector(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When a gzip input's last record goes, its reader's expansion (the last block, the zlib state) is freed at
+    once by reference counting: the Web Worker freezes what only the collector would find
+    (OV-4939)."""
+
+    path, expected = _long_fasta(tmp_path, "long.fa.gz", 6 << 20, compressed=True)
+    monkeypatch.setattr(record_sequences, "_OPEN", record_sequences._OpenFiles())
+    monkeypatch.setattr(record_sequences, "_CACHE", record_sequences._BlockCache())
+    records = _read_fasta_records(str(path))
+    assert str(records[0].seq[5_000_000:5_000_100]) == expected[5_000_000:5_000_100]
+    (reader,) = record_sequences._OPEN._handles.values()
+    expansion = weakref.ref(reader._expansion)
+    del reader
+    gc.disable()
+    try:
+        del records
+        record_sequences._release_pending()
+        assert not record_sequences._OPEN._handles
+        assert expansion() is None
+    finally:
+        gc.enable()
 
 
 class _FakeEmscriptenFs:

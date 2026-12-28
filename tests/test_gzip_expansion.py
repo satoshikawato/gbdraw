@@ -16,6 +16,7 @@ import zlib
 
 import pytest
 
+from gbdraw.io import input_text
 from gbdraw.io.input_text import GZIP_START, GzipExpansion, read_input_bytes
 
 
@@ -91,9 +92,21 @@ def _expanded(data: bytes, size: int, start=GZIP_START):
     return _outcome(read)
 
 
+# The compressed bytes the expansion reads and gives zlib at a time: the module's own size, and a size that ends
+# reads inside a member's header, trailer and deflate stream, so a read past a member's end and the points after
+# many reads are tested.
+_COMPRESSED_CHUNKS = [97, input_text._COMPRESSED_CHUNK]
+
+
+@pytest.fixture(params=_COMPRESSED_CHUNKS, ids=lambda size: f"reads of {size}")
+def compressed_chunk(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(input_text, "_COMPRESSED_CHUNK", request.param)
+    return request.param
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 @pytest.mark.parametrize("size", [1, 4093, 1 << 20])
-def test_the_expansion_gives_and_refuses_what_the_gzip_module_does(case: str, size: int) -> None:
+def test_the_expansion_gives_and_refuses_what_the_gzip_module_does(case: str, size: int, compressed_chunk: int) -> None:
     data = CASES[case]
     if size == 1 and len(data) > 50_000:
         pytest.skip("byte at a time over a long input: the short inputs read so")
@@ -101,7 +114,7 @@ def test_the_expansion_gives_and_refuses_what_the_gzip_module_does(case: str, si
 
 
 @pytest.mark.parametrize("case", ["one member", "runs", "members", "bgzip-like extra field"])
-def test_reading_starts_again_at_every_point_the_expansion_gives(case: str) -> None:
+def test_reading_starts_again_at_every_point_the_expansion_gives(case: str, compressed_chunk: int) -> None:
     data = CASES[case]
     expected = gzip.decompress(data)
     handle = io.BytesIO(data)
@@ -111,10 +124,22 @@ def test_reading_starts_again_at_every_point_the_expansion_gives(case: str) -> N
         if (point := expansion.point()) is not None:
             points.append(point)
     assert len(points) > 3
-    for point in points:
+    for point in points[:: -(-len(points) // 40)]:  # small reads give a point at almost every read: 40 of them
         assert _expanded(data, 1 << 20, point) == expected[point.expanded:]
     restarted = _expanded(data, 1 << 20, points[2])
     assert _expanded(data, 1 << 20, points[2]) == restarted  # a point stays: each start reads from a copy of it
+
+
+# Where the first member's last file read ends inside the second member: in its signature, its fixed header, its
+# extra field, its name, its deflate stream and its trailer (the first read of a member's deflate stream starts after
+# its 10-byte header).
+@pytest.mark.parametrize("into", [1, 5, 13, 17, 40, -4])
+def test_a_member_read_across_two_file_reads_expands_as_one(monkeypatch: pytest.MonkeyPatch, into: int) -> None:
+    first = _member(_TEXT[:5000])
+    second = _member(_TEXT[5000:6000], flags=4 | 8, extra=b"BC\x02\x00\x00\x00", name=b"a.fa")
+    data = first + second + _member(b"ACGT")
+    monkeypatch.setattr(input_text, "_COMPRESSED_CHUNK", len(first) - 10 + (into if into > 0 else len(second) + into))
+    assert _expanded(data, 1 << 20) == _expanded(data, 97) == (_TEXT[:6000] + b"ACGT")
 
 
 def test_the_text_readers_expand_through_it(tmp_path) -> None:

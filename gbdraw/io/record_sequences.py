@@ -23,7 +23,10 @@ own seek refuses an offset past 2 GiB in Pyodide.
 
 The parse pass calls one hook for each block it reads (``use_parse_block_hook``): the
 prepared-input cache puts its cancel checkpoint there, so a Cancel stops a long
-parse at its next block.
+parse when the parser takes its next block. A FASTA parse takes blocks all along; the
+GenBank and EMBL parsers read a record's whole feature table and then build its
+features, and the GFF3 parser nests features after its last line, without taking
+one, so a Cancel there waits for that work (OV-4894).
 
 The sequence lines are checked in runs of lines of one length. A run laid out as
 writers lay out sequence lines (coordinates, then letters and spaces) is read
@@ -273,7 +276,8 @@ class _Reader:
         points = source.points
         point = points[bisect.bisect_right(points, offset, key=_expanded_at) - 1]
         if self._expansion is None or not (self._at <= offset and point.expanded <= self._at + len(self._block)):
-            self._expansion = GzipExpansion(self._compressed_from(point.compressed), source.name, start=point, verify=False)
+            self._expansion = GzipExpansion(
+                _compressed_reads(self.handle, point.compressed), source.name, start=point, verify=False)
             self._at, self._block = point.expanded, b""
         pieces: list[bytes] = []
         position, end = offset, offset + size
@@ -288,21 +292,25 @@ class _Reader:
                 break  # the file ends before the bytes indexed: the caller refuses it
         return pieces[0] if len(pieces) == 1 else b"".join(pieces)
 
-    def _compressed_from(self, offset: int) -> Callable[[int], bytes]:
-        """The compressed bytes from ``offset`` on, in order, each read a range read."""
-
-        position = offset
-
-        def read(size: int) -> bytes:
-            nonlocal position
-            data = _read_range(self.handle, position, size)
-            position += len(data)
-            return data
-
-        return read
-
     def close(self) -> None:
         self.handle.close()
+
+
+def _compressed_reads(handle: IO[bytes], offset: int) -> Callable[[int], bytes]:
+    """A gzip input's compressed bytes from ``offset`` on, in order, each read a range read.
+
+    It holds the handle, not the reader that holds its expansion, so a closed reader is freed at once (OV-4939).
+    """
+
+    position = offset
+
+    def read(size: int) -> bytes:
+        nonlocal position
+        data = _read_range(handle, position, size)
+        position += len(data)
+        return data
+
+    return read
 
 
 def _plain_blocks(handle: IO[bytes]) -> Generator[bytes, None, None]:
