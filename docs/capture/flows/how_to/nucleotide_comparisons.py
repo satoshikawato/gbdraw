@@ -525,8 +525,10 @@ def capture_gui_tlosatx(
         expect(raw_filename).to_have_value(EXPECTED_TLOSATX_TSV)
         _set_linear_comparison_filter(page, TLOSATX_TUTORIAL_MINIMUM_LENGTH)
 
+        # Declared: TLOSATX in LOSAT Mode, its translation notice and the
+        # result filters, under the Comparison heading.
         scroll_settings_pane_to(
-            page.get_by_role("button", name="Add sequence", exact=True),
+            page.locator("#linear-comparison-heading"),
             last_control=page.get_by_label(
                 "Min length for Linear comparisons", exact=True
             ),
