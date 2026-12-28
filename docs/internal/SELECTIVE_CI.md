@@ -13,12 +13,17 @@ classification rules.
 | Integrated dev | Every push to `dev`; `Tests` dispatch with `tier=dev` | Core on Python 3.10–3.14, with line coverage on 3.14; recipes, Gallery, browser/package integration, offline GUI, LOSAT cache, all functional Playwright in 18 shards, performance smoke on 3.11 |
 | Release / S11 | Explicit `Tests` dispatch on `dev` with `tier=release` | Every dev functional job, additional recipe/Gallery/browser acceptance on 3.10/3.12, exhaustive non-browser slow tests on all three versions, Vibrio full generation (`vibrio-generate-release`), the render-stage universe (`render-stage-universe-release`), exact-candidate Gallery readiness, complete Web UI translations (`node tools/i18n/sync.mjs status --require-complete`); outside `Release / gate`, the promotion audit jobs (every recipe check, report-only `tools/audit/` sweeps, the user journeys, the random walk, and their summary) |
 
-PR feedback targets 20 minutes without functional Playwright and 35 minutes
+PR feedback targets 15 minutes without functional Playwright and 15 minutes
 with it: the median wall time, from the first job's start to the last job's
 end, of the latest green `Tests` run on the head commit of each of the last 20
 pull requests merged into `dev`. The [weekly CI inventory](#weekly-ci-inventory)
 reports both medians next to these targets and warns, without failing, when
-one is above its target. Integrated functional validation targets 15–20
+one is above its target. Each target is a full run's path on free runners,
+rounded up to 5 minutes: the plan, the longest job, and `PR / gate` took 14.0
+minutes with a functional shard as the longest job (11.9 minutes) and 12.4
+minutes with `Gallery` (10.3 minutes) in run 52296422091. Time spent waiting
+for a runner counts, so a median stays above its target while the 40 runner
+slots shared with LOSAT are full. Integrated functional validation targets 15–20
 minutes where practical.
 S11 remains intentionally expensive. The separate
 `Gallery publication` workflow retains common-nine browser parity and its

@@ -297,8 +297,9 @@ jobs:
       needs.ci-impact.result == 'success' &&
       contains(fromJSON(needs.ci-impact.outputs.plan).requiredJobs, 'core-pr')
     runs-on: ubuntu-24.04
-    # About 1.5 times its longest run (23 minutes); its runner speed varies as Core's does.
-    timeout-minutes: 35
+    # Its longest part ran 7.2 minutes (run 52296422091). A slow runner takes Core up to 2.3 times as long
+    # (Python 3.12: 16 or 36 minutes), about 17 minutes here.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

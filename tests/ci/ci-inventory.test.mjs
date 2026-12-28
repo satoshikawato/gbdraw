@@ -195,17 +195,17 @@ test('pull request feedback time splits by functional Playwright, takes the medi
     job('Recipes', 0, 0, 0, { conclusion: 'skipped', started_at: at(end + 30), completed_at: at(end + 30) })
   ];
   const summary = summarizePullRequests([
-    headRun(18, false), headRun(26, false), headRun(22, false),
-    headRun(41, true), headRun(31, true), headRun(51, true), headRun(35, true),
+    headRun(14, false), headRun(22, false), headRun(17, false),
+    headRun(21, true), headRun(11, true), headRun(31, true), headRun(15, true),
     // A pull request without a green head run, and one whose jobs were all skipped.
     null, [job('Lint', 0, 0, 0, { conclusion: 'skipped' })]
   ]);
   assert.equal(summary.pullRequests, 9);
   assert.equal(summary.measured, 7);
   assert.deepEqual(summary.kinds.map(({ kind, runs, median, minutes, over }) => [kind, runs, median, minutes, over]), [
-    ['without functional Playwright', 3, 21, 20, true],
-    // Nearest rank: the second of 30, 34, 40, 50.
-    ['with functional Playwright', 4, 34, 35, false]
+    ['without functional Playwright', 3, 16, 15, true],
+    // Nearest rank: the second of 10, 14, 20, 30.
+    ['with functional Playwright', 4, 14, 15, false]
   ]);
 
   const report = (pullRequests) => renderReport({
@@ -218,17 +218,17 @@ test('pull request feedback time splits by functional Playwright, takes the medi
     serverUrl: 'https://github.com', repository: 'satoshikawato/gbdraw'
   });
   const over = report(summary);
-  assert.match(over, /\*\*Pull request feedback over target\*\*: median 21 minutes without functional Playwright \(target 20\)\./);
+  assert.match(over, /\*\*Pull request feedback over target\*\*: median 16 minutes without functional Playwright \(target 15\)\./);
   assert.match(over, /last 9 pull requests merged into `dev` \(7 had one\)/);
-  assert.match(over, /\| without functional Playwright \| 3 \| 21 \| 20 \| \*\*yes\*\* \|/);
-  assert.match(over, /\| with functional Playwright \| 4 \| 34 \| 35 \| no \|/);
+  assert.match(over, /\| without functional Playwright \| 3 \| 16 \| 15 \| \*\*yes\*\* \|/);
+  assert.match(over, /\| with functional Playwright \| 4 \| 14 \| 15 \| no \|/);
 
-  // The warning and the printed median are the same rounded number: 20.03 is 20, not above it.
+  // The warning and the printed median are the same rounded number: 15.03 is 15, not above it.
   const edge = summarizePullRequests([[{
-    name: 'Web contracts', conclusion: 'success', started_at: '2026-10-14T00:00:00Z', completed_at: '2026-10-14T00:20:02Z'
+    name: 'Web contracts', conclusion: 'success', started_at: '2026-10-14T00:00:00Z', completed_at: '2026-10-14T00:15:02Z'
   }]]);
   assert.equal(edge.kinds[0].over, false);
-  assert.match(report(edge), /Pull request feedback is within target \(median 20 of 20 minutes without functional Playwright; median - of 35 minutes with functional Playwright\)\./);
+  assert.match(report(edge), /Pull request feedback is within target \(median 15 of 15 minutes without functional Playwright; median - of 15 minutes with functional Playwright\)\./);
 });
 
 test('the targets, window, cancelled-run gap, and request reserve the inventory uses are the ones SELECTIVE_CI.md states', () => {
