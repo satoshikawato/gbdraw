@@ -1213,13 +1213,15 @@ export const ruleLegendCaptions = (context) => {
 // (`typedRowFills`: a rule for every type of the type color value once per
 // drawn type), with the key Generate draws the row under
 // (`ruleLegendCaptions`) and its name, the rule's caption. A rule keeps its
-// row while no feature takes it yet (Python then draws none). A fill has no
-// row where an earlier rule of the same qualifier and value takes every
-// feature of its type first (Python colors a feature by its first matching
-// rule): a rule of that type (a copy a Legend rename writes before a rule for
-// every type, `reviseLegendRowRules`) or one for every type. A reader of a
-// table's rule rows reads them here, never a rule's key without its type
-// (OV-3803). `context.features` is read more than once.
+// row while no feature takes it yet (Python then draws none). Python takes a
+// rule of a feature's own type before every rule for every type, wherever they
+// stand (gbdraw/features/selector_values.py `iter_specific_color_rules`), so a
+// typed rule always keeps its row, and a fill of a rule for every type has no
+// row where a rule of that type with the same qualifier and value stands
+// anywhere in the table (a copy a Legend rename writes, `reviseLegendRowRules`,
+// or the user's own), as that rule takes every such feature first (OV-4944).
+// A reader of a table's rule rows reads them here, never a rule's key without
+// its type (OV-3803). `context.features` is read more than once.
 /**
  * @param {LegendRowContext} context
  * @returns {{ key: PythonLegendKey, name: string }[]}
@@ -1228,13 +1230,13 @@ export const captionedRuleRows = (context) => {
   const naming = rowNamingRules(context.rules || []);
   if (!naming.some((rule) => normalizeText(rule?.cap))) return [];
   const fills = ruleFillsOf(context);
-  /** @type {Set<string>} The selectors of the rules before the one read. */
-  const earlier = new Set();
+  /** @type {Set<string>} The selectors of the rules for one type, which take their type's features first. */
+  const typed = new Set(naming.filter((rule) => normalizeSpecificRule(rule).feat !== '*').map((rule) => ruleSelectorRowId(rule)));
   return naming.flatMap((rule) => {
-    const rows = normalizeText(rule?.cap)
-      ? typedRowFills(rule, fills).filter(({ type }) => ![type, '*'].some((feat) => earlier.has(ruleSelectorRowId({ ...rule, feat })))) : [];
-    earlier.add(ruleSelectorRowId(rule));
-    return rows;
+    if (!normalizeText(rule?.cap)) return [];
+    const fillsOfRule = typedRowFills(rule, fills);
+    return normalizeSpecificRule(rule).feat !== '*' ? fillsOfRule
+      : fillsOfRule.filter(({ type }) => !typed.has(ruleSelectorRowId({ ...rule, feat: type })));
   }).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
 };
 

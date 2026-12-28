@@ -3527,3 +3527,21 @@ test('a preset after a Load of an imported table matches the shown rows in its o
     [['1 new color rule colors no drawn feature:', ['The rule "Typo": No drawn feature matches it.'], 'warning'], ['gene ^z$'], 1]);
   assert.deepEqual(['^a$', '^z$', '^b$'].filter((val) => !sent[0].includes(val)), [], 'the one request matches the shown rows');
 }));
+
+// OV-4944 (RV10h H2): Python takes a rule of a feature's own type before every rule for every type, wherever the two
+// stand in the table (gbdraw/features/selector_values.py `iter_specific_color_rules`). A typed rule after a `*` rule of
+// the same qualifier and value keeps its row; a `*` palette rule before a typed rule of the same qualifier and value
+// draws no row of that type, since the typed rule takes every such feature first.
+test('a rule of the feature type takes its features before a rule for every type, wherever it stands (OV-4944)', () => {
+  const features = [{ type: 'rRNA' }, { type: 'CDS' }];
+  const typed = { feat: 'CDS', qual: 'product', val: 'x', color: '#00aa00', cap: 'Typed' };
+  const literal = { feat: '*', qual: 'product', val: 'x', color: '#ff0000', cap: 'Every' };
+  const rows = (rules) => captionedRuleRows({ rules, pythonRows: new Map(), features, palette: TYPE_COLORS, originalLegendOrder: [] });
+  assert.deepEqual(rows([literal, typed]), [{ key: 'rule:["*","product","x"]', name: 'Every' }, { key: 'rule:["CDS","product","x"]', name: 'Typed' }],
+    'a typed rule after a literal rule for every type keeps its row');
+  assert.deepEqual(rows([typed, literal]), rows([literal, typed]).reverse(), 'the same rows whichever stands first');
+  assert.deepEqual(rows([everyPalette, typed]), [{ key: 'rule:["*","product","x"]@rRNA', name: 'Ribosomal' }, { key: 'rule:["CDS","product","x"]', name: 'Typed' }],
+    'a palette rule for every type before the typed rule draws no row of its type');
+  assert.deepEqual(rows([typed, everyPalette]), [{ key: 'rule:["CDS","product","x"]', name: 'Typed' }, { key: 'rule:["*","product","x"]@rRNA', name: 'Ribosomal' }],
+    'nor after it');
+});
