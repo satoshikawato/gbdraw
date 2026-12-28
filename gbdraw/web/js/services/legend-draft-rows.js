@@ -174,6 +174,13 @@ export const draftLegendRows = ({
   return { currentEntries, originalCaptions, deletedCaptions, deletedKeys, dormantEntries, nameEdits, styledRow };
 };
 
+// Whether a reader gave each Result's rows apart (a batch's Results) or one Result's (`DraftLegendLists.pythonRows`).
+/**
+ * @param {DraftLegendLists['pythonRows']} pythonRows
+ * @returns {pythonRows is readonly LegendRowsByKey[]}
+ */
+const rowsOfEachResult = (pythonRows) => Array.isArray(pythonRows);
+
 // The keys of the deleted rows that land on a row the drawing draws, read by Python's landing (`landedLegendRowKeys`,
 // D-76, D-77), the one reading of a Legend edit's key: a key of a drawn row, a row's name, or a type key on its
 // "other" row while the drawing draws no row of the type key. The rows are the inventory's, by key, with Python's
@@ -187,7 +194,7 @@ export const draftLegendRows = ({
  */
 const deletedRowKeys = (deletedKeys, inventory, pythonRows) => {
   const keys = [...new Set(deletedKeys)];
-  const byResult = Array.isArray(pythonRows) ? pythonRows : [pythonRows ?? new Map()];
+  const byResult = rowsOfEachResult(pythonRows) ? pythonRows : [pythonRows ?? new Map()];
   const landed = (byResult.length > 0 ? byResult : [new Map()]).map((rowsOfResult) => {
     /** @type {Map<PythonLegendKey, Pick<PythonLegendRow, 'name' | 'drawnName'>>} */
     const rows = new Map([...inventory].map((key) => [/** @type {PythonLegendKey} */ (key), { name: null, drawnName: null }]));
