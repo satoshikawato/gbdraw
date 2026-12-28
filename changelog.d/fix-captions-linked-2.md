@@ -23,5 +23,5 @@
   Circular row's inner gap or outer gap) no longer refers screen readers to the automatic value, which is shown only
   while the field is empty.
 - Fixed: In the Web app's Custom Track Slots, the menus of an Annotations row (annotation set, placement, anchor,
-  layer, overflow behavior and Extend to) show their choice whole in every language; a menu too wide to share a line
-  with the next takes a line of its own.
+  layer, overflow behavior and Extend to) show their choice whole in every language where the row has room for it,
+  also after the annotation set is renamed; a menu too wide to share a line with the next takes a line of its own.

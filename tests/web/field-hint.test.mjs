@@ -278,8 +278,9 @@ for (const paddingInClientWidth of [true, false]) {
   });
 }
 
-// The page kerns its text (font-kerning: auto), while a canvas left at `auto` kerns no longer text in Chromium: a
-// Japanese option that its select held whole measured a pixel wider than its room.
+// The page kerns its text (font-kerning: auto), while a canvas left at `auto` does not kern a
+// Japanese text of three or more characters in Chromium: a Japanese option that its select held whole measured a
+// pixel wider than its room.
 test('a text is measured kerned, as the page lays it out', () => {
   canvasContext.fontKerning = 'auto';
   focusTooltip(new FakeInput({ type: 'text', offsetWidth: 50, paddingInClientWidth: true }));
@@ -1259,4 +1260,14 @@ test('every cut text that shows a bound value shows whole on pointer and keyboar
   const unreached = pageTexts.filter((element) => element.holder && !named(element.holder)
     && ![element.tag, ...element.around].some(focusable));
   assert.deepEqual(unreached.map(site), [], 'no keyboard reach');
+});
+
+test('a select binds v-model before v-hint-width, so its width copy is written after the option is chosen', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
+  const selects = [...page.matchAll(/<select\b(?:"[^"]*"|[^">])*>/g)]
+    .filter(([tag]) => /\sv-model\b/.test(tag) && /\sv-hint-width\b/.test(tag));
+  assert.ok(selects.length > 0);
+  assert.deepEqual(selects.filter(([tag]) => tag.search(/\sv-hint-width\b/) < tag.search(/\sv-model\b/))
+    .map((match) => page.slice(0, match.index).split('\n').length), []);
 });
