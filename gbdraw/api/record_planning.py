@@ -78,6 +78,7 @@ from gbdraw.io.regions import (
     crop_record_windows,
     crop_window_in_source,
     parse_region_spec,
+    record_read_as,
     region_slice,
     region_text,
 )
@@ -387,6 +388,8 @@ class ResolvedRecordProvenance:
         window_of = self.window_of
         if content is None:
             content = RecordContent(record, features=bool(self.source_paths) or window_of is not None)
+        # What the record was read from holds only while it is unchanged, its features too (``read_from_of``).
+        planned = RecordContent(record) if self.read_from is not None and not content.reads_features else None
         return RecordOrigin(
             content=content,
             source_kind=self.source_kind,
@@ -399,6 +402,7 @@ class ResolvedRecordProvenance:
             source_file_length=self.source_file_length,
             source_record_ids=self.source_record_ids,
             read_from=self.read_from,
+            planned=planned,
         )
 
     @property
@@ -2135,7 +2139,9 @@ def records_holding_their_sequences(records: Iterable[SeqRecord]) -> list[SeqRec
 def _take_digests(record: SeqRecord) -> None:
     origin = record.annotations.get(RECORD_ORIGIN_ANNOTATION)
     if isinstance(origin, RecordOrigin):
-        origin.content.digest
+        for content in (origin.content, origin.planned):
+            if content is not None:
+                content.digest
     crop_content = cut_content(record)
     if crop_content is not None:
         crop_content.digest
@@ -2266,11 +2272,16 @@ def _proven_content(record: SeqRecord, origin: RecordOrigin | None) -> RecordCon
 
 
 def _read_from(record: SeqRecord, origin: RecordOrigin | None, *, changed: bool) -> RecordContent | None:
-    """What a planned record was read from (``RecordOrigin.read_from``): what its held origin says, else, when the plan
-    turns, cuts or fits ``record`` (``changed``), the record as given, ``record``; else ``None``: it is that record."""
+    """What a planned record was read from (``RecordOrigin.read_from``): what its held origin says while ``record`` is
+    unchanged since (``read_from_of``), else the record ``record`` was read as (``record_read_as``: the record a crop
+    of it was cut from) when that is another record or the plan turns, cuts or fits ``record`` (``changed``); else
+    ``None``: it is that record."""
 
-    inherited = origin.read_from if origin is not None else None
-    return inherited if inherited is not None or not changed else RecordContent(record)
+    inherited = origin.read_from_of(record) if origin is not None else None
+    if inherited is not None:
+        return inherited
+    read_as = record_read_as(record)
+    return RecordContent(read_as) if changed or read_as is not record else None
 
 
 def _pending_records(

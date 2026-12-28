@@ -35,7 +35,7 @@ from gbdraw.features.selector_values import (
 from gbdraw.features.source import SourceFeatureCatalog
 from gbdraw.io.genome import load_fasta, load_gbks, parse_gff_fasta
 from gbdraw.io.record_select import RecordSelector
-from gbdraw.io.regions import RecordWindow, RegionSpec
+from gbdraw.io.regions import RecordWindow, RegionSpec, record_read_as
 from gbdraw.layout.similarity_alignment import (
     SimilarityAlignmentPlan,
     SimilarityAlignmentReference,
@@ -1212,18 +1212,22 @@ def _records_read_from(
     if key not in keys:
         return []
     origin = held_record_origin(source.record)
-    return [(key, _units_read_from(origin, source.record, content) if origin is not None else ReadFrom(
-        (), None, content(source.record)
+    return [(key, _units_read_from(origin, source.record, source.record, content) if origin is not None else ReadFrom(
+        (), None, content(record_read_as(source.record))
     ))]
 
 
-def _units_read_from(origin: RecordOrigin, record: SeqRecord, content: Callable[[SeqRecord], RecordContent]) -> ReadFrom:
-    """What a record held in memory, or units cut from ``record``, were read from, as the held origin says."""
+def _units_read_from(
+    origin: RecordOrigin, held_by: SeqRecord, record: SeqRecord, content: Callable[[SeqRecord], RecordContent]
+) -> ReadFrom:
+    """What a record held in memory, or units cut from ``record``, were read from, as the held origin of ``held_by``
+    says while ``held_by`` is unchanged since its planning (``RecordOrigin.read_from_of``), else ``record`` as read
+    (``record_read_as``)."""
 
     return ReadFrom(
         origin.source_paths,
         origin.source_record_index if origin.source_paths else None,
-        origin.read_from or content(record),
+        origin.read_from_of(held_by) or content(record_read_as(record)),
     )
 
 
@@ -1241,8 +1245,11 @@ def windows_of_one_record(
     windows of one record when they were cut from one record, the same object or the same content
     (``RecordContent.same_as``, read once per record cut from, and only where a key's units were cut from several
     objects). A record of the request drawn under that key (its own ``record_key``) is one more record they may be
-    cut from (OV-4924): the units read from what it was read from stay its windows (:class:`ReadFrom`: one file by
-    its bytes and the record's index in it, else the record as read, as the planner states it on the held origin;
+    cut from (OV-4924): the units read from what it was read from stay its windows, each unit compared on its own,
+    so the answer does not hang on the order of the units (:class:`ReadFrom`: one file by its bytes and the record's
+    index in it, else the record as read, as the planner states it on the held origin while the record is unchanged
+    since its planning (``RecordOrigin.read_from_of``), and a crop unchanged since its cut as the record it was cut
+    from (``record_read_as``), so a crop of a record and that record read alike;
     ``file_record`` is the planner's reading of a file input's record; a request not yet planned reads it as the
     planner does, only where the answer needs it, so a request and its planning give one answer). A key whose units were cut from several records
     no longer names one record: the units cut from each other record are drawn and saved as a record of their own,
@@ -1303,17 +1310,20 @@ def windows_of_one_record(
     for position, (record_input, answer) in enumerate(zip(records, answers, strict=True)):
         if answer is not None and not record_input.windows:
             continue
-        drawn = _records_read_from(record_input, position, cut_from, content, partial(file_read, position))
-        for key, read_from in drawn:
+        for key, read_from in _records_read_from(record_input, position, cut_from, content, partial(file_read, position)):
             sources = cut_from[key]
-            own = [
-                item for item in sources if item.record is not None and read_from.same_as(
-                    _units_read_from(cast(RecordOrigin, origins[item.units[0]]), item.record, content), files
-                )
-            ]
-            units = sorted(unit for item in own for unit in item.units)
+            # Each unit by what it was read from, so the answer does not hang on the order of the units.
+            mine = {
+                unit for item in sources if item.record is not None for unit in item.units
+                if read_from.same_as(_units_read_from(
+                    cast(RecordOrigin, origins[unit]), cast(InMemoryRecordSource, records[unit].source).record,
+                    item.record, content,
+                ), files)
+            }
+            rest = (item if item.record is None else item._replace(units=[unit for unit in item.units if unit not in mine])
+                    for item in sources)
             sources[:] = [
-                _CutSource(None, units, position), *(item for item in sources if all(item is not mine for mine in own))
+                _CutSource(None, sorted(mine), position), *(item for item in rest if item.record is None or item.units)
             ]
     # Each unit of a key cut from several records: the key of the first unit of its record, its own when it is the
     # only one or not known to be cut from one of them (a record of one window, as a region is: the Session writes

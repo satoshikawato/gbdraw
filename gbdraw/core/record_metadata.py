@@ -62,8 +62,21 @@ class RecordOrigin(NamedTuple):
     # What the record was read from, when the planner turned, cut or fitted what it was given: the content of that
     # record as given (the first plan's, for a record planned from a planned record). ``None``: the record is the
     # record it was read from. The planner states it (``ResolvedRecordProvenance.read_from``), so no reader infers it
-    # from the coordinate map (``gbdraw.api.requests.windows_of_one_record``).
+    # from the coordinate map (``gbdraw.api.requests.windows_of_one_record``). Read by :meth:`read_from_of`.
     read_from: RecordContent | None = None
+    # The record's content with its features when the planner stated ``read_from``, where ``content`` covers no
+    # features: the statement holds only while the record is unchanged since that planning (:meth:`read_from_of`).
+    planned: RecordContent | None = None
+
+    def read_from_of(self, record: SeqRecord) -> RecordContent | None:
+        """What the planner read ``record``, the record holding this origin (:func:`held_record_origin`), from
+        (``read_from``), while ``record`` is unchanged since that planning, its features too; else ``None``: the
+        record is read as it is now. So a record edited after its plan turned, cut or fitted it is a record of its
+        own, as the same edit on a record its plan left as given is (OV-4924 review r6)."""
+
+        if self.read_from is None or self.planned is None or self.planned.holds_for(record):
+            return self.read_from
+        return None
 
     # A copy of a record keeps its origin itself: the origin holds only values that cannot change, so a drawing that
     # copies k records of an N-record file copies no list of N IDs (OV-4327 review r3).
@@ -171,10 +184,16 @@ class RecordContent:
             self._digest = self._hash(self._seq)
         return self._digest
 
+    @property
+    def reads_features(self) -> bool:
+        """Whether this content covers the record's features and annotations, not only its names and sequence."""
+
+        return self._text is not None
+
     def holds_for(self, record: SeqRecord) -> bool:
         """Whether ``record`` still has this content, read as this content was (with or without its features)."""
 
-        return self.same_as(RecordContent(record, features=self._text is not None))
+        return self.same_as(RecordContent(record, features=self.reads_features))
 
     def same_as(self, other: RecordContent) -> bool:
         """Whether ``other`` is this content: the same held sequence, names and text, else the same digest. Other

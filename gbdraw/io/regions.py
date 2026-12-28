@@ -858,6 +858,16 @@ def crop_window_in_source(record: SeqRecord) -> CropInSource | None:
     return CropInSource(source, window, edited, not edited or _same_bases_in_window(source, record, window))
 
 
+def record_read_as(record: SeqRecord) -> SeqRecord:
+    """The record ``record`` draws as read: for a crop unchanged since its cut, the record it was cut from (one window
+    of it, :func:`crop_window_in_source`), else ``record``. Units cut from such a crop and the record it was cut from
+    are windows of one record (``gbdraw.api.requests.windows_of_one_record``): the planner states it on the held
+    origin of what it plans (``RecordOrigin.read_from``), and a request not yet planned reads it so too."""
+
+    found = crop_window_in_source(record)
+    return found.source if found is not None and not found.edited else record
+
+
 def _same_bases_in_window(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> bool:
     """Whether ``crop`` draws the bases of ``source`` in ``window`` (two turns of it for a window across the
     origin), complemented as the record is for a reverse-complemented window (an RNA record as RNA, OV-3332)."""

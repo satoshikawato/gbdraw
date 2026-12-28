@@ -11,6 +11,7 @@ import random
 import re
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 from Bio import SeqIO
@@ -2042,6 +2043,10 @@ _SELECT = {"two#1": RecordSelector(raw="#1", record_id=None, record_index=0),
         ("file", "two#1", False, 1),
         ("two#2", "loaded", False, 2),
         ("loaded", "two#2", False, 2),
+        # Units cut from an in-memory crop of the record, and the crop beside units of the record (review r6).
+        ("record", "crop", False, 1),
+        ("file", "crop-of-loaded", False, 1),
+        ("crop", "record", False, 1),
     ],
 )
 def test_units_beside_their_own_record_read_what_it_was_read_from(
@@ -2051,17 +2056,15 @@ def test_units_beside_their_own_record_read_what_it_was_read_from(
     record it was read from, and draw a record of their own otherwise: the planner states on the held origin what it
     read a record from (turned twice, cropped, fitted past its end), a file is one file by its bytes (a relative path,
     a copy, a link) and its record index, and a record of one file and the same record of another or in memory are one
-    record. The request and the request its planning projects read the same keys, and the Session is refused with a
-    code or replays the live figure."""
-
-    from gbdraw.api.requests import drawn_record_identities
-    from gbdraw.exceptions import stated_diagnostic
-    from gbdraw.session import SessionConversionError
+    record; a crop unchanged since its cut is one window of the record it was cut from, whichever of the two is the
+    record drawn under ``w``. The request and the request its planning projects read the same keys, and the Session
+    is refused with a code or replays the live figure."""
 
     _read_from_files(tmp_path)
     monkeypatch.chdir(tmp_path)
-    in_memory = {"turned-twice": _turned_twice, "past-end": _past_its_end,
-                 "crop": lambda: apply_region_specs([_record("src", "linear")], parse_region_specs(["src:5001-40000"]))[0]}
+    in_memory = {"turned-twice": _turned_twice, "past-end": _past_its_end, "record": lambda: _record("src", "linear"),
+                 "crop": lambda: _crop_of(_record("src", "linear")),
+                 "crop-of-loaded": lambda: _crop_of(SeqIO.read(tmp_path / "a.gb", "genbank"))}
     sources = {
         **{name: (lambda make=make: InMemoryRecordSource(make())) for name, make in in_memory.items()},
         "file": lambda: GenBankInputSource(str(tmp_path / "a.gb")),
@@ -2078,13 +2081,22 @@ def test_units_beside_their_own_record_read_what_it_was_read_from(
         own_source, record_key="w", selector=_SELECT.get(own), presentation=RecordPresentation(reverse_complement=reverse)
     )
     given = tuple(RecordInput(InMemoryRecordSource(copy.deepcopy(unit)), record_key=f"u{index}") for index, unit in enumerate(cut))
-    request = LinearDiagramRequest(
+    _draws_rows_and_saves_them(LinearDiagramRequest(
         records=(record, *given), options=LinearDiagramOptions(config_overrides=_TRACKS),
         layout=LinearMultiRecordOptions(), output=_output(tmp_path),
-    )
-    assert drawn_record_identities(resolve_request(request).records, linear=True) == drawn_record_identities(
-        request.records, linear=True
-    )
+    ), rows, tmp_path)
+
+
+def _draws_rows_and_saves_them(request: LinearDiagramRequest, rows: int, tmp_path: Path) -> tuple[str | None, ...]:
+    """The drawn keys of ``request``, read alike by it and by the request its planning projects, after checking
+    that it draws ``rows`` rows and that its Session is refused with a code or replays the live figure."""
+
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    keys = drawn_record_identities(request.records, linear=True)
+    assert drawn_record_identities(resolve_request(request).records, linear=True) == keys
     render_request(request)
     live = (tmp_path / "live.svg").read_text()
     slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
@@ -2093,12 +2105,72 @@ def test_units_beside_their_own_record_read_what_it_was_read_from(
         save_session_document(tmp_path / "saved.gbdraw", request)
     except SessionConversionError as refused:
         assert stated_diagnostic(refused)["code"] == "INPUT_INVALID"
-        return
+        return keys
     replay_dir = tmp_path / "replay"
     replay_dir.mkdir()
     with materialize_session(load_session_document(tmp_path / "saved.gbdraw"), output_directory=replay_dir) as materialized:
         render_session(materialized)
     assert _without_record_keys(next(replay_dir.glob("*.svg")).read_text()) == _without_record_keys(live)
+    return keys
+
+
+def _crop_of(record: SeqRecord) -> SeqRecord:
+    """An in-memory crop of ``record``, 5,001-40,000: its windows 1-10,000 and 15,001-25,000 are windows 5,001-15,000
+    and 20,001-30,000 of ``record``."""
+
+    return apply_region_specs([record], parse_region_specs([f"{record.id}:5001-40000"]))[0]
+
+
+def _units_of(source: SeqRecord, tmp_path: Path) -> list[SeqRecord]:
+    """The two planned units of ``source`` under ``w``: windows 5,001-15,000 and 20,001-30,000 of the record, cut from
+    a crop of it in the crop's coordinates."""
+
+    crop = bool(source.annotations.get("gbdraw_region_applied"))
+    request = _two_windows(InMemoryRecordSource(source), tmp_path, "src:15001-25000" if crop else "src:20001-30000")
+    if crop:
+        request = replace(request, records=(replace(request.records[0], windows=(
+            RecordWindow(1, 10000, False), request.records[0].windows[1],
+        )),))
+    return [copy.deepcopy(record_input.source.record) for record_input in resolve_request(request).records]
+
+
+@pytest.mark.parametrize("order", ["record-then-crop", "crop-then-record", "crop-only", "crop-only-reversed-own"])
+def test_units_cut_from_a_crop_of_their_own_record_stay_its_windows_in_any_order(order: str, tmp_path: Path) -> None:
+    """Units of ``w`` given back beside record ``w``, one cut from the record and one from an in-memory crop of it,
+    or both from the crop: each unit is compared, not the first of its record, so the order of the units does not
+    change the rows, and a unit cut from a crop of the record is a window of it (the crop is one window of the
+    record, ``crop_window_in_source``, as the planner states on the held origin): one row with the record, as the
+    base draws (review r6)."""
+
+    from_record, from_crop = _units_of(_record("src", "linear"), tmp_path), _units_of(_crop_of(_record("src", "linear")), tmp_path)
+    units = {
+        "record-then-crop": [from_record[0], from_crop[1]], "crop-then-record": [from_crop[0], from_record[1]],
+        "crop-only": from_crop, "crop-only-reversed-own": from_crop,
+    }[order]
+    own = RecordInput(InMemoryRecordSource(_record("src", "linear")), record_key="w", presentation=RecordPresentation(
+        reverse_complement=order.endswith("reversed-own")
+    ))
+    request = replace(_keyed_units(units, tmp_path), records=(own, *_keyed_units(units, tmp_path).records))
+    assert _draws_rows_and_saves_them(request, 1, tmp_path) == ("w",) * 3
+
+
+@pytest.mark.parametrize("turned", [False, True], ids=["left-as-given", "turned-by-its-plan"])
+def test_a_record_edited_after_its_planning_is_a_record_of_its_own_beside_units_of_it(turned: bool, tmp_path: Path) -> None:
+    """A record given back from its planning and then edited in its features, beside units cut from the record it was
+    read from: the planner's statement of what the record was read from holds only while the record is unchanged
+    since that planning, so the edited record is read as it is now whether or not its plan turned it, a record of
+    its own (review r6), in the request and in the request its planning projects alike."""
+
+    given = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(_record("src", "linear")), record_key="w",
+                             presentation=RecordPresentation(reverse_complement=turned)),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    edited = copy.deepcopy(cast(InMemoryRecordSource, resolve_request(given).records[0].source).record)
+    edited.features[0].qualifiers["product"] = ["edited"]
+    units = _keyed_units(_units_of(_record("src", "linear"), tmp_path), tmp_path)
+    request = replace(units, records=(RecordInput(InMemoryRecordSource(edited), record_key="w"), *units.records))
+    assert _draws_rows_and_saves_them(request, 2, tmp_path) == ("w", "u1", "u1")
 
 
 def _card_request(tmp_path: Path, key: str | None, units_of: str, units_first: bool) -> LinearDiagramRequest:
