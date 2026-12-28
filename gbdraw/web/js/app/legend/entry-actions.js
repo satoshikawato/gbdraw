@@ -1202,6 +1202,15 @@ export const createLegendEntryActions = ({
     const previousEntries = drawing.legendEntries.value;
     const previousDormant = drawing.dormantLegendEntries.value;
     const mounted = listLegendRows(svg, legendIntentOf(drawing));
+    // OV-120, OV-4816: a draw keeps the rename of each row it does not draw, also when it draws no Legend; the
+    // rename applies again when a later Generate draws the row. A Result selection keeps it the same way
+    // (OV-4941): the drawing's Legend edits are the drawing's, so the rename of a row only another Result draws
+    // stays for the next Generate, a Save, and that Result shown again.
+    if (replaceGeneratedInventory || resultSelection) {
+      replaceDormantLegendRows(drawing.slices.paint, keptRowsOf(dormantAfterDraw(drawing, {
+        previous: [...previousEntries], dormant: [...previousDormant], drawn: mounted ? mounted.entries : []
+      })));
+    }
     if (!mounted) {
       replaceLegendRows(drawing.slices.paint, []);
       return;
@@ -1213,17 +1222,6 @@ export const createLegendEntryActions = ({
     // order (D-08).
     const orderEdited = drawing.legendOrderEdited.value;
     replaceLegendRows(drawing.slices.paint, listedRowsOf(visuallySortedEntries));
-    // OV-120: a draw keeps the rename of each row it does not draw; the rename
-    // applies again when a later Generate draws the row. A Result selection
-    // keeps it the same way (OV-4941): the drawing's Legend edits are the
-    // drawing's, so the rename of a row only another Result draws stays for the
-    // next Generate, a Save, and that Result shown again.
-    if (replaceGeneratedInventory || resultSelection) {
-      replaceDormantLegendRows(drawing.slices.paint, keptRowsOf(dormantAfterDraw(drawing, {
-        previous: [...previousEntries], dormant: [...previousDormant],
-        drawn: visuallySortedEntries
-      })));
-    }
 
     const identity = readActiveResultIdentity?.() || '';
     if (replaceGeneratedInventory || originalLegendOrder.value.length === 0) {

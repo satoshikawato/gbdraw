@@ -1168,3 +1168,34 @@ for (const [name, rows, expected] of /** @type {const} */ ([
     assert.deepEqual(requestLegendEditLeaves(state, drawing), expected.leaves, 'the request after the Undo');
   });
 }
+
+// RV10h H1 (OV-4941 rest, OV-4816): a drawing's Legend renames are the drawing's. Showing a Result that draws no Legend
+// (the first record of the batch has no features) keeps the renames of the rows the Result shown before draws, as a
+// Result that draws other rows keeps them, so the request, the next Generate and that Result shown again keep them.
+// Load holds the CLI's `other proteins -> Rest` (its row only Result 2 draws); Result 2 is shown, its row renamed
+// again in the Web ("W"), Result 1 shown, then Result 2.
+test('a Legend rename of a row only another Result draws stays when a Result without a Legend is shown (OV-4941)', async () => {
+  const { mountedResults, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  const session = await loadCliRuleRowNames('gbdraw-rv10h-h1-', [[], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')],
+    [['X', 'Y'], ['other proteins', 'Rest']]);
+  await withTreeSerializer(async () => load(session));
+  const drawing = state.activeDrawing();
+  const results = await mountedResults(state);
+  await results.mountLoaded();
+  const loadedLeaves = requestLegendEditLeaves(state, drawing);
+  assert.deepEqual(loadedLeaves, { 'objects.legends.row_names': [['other proteins', 'Rest']] });
+  await results.switchTo(1);
+  assert.deepEqual(await results.shownRows(), [[RV10G_RULE_A, 'Y'], ['other proteins', 'Rest']], 'Result 2 after Load');
+  await results.switchTo(0);
+  assert.deepEqual(requestLegendEditLeaves(state, drawing), loadedLeaves, 'Result 1 shown again keeps the CLI\'s rename');
+  await results.switchTo(1);
+  assert.deepEqual(await results.shownRows(), [[RV10G_RULE_A, 'Y'], ['other proteins', 'Rest']], 'Result 2 shown again');
+  drawing.legendEntries.value = drawing.legendEntries.value.map((entry) => (
+    entry.originalCaption === 'other proteins' ? { ...entry, caption: 'W' } : entry));
+  await results.switchTo(0);
+  assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_names': [['other proteins', 'W']] },
+    'Result 1 shown keeps the Web\'s rename for the next Generate');
+  await results.switchTo(1);
+  assert.deepEqual(await results.shownRows(), [[RV10G_RULE_A, 'Y'], ['other proteins', 'W']], 'Result 2 shown after the rename');
+  state.selectedResultIndex.value = 0;
+});

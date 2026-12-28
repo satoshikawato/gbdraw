@@ -65,3 +65,45 @@ export const displayedLegendRows = async (state, drawing, { withShown = false } 
   await showOnResult(state, drawing, svg, { domains });
   return { stored, shown: await legendRowsOf(svg, { withShown }) };
 };
+
+// The Results of the shown drawing of `state`, each mounted as its own root, with the Legend entry actions over
+// `state` and the Result switches the mounted-Result binder makes (`switchTo`: capture the Result's inventory, show the
+// live compile on it, adopt its inventory, then `extractLegendEntries({ resultSelection })`). `mountLoaded` mounts
+// Result 1 as a Load does; `shownRows` gives the shown Result's rows [key, name] that show.
+export const mountedResults = async (state) => {
+  const { createLegendEntryActions } = await import('../../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { displayedLegendRowColors, LIVE_EDIT_DOMAINS } = await import('../../../gbdraw/web/js/app/candidate-render.js');
+  const { drawnTracks } = await import('../../../gbdraw/web/js/services/track-legend-rows.js');
+  const { getCommittedCanonicalRenderRequest } = await import('../../../gbdraw/web/js/services/config.js');
+  const drawing = state.activeDrawing();
+  const roots = state.results.value.map((result) => new globalThis.DOMParser()
+    .parseFromString(String(result.content), 'image/svg+xml').documentElement);
+  const ids = roots.map((_, at) => `result-${at + 1}`);
+  let shownAt = 0;
+  state.svgContainer.value = { querySelector: (selector) => (selector === 'svg' ? roots[shownAt] : roots[shownAt].querySelector(selector)) };
+  const actions = createLegendEntryActions({
+    state, readActiveResultIdentity: () => ids[shownAt], readHiddenTrackRows: () => [], legendRowNames: { value: new Map() },
+    readLegendRowColors: (shown) => displayedLegendRowColors(state, shown, drawnTracks(getCommittedCanonicalRenderRequest()))
+  });
+  const domains = [...LIVE_EDIT_DOMAINS.legendStructure, ...LIVE_EDIT_DOMAINS.legendFills, ...LIVE_EDIT_DOMAINS.strokes];
+  const show = () => showOnResult(state, drawing, roots[shownAt], { domains });
+  return {
+    actions,
+    mountLoaded: async () => {
+      actions.adoptResultInventory(ids[0], { restored: true });
+      actions.extractLegendEntries({ liveResultIdentities: ids });
+      await show();
+    },
+    /** @param {number} at */
+    switchTo: async (at) => {
+      shownAt = at;
+      state.selectedResultIndex.value = at;
+      actions.captureResultInventory(roots[at], { resultIdentity: ids[at], liveResultIdentities: ids });
+      await show();
+      actions.adoptResultInventory(ids[at]);
+      actions.extractLegendEntries({ resultSelection: true, liveResultIdentities: ids });
+    },
+    shownRows: async () => (await legendRowsOf(roots[shownAt], { withShown: true }))
+      .filter(([, , , , , shown]) => shown).map(([key, name]) => [key, name])
+  };
+};
