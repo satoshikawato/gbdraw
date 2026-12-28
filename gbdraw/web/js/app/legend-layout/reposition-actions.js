@@ -3,7 +3,7 @@
 import {
   applyCompositionEdit,
   bindCompositionMetadata,
-  compositionUserDeltas
+  readComposition
 } from './composition-actions.js';
 
 /** @import { CompositionBinding } from './composition-actions.js' */
@@ -58,10 +58,12 @@ export const createLegendRepositionActions = ({
   } = state;
   // The one writer of the composition offsets and transforms from a Result's composition: at its mount
   // (the root's `captureBaseConfig`), after a Legend move, a Reset of the positions, and a History restore.
-  /** @param {Element} svg @param {CompositionBinding} [binding] @returns {CompositionBinding} */
-  const syncStateFromComposition = (svg, binding = bindCompositionMetadata(svg)) => {
+  /** @param {Element} svg @param {CompositionBinding} [edited] An edit's binding of `svg`. @returns {CompositionBinding} */
+  const syncStateFromComposition = (svg, edited) => {
+    const read = readComposition(svg);
+    const binding = edited ?? read.binding;
     const { metadata } = binding;
-    const deltas = compositionUserDeltas(svg);
+    const { deltas } = read;
     generatedLegendPosition.value = metadata.legendSide;
     diagramElements.value = [...binding.primary.targets];
     diagramElementOriginalTransforms.value = new Map(

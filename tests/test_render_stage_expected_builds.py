@@ -187,6 +187,10 @@ _CIRCULAR_LABEL_OPTIONS = (
 # The placed labels and the two contents that draw them.
 _CIRCULAR_LABELS = frozenset({"circular_labels", "label_leaders_content", "label_text_content"})
 
+# The arrow geometry draws the outline an embedded Circular label's glyphs must stay inside (OV-3649): a longer head
+# or a narrower shaft puts a label outside its feature, which moves the content bounds the Legend wraps at.
+_CIRCULAR_EMBED_OUTLINE_OPTIONS = frozenset({"arrow_head_length_ratio", "arrow_shaft_width_ratio"})
+
 # The options that move the Circular radial layout: the centre definition
 # reserve (its text and font), the tick band, the depth axis footprint, and the
 # feature lanes; the GC content mode, as the tick labels keep their margin from
@@ -364,6 +368,7 @@ def allowed_builds(option_id: str, mode: Mode) -> frozenset[str]:
         | (frozenset({record_content}) if option_id in record_content_options else frozenset())
         | (_CIRCULAR_LABELS if option_id in _CIRCULAR_LABEL_OPTIONS else frozenset())
         | (_RADIAL_LAYOUT_STAGES if option_id in _RADIAL_LAYOUT_OPTIONS else frozenset())
+        | (_LEGEND_LAYOUT if mode == "circular" and option_id in _CIRCULAR_EMBED_OUTLINE_OPTIONS else frozenset())
     )
     # The tick content is the tick layout with the numbers the leaders back: a stage that rebuilds the ticks
     # rebuilds the layout too, and only the layout reads the settings.
@@ -787,13 +792,21 @@ def test_a_species_change_on_a_multi_record_circular_canvas_builds_no_catalog_sn
     parts, whose snapshots rebuild with the new fills (no stale hit).
 
     The species change is also OV-2109's full-definition case: kept in full, the
-    definitions draw the species and rebuild (no stale hit).
+    definitions draw the species and rebuild (no stale hit). The definition
+    font is set to 18: at Auto these definitions meet a track, so the canvas
+    draws one smaller size and assembles again the records drawn at another
+    (OV-3323), which adds builds this test does not count.
     """
 
     case = CASES["C2"]
     placeholders = Placeholders(tables)
     harness = EquivalenceHarness(case.mode, tmp_path / "C2")
-    base = [*placeholders.expand(case, case.base), "--keep_full_definition_with_plot_title"]
+    base = [
+        *placeholders.expand(case, case.base),
+        "--keep_full_definition_with_plot_title",
+        "--definition_font_size",
+        "18",
+    ]
     before = harness.warm([*base, "--species", "<i>Homo sapiens</i>"])
     assert before.error is None
     species = harness.warm([*base, "--species", "<i>Homo sapiens</i> X"])

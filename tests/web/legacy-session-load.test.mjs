@@ -51,7 +51,7 @@ const load = async (session) => importSession(await sessionLoadEvent(session), {
   confirmLoadRepairs: async () => true,
   storedFigurePreview,
   // The composition root's port; these Results need no change.
-  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
 });
 const drawingsShown = () => state.drawingList().map(({ id, mode }) => ({ id, mode }));
 
@@ -108,7 +108,7 @@ const loadCountingFeatureReads = async (session) => {
     const loaded = await importSession(await sessionLoadEvent(session), {
       confirmLoadRepairs: async ({ items }) => { repairs.push(...items); return true; },
       storedFigurePreview,
-      transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+      transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
     });
     return { loaded, featureReads, repairs };
   } finally {
@@ -238,8 +238,8 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     },
     circular: { active: false, fills: {}, rules, legend: [] }
   });
-  const { displayedLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
-  const colors = displayedLegendRowColors(state, state.activeDrawing(), []);
+  const { createShownLegendRowColors } = await import('../../gbdraw/web/js/app/candidate-render.js');
+  const colors = createShownLegendRowColors({ state, readDrawnTracks: () => [] }).value;
   assert.deepEqual(state.activeDrawing().legendEntries.value.map((entry) => [entry.caption, colors.listed(entry)]),
     [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
 });

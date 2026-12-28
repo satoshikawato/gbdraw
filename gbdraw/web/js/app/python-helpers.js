@@ -54,6 +54,7 @@ from gbdraw.web_support.export_fonts import pdf_fonts_json, svg_font_embedding_j
 from gbdraw.web_support.export_limit import check_web_export_limit_json
 from gbdraw.web_support.worker_cancel import WorkerCancelRequest
 from gbdraw.web_support.worker_heap import WorkerHeap
+from gbdraw.web_support.worker_reads import use_worker_range_reads
 
 _WEB_LOSATP_CACHE_LIMIT = 64
 
@@ -78,6 +79,8 @@ def _start_web_worker_state():
     _WEB_CANCEL = WorkerCancelRequest()
     if sys.platform == "emscripten":
         signal.signal(signal.SIGINT, _WEB_CANCEL.on_signal)
+        # Reads at offsets past 2 GiB, which Python's own seek refuses here (worker_reads.py).
+        use_worker_range_reads()
     _WEB_PREPARED_INPUT_CACHE = PreparedBiologicalInputCache(cancel_check=_WEB_CANCEL.check)
     # The last figure of each mode drawn with crossing label leaders, for the
     # rows the label fit dialog computes later (OD-F14).
@@ -722,7 +725,7 @@ def extract_cds_protein_fasta(path, fmt, fasta_path=None, region_spec=None, reco
             for protein in proteins
         }
         return json.dumps({
-            "fasta": search_frame_protein_fasta(record, proteins),
+            "fasta": search_frame_protein_fasta(record, proteins).text(),
             "record_id": record.id,
             "record_length": len(record.seq),
             "protein_count": len(proteins),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -93,6 +94,90 @@ def _case(name: str, request: CompositionRequest) -> dict[str, object]:
     }
 
 
+OBSTACLE_EDGE_CASES = 40
+_CORNERS = (
+    LegendPlacement.UPPER_LEFT,
+    LegendPlacement.UPPER_RIGHT,
+    LegendPlacement.LOWER_LEFT,
+    LegendPlacement.LOWER_RIGHT,
+)
+
+
+def _obstacle_edge_requests() -> list[CompositionRequest]:
+    """Seeded corner Legends among obstacles whose edges are not integers (OV-4186).
+
+    The automatic translation moves such an edge by a non-integer, so a replay
+    that rebuilds a max edge from the final x and width can land one ulp away
+    from the planner's, and a placement that starts at that edge moves with it.
+    """
+
+    rng = random.Random(4186)
+    requests = []
+    for _ in range(OBSTACLE_EDGE_CASES):
+        min_x, min_y = rng.uniform(-50.0, 50.0), rng.uniform(-50.0, 50.0)
+        max_x, max_y = min_x + rng.uniform(100.0, 600.0), min_y + rng.uniform(100.0, 600.0)
+        obstacles = []
+        for _ in range(rng.randint(1, 6)):
+            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
+            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+        requests.append(
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, rng.uniform(20.0, 150.0), rng.uniform(20.0, 150.0))),
+                legend_placement=rng.choice(_CORNERS),
+                overlay_obstacles=tuple(obstacles),
+            )
+        )
+    return requests
+
+
+LOCAL_EDGE_CASES = 40
+_TITLE_SIDES = (TitlePlacement.TOP, TitlePlacement.BOTTOM, TitlePlacement.NONE)
+
+
+def _local_edge_requests() -> list[CompositionRequest]:
+    """Seeded Legends and titles whose own boxes start at non-integer edges (OV-4291).
+
+    Rebuilt as the final bounds less the translation, x plus width, such a
+    box's max edge can land one ulp away from the planner's, and the Legend or
+    title placed after it moves with it.
+    """
+
+    rng = random.Random(4291)
+    sides = tuple(side for side in LegendPlacement if side is not LegendPlacement.NONE)
+    requests = []
+    for _ in range(LOCAL_EDGE_CASES):
+        min_x, min_y = rng.uniform(-50.0, 50.0), rng.uniform(-50.0, 50.0)
+        max_x, max_y = min_x + rng.uniform(100.0, 600.0), min_y + rng.uniform(100.0, 600.0)
+        legend_x, legend_y = rng.uniform(-9.0, 3.0), rng.uniform(-9.0, 3.0)
+        title_x, title_y = rng.uniform(-200.0, 0.0), rng.uniform(-30.0, 0.0)
+        obstacles = []
+        for _ in range(rng.randint(0, 4)):
+            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
+            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+        title_side = rng.choice(_TITLE_SIDES)
+        requests.append(
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
+                legend=CompositionItem(
+                    "legend",
+                    Aabb(legend_x, legend_y, legend_x + rng.uniform(20.0, 150.0), legend_y + rng.uniform(20.0, 150.0)),
+                ),
+                title=(
+                    CompositionItem(
+                        "title", Aabb(title_x, title_y, title_x + rng.uniform(40.0, 400.0), title_y + rng.uniform(8.0, 30.0))
+                    )
+                    if title_side is not TitlePlacement.NONE
+                    else None
+                ),
+                legend_placement=rng.choice(sides),
+                title_placement=title_side,
+                overlay_obstacles=tuple(obstacles),
+            )
+        )
+    return requests
+
+
 def main() -> None:
     primary = CompositionItem("primary", Aabb(10.0, 20.0, 110.0, 100.0))
     legend = CompositionItem("legend", Aabb(-2.0, -5.0, 28.0, 15.0))
@@ -163,6 +248,39 @@ def main() -> None:
             ),
         ),
     ]
+    # A Legend shifted off obstacle 4 starts at that obstacle's max x (OV-4186). It pins the recorded obstacle box
+    # at a shifted placement; with Python and JavaScript both from dev it happens to replay exactly, and the seeded
+    # obstacle_edges_* cases below are the ones that fail there.
+    shifted = CompositionRequest(
+        primary=CompositionItem("primary", Aabb(-3.2314574458047645, 49.561465087301684, 377.6112307867917, 366.0705608465016)),
+        legend=CompositionItem("legend", Aabb(0.0, 0.0, 121.87060555624524, 69.89232739158498)),
+        legend_placement=LegendPlacement.UPPER_LEFT,
+        overlay_obstacles=(
+            Aabb(188.58645784991666, -22.882056932939797, 293.9437317204543, 27.314449430838216),
+            Aabb(145.5515015833451, 129.83412170306187, 160.26840890742955, 146.86778151508406),
+            Aabb(196.0665435399514, 202.44347648463955, 231.719853210834, 235.73255003733732),
+            Aabb(4.6276424204137925, 164.5696613976325, 90.22594752017395, 316.5996524768176),
+            Aabb(-80.48636904220189, 114.49023913161662, 111.19129827530921, 261.7688725146745),
+        ),
+    )
+    # A Legend and a title whose own boxes start at non-integer edges (OV-4291): on dev the replay rebuilds the
+    # title's max edge from its final bounds less the translation and places the title one ulp away.
+    shifted_legend = CompositionRequest(
+        primary=CompositionItem("primary", Aabb(-37.14620425915485, 21.68530906587224, 503.2471478398463, 349.3404296542711)),
+        legend=CompositionItem("legend", Aabb(-6.307203418729335, -2.4096117420364717, 99.50146402633413, 103.2883140285408)),
+        title=CompositionItem("title", Aabb(-153.0418342287046, -21.33140453215237, 141.5807006427089, -1.2716224458034582)),
+        legend_placement=LegendPlacement.UPPER_RIGHT,
+        title_placement=TitlePlacement.TOP,
+    )
+    cases.extend(
+        _case(name, request)
+        for name, request in (
+            ("shifted_obstacle_edge", shifted),
+            *((f"obstacle_edges_{index}", request) for index, request in enumerate(_obstacle_edge_requests())),
+            ("shifted_legend_edge", shifted_legend),
+            *((f"local_edges_{index}", request) for index, request in enumerate(_local_edge_requests())),
+        )
+    )
     print(json.dumps(cases, allow_nan=False, separators=(",", ":")))
 
 

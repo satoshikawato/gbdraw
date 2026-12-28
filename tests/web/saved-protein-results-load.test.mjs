@@ -40,7 +40,7 @@ setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
 // `dialogs` collects each Load repair dialog the Load shows.
 const load = async (session, dialogs = []) => importSession(await sessionLoadEvent(session), {
   confirmLoadRepairs: async (dialog) => { dialogs.push(dialog); return true; },
-  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false })
+  transformLegacyResultSvg: Object.assign(() => false, { appliesToContent: () => false, bindsComposition: () => {} })
 });
 const comparisonKinds = (request) => request.comparisons.map(({ kind, mode }) => [kind, mode ?? null]);
 
@@ -111,6 +111,30 @@ test('a CLI Session 46-50 Load names each table by the file the command read, in
     assert.deepEqual(dialogs.flatMap(({ items }) => items), []);
   } finally {
     setLegacySessionUpgrader(pythonLegacySessionUpgrader([], workerCalls));
+  }
+});
+
+// OV-3323: Python reads a v0.14.x CLI Circular drawing's definition font size from its command. Load makes its one
+// Worker call for every CLI Session 46-50 (it also names the files), so whatever the command's arguments say, the
+// call is made and Python decides.
+test('a CLI Circular Session 46-50 makes the one Worker call whether or not its command sets the definition font', async () => {
+  const set18 = fixture('MERS-CoV-definition-font-18.v50-cli0145');
+  const withArgs = (session, args) => ({ ...session, cliInvocation: { ...session.cliInvocation, args } });
+  const flagless = set18.cliInvocation.args.filter((arg) => !['--definition_font_size', '18'].includes(arg));
+  const twoMode = fixture('MERS-CoV-two-mode-linear-font-10.v50-cli0145');
+  for (const [name, session, calls] of [
+    ['set 18', set18, ['storeSavedProteinResults']],
+    ['a unique prefix with =', withArgs(set18, [...flagless, '--definition_font=12']), ['storeSavedProteinResults']],
+    ['no flag', withArgs(set18, flagless), ['storeSavedProteinResults']],
+    // `--def` also starts `--default_colors`, so the parser refuses it and the command set no size.
+    ['an ambiguous prefix', withArgs(set18, [...flagless, '--def', '12']), ['storeSavedProteinResults']],
+    // The Linear command sets its own definition font; the Circular one sets none.
+    ['two modes, Circular without the flag', twoMode, ['storeSavedProteinResults']]
+  ]) {
+    workerCalls.length = 0;
+    const loaded = await load(session);
+    assert.equal(loaded.status, 'ok', `${name}: ${JSON.stringify(loaded.error)}`);
+    assert.deepEqual(workerCalls, calls, name);
   }
 });
 

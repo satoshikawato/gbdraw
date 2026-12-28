@@ -185,6 +185,28 @@ def test_capture_semantics_parse_translation_only_chains() -> None:
     assert parse_translate_chain(element.attrib["transform"]) == [120.5, 48.0]
 
 
+def test_first_circular_semantics_find_track_groups_by_their_slot_tags(tmp_path: Path) -> None:
+    """The first Circular check finds the GC content, GC skew and tick groups by the slot tags gbdraw writes."""
+
+    from docs.capture.assertions.svg_semantics import (
+        assert_first_circular_svg,
+        inspect_svg_file,
+    )
+    from gbdraw import draw_circular, read_genbank
+
+    svg_path = tmp_path / "first.svg"
+    svg_path.write_text(
+        draw_circular(read_genbank(CIRCULAR_FIXTURE_PATH)).to_svg(), encoding="utf-8"
+    )
+    report = inspect_svg_file(svg_path)
+
+    assert_first_circular_svg(report)
+    for slot in ("gc_content", "gc_skew", "ticks"):
+        slotless = {**report, "slots": [s for s in report["slots"] if s["slot"] != slot]}
+        with pytest.raises(AssertionError, match=f"Missing SVG track slot: {slot}"):
+            assert_first_circular_svg(slotless)
+
+
 def test_capture_environment_is_pinned_and_loopback_only() -> None:
     config = runpy.run_path(str(CONFIG_PATH))
     pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -671,7 +693,7 @@ def test_gui_circular_layout_flow_uses_complete_records_and_public_controls() ->
         'get_by_label("Column Gap Ratio", exact=True)',
         'get_by_label("Row Gap Ratio", exact=True)',
         'get_by_label("Titles and Record Labels", exact=True)',
-        'get_by_role("textbox", name="Plot Title", exact=True)',
+        'get_by_role("textbox", name="Plot Title text", exact=True)',
         'get_by_label("Plot Title Position", exact=True)',
         'get_by_label("Default font size", exact=True)',
         '"Keep Full Definition with Plot Title"',

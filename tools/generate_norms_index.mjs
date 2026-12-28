@@ -175,6 +175,11 @@ const contractRecords = (source) => {
   return records;
 };
 
+// True when `body` names `id` as a whole id: no letter, digit or `-` touches either end.
+export const mentionsId = (body, id) => new RegExp(
+  `(?<![\\p{L}\\p{N}-])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}-])`, 'u'
+).test(body);
+
 const supersedes = (id, value) => {
   if (value === undefined || /^none\b/i.test(value)) return '—';
   const earlier = value.match(/^`(PD-OI-\d+)`, scenario revision `(\d+)`/);
@@ -223,7 +228,7 @@ const contractSection = ({ read, files, problems }) => {
     '### Cited ids without a record',
     '',
     ...(missing.length ? missing.flatMap((id) => {
-      const mentions = [...records.keys()].filter((other) => records.get(other).body.includes(id)).sort(byNumber);
+      const mentions = [...records.keys()].filter((other) => mentionsId(records.get(other).body, id)).sort(byNumber);
       return [
         `- ${code(id)}: no record. ${mentions.length ? `Records that mention it: ${mentions.map(recordLink).join(', ')}.` : 'No record mentions it.'}`,
         ...fileList(id)

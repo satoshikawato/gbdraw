@@ -19,6 +19,7 @@ from Bio.SeqRecord import SeqRecord
 import gbdraw.analysis.protein_colinearity as protein_colinearity_module
 from gbdraw.analysis.protein_colinearity import parse_losat_fasta_ids, parse_losatp_outfmt6
 from gbdraw.api.options import LosatSearchOptions
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_runtime import LosatSearchArgs
 from gbdraw.exceptions import ValidationError
 from gbdraw.linear import linear_main
@@ -50,14 +51,14 @@ def _record(index: int) -> SeqRecord:
     return record
 
 
-def _fake_losatp(query_fasta: str, subject_fasta: str, *, options: LosatSearchArgs, **kwargs) -> object:
+def _fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, *, options: LosatSearchArgs, **kwargs) -> object:
     """Each query protein hits the subject protein of its place with the two HSPs of ``_HSPS`` (only the first,
     without BTOP, for a ``cds`` search)."""
 
     assert options.outfmt == "6 std btop" and options.max_hsps is None, options
     text = "".join(
         "\t".join(map(str, (query, subject, 100.0, q[1] - q[0] + 1, 0, 0, *q, *s, 1e-20, 60.0 - ordinal, btop))) + "\n"
-        for query, subject in zip(parse_losat_fasta_ids(query_fasta), parse_losat_fasta_ids(subject_fasta))
+        for query, subject in zip(parse_losat_fasta_ids(query_fasta.text()), parse_losat_fasta_ids(subject_fasta.text()))
         for ordinal, (q, s, btop) in enumerate(_HSPS)
     )
     kwargs["raw_output_callback"](text)
@@ -151,11 +152,11 @@ def test_a_cds_search_draws_each_pair_once(tmp_path: Path, monkeypatch: pytest.M
         SeqIO.write(_record(index), tmp_path / f"rec{index}.gbk", "genbank")
     monkeypatch.chdir(tmp_path)
 
-    def cds_losatp(query_fasta: str, subject_fasta: str, *, options: LosatSearchArgs, **kwargs) -> object:
+    def cds_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, *, options: LosatSearchArgs, **kwargs) -> object:
         assert options.outfmt == "6" and options.max_hsps == 1, options
         text = "".join(
             f"{query}\t{subject}\t100.0\t8\t0\t0\t1\t8\t1\t8\t1e-20\t60.0\n"
-            for query, subject in zip(parse_losat_fasta_ids(query_fasta), parse_losat_fasta_ids(subject_fasta))
+            for query, subject in zip(parse_losat_fasta_ids(query_fasta.text()), parse_losat_fasta_ids(subject_fasta.text()))
         )
         kwargs["raw_output_callback"](text)
         kwargs["runtime_callback"]({"kind": "losat", "version": "test", "program": "blastp"})

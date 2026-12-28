@@ -59,7 +59,8 @@ const setup = async ({ withRequest = true, calls = [], record = undefined, optio
   const state = {
     extractedFeatures: { value: extractedFeatures }, biologicalFeatures: { value: biologicalFeatures },
     files: { t_color: null }, circularSources: [], manualSpecificRules: [], visibilityRules: [],
-    svgResultIdentity: { value: 'one' }, mode: { value: 'linear' }, results: { value: [] }, selectedResultIndex: { value: 0 }
+    svgResultIdentity: { value: 'one' }, mode: { value: 'linear' }, results: { value: [] }, selectedResultIndex: { value: 0 },
+    featureOverrides: {}, legendEntries: { value: [] }, legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const committed = { renderRequest: render.request, resources: {} };
   const preparation = createRulePreparation({
@@ -111,8 +112,8 @@ test('a label rule is matched over the committed request\'s row of each label, b
   const first = cds(extractedFeatures, 'first protein');
   const second = cds(extractedFeatures, 'second protein');
   const rows = [
-    { recordId: '*', featureType: 'CDS', qualifier: 'pseudo', valueRegex: '.*', labelText: 'pseudo' },
-    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown' }
+    { recordId: '*', featureType: 'CDS', qualifier: 'pseudo', valueRegex: '.*', labelText: 'pseudo', line: 1 },
+    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown', line: 2 }
   ];
   const targets = [
     { feature: first, sourceText: 'abc' }, { feature: second, sourceText: 'def' },
@@ -135,7 +136,7 @@ test('a Label TSV label row spelled with a character XML forbids picks the label
   const [first, second] = extractedFeatures.filter((feature) => feature.type === 'CDS');
   const targets = [{ feature: first, sourceText: 'foo bar' }, { feature: second, sourceText: 'foo baz' }];
   /** @param {string} valueRegex */
-  const row = (valueRegex) => ({ recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex, labelText: 'renamed' });
+  const row = (valueRegex) => ({ recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex, labelText: 'renamed', line: 1 });
   const cases = { '^foo\\vbar$': [0, -1], '^foo\u000bbar$': [0, -1], '^foo bar$': [0, -1], '^foo\\vbaz$': [-1, 0], '^foo baz$': [-1, 0] };
   /** @type {Record<string, number[] | null>} */
   const winners = {};
@@ -178,8 +179,8 @@ test('a Result without its request matches color and visibility rules over its s
 test('a Result without its request picks the Label TSV winners over its stored rows', async () => {
   const { preparation, extractedFeatures, cds } = await setup({ withRequest: false });
   const rows = [
-    { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: '^second protein$', labelText: 'second' },
-    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown' }
+    { recordId: '*', featureType: 'CDS', qualifier: 'product', valueRegex: '^second protein$', labelText: 'second', line: 1 },
+    { recordId: '*', featureType: 'CDS', qualifier: 'label', valueRegex: '^abc$', labelText: 'shown', line: 2 }
   ];
   const targets = [
     { feature: cds(extractedFeatures, 'first protein'), sourceText: 'abc' },

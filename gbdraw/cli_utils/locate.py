@@ -42,6 +42,7 @@ from gbdraw.comparisons.locate import (
 )
 from gbdraw.comparisons.losat_runtime import (
     LosatRuntimeRecord,
+    losat_input_files,
     require_losat_program,
     run_losat_search,
 )
@@ -335,17 +336,18 @@ def locate_main(cmd_args: Sequence[str]) -> None:
     )
     runtimes: list[LosatRuntimeRecord] = []
     outcomes = []
-    for job in search.plan.jobs:
-        try:
-            text = run_losat_search(
-                program, job.query_fasta, job.subject_fasta, options=search.plan.search_args,
-                losat_bin=args.losat_bin, ncbi_blast_bin=args.ncbi_blast_bin, threads=args.losat_threads,
-                runtime_callback=runtimes.append,
-            )
-        except ValidationError as exc:
-            outcomes.append(LocateSearchResult(job.file_key, "", error=str(exc)))
-            continue
-        outcomes.append(LocateSearchResult(job.file_key, text))
+    with losat_input_files() as inputs:
+        for job in search.plan.jobs:
+            try:
+                text = run_losat_search(
+                    program, job.query_fasta, job.subject_fasta, options=search.plan.search_args,
+                    losat_bin=args.losat_bin, ncbi_blast_bin=args.ncbi_blast_bin, threads=args.losat_threads,
+                    runtime_callback=runtimes.append, inputs=inputs,
+                )
+            except ValidationError as exc:
+                outcomes.append(LocateSearchResult(job.file_key, "", error=str(exc)))
+                continue
+            outcomes.append(LocateSearchResult(job.file_key, text))
     options = replace(
         LocateOptions.for_program(program),
         thresholds=ComparisonThresholds(args.evalue, args.bitscore, args.identity, args.alignment_length),

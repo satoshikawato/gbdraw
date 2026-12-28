@@ -63,7 +63,7 @@ classDiagram
     +name string
     +orthogroupState? any
     +proteinIdentityManifest? any
-    +renderRequest? any
+    +renderRequest? object or null
     +results? any
     +runMetadata? any
     +ui? SessionCheckedDrawingUi
@@ -84,7 +84,7 @@ classDiagram
     +name string
     +orthogroupState? any
     +proteinIdentityManifest? any
-    +renderRequest? any
+    +renderRequest? object or null
     +results? any
     +runMetadata? any
     +ui? SessionCheckedDrawingUi

@@ -101,8 +101,9 @@ export const CIRCULAR_TRACK_PRESETS = MODE_PROFILE_DATA.circularTrackPresets.pre
 /** @type {Readonly<Record<string, string>>} */
 const FEATURE_LANE_DIRECTION_BY_PRESET = MODE_PROFILE_DATA.circularTrackPresets.featureLaneDirection;
 // The label layout of a ticks row by its place relative to the first Features row: `before` it (outside the
-// features) and `after` it, as the preset's own ticks row (Python owns the rule, OV-3189).
-/** @type {Readonly<{ before: string, after: string }>} */
+// features), `after` it, as the preset's own ticks row, and `no_features` in a stack without one (Python owns the
+// rule, OV-3189, OV-4392).
+/** @type {Readonly<{ before: string, after: string, no_features: string }>} */
 const TICK_LABEL_LAYOUT_BY_FEATURE_PLACE = MODE_PROFILE_DATA.circularTrackPresets.tickLabelLayoutByFeaturePlace;
 
 /**
@@ -734,6 +735,7 @@ const isLegacyDefaultWebSlotShape = (source, renderer, defaultNt = 'GC', preset 
 /**
  * @typedef {object} DefaultCircularTrackSlotsOptions
  * @property {string} [nt] dinucleotide of the GC tracks
+ * @property {boolean} [showFeatures]
  * @property {boolean} [showDepth]
  * @property {number} [depthTrackCount]
  * @property {boolean} [showGc]
@@ -741,37 +743,37 @@ const isLegacyDefaultWebSlotShape = (source, renderer, defaultNt = 'GC', preset 
  * @property {boolean} [showTicks]
  * @property {string} [preset] circular track preset (`tuckin`, `middle`, `spreadout`)
  * @property {readonly string[]} [featureDensityTrackIds] The drawing's feature density tracks: one row each after
- *   the Features row.
+ *   the Features row (`insertFeatureDensitySlots`).
+ * @property {unknown} [gcWidth] The GC content row's Width draft (`{ value, unit }`); null for Auto.
  */
 
 /**
+ * The default stack, as Python's `default_circular_track_slots` builds it.
  * @param {DefaultCircularTrackSlotsOptions} [options]
  * @returns {CircularTrackSlot[]}
  */
 export const createDefaultCircularTrackSlots = ({
   nt = 'GC',
+  showFeatures = true,
   showDepth = false,
   depthTrackCount = 1,
   showGc = true,
   showSkew = true,
   showTicks = true,
   preset = 'tuckin',
-  featureDensityTrackIds = []
+  featureDensityTrackIds = [],
+  gcWidth = null
 } = {}) => {
   void nt;
   void preset;
-  const slots = [
-    makeSlot({
-      id: 'features',
-      renderer: 'features'
-    })
-  ];
+  /** @type {CircularTrackSlot[]} */
+  const slots = showFeatures ? [makeSlot({ id: 'features', renderer: 'features' })] : [];
   if (showTicks) {
     slots.push(makeSlot({
       id: 'ticks',
       renderer: 'ticks',
       params: {
-        tick_label_layout: TICK_LABEL_LAYOUT_BY_FEATURE_PLACE.after
+        tick_label_layout: TICK_LABEL_LAYOUT_BY_FEATURE_PLACE[showFeatures ? 'after' : 'no_features']
       }
     }));
   }
@@ -790,7 +792,8 @@ export const createDefaultCircularTrackSlots = ({
   if (showGc) {
     slots.push(makeSlot({
       id: 'gc_content',
-      renderer: 'dinucleotide_content'
+      renderer: 'dinucleotide_content',
+      width: gcWidth
     }));
   }
   if (showSkew) {

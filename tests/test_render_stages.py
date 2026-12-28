@@ -1036,7 +1036,7 @@ def test_feature_inputs_report_the_color_table_error_before_the_visibility_error
     import re
 
     from gbdraw.api.diagram import resolve_feature_inputs
-    from gbdraw.exceptions import ValidationError
+    from gbdraw.exceptions import ParseError, ValidationError
 
     color_table = pd.DataFrame(
         {"feature_type": ["CDS"], "qualifier_key": ["product"], "value": ["("], "color": ["red"], "caption": [""]}
@@ -1044,12 +1044,13 @@ def test_feature_inputs_report_the_color_table_error_before_the_visibility_error
     visibility_table = pd.DataFrame(
         {"record_id": [""], "feature_type": ["CDS"], "qualifier": ["product"], "value": ["x"], "action": ["show"]}
     )
-    with pytest.raises(re.error):
+    with pytest.raises(ParseError, match="specific color table at row 1") as caught:
         resolve_feature_inputs(
             color_table=color_table,
             default_colors=None,
             feature_visibility_table=visibility_table,
         )
+    assert isinstance(caught.value.__cause__, re.error)
     with pytest.raises(ValidationError, match="record_id"):
         resolve_feature_inputs(
             color_table=None,

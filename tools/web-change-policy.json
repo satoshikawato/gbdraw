@@ -282,6 +282,14 @@
       "package": "@fontsource-variable/noto-nastaliq-urdu",
       "version": "5.3.0",
       "source": "https://registry.npmjs.org/@fontsource-variable/noto-nastaliq-urdu/-/noto-nastaliq-urdu-5.3.0.tgz"
+    },
+    {
+      "path": "gbdraw/web/vendor/pyodide-wheels/bcbio_gff-0.7.1-py3-none-any.whl",
+      "change": "remove",
+      "sha256": "98b18c797fbabd27f47c2edc2a5c5e75d37a353cc2286684c4650728e66ff8fd",
+      "package": "bcbio-gff",
+      "version": "0.7.1",
+      "source": "https://files.pythonhosted.org/packages/4d/fc/fb0ad7988b7db0bd88c2764fd6b82657786e61cd5ab7f051e823c1aa1d4a/bcbio_gff-0.7.1-py3-none-any.whl"
     }
   ],
   "persistedContractCoChange": {

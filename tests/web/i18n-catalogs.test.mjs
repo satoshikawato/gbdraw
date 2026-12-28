@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 import { makeTempDirSync, removeTempDir } from './helpers/temp-dir.cjs';
 import {
-  CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, tm, tn, tx, uiLocale,
+  CONTEXT_SEPARATOR, SOURCE_LOCALE, UI_LOCALES, itemListText, joinSentences, listText, msg, numberText, pluralTranslation, sentenceBody, sentenceSeparator, setUiLocale, t, textParts, thenText, tm, tn, tx, uiLocale,
   uiLocaleOf
 } from '../../gbdraw/web/js/utils/i18n.js';
 import { COLLINEAR_COLOR_MODE_TEXT, memberValueLabelKeys } from '../../gbdraw/web/js/services/pairwise-match-popup.js';
@@ -27,7 +27,8 @@ import { detectedTopologyNote } from '../../gbdraw/web/js/services/record-displa
 import { CATALOG_LOCALES, CATALOG_ROOT, catalogProblems, catalogStatus } from '../../tools/i18n/catalogs.mjs';
 import { classSourcePaths } from '../../tools/generate_web_tailwind_css.mjs';
 import {
-  PLACEHOLDER, VOID_TAGS, WEB_ROOT as webRoot, compiledHtml, compiledLines, elementEnd, extractCalls, sourceCalls, sourceFiles, sourceKeys, webPath
+  PLACEHOLDER, VOID_TAGS, WEB_ROOT as webRoot, compiledHtml, compiledLines, elementEnd, extractCalls, readSource, skipExpression, sourceCalls, sourceFiles,
+  sourceKeys, webPath
 } from '../../tools/i18n/source-keys.mjs';
 
 const jsRoot = join(webRoot, 'js');
@@ -496,11 +497,247 @@ test('English passes through with its placeholders filled', () => {
   assert.equal(tn(1, '{count} row', '{count} rows'), '1 row');
   assert.equal(tn(2, '{count} row', '{count} rows'), '2 rows');
   assert.equal(tn(0, 'one record', '{count} records of {file}', { file: 'a.gb' }), '0 records of a.gb');
+  // OV-3839: {count} is the count as numberText writes it, unless the caller gives its own {count}.
+  assert.equal(tn(1234, '{count} row', '{count} rows'), '1,234 rows');
+  assert.equal(tn(1.5, '{count} second', '{count} seconds'), '1.5 seconds');
+  assert.equal(tn(1234, '{count} row', '{count} rows', { count: '{count}' }), '{count} rows', 'a caller may keep the placeholder');
+  assert.equal(tn(1234, '{count} row', '{count} rows', { count: '99' }), '1,234 rows', 'any other {count} a caller gives is not shown');
+  // Every number a text inserts reads like its {count}: numberText writes each, in every call shape.
+  assert.equal(tn(4321, '{current} of {count} match', '{current} of {count} matches', { current: 1234 }), '1,234 of 4,321 matches');
+  assert.equal(t('Rows {from}–{to}', { from: 1200, to: 1500.5 }), 'Rows 1,200–1,500.5');
+  assert.equal(tx('annotation mark', '{n} rows', { n: 2000 }), '2,000 rows');
+  assert.equal(tm('Step {n}', { n: 10000 }), 'Step 10,000');
+  assert.deepEqual(textParts('{a} of {b}', ['b'], { a: 1234 }), [{ text: '1,234 of ' }, { slot: 'b' }]);
+  assert.equal(t('{id}', { id: '1234' }), '1234', 'a text value keeps its characters');
   assert.equal(tx('Linear (size scaling)', 'Linear'), 'Linear');
   assert.equal(msg('Canvas'), 'Canvas', 'msg() keeps the English, so comparisons keep working');
   assert.equal(tm(msg('Canvas')), 'Canvas');
   assert.equal(tm('Step {n}', { n: 2 }), 'Step 2');
   assert.equal(tm('a.gbk'), 'a.gbk', 'a value that is no key shows as written');
+});
+
+// OV-3839: tn() shows its own count as {count}, written by numberText, the one owner of number text; a {count} a caller
+// passes is never shown. Only a kept placeholder (`{ count: '{count}' }`, for a slot) may be passed: any other is dead
+// code that reads as if it were shown. The params are an object literal (a `count:` key or the shorthand `count`) or a
+// variable that the same file declares with an object literal; a function's parameter is left to tn's run-time rule.
+// String literals are blanked first, so the kept `'{count}'` is no shorthand.
+const COUNT_PARAM = /(?:^|[{,])\s*count\s*(?::(?!\s*''\s*[,}])|(?=[,}]))/;
+const blankStrings = (text) => text.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, (literal) => (literal === "'{count}'" ? "''" : "'x'"));
+/** The object literal at the start of `text`, its strings blanked. @param {string} text */
+const declaredObject = (text) => {
+  let depth = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    depth += text[at] === '{' ? 1 : text[at] === '}' ? -1 : 0;
+    if (depth === 0) return text.slice(0, at + 1);
+  }
+  return text;
+};
+/**
+ * The tn() calls of one source whose params give {count}.
+ * @param {string} text @param {string} file @param {string[]} [lines]
+ */
+const tnCountParamProblems = (text, file, lines) => {
+  const problems = [];
+  for (const call of extractCalls(text, file, lines)) {
+    if (call.name !== 'tn' || call.key !== call.plural?.other) continue;
+    // The fourth argument, after the count and the two forms.
+    let end = text.indexOf('(', call.index);
+    for (let index = 0; index < 3 && text[end] !== ')'; index += 1) end = skipExpression(text, end + 1);
+    if (text[end] === ')') continue;
+    const params = text.slice(end + 1, skipExpression(text, end + 1)).trim();
+    const variable = /^[A-Za-z_$][\w$]*$/.test(params)
+      && new RegExp(String.raw`(?:const|let|var)\s+${params.replace('$', '\\$')}\s*=\s*(?=\{)`).exec(text);
+    const object = variable ? declaredObject(blankStrings(text.slice(variable.index + variable[0].length))) : blankStrings(params);
+    if (COUNT_PARAM.test(object)) problems.push(`${call.where}: ${params}`);
+  }
+  return problems;
+};
+test('OV-3839: the {count} guard finds a count key, the shorthand and a variable declared with one', () => {
+  const planted = [
+    "tn(n, '{count} row', '{count} rows', { count: numberText(n) });",
+    "tn(n, '{count} row', '{count} rows', { count, id });",
+    "const texts = { id: 1, count: n };\ntn(n, '{count} row', '{count} rows', texts);",
+    "tn(n, '{count} row', '{count} rows', { count: '{count}' });",
+    "tn(n, '{count} row', '{count} rows', { counted: 2, recount: 3 });",
+    "const other = { id: 1 };\ntn(n, '{count} row', '{count} rows', other);",
+    "const f = (params) => tn(n, '{count} row', '{count} rows', params);"
+  ].join('\n');
+  assert.deepEqual(tnCountParamProblems(planted, 'planted.js'), [
+    "planted.js:1: { count: numberText(n) }", 'planted.js:2: { count, id }', 'planted.js:4: texts'
+  ]);
+});
+test('OV-3839: no tn() call passes its count as {count}', () => {
+  const problems = sourceFiles().flatMap((path) => {
+    const { text, lines } = readSource(path);
+    return tnCountParamProblems(text, webPath(path), lines);
+  });
+  assert.deepEqual(problems, []);
+});
+
+// A count a template writes outside a text (a chip's `(12)`, a badge, an <i18n-text> slot) reads like every count of
+// a text: numberText writes it, so 1,234 is grouped there too. `row.length` of the window rows is already its text
+// ("1,234 bp", services/record-options.js).
+// A number a text shows is written by numberText: t(), tn(), tx() and tm() write a number value through it, and so
+// does an error text part (`{ text, params }`, utils/error-normalization.js). A value that formats its number itself
+// passes text that misses the grouping of every other number ("1500.5 MB" next to "1,234 files"): toFixed,
+// toPrecision or toLocaleString, String(n), or a template literal that writes a value other than a numberText call
+// (`+${distance}`). Pass the number, or numberText(value, digits) for fixed decimals. The guard reads the params
+// object written at the call; a helper that formats before the call is not seen.
+const SELF_FORMATTED_NUMBER = /\.(?:toFixed|toPrecision|toLocaleString)\(|(?<![\w$.])String\(|\$\{(?!\s*numberText\()/;
+// Values written as a template literal that are texts, not numbers: each composes texts, so it needs the template.
+// Each is the whole property as the source writes it (spaces folded), with its file. A value typed as text is passed
+// as it is, never through String().
+// None is listed on dev: every such value is a numberText call or a text passed as it is.
+const TEXT_VALUES = new Set([]);
+/** The properties of the object literal whose `{` is at `open`. @param {string} text @param {number} open */
+const objectProperties = (text, open) => {
+  const properties = [];
+  let at = open;
+  do {
+    const end = skipExpression(text, at + 1);
+    if (end < 0 || end >= text.length) break;
+    properties.push(text.slice(at + 1, end).replace(/\s+/g, ' ').trim());
+    at = end;
+  } while (text[at] === ',');
+  return properties.filter(Boolean);
+};
+/** The params objects a text call or an error text part writes at `match`: their `{` offsets. @param {string} text @param {RegExpMatchArray & { index: number }} match */
+const paramsObjects = (text, match) => {
+  if (!match[0].endsWith('(')) return [match.index + match[0].length - 1];
+  const objects = [];
+  let end = match.index + match[0].length - 1;
+  do {
+    const start = end + 1 + (text.slice(end + 1).match(/^\s*/)?.[0].length ?? 0);
+    end = skipExpression(text, end + 1);
+    if (text[start] === '{') objects.push(start);
+  } while (text[end] === ',');
+  return objects;
+};
+/** The params of one source that format a number themselves. @param {string} text @param {string} file */
+const selfFormattedNumberCalls = (text, file) => [...text.matchAll(/(?<![\w$.])(?:tn|tx|tm|t)\(|(?<![\w$.])params:\s*\{/g)]
+  .flatMap((match) => paramsObjects(text, match).flatMap((open) => objectProperties(text, open)
+    .filter((property) => SELF_FORMATTED_NUMBER.test(property) && !TEXT_VALUES.has(`${file}: ${property}`))
+    .map((property) => `${file}:${text.slice(0, match.index).split('\n').length}: ${property.slice(0, 160)}`)));
+test('the self-formatted number guard finds a number a text call or an error text part formats itself', () => {
+  const planted = [
+    "t('{size} MB', { size: (bytes / 1e6).toFixed(1) });",
+    "tn(n, '{count} file', '{count} files', { size: x.toLocaleString() });",
+    "t('{a}', { a: tm('{b}', { b: y.toPrecision(3) }) });",
+    "t('{size} MB', { size: numberText(bytes / 1e6, 1) });",
+    "addRow(rows, msg('Average identity'), `${identity.toFixed(2)}%`);",
+    "t('{record} starts at base {start}', { record: name, start: String(record.startCoordinate) });",
+    "t('{record} moves {distance} px', { record: name, distance: distance > 0 ? `+${distance}` : String(distance) });",
+    "const part = { text: PHRASES.storageNotSaved, params: { need: (bytes / 1048576).toFixed(1) } };",
+    "t('{series}', { series: listText(rows.map((index) => `#${numberText(index + 1)}`)) });",
+    "tm(String(issue.message));",
+    "t('{id}', { id: String(id) });"
+  ].join('\n');
+  assert.deepEqual(selfFormattedNumberCalls(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
+    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:3', 'planted.js:6', 'planted.js:7', 'planted.js:8',
+      'planted.js:11']);
+});
+test('no text call formats its number itself', () => {
+  const problems = sourceFiles().flatMap((path) => selfFormattedNumberCalls(readSource(path).text, webPath(path)));
+  assert.deepEqual(problems, []);
+  const listed = new Set(sourceFiles().flatMap((path) => {
+    const { text } = readSource(path);
+    return [...TEXT_VALUES].filter((entry) => entry.startsWith(`${webPath(path)}: `)
+      && text.replace(/\s+/g, ' ').includes(entry.slice(webPath(path).length + 2)));
+  }));
+  assert.deepEqual([...TEXT_VALUES].filter((entry) => !listed.has(entry)), [], 'a listed text value the source no longer writes');
+});
+
+// The same rule before a text call: a helper that turns a number into text a person reads (an Auto value's
+// "1,500 bp", a popup's "1,234.6 kb", a size line's "1,400 × 1,450 px") writes it with numberText too. So
+// toFixed, toPrecision and toLocaleString stay only where their text is not read as a number of the UI: a number
+// rounded and read back (`Number(x.toFixed(2))`, unless String() or a template literal writes it at once), an SVG
+// attribute (`setAttribute(name, x.toFixed(1))`) or SVG markup and path data a template writes (`M${…}`, `x1="${…}"`),
+// and the numberText of the exported viewer (services/standalone-interactivity-assets.js), which cannot import
+// numberText. The guard cannot see a helper that writes a number without these calls: String(n), `${n} bp` or
+// n + ' bp' outside a text call.
+const NUMBER_FORMAT_CALL = /\.(?:toFixed|toPrecision|toLocaleString)\(/g;
+/** The callee of the call whose argument list holds `index`, on its line: `Number`, `setAttribute`, or ''. @param {string} line @param {number} index */
+const enclosingCallee = (line, index) => {
+  let depth = 0;
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const char = line[at];
+    if (char === ')' || char === ']') depth += 1;
+    else if (char === '(' || char === '[') {
+      if (depth === 0) return char === '(' ? { name: /[\w$.]*$/.exec(line.slice(0, at))?.[0] ?? '', at } : { name: '', at };
+      depth -= 1;
+    }
+  }
+  return { name: '', at: -1 };
+};
+/** The number format calls of one source whose text a person reads. @param {string[]} lines @param {string} file */
+const numberFormatProblems = (lines, file) => lines.flatMap((line, row) => [...line.matchAll(NUMBER_FORMAT_CALL)]
+  .filter((match) => {
+    const callee = enclosingCallee(line, match.index);
+    if (callee.name === 'Number') {
+      const before = line.slice(0, callee.at - 'Number'.length).trimEnd();
+      return /(?:(?<![\w$.])String\(|\$\{)$/.test(before);
+    }
+    if (callee.name.endsWith('setAttribute')) return false;
+    if (/`M\$\{|="\$\{/.test(line)) return false;
+    return !lines.slice(Math.max(0, row - 3), row).some((previous) => /\bfunction numberText\(/.test(previous));
+  })
+  .map(() => `${file}:${row + 1}: ${line.trim().slice(0, 160)}`));
+test('the number format guard finds a helper that writes a shown number itself', () => {
+  const planted = [
+    "const lengthText = `${(length / 1000).toFixed(1)} kb`;",
+    "export const formatDuration = (ms) => `${(ms / 1000).toFixed(2)}s`;",
+    "const size = (px, unit) => String(Number((px / PER[unit]).toFixed(2)));",
+    "const label = `${Number(value.toFixed(1))} px`;",
+    "const text = count.toLocaleString();",
+    "const fixed = (value) => Number(value.toFixed(3));",
+    "const shown = numberText(Number(numeric.toFixed(digits)));",
+    "shown.line.setAttribute(name, value.toFixed(1));",
+    "const shaft = `M${box.x.toFixed(1)},${y.toFixed(1)}`;",
+    "const line = `x1=\"${x.toFixed(1)}\" y1=\"${y.toFixed(1)}\"`;",
+    '  function numberText(value) {',
+    "    return value.toLocaleString('en-US', { maximumFractionDigits: 20 });"
+  ];
+  assert.deepEqual(numberFormatProblems(planted, 'planted.js').map((problem) => problem.split(': ')[0]),
+    ['planted.js:1', 'planted.js:2', 'planted.js:3', 'planted.js:4', 'planted.js:5']);
+});
+test('no helper writes a shown number without numberText', () => {
+  assert.deepEqual(sourceFiles().flatMap((path) => numberFormatProblems(readSource(path).lines, webPath(path))), []);
+});
+
+// A count index.html shows is picked by its name (`.length`, `count`, `total`). A field with such a name that a
+// typedef of the Web declares as anything but a number (`@property {string} count`, "N windows in M files") is
+// text: numberText(text) writes "NaN". The guards below refuse both ways of showing it, numberText(field) and
+// `{{ field }}`, so such a field is renamed (`countText`) and shown as it is.
+const COUNT_NAME = /(?:\.length|[cC]ount|[tT]otal)$/;
+const FIELD_DECLARATION = /@property\s+\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}\s+\[?([A-Za-z_$][\w$]*)/g;
+/** The count-named fields some typedef declares as not a number. @param {readonly string[]} sources @returns {Set<string>} */
+const countNamedTextFields = (sources) => new Set(sources.flatMap((source) => [...source.matchAll(FIELD_DECLARATION)]
+  .filter(([, type, name]) => COUNT_NAME.test(name) && !/^\s*number\s*(?:\|\s*null\s*)?$/.test(type)).map(([, , name]) => name)));
+/** The member paths index.html passes to numberText. @param {string} html */
+const numberTextFields = (html) => [...html.matchAll(/(?<![\w$.])numberText\(\s*([A-Za-z_$][\w$.]*)\s*[,)]/g)]
+  .map(([, path]) => path);
+const webTextFields = () => countNamedTextFields(sourceFiles().filter((path) => path.endsWith('.js'))
+  .map((path) => readFileSync(path, 'utf8')));
+/** @param {string} path @param {Set<string>} text */
+const isTextField = (path, text) => text.has(path.split('.').at(-1) ?? '');
+test('a count-named field a typedef declares as text is never passed to numberText', () => {
+  const fields = countNamedTextFields(['/** @typedef {object} Planted\n * @property {string} count "N windows in M files".\n'
+    + ' * @property {number} total\n * @property {number | null} [siblingCount]\n * @property {string | number} [rowCount]\n'
+    + ' * @property {string} label\n */']);
+  assert.deepEqual([...fields], ['count', 'rowCount']);
+  assert.deepEqual(numberTextFields('{{ numberText(dialog.count) }} {{ numberText(row.total, 1) }} {{ numberText(Number(a)) }}'),
+    ['dialog.count', 'row.total']);
+  const text = webTextFields();
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  assert.deepEqual(numberTextFields(html).filter((path) => isTextField(path, text)), [],
+    'a text field named like a count: rename it (countText) and show it without numberText');
+});
+
+test('index.html writes every count it shows outside a text through numberText', () => {
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  const raw = [...html.matchAll(/\{\{\s*([A-Za-z_$][\w$.()]*?(?:\.length|[cC]ount|[tT]otal))\s*\}\}/g)]
+    .map(([, expression]) => expression).filter((expression) => expression !== 'row.length');
+  assert.deepEqual(raw, [], 'a count: numberText(count); a text field named like a count: rename it (countText)');
 });
 
 test('a locale shows its catalog and falls back to English', async () => {
@@ -604,9 +841,10 @@ test('OV-1387: the Record Size Mode option Linear is its own key; the diagram mo
   const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
   const select = html.slice(html.indexOf('v-model="adv.multi_record_size_mode"'));
   assert.match(select.slice(0, select.indexOf('</select>')), /<option value="linear">\{\{ tx\('size scaling', 'Linear'\) \}\}<\/option>/);
-  // The drawing bar shows a default drawing name in the UI language through the mode's key.
-  const bar = readFileSync(join(webRoot, 'js', 'app', 'drawing-list.js'), 'utf8');
-  assert.match(bar, /MODE_LABELS = Object\.freeze\(\{ circular: msg\('Circular'\), linear: msg\('Linear'\) \}\)/);
+  // The drawing bar and the Load rows show a default drawing name in the UI language through the mode's key
+  // (`shownDrawingName`).
+  const names = readFileSync(join(webRoot, 'js', 'services', 'drawing-view.js'), 'utf8');
+  assert.match(names, /MODE_DRAWING_NAMES = Object\.freeze\(\{ circular: msg\('Circular'\), linear: msg\('Linear'\) \}\)/);
 });
 
 test('OV-1465: the Circular record selector has its own key; the topology checkbox keeps Circular record', () => {
@@ -688,7 +926,7 @@ test('the English cites the controls the UI has and names what each text describ
   ];
   assert.deepEqual(keys.filter((key) => stale.some((pattern) => pattern.test(key))), []);
   for (const key of [
-    'Field to search', 'Tick Font Size', 'Annotation qualifier value', 'Comparison ring color for {file}',
+    'Field to search', 'Tick Font Size', 'Comparison ring color for {file}',
     'Max hits per protein for groups', 'Color set on individual features',
     'Upload BLAST TSV', 'Advanced similarity group settings'
   ]) assert.ok(keys.includes(key), key);
@@ -712,6 +950,57 @@ test('OV-1446: a Depth legend-name placeholder is the English default name of th
   } finally {
     await setUiLocale(SOURCE_LOCALE);
   }
+});
+
+// The Depth panels head each series with its ordinal from the one owner the questions read (depthSeriesOrdinal in
+// app/track-slot-edits.js, which groups it: "#1,000"), never with a number the template writes itself ("#1000").
+test('the Depth panels write a series ordinal through depthSeriesOrdinal, as the questions do', () => {
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  assert.deepEqual([...html.matchAll(/#\{\{\s*track\.index\b[^}]*\}\}/g)].map((match) => match[0]), []);
+  // The Circular series cards, the Linear File cards' series rows, then the Linear series settings.
+  assert.equal([...html.matchAll(/\{\{ depthSeriesOrdinal\(track\.index\) \}\} \{\{ depthSeriesName\(track\.index\) \}\}/g)].length, 3);
+  const setup = readFileSync(join(webRoot, 'js', 'app', 'app-setup.js'), 'utf8');
+  assert.match(setup, /import \{[^}]*\bdepthSeriesOrdinal\b[^}]*\} from '\.\/track-slot-edits\.js';/);
+  assert.match(setup, /^ {4}depthSeriesOrdinal,$/m, 'the template reads it from the setup return');
+});
+
+// OV-4048: a list ordinal the page shows (a feature density track's or a visibility rule's "#3", a Linear record's
+// "#3") groups through numberText, as every other count does ("#1,000"); the template never writes the number after
+// "#" itself. A Linear record's "#n" (its card badge, its Record Layout cell, the comparison pair rows, their pair
+// labels and window pair sides, and the rows of Generate's dialog of missing BLAST files) comes from one owner,
+// linearRecordNumber (services/linear-comparisons.js). Two forms are exempt, by site: the record selector of
+// "Edit Species / Strain…" (`#<number>`, the form an annotation's record field takes, annotationRecordSelectorValue),
+// which stays as typed (I18N_STYLE.md, Identifiers); and the loading logo's SVG mask references (`url(#…)`). An element
+// id and the aria-describedby that points at it are not shown, so a "#" in them (a visibility rule's `#${i}` fallback id)
+// is no ordinal.
+test('OV-4048: index.html writes no "#" ordinal itself, and a Linear record\'s "#n" comes from linearRecordNumber', () => {
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  const mustaches = [...html.matchAll(/#\{\{\s*(.*?)\s*\}\}/g)].map((match) => match[1]);
+  assert.deepEqual(mustaches.filter((expression) => !/^(?:numberText|linearRecordNumber)\(/.test(expression)),
+    ['record.recordIndex + 1'], 'the record selector');
+  assert.ok(mustaches.filter((expression) => expression.startsWith('numberText(')).length >= 2, 'the list ordinals');
+  // `#${…}` inside a binding's template literal: a Linear record's prefix.
+  const shown = html.replace(/:(?:id|aria-describedby)="[^"]*"/g, '');
+  const literals = [...shown.matchAll(/#\$\{\s*([^}]*?)\s*\}/g)].map((match) => match[1]);
+  assert.deepEqual(literals.filter((expression) => !expression.startsWith('linearRecordNumber(')), ['ids.a', 'ids.b'],
+    'the loading logo\'s mask references');
+  // The pair labels and the window pair sides (passed to "… #{from} to #{to}") read the owner too.
+  const comparisons = readFileSync(join(webRoot, 'js', 'services', 'linear-comparisons.js'), 'utf8');
+  assert.deepEqual([...comparisons.matchAll(/#\$\{([^}]*)\}/g)].map((match) => match[1]), ['query', 'subject'],
+    'linear-comparisons.js writes "#" only in comparisonPairLabel');
+  const sources = [html, comparisons, readFileSync(join(webRoot, 'js', 'app', 'comparison-ui.js'), 'utf8')];
+  const pairCalls = sources.flatMap((source) => [...source.matchAll(/comparisonPairLabel\(([^)]*\)?)[^,]*,\s*([^)]*)/g)]);
+  assert.ok(pairCalls.length >= 4, 'the pair label calls');
+  for (const [call, query, subject] of pairCalls) {
+    assert.ok(query.startsWith('linearRecordNumber(') && subject.startsWith('linearRecordNumber('), call);
+  }
+  // A text whose key holds "#{…}" takes that value from the owner ("Save Raw LOSAT TSV for #{from} to #{to}", "From
+  // #{n}"); an annotation warning names its record through the Result's own reader, never by a "#{…}" of its own.
+  const keyed = [...html.matchAll(/\bt\('([^']*#\{[^']*)', \{ ([^}]*) \}/g)].flatMap(([, key, params]) => [...key.matchAll(/#\{(\w+)\}/g)]
+    .map(([, name]) => [key, params.match(new RegExp(`(?:^|, )${name}: (.*?)(?:, \\w+: |$)`))?.[1] ?? '']));
+  assert.ok(keyed.length >= 20, 'the keyed record ordinals');
+  assert.deepEqual(keyed.filter(([, value]) => !value.startsWith('linearRecordNumber(')),
+    [], 'every keyed record ordinal');
 });
 
 // OV-1506: a rail name too wide for its entry has a rail key of its own.
@@ -964,7 +1253,8 @@ test('in a right-to-left language each left-to-right run with a value is isolate
     i18n.t('{pair}: {text}.', { pair: i18n.thenText('#1', '#2'), text: 'متن' }),
     i18n.listText([i18n.thenText('#1', '#2'), i18n.thenText('#3', '#4')]),
     i18n.t('{name} copy', { name: 'دایره' }),
-    i18n.fillText(i18n.t('{name} copy'), { name: 'دایره' })
+    i18n.fillText(i18n.t('{name} copy'), { name: 'دایره' }),
+    i18n.itemListText(['GenBank', 'x (y)'])
   ];
   const english = shown();
   try {
@@ -1000,15 +1290,19 @@ test('in a right-to-left language each left-to-right run with a value is isolate
       '⟪⟨⟪⟨#1⟩ ← ⟨#2⟩⟩⟩ and ⟨⟪⟨#3⟩ ← ⟨#4⟩⟩⟩⟩',
       '⟨دایره⟩ کپی',
       // A stored text (a copied drawing's name) has no isolate.
-      'دایره کپی'
+      'دایره کپی',
+      // Items without a conjunction read right to left as one isolate, each item isolated.
+      '⟪⟨GenBank⟩, ⟨x (y)⟩⟩'
     ].map((value) => (Array.isArray(value) ? value.map((part) => (part.text ? { text: ISOLATED(part.text) } : part)) : ISOLATED(value))));
+    assert.equal(i18n.t('Rows {from}–{to}', { from: 1200, to: 9 }), ISOLATED('ردیف ⟨1,200⟩ تا ⟨9⟩'), 'a number is numberText text inside its isolate');
     assert.equal(renderErrorText(errorParts), 'Close the group with ). Column 3, line 7.', 'the English text of an error has no isolate');
     await i18n.setUiLocale('en');
     assert.deepEqual(Object.fromEntries(attributes), { lang: 'en', dir: 'ltr', 'data-ui-text-style': 'cased' });
     assert.deepEqual(shown(), english);
     assert.deepEqual(english.slice(0, 9), ['Rows 3–9', 'GC skew', 'Depth series #2', '80% identity', '1/3 jobs', '"gene (x)" (deleted)', 'Length 1,234 bp.', '2 rows', 'NC_1 is linear']);
     assert.deepEqual(english.slice(11), ['GenBank and x (y)', '→', 'Close the group with ). Column 3, line 7.', 'Rows 1–9', 'NC_1 1–9', '5 px (auto)',
-      'Circular record NC_1 نمونه', '10 × 20', '1..9', "The record's 3 rows", 'ج skew', '#1 → #2', '#1 → #2: متن.', '#1 → #2 and #3 → #4', 'دایره copy', 'دایره copy']);
+      'Circular record NC_1 نمونه', '10 × 20', '1..9', "The record's 3 rows", 'ج skew', '#1 → #2', '#1 → #2: متن.', '#1 → #2 and #3 → #4', 'دایره copy', 'دایره copy',
+      'GenBank, x (y)']);
   } finally {
     if (previous) Object.defineProperty(globalThis, 'document', previous); else delete globalThis.document;
   }
@@ -1069,6 +1363,91 @@ test('a list keeps today\'s English and uses the locale\'s list pattern in every
   }
 });
 
+// Shown items one after the other with no conjunction (record ids, gene names, file names): every shipped language
+// keeps the bytes of `join(', ')`.
+test('a list of items without a conjunction keeps the bytes of a comma join in every UI language', async () => {
+  for (const items of [[], ['NC_000913'], ['NC_000913', 'NC_002695'], ['contig start', 'contig end', 'x']]) {
+    assert.equal(itemListText(items), items.join(', '), JSON.stringify(items));
+  }
+  try {
+    for (const { tag } of UI_LOCALES) {
+      await setUiLocale(tag, async () => ({ default: {} }));
+      assert.equal(itemListText(['NC_1', 'gene (x)', 'شروع کانتیگ']), 'NC_1, gene (x), شروع کانتیگ', tag);
+    }
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// The Track row numbers a question lists ("Turn off Track rows {rows}") read like its `{row}` and every other number:
+// grouped by numberText.
+test('the Track row numbers of a question are grouped like every other number', async () => {
+  const { trackRowNumbers } = await import('../../gbdraw/web/js/app/track-slot-edits.js');
+  assert.equal(trackRowNumbers([3, 5]), '3 and 5');
+  assert.equal(trackRowNumbers([999, 1000, 12345]), '999, 1,000, and 12,345');
+});
+
+// A track slot's Marks row and the accessible name of each checkbox name a mark by its UI word (annotationMarkName in
+// services/track-slot-display.js), never by its identifier (line, bracket, band, highlight) inside a translated sentence.
+test('a mark is named by its UI word in the Marks row and inside its checkbox sentence', async () => {
+  const { ANNOTATION_MARKS, annotationMarkName } = await import('../../gbdraw/web/js/services/track-slot-display.js');
+  assert.deepEqual(ANNOTATION_MARKS.map(annotationMarkName), ['Line', 'Bracket', 'Band', 'Highlight']);
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  for (const side of ['Linear', 'Circular']) {
+    const row = html.slice(html.indexOf(`t('${side} track slot {id} mark {mark}'`) - 400, html.indexOf(`t('${side} track slot {id} mark {mark}'`) + 400);
+    assert.match(row, new RegExp(`t\\('${side} track slot \\{id\\} mark \\{mark\\}', \\{ id: entry\\.slot\\.id, mark: annotationMarkName\\(mark\\) \\}\\)`), side);
+    assert.match(row, /\{\{ annotationMarkName\(mark\) \}\}/, side);
+  }
+  try {
+    await setUiLocale('de', async () => ({ default: { [`annotation mark${CONTEXT_SEPARATOR}Band`]: 'Band (Markierung)', Line: 'Linie' } }));
+    assert.deepEqual(ANNOTATION_MARKS.map(annotationMarkName), ['Linie', 'Bracket', 'Band (Markierung)', 'Highlight']);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// An annotation's style row names its mark in its summary by its UI word (annotationMarkName, OV-4513), never by its
+// identifier; its Mark menu offers each mark by a whole catalog text (annotationMarkChoice), never a translated word
+// glued into a pattern.
+test('the annotation style summary names its mark by its UI word, and the Mark menu by whole catalog texts', async () => {
+  const { ANNOTATION_MARKS, annotationMarkChoice } = await import('../../gbdraw/web/js/services/track-slot-display.js');
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  const summary = html.slice(html.indexOf('<i class="ph ph-paint-brush"'), html.indexOf('</summary>', html.indexOf('<i class="ph ph-paint-brush"')));
+  assert.match(summary, /<span>\{\{ annotationMarkName\(item\.mark\) \}\}<\/span>/);
+  assert.doesNotMatch(summary, /item\.mark \}\}/);
+  const french = {
+    Line: 'Ligne', Bracket: 'Crochet',
+    'Band (annotation lane)': 'Bande (sous-piste d’annotation)', 'Highlight (behind features)': 'Surbrillance (derrière les éléments)'
+  };
+  try {
+    await setUiLocale('fr', async () => ({ default: french }));
+    assert.deepEqual(ANNOTATION_MARKS.map(annotationMarkChoice), ['Ligne', 'Crochet', french['Band (annotation lane)'], french['Highlight (behind features)']]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// The marks are Python's Literal, carried by the generated request description: the Marks row, the Mark menu, the
+// table import and the slot validator read that one list, so a mark Python adds reaches each of them with no hand edit.
+test('the annotation marks are the generated request values, and no Web source keeps a copy of them', async () => {
+  const { ANNOTATION_MARKS, annotationMarkChoice, isAnnotationMark } = await import('../../gbdraw/web/js/services/track-slot-display.js');
+  const { CANONICAL_REQUEST_DESCRIPTION } = await import('../../gbdraw/web/js/contracts/request-shape.generated.js');
+  const generated = CANONICAL_REQUEST_DESCRIPTION.types.CanonicalRegionAnnotation.fields.mark.values;
+  assert.equal(ANNOTATION_MARKS, generated, 'the very list the generator writes');
+  assert.ok(generated.every(isAnnotationMark) && !isAnnotationMark('arrow'));
+  assert.deepEqual(ANNOTATION_MARKS.map(annotationMarkChoice), ['Line', 'Bracket', 'Band (annotation lane)', 'Highlight (behind features)']);
+  const html = compiledHtml(readFileSync(join(webRoot, 'index.html'), 'utf8'));
+  assert.match(html, /<option v-for="mark in annotationTrackMarkOptions" :key="mark" :value="mark">\{\{ annotationMarkChoice\(mark\) \}\}<\/option>/);
+  const copies = [];
+  for (const path of sourceFiles().filter((file) => !file.includes(`${sep}contracts${sep}`))) {
+    const { text } = readSource(path);
+    // A mark list written out: two or more mark identifiers as neighbouring literals, or an <option> per mark.
+    if (/(['"])(?:line|bracket|band|highlight)\1\s*,\s*(['"])(?:line|bracket|band|highlight)\2/.test(text)
+      || /<option value="(?:line|bracket|band|highlight)"/.test(text)) copies.push(webPath(path));
+  }
+  assert.deepEqual(copies, []);
+});
+
 test('the shown locale sets the page language, direction and text style, and only a switch that applies does', async () => {
   assert.deepEqual(UI_LOCALES.filter(({ dir }) => dir !== 'ltr').map(({ tag }) => tag), [], 'every UI language reads left to right');
   const root = { lang: 'en', dir: 'ltr', textStyle: 'cased', setAttribute(name, value) { this[{ lang: 'lang', dir: 'dir', 'data-ui-text-style': 'textStyle' }[name]] = value; } };
@@ -1098,26 +1477,26 @@ test('the shown locale\'s plural rules pick the form, and the English text of th
   try {
     for (const [tag, expected] of [
       // fr and pt take `one` for 0 too; es only for 1.
-      ['fr', ['one:0', 'one:1', 'other:2', 'other:1000000']],
-      ['pt', ['one:0', 'one:1', 'other:2', 'other:1000000']],
+      ['fr', ['one:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['pt', ['one:0', 'one:1', 'other:2', 'other:1,000,000']],
       // es and fr select `many` for 1000000, which takes `other`.
-      ['es', ['other:0', 'one:1', 'other:2', 'other:1000000']],
+      ['es', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
       // de and tr take `one` for 1 only; it selects `many` for 1000000, pl, ru and uk `few` for 2 and `many` for 0
       // and 1000000, and a string value shows its `other` text for those.
-      ['de', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['it', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['pl', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['tr', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['ru', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['uk', ['other:0', 'one:1', 'other:2', 'other:1000000']],
-      ['ja', ['other:0', 'other:1', 'other:2', 'other:1000000']],
-      ['zh-Hans', ['other:0', 'other:1', 'other:2', 'other:1000000']],
-      ['zh-Hant', ['other:0', 'other:1', 'other:2', 'other:1000000']],
-      ['ko', ['other:0', 'other:1', 'other:2', 'other:1000000']],
+      ['de', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['it', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['pl', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['tr', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['ru', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['uk', ['other:0', 'one:1', 'other:2', 'other:1,000,000']],
+      ['ja', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
+      ['zh-Hans', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
+      ['zh-Hant', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
+      ['ko', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
       // Indonesian, Vietnamese and Thai have no plural forms; their `one` rows repeat the `other` text.
-      ['id', ['other:0', 'other:1', 'other:2', 'other:1000000']],
-      ['vi', ['other:0', 'other:1', 'other:2', 'other:1000000']],
-      ['th', ['other:0', 'other:1', 'other:2', 'other:1000000']]
+      ['id', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
+      ['vi', ['other:0', 'other:1', 'other:2', 'other:1,000,000']],
+      ['th', ['other:0', 'other:1', 'other:2', 'other:1,000,000']]
     ]) {
       await setUiLocale(tag, async () => ({ default: catalog }));
       assert.deepEqual(forms([0, 1, 2, 1000000]), expected, tag);
@@ -1128,7 +1507,7 @@ test('the shown locale\'s plural rules pick the form, and the English text of th
     // With an object on the `other` form, the `one` form is the text for exactly 1 and every other count takes the
     // object's text of its category, else its `other`: fr selects `one` for 0 and `many` for 1000000.
     await setUiLocale('fr', async () => ({ default: { '{count} row': 'one:{count}', '{count} rows': { many: 'many:{count}', other: 'other:{count}' } } }));
-    assert.deepEqual(forms([0, 1, 2, 1000000]), ['other:0', 'one:1', 'other:2', 'many:1000000']);
+    assert.deepEqual(forms([0, 1, 2, 1000000]), ['other:0', 'one:1', 'other:2', 'many:1,000,000']);
     await setUiLocale(SOURCE_LOCALE);
     assert.deepEqual(forms([0, 1]), ['0 rows', '1 row'], 'English again after a switch back');
   } finally {
@@ -1243,11 +1622,43 @@ test('every `one` text of a tn() call is a catalog key', () => {
   for (const key of ['{count} color rule', 'The chosen feature already points left.', '({count} record)']) assert.ok(keys.has(key), key);
 });
 
-test('OV-1415: the words a declined label table names as changed are a key, shown in the UI language', async () => {
-  const { RULE_INPUT_CHANGE_WORDS } = await import('../../gbdraw/web/js/utils/error-normalization.js');
-  assert.ok(new Set(sourceCalls().map((call) => call.key)).has(RULE_INPUT_CHANGE_WORDS));
-  const source = readFileSync(join(jsRoot, 'services', 'label-import-plan.js'), 'utf8');
-  assert.match(source, /\{ inputs: tm\(RULE_INPUT_CHANGE_WORDS\) \}/);
+// OV-1415, I18N_STYLE 1.3: a declined label table names what changed inside one whole sentence, never a phrase key
+// inserted into another key.
+test('OV-1415: the sentences that decline a table for changed rule inputs are whole keys', async () => {
+  const keys = new Set(sourceCalls().map((call) => call.key));
+  assert.ok(keys.has("Not applied: colors, color rules, the Legend, or the diagram's inputs changed while the table loaded. Load the table again."));
+  assert.ok(!keys.has("colors, color rules, the Legend, or the diagram's inputs"), 'no phrase key to insert');
+  assert.ok(!keys.has('Not applied: {inputs} changed while the table loaded. Load the table again.'));
+  assert.equal(Object.hasOwn(await import('../../gbdraw/web/js/utils/error-normalization.js'), 'RULE_INPUT_CHANGE_WORDS'), false);
+});
+
+// "a, then b" between two values is written by code (thenText in utils/i18n.js), which points the arrow along the
+// reading order and isolates both sides; a key that writes → between two placeholders would point backwards in a
+// right-to-left language.
+test('no English key writes an arrow between two inserted values', async () => {
+  const { keys } = await sourceKeys();
+  assert.deepEqual([...keys.keys()].filter((key) => /\}\s*[→←]\s*\{/.test(key)), []);
+});
+
+test('a path of several steps reads along the reading order, each step isolated in a right-to-left language', async () => {
+  assert.equal(thenText('5,000', '9,000', '1', '200'), '5,000 → 9,000 → 1 → 200');
+  // The pseudo right-to-left language of the fixture above.
+  const i18n = await loadWithRightToLeftFixture();
+  try {
+    await i18n.setUiLocale('qaa', async () => ({ default: {} }));
+    assert.equal(i18n.thenText('5,000', '9,000', '1', '200'), ISOLATED('⟪⟨5,000⟩ ← ⟨9,000⟩ ← ⟨1⟩ ← ⟨200⟩⟩'));
+    assert.equal(i18n.t('{path}: {length} bp across the origin.', { path: i18n.thenText('9', '10', '1', '2'), length: '4' }),
+      ISOLATED('⟨⟪⟨9⟩ ← ⟨10⟩ ← ⟨1⟩ ← ⟨2⟩⟩⟩: ⟦⟨4⟩ bp across the origin⟩.'));
+  } finally {
+    await i18n.setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// I18N_STYLE 1.3: a group label, option or status tag reads whole; no key is completed by the text after it.
+test('the fragment keys of the hit chips and the slot options summary are gone', () => {
+  const keys = new Set(sourceCalls().map((call) => call.key));
+  for (const fragment of ['Show the hits of', '· gaps set', '· custom colors']) assert.ok(!keys.has(fragment), fragment);
+  for (const whole of ['Query whose hits are shown', 'custom gaps', 'custom colors']) assert.ok(keys.has(whole), whole);
 });
 
 // OV-1690: the record list status is one key, so a locale writes its own
@@ -1370,7 +1781,11 @@ test('the record topology a file declares and the option values of an error are 
   const stale = [
     /^Choose error, compress/, /^Choose foreground or/, /^Choose auto,/, /^Choose above, middle/, /^Choose auto or above_feature/,
     /^Choose pairwise,/, /^Choose adjacent or all/, /^Choose all or rbh/, /^Choose strand or order/, /^Choose average_identity/,
-    /^vs$/, /^Not moved \(/, /^skipped$/, /\{name\} \(\{path\}\)/
+    /^vs$/, /^Not moved \(/, /^skipped$/, /\{name\} \(\{path\}\)/,
+    // OV-4224: a fragment in place of the file names, and a "more" pair of its own beside the shared one.
+    /^generated helper files$/, /^\{names\}, and /,
+    // OV-4222: a field's name that does not hold the label it shows; OV-4223: a next step that names only a set.
+    /^Track \{id\} (minimum|maximum) feature length$/, /^Track \{id\} (window|step)$/, /^Turn off One circle to add a set\.$/
   ];
   assert.deepEqual(keys.filter((key) => stale.some((pattern) => pattern.test(key))), []);
 });
@@ -1398,13 +1813,13 @@ test('sentences with a count or a qualifier are whole keys, and none is built fr
     'Exact replay references {files}, which is included in "Download reproducibility files".',
     'Exact replay references {files}, which are included in "Download reproducibility files".',
     'Your files never leave this device',
-    'All features sharing',
+    'All features that share one of these',
     'Room kept toward the center for the inside tracks: {px} px.',
     'Room kept toward the center for the inside tracks (among them GC content, GC skew, and the scale): {px} px.',
     'number of groups in a block\u0004Similarity groups'
   ]) assert.ok(keys.has(key), key);
   for (const key of [
-    '{first} and {second}', 'the scale', 'a qualifier', 'entirely in your browser', 'This tool runs {where} using WebAssembly (Pyodide).', 'All features with the same',
+    '{first} and {second}', 'the scale', 'a qualifier', 'entirely in your browser', 'This tool runs {where} using WebAssembly (Pyodide).', 'All features with the same', 'All features sharing',
     // OV-2435: a color rule needs a qualifier, so no sentence names a rule without one.
     '{feature} where a qualifier matches “{pattern}”', 'Any feature where a qualifier matches “{pattern}”'
   ]) assert.ok(!keys.has(key), key);

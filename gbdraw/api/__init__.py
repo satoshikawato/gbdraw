@@ -75,6 +75,7 @@ from .options import (
     LinearRequestTrackOptions,
     LinearTrackOptions,
 )
+from .overview import overview_options
 from gbdraw.linear_comparison import LinearComparison
 from gbdraw.analysis.conservation import ConservationSearchResult
 from gbdraw.layout.linear_multi_record import LinearLayoutPlan, LinearRecordPlacement, RecordKey
@@ -330,6 +331,7 @@ __all__ = [
     "LosatRuntimeOptions",
     "LosatSearchOptions",
     "LinearDiagramMetadata",
+    "overview_options",
     "LinearOutputOptions",
     "LinearRequestTrackOptions",
     "LinearTrackOptions",

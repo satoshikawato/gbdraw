@@ -112,6 +112,8 @@ test('a gzip Depth TSV and BLAST TSV past the expanded cap are refused right aft
 // The expanded cap Python applies to a gzip input (gbdraw/io/input_text.py
 // MAX_EXPANDED_INPUT_BYTES), as its refusal names it.
 const PYTHON_CAP_MIB = 2048;
+// The cap as the error text shows a number: grouped by thousands (utils/i18n.js numberText).
+const PYTHON_CAP_MIB_TEXT = '2,048';
 
 // A Linear Session the CLI wrote with a gzip BLAST TSV, whose table is then
 // replaced by one that expands past Python's cap (2 GiB of zeros, about 2 MB
@@ -178,7 +180,7 @@ test('a loaded Session whose gzip BLAST TSV expands past the cap is refused at G
   await expect(resolution).toContainText('INHERIT');
   await evaluateWithRetainedPromise(page, () => window.__GBDRAW_APP__.runAnalysis());
   await expect(page.getByText(`An input could not be read. Replace or reselect it. File: ${name}. `
-    + `gbdraw reads gzip files that expand to at most ${PYTHON_CAP_MIB} MiB. Decompress the gzip file and choose the plain file.`))
+    + `gbdraw reads gzip files that expand to at most ${PYTHON_CAP_MIB_TEXT} MiB. Decompress the gzip file and choose the plain file.`))
     .toBeVisible({ timeout: 300_000 });
   expect(await page.evaluate(() => window.__GBDRAW_EXPANSIONS__), 'the page expanded nothing: Python refused it').toBe(0);
 });
@@ -244,7 +246,7 @@ test('an Add Seq gzip past the expanded cap is refused right after it is chosen'
   await reveal(page.locator('button', { hasText: 'Add comparison sequence' }));
   await page.locator('input[type="file"][accept^=".fa,.fas,.fasta,.fna,.ffn,.gb"]').setInputFiles(big);
   await expect(page.getByText('An input could not be read. Replace or reselect it. File: big ring.fasta.gz. '
-    + `gbdraw reads gzip files that expand to at most ${PYTHON_CAP_MIB} MiB. Decompress the gzip file and choose the plain file.`))
+    + `gbdraw reads gzip files that expand to at most ${PYTHON_CAP_MIB_TEXT} MiB. Decompress the gzip file and choose the plain file.`))
     .toBeVisible({ timeout: 240_000 });
   expect(await page.evaluate(() => window.__GBDRAW_APP__.results.length)).toBe(0);
 });

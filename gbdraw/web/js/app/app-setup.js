@@ -27,13 +27,11 @@
 /** @import { RecordIdentitySources } from '../services/record-draw-selection.js' */
 /** @import { RegionSourceFeature } from './region-drawing.js' */
 import { createRulePreparation } from './rule-matching.js';
-import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
+import { createShownLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE_EDIT_DOMAINS } from './candidate-render.js';
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
-import { createMountedLegendBinding, createMountedResultReadiness } from './mounted-result-binder.js';
+import { createMountedLegendBinding, createMountedResultReadiness, mountBindsComposition } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
-import {
-  displayedLegendRowContext, requestFeatureVisibilityRules
-} from '../services/feature-visibility.js';
+import { displayedLegendRowContext } from '../services/feature-visibility.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { DEFAULT_LINEAR_OUTPUT_PREFIX } from '../utils/download-names.js';
 import { ONE_CIRCLE_LIMITS } from '../services/one-circle-layout.js';
@@ -71,7 +69,7 @@ import {
   createFeatureRecordRotationAction,
   createFeatureRecordRotationWorkflow
 } from './record-display/feature-record-rotation.js';
-import { createDrawingState, drawingHasEdits, state, sessionOperationAvailability } from '../state.js';
+import { createDrawingState, drawingHasEdits, previewSurfaceWriter, state, sessionOperationAvailability } from '../state.js';
 import { createDrawingBar, createDrawingList, createInputReplacement, moveTabFocus } from './drawing-list.js';
 import { createDrawingSwitch } from './drawing-switch.js';
 import { createInputReplacementPorts } from './input-replacement-ports.js';
@@ -131,6 +129,7 @@ import {
   setUnmanagedConfigOverrideValidator,
   setPreviewRuntime,
   applyLabelFitValues,
+  draftSettingsForConfigValues,
   setHeldPreviewViewportReader,
   installShownDrawing,
   duplicateDrawingState,
@@ -193,6 +192,7 @@ import { createPaletteLoader } from './palettes.js';
 import { afterPaint, createRunAnalysis } from './run-analysis.js';
 import { createSimilarityAlignmentActions, featureNameParts } from './similarity-alignment.js';
 import { alignmentFeatureName, alignmentRecordName } from '../services/alignment-review-view.js';
+import { ANNOTATION_MARKS, annotationMarkChoice, annotationMarkName } from '../services/track-slot-display.js';
 import { createRecordAutoOrientation } from './record-auto-orientation.js';
 import { createFeatureAnchorAction } from './align-at-feature.js';
 import { createRecordPositionReset } from './record-position-reset.js';
@@ -215,7 +215,7 @@ import {
 import {
   diagnosticError, losatGeneticCodeHint, normalizeCaughtError, normalizeUserFacingError
 } from '../utils/error-normalization.js';
-import { shownRunInfoNoteParts } from './run-info.js';
+import { shownRunInfoNotes } from './run-info.js';
 import { createLegendLayout } from './legend-layout.js';
 import { pythonLegendRowKeys, stepRefitsDrawnLegend } from '../services/legend-draft-rows.js';
 /** @import { HistoryChangeLike } from '../services/setting-application.js' */
@@ -225,6 +225,8 @@ import {
   layoutChangesOf,
   normalizeLegacyComposition,
   normalizeStoredLegendSide,
+  readComposition,
+  readCanvasFit,
   requestedCanvasOf,
   storedLegendSideIsOfMode
 } from './legend-layout/composition-actions.js';
@@ -243,7 +245,8 @@ import {
 import { createRightDrawerController } from './right-drawer.js';
 import { createCircularTrackSlotEditor } from './circular-track-slots.js';
 import { createLinearTrackSlotEditor } from './linear-track-slots.js';
-import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts } from './track-slot-edits.js';
+import { askTrackSourceRemoval, askingAnnotationTrackAdd, createAskingStackPorts, depthSeriesOrdinal } from './track-slot-edits.js';
+import { createOverviewPresetAction } from './overview-preset.js';
 import { createFeatureDensityTrackEditor } from './feature-density-tracks.js';
 import { createAnnotationEditor } from './annotations.js';
 import { createDrawingLegendRetirement, trackDataLegendCaptions } from './legend/track-data-styles.js';
@@ -447,8 +450,15 @@ const COMPOSITION_ROOT_ATTRIBUTE = new RegExp(`\\s(?:${COMPOSITION_SCHEMA_ATTRIB
 // The transform services/config.js applies to each loaded Result of a Session
 // before it commits (R13 port): a Result without composition metadata gets the
 // legacy composition when its set has one, and a Result with metadata a legend
-// side of its mode (OV-672). The saved bytes carry the saved edits. A Session
-// 40+ Result takes it only when `appliesToContent` (OV-273).
+// side of its mode (OV-672). The saved bytes carry the saved edits. From a
+// Result's text, `appliesToContent` picks whether a Session 40+ Result takes
+// it and so the kind of its admission plan (OV-273); Load parses every saved
+// Result for the display's checks either way. `bindsComposition` is the
+// display's read of a Result's composition where its mount reads it
+// (`mountBindsComposition`, then `readComposition`: the binding and each
+// target's leading translate) and its canvas fit with the drawing's padding
+// (`readCanvasFit`, which the mount's `applyCanvasToSvg` runs), which Load runs
+// on each saved Result it admits (OV-4564).
 /** @type {LegacyResultSvgTransform} */
 export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement} */ svg, /** @type {LegacyResultSvgData} */ { composition, mode, repairs, path }) => {
   if (
@@ -465,6 +475,10 @@ export const transformLegacyResultSvg = Object.assign((/** @type {SVGSVGElement}
   appliesToContent: (content, mode, composes) => {
     const rootTag = /<svg\b[^>]*>/i.exec(String(content ?? ''))?.[0] || '';
     return COMPOSITION_ROOT_ATTRIBUTE.test(rootTag) ? !storedLegendSideIsOfMode(rootTag, mode) : composes;
+  },
+  /** @param {SVGSVGElement} svg @param {string} sourceClass @param {Record<'top' | 'right' | 'bottom' | 'left', number>} canvasPadding */
+  bindsComposition: (svg, sourceClass, canvasPadding) => {
+    if (mountBindsComposition(svg, sourceClass, false)) readCanvasFit(svg, canvasPadding, readComposition(svg).binding);
   }
 });
 
@@ -794,6 +808,8 @@ export const createAppSetup = () => {
     filteredFeatures,
     featureListState
   } = state;
+  // The preview surface's function ref (index.html): it never shows no surface while a Result is shown.
+  const bindPreviewSurface = previewSurfaceWriter(svgContent, svgContainer);
   /** @type {ReturnType<typeof createSimilarityAlignmentActions> | null} */
   let similarityAlignmentActions = null;
   // R13 port: the drawer, the preview binder, the result watchers, and the
@@ -863,7 +879,7 @@ export const createAppSetup = () => {
   // setting of a section the icon rail does not show is docked first.
   const settingsPaneActions = createSettingsPaneController({ state });
   const {
-    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide,
+    shownLinearRecordRowFor, linearLayoutTokens, linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs,
     resultRecordNumber
   } = createLinearLayoutReaders({
     state, shownDrawingOfMode, losatCacheInfo
@@ -952,11 +968,8 @@ export const createAppSetup = () => {
     pendingDiscoveryOf, requestRecordListAfterUpload, listedDrawingOf, rebindAnnotationRecords,
     refreshLinearRecords: linearRecordSelector.refresh
   });
-  // Bumped by each edit of the displayed Result's root (R1).
-  const resultEditRevision = shallowRef(0);
-  // Counts the Result roots the binder made ready: a History restore can mount a root whose content equals the
-  // content the preview already held (its live edits were never serialized), which neither ref above shows.
-  const mountedResultRevision = shallowRef(0);
+  // The revisions of the displayed Result's root (state.js), which Python's Legend rows are read again on.
+  const { resultEditRevision, mountedResultRevision } = state;
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg, editRevision: resultEditRevision });
   setPreviewRuntime({
     clearActiveRuntime: previewRuntime.clearActiveRuntime,
@@ -1218,7 +1231,7 @@ export const createAppSetup = () => {
     evaluate: evaluateCatalogRules,
     committedRequest: getCommittedCanonicalSession,
     synthesize: synthesizeColorRules,
-    visibilityRules: () => requestFeatureVisibilityRules(state.activeDrawing().featureVisibilityManualRules)
+    visibilityRules: () => state.activeDrawing().featureVisibilityManualRules
   });
   specificRuleRestorePorts.retainRulesForRestore = rulePreparation.retain;
   // R13: a Legend row a specific-color rule draws commits its edit through the
@@ -1281,7 +1294,7 @@ export const createAppSetup = () => {
   // through `readLegendRowColors`; a drawing that is not shown has no
   // displayed Result, and its rows show the user's colors and Python's
   // swatches of the Result it keeps (its artifact slot's Legend).
-  const legendRowColors = computed(() => displayedLegendRowColors(state, state.activeDrawing(), readDrawnTracks()));
+  const legendRowColors = createShownLegendRowColors({ state, readDrawnTracks });
   /** @type {import('./candidate-render.js').ReadLegendRowColorsPort} */
   const readLegendRowColors = (drawing) => (drawing === state.activeDrawing() ? legendRowColors.value
     : keptLegendRowColors(drawing, keptSetLegend(historySnapshots.artifactSlots, drawing.id, state.activeDrawingId.value)));
@@ -1379,7 +1392,7 @@ export const createAppSetup = () => {
     runUndoableCheckpoint: history.runUndoableCheckpoint,
     closeAfterDialogChoice: dialogChoice.closeAfterChoice,
     getCommittedRequest: getCommittedCanonicalRenderRequest,
-    readDrawnTracks,
+    readLegendRowColors,
     getCommittedSession: getCommittedCanonicalSession,
     readResourceRecordCount: readCommittedResourceRecordCount,
     readFeatureOverrideTable: (payload) => runDiagramHelperOperation(DIAGRAM_HELPER_OPERATIONS.READ_FEATURE_OVERRIDE_TABLE,
@@ -1610,6 +1623,14 @@ export const createAppSetup = () => {
     normalizeStack: (drawing) => (drawing.mode === 'circular'
       ? circularTrackSlotEditor.normalizeCircularTrackSlots(drawing) : linearTrackSlotEditor.normalizeLinearTrackSlots())
   });
+  // The Tracks section's Overview button (app/overview-preset.js): its stack changes through the feature placement
+  // transition with the Legend port, as the stack editors' (R10); the action composes them, so its restore of the
+  // other settings after a lane question runs inside the Legend port.
+  const overviewPresetAction = createOverviewPresetAction({
+    shownDrawing: state.activeDrawing, busy: sessionOperationAvailability, askChoice, runUndoable: history.runUndoable, showNotice,
+    changeTrackLayout, changeTrackVisibility: retireShownLegendStyles,
+    rebuildCircularStack: circularTrackSlotEditor.resetSlotsToPreset, draftSettings: draftSettingsForConfigValues
+  });
   // The panel notice's wording; the panel shows `annotationImportNotice`, worded in the shown language (OV-3674).
   const annotationNotice = ref(/** @type {Wording | null} */ (null));
   const annotationEditor = createAnnotationEditor({
@@ -1634,7 +1655,8 @@ export const createAppSetup = () => {
   const {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote, circularWindowRows, shownInputSummary,
     drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading,
-    oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted
+    oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted,
+    shownDefinitionFontPx
   } = createShownDrawingReaders({
     state, shownDrawingOfMode, linearRecordsFor: linearRecordSelector.recordsFor,
     linearRecordStatusFor: linearRecordSelector.statusFor, refreshLinearRecords: linearRecordSelector.refresh,
@@ -1652,11 +1674,12 @@ export const createAppSetup = () => {
       const reading = shownLinearWrapReading.value;
       if (reading.kind === 'off' || reading.kind === 'one-row') return undefined;
       return reading.kind === 'rows' ? reading.drawnAxisLength : null;
-    }
+    },
+    circularDefinitionDrawnPx: shownDefinitionFontPx
   });
   const {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,
-    linearSourceDepthSummary, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
+    linearSourceDepthSummary, linearSourceDepthName, depthTrackRows, linearDepthTrackCoverageLabel, linearDepthTrackIndexOptions,
     getDepthTrackLabel, depthSeriesDefaultName, depthSeriesName, getDepthTrackColor, getDepthTrackLegendLabelForSlot,
     getCircularDepthFile, depthSeriesChoices, depthSeriesMenuValue
   } = createDepthTrackPanels({ state, shownDrawingOfMode });
@@ -2193,6 +2216,7 @@ export const createAppSetup = () => {
     onMounted,
     legendActions,
     featureActions,
+    checkWhitelist: rulePreparation.checkWhitelist,
     legendLayout,
     resultsManager,
     runLabelReflow,
@@ -3161,15 +3185,28 @@ export const createAppSetup = () => {
     title, label: t('Session title'), value: normalizeSessionTitle(sessionTitle.value), actionLabel
   });
 
+  // The title is part of the History snapshot: naming the Session, in the
+  // Rename or the Save dialog, is its own project step (PD-OI-090).
+  // `runUndoable` returns what the step's function returns (nothing here) or
+  // the History's refusal when a Session operation holds it.
+  /**
+   * @param {string} title
+   * @returns {Promise<import('../state.js').SessionBusy | undefined>}
+   */
+  const nameSession = async (title) => /** @type {import('../state.js').SessionBusy | undefined} */ (
+    await history.runUndoable(
+      msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) }
+    )
+  );
+
   const editSessionTitle = async () => {
     const busy = sessionOperationAvailability();
     if (busy) return busy;
     const input = await askSessionTitle({ title: t('Rename Session'), actionLabel: t('Rename') });
     if (input === null) return;
-    // The title is part of the History snapshot: a rename is its own step.
     const title = normalizeSessionTitle(input);
     if (title === normalizeSessionTitle(sessionTitle.value)) return;
-    return history.runUndoable(msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) });
+    return nameSession(title);
   };
 
   const saveSessionWithTitle = () => exportSession(null, {
@@ -3192,7 +3229,9 @@ export const createAppSetup = () => {
           return null;
         }
         title = normalizeSessionTitle(input);
-        sessionTitle.value = title;
+        // A step the History refuses (a Load began while the dialog was open)
+        // names nothing, so Save saves nothing, as Rename then renames nothing.
+        return (await nameSession(title)) ?? title;
       }
       return title;
     },
@@ -3733,6 +3772,7 @@ export const createAppSetup = () => {
     annotationSets: drawingMember('annotationSets'),
     selectedAnnotation,
     ...featureDensityTrackEditor,
+    ...overviewPresetAction,
     annotationAddRefusal: annotationEditor.addRefusal,
     addAnnotationSet: annotationEditor.addAnnotationSet,
     renameAnnotationSet: annotationEditor.renameAnnotationSet,
@@ -3769,6 +3809,7 @@ export const createAppSetup = () => {
     linearDepthTrackRows,
     linearSourceDepthRows,
     linearSourceDepthSummary,
+    linearSourceDepthName,
     linearDepthTrackCoverageLabel,
     linearDepthTrackIndexOptions,
     hasCircularDepthFiles,
@@ -3779,6 +3820,7 @@ export const createAppSetup = () => {
     depthTrackCountLabel,
     depthSeriesDefaultName,
     depthSeriesName,
+    depthSeriesOrdinal,
     normalizeDepthSlotTrackIndex,
     getDepthTrackLabel,
     setDepthTrackLabel,
@@ -3828,7 +3870,7 @@ export const createAppSetup = () => {
     linearComparisonTimeline,
     linearComparisonRecordLabel,
     linearComparisonRecordName,
-    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, linearWindowPairSide, resultRecordNumber, shownResultRecordLabel,
+    linearLosatCacheInfoByEdgeKey, linearLosatWindowPairs, resultRecordNumber, shownResultRecordLabel,
     comparisonWarningText, annotationWarningText,
     linearLayoutTokens,
     syncLinearRecordLayout,
@@ -3967,7 +4009,9 @@ export const createAppSetup = () => {
     circularTrackGlobalIssues: circularTrackSlotEditor.circularTrackGlobalIssues,
     circularAnnotationAnchorOptions: circularTrackSlotEditor.circularAnnotationAnchorOptions,
     circularAnnotationAnchorIsKnown: circularTrackSlotEditor.circularAnnotationAnchorIsKnown,
-    annotationTrackMarkOptions: circularTrackSlotEditor.annotationTrackMarkOptions,
+    annotationTrackMarkOptions: ANNOTATION_MARKS,
+    annotationMarkName,
+    annotationMarkChoice,
     circularAnnotationMarkSelected: circularTrackSlotEditor.circularAnnotationMarkSelected,
     setCircularAnnotationMarkSelected: circularTrackSlotEditor.setCircularAnnotationMarkSelected,
     circularAnnotationLaneGapValue: circularTrackSlotEditor.circularAnnotationLaneGapValue,
@@ -4345,6 +4389,7 @@ export const createAppSetup = () => {
     setFeatureColor: setFeatureColorWithHistory,
     getEditableLabelByFeatureId,
     svgContainer,
+    bindPreviewSurface,
     clickedFeature,
     clickedFeaturePos,
     clickedPairwiseMatch,
@@ -4496,7 +4541,7 @@ export const createAppSetup = () => {
     downloadCliHelperFiles,
     runInfoElapsedText,
     runInfoReproducibilityText,
-    shownRunInfoNoteParts,
+    shownRunInfoNotes,
     runInfoHasCliHelperFiles,
     resetSettings,
     resetShownDrawing,

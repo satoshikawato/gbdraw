@@ -24,8 +24,17 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..core.color import normalize_hex_color
-from ..exceptions import CopiedInputError, InputFileError, ParseError, ValidationError
-from .table_text import LEGACY_TABLE_ROWS, read_literal_table, refuse_missing_values
+from ..exceptions import GbdrawError, InputFileError, ParseError, ValidationError
+from .table_text import (
+    LEGACY_TABLE_ROWS,
+    numbered_rows,
+    read_literal_table,
+    read_table_lines,
+    refuse_earliest_line,
+    refuse_missing_values,
+    strip_table_cell,
+    table_text_stream,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -420,6 +429,23 @@ def check_user_color(
         )
 
 
+def check_default_colors(table: DataFrame | None) -> None:
+    """Check every color of the default colors a user gave, whether it came from a file or a DataFrame.
+
+    They are named by feature type and row: the file line of a table read from a file
+    (``read_default_color_overrides`` keeps it as the index, OV-4624), else the row's position.
+    """
+
+    if table is None:
+        return
+    for row, (feature_type, color) in numbered_rows(table[["feature_type", "color"]]):
+        check_user_color(
+            color,
+            where=f"for feature type {feature_type!r} in the default colors at row {row}",
+            diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": row},
+        )
+
+
 def resolve_color_to_hex(color_str: str) -> str:
     if not isinstance(color_str, str):
         raise ValidationError(f"Invalid color value (not a string): {color_str}.")
@@ -448,19 +474,15 @@ _DEFAULT_COLOR_COLUMNS = ["feature_type", "color"]
 def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
     """Read a ``feature_type<TAB>color`` file: the rows that override a palette.
 
-    A header row and rows with a blank color are left out.
+    A header row and rows with a blank color are left out; every other color is checked (``check_default_colors``),
+    and then a row without a type is left out.
     """
 
-    try:
-        user_df = read_literal_table(
-            user_defined_default_colors,
-            names=_DEFAULT_COLOR_COLUMNS,
-            label="default colors file",
-            legacy_rows=LEGACY_TABLE_ROWS["default-colors"],
-            engine="c",
-        )
+    def checked_rows(user_df: DataFrame) -> DataFrame:
+        # The feature type loses the spaces and the U+FEFF around it, as the Web import reads it (OV-4574).
+        user_df["feature_type"] = user_df["feature_type"].map(strip_table_cell, na_action="ignore")
         # A `feature_type<TAB>color` header row (the Web writes one) names the columns.
-        header = (user_df["feature_type"].astype(str).str.strip().str.lower() == "feature_type") & (
+        header = (user_df["feature_type"].astype(str).str.lower() == "feature_type") & (
             user_df["color"].astype(str).str.strip().str.lower() == "color"
         )
         user_df = user_df[~header]
@@ -474,20 +496,36 @@ def read_default_color_overrides(user_defined_default_colors: str) -> DataFrame:
                     "keeping built-in value."
                 )
             user_df = user_df[~missing]
+        # Each row keeps its zero-based file line as its index, so the color check names the line (OV-4624).
         # The color as the check reads it (``is_user_color``) and the Web import keeps it: without the spaces around
         # it. Its spelling in the SVG is written once for every default colors table (``resolve_default_colors``).
         user_df["color"] = user_df["color"].astype(str).str.strip()
+        # The color check names the file line, before the palette merge loses it.
+        check_default_colors(user_df)
+        return user_df
+
+    try:
+        user_df = read_literal_table(
+            user_defined_default_colors,
+            names=_DEFAULT_COLOR_COLUMNS,
+            label="default colors file",
+            legacy_rows=LEGACY_TABLE_ROWS["default-colors"],
+            rows=checked_rows,
+            engine="c",
+        )
     except FileNotFoundError:
         raise InputFileError(
             f"Override file '{user_defined_default_colors}' not found"
         )
-    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
+    except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except Exception as exc:
         raise ParseError(
             f"Failed to read '{user_defined_default_colors}': {exc}"
         ) from exc
-    return user_df.reset_index(drop=True)
+    # A row without a type colors no feature; once its color is checked it is dropped, as the Web import drops it
+    # (OV-4636).
+    return user_df[user_df["feature_type"].fillna("").ne("")]
 
 
 # A former name of a packaged palette, by the name it has now. A lookup by the
@@ -693,6 +731,30 @@ def builtin_color_table_data() -> dict[str, dict[str, object]]:
     return data
 
 
+def _is_specific_colors_header(line: str) -> bool:
+    """A ``feature_type<TAB>qualifier_key...`` header line, whatever its cell count, as the Web import reads it
+    (``parseSpecificRules``, OV-4620)."""
+
+    cells = line.split("\t")
+    return (
+        len(cells) >= 2
+        and strip_table_cell(cells[0]).lower() == "feature_type"
+        and strip_table_cell(cells[1]).lower() == "qualifier_key"
+    )
+
+
+def _refuse_color_table_colors(df: DataFrame, color_table_file: str) -> None:
+    """Refuse the first row of a color table whose color is outside the color table's forms, naming its line."""
+
+    for idx, color in df["color"].items():
+        if not is_color_table_color(color):
+            raise ValidationError(
+                f"Invalid color {color!r} in '{color_table_file}' at line {idx + 1}. "
+                f"Use {COLOR_TABLE_COLOR_FORMS}.",
+                diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": idx + 1},
+            )
+
+
 def read_color_table(color_table_file: str) -> Optional[DataFrame]:
     required_cols = ["feature_type", "qualifier_key", "value", "color", "caption"]
     mandatory_cols = ["feature_type", "qualifier_key", "value", "color"]
@@ -702,15 +764,30 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
         return None
     color_table_file = color_table_path(color_table_file)
 
+    def checked_rows(df: DataFrame) -> DataFrame:
+        df["caption"] = df["caption"].fillna("")
+        # The key cells lose the spaces and the U+FEFF around them, as the Web import reads them (OV-4574); one of
+        # only spaces and U+FEFF is missing, and the check below refuses its line.
+        for column in ("feature_type", "qualifier_key", "value"):
+            df[column] = df[column].map(strip_table_cell, na_action="ignore").replace("", pd.NA)
+        # Line by line, as the Web import checks them: the missing cells, then the color (OV-4647).
+        refuse_earliest_line(df, (
+            lambda rows: refuse_missing_values(rows, mandatory_cols, color_table_file),
+            lambda rows: _refuse_color_table_colors(rows, color_table_file),
+        ))
+        return df
+
     try:
+        # A header line keeps its position as a blank line, so later lines keep their numbers.
+        lines = ["\n" if _is_specific_colors_header(line) else line for line in read_table_lines(color_table_file)]
         df = read_literal_table(
-            color_table_file,
+            table_text_stream(lines),
             names=required_cols,
             label="color table",
-            keep_default_na=False,  # "None", "NA" and "null" are values, not blanks
-            na_values=[""],
+            filepath=color_table_file,
+            rows=checked_rows,
         )
-    except (ParseError, CopiedInputError):  # a gzip refusal stays typed: given_input_names names it
+    except GbdrawError:  # a gzip refusal stays typed: given_input_names names it
         raise
     except pd.errors.ParserError as e:
         raise ParseError(f"Malformed line in '{color_table_file}': {e}") from e
@@ -718,18 +795,6 @@ def read_color_table(color_table_file: str) -> Optional[DataFrame]:
         raise InputFileError(f"Color table file not found: {e}") from e
     except Exception as e:
         raise ParseError(f"Failed to read '{color_table_file}': {e}") from e
-
-    df["caption"] = df["caption"].fillna("")
-
-    refuse_missing_values(df, mandatory_cols, color_table_file)
-
-    for idx, color in df["color"].items():
-        if not is_color_table_color(color):
-            raise ValidationError(
-                f"Invalid color {color!r} in '{color_table_file}' at line {idx + 1}. "
-                f"Use {COLOR_TABLE_COLOR_FORMS}.",
-                diagnostic={"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": idx + 1},
-            )
 
     if _RULE_CAPTIONS_AS_WRITTEN.get():
         return df

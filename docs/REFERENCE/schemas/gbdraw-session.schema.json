@@ -975,7 +975,24 @@
         },
         "orthogroupState": true,
         "proteinIdentityManifest": true,
-        "renderRequest": true,
+        "renderRequest": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "circular"
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "results": true,
         "runMetadata": true,
         "ui": {
@@ -1021,7 +1038,24 @@
         },
         "orthogroupState": true,
         "proteinIdentityManifest": true,
-        "renderRequest": true,
+        "renderRequest": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "const": "linear"
+                }
+              },
+              "required": [
+                "mode"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "results": true,
         "runMetadata": true,
         "ui": {

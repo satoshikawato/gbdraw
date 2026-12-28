@@ -74,11 +74,10 @@ test('Titles, Record Labels, and Legend expose one responsive control hierarchy'
   for (const row of rows) {
     await expect(page.getByLabel(`${row} style`, { exact: true })).toHaveCount(1);
   }
-  for (const row of ['Replicon', 'Accession', 'Length / Coordinates']) {
-    await expect(page.getByLabel(`${row} visibility`, { exact: true })).toHaveCount(1);
-    await expect(page.locator(`[data-definition-line-style]`).getByLabel(
-      `${row} visibility`, { exact: true }
-    )).toHaveCount(0);
+  // A shown-or-hidden row's checkbox takes its caption ("Show"); an Auto row's select is named "<row> visibility".
+  for (const name of ['Show Replicon', 'Accession visibility', 'Length / Coordinates visibility']) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveCount(1);
+    await expect(page.locator(`[data-definition-line-style]`).getByLabel(name, { exact: true })).toHaveCount(0);
   }
 
   const nameStyle = page.getByLabel('Name / Species style', { exact: true });
@@ -86,7 +85,7 @@ test('Titles, Record Labels, and Legend expose one responsive control hierarchy'
   await page.keyboard.press('Space');
   await page.getByLabel('Name / Species font size', { exact: true }).fill('21');
   await page.getByRole('button', { name: 'Name / Species bold weight', exact: true }).click();
-  await page.getByLabel('Name / Species definition line fill value', { exact: true }).fill('#123456');
+  await page.getByLabel('Color value of the Name / Species definition line', { exact: true }).fill('#123456');
 
   await expect(legend).toContainText('Legend · Bottom');
   await legend.focus();
@@ -127,8 +126,8 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
   await expect(length.locator('option[value="auto"]')).toHaveText('Auto · Shown');
 
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  await page.getByLabel('Arrange linear records in rows', { exact: true }).check();
-  const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  await page.getByLabel('Arrange in rows', { exact: true }).check();
+  const secondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, secondRow);
   await secondRow.fill('1');
   await secondRow.press('Tab');
@@ -220,7 +219,7 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
   await page.waitForFunction(() => window.__GBDRAW_APP__);
   await importSession(page, savedPath);
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  const restoredSecondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const restoredSecondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, restoredSecondRow);
   await restoredSecondRow.fill('1');
   await restoredSecondRow.press('Tab');
@@ -281,9 +280,9 @@ test('Auto disclosure names draft fields and navigates without changing Result o
     await page.getByTestId(`linear-genbank-${index}`).setInputFiles(genbankPath);
   }
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
-  const enabled = page.getByLabel('Arrange linear records in rows', { exact: true });
+  const enabled = page.getByLabel('Arrange in rows', { exact: true });
   await enabled.check();
-  const secondRow = page.getByLabel('Linear record row for sequence 2', { exact: true });
+  const secondRow = page.getByLabel(/^Linear record row for #2 /);
   await focusAfterHistoryCapture(page, secondRow);
   await secondRow.fill('1');
   await secondRow.press('Tab');
@@ -443,7 +442,7 @@ test('independent Linear typography follows linked, imported, and History journe
     has: page.locator('summary').filter({ hasText: 'Axis & Scale' })
   }).first();
   await axisCard.locator('summary').press('Enter');
-  const link = page.getByLabel('Link Linear scale and ruler label font sizes');
+  const link = page.getByLabel('Link Scale and Ruler Label Font Sizes', { exact: true });
   const scaleSize = page.getByLabel('Linear scale font size');
   const rulerSize = page.getByLabel('Linear ruler label font size');
 
@@ -520,7 +519,7 @@ test('independent Linear typography follows linked, imported, and History journe
   await page.locator('.card').filter({
     has: page.locator('summary').filter({ hasText: 'Axis & Scale' })
   }).first().locator('summary').press('Enter');
-  const importedLink = page.getByLabel('Link Linear scale and ruler label font sizes');
+  const importedLink = page.getByLabel('Link Scale and Ruler Label Font Sizes', { exact: true });
   await focusAfterHistoryCapture(page, importedLink);
   await importedLink.check();
   await expect(page.getByText(

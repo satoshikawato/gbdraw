@@ -33,8 +33,8 @@ import { classifyOptionalNumber } from '../utils/optional-positive-number.js';
  * What a feature search matched in one feature: the field's label, its value, and the matched text
  * (`runFeatureSearch` of app/feature-search/search-core.js writes it; the Web state keeps it per match).
  * @typedef {object} SearchMatchDetail
- * @property {string} label
- * @property {string} value
+ * @property {string} label The field's label; never empty (each search item is written with its field's label).
+ * @property {string} value The field's value; never blank (a search item skips an empty or blank value).
  * @property {string} match
  */
 
@@ -98,6 +98,15 @@ export const getQualifierFirstValue = (feature, key) => {
   return firstValueText(qualifierValueOf(feature, normalizedKey));
 };
 
+/**
+ * The caption of a feature with no name: its type and location ("CDS at
+ * 1..300"). It is data, not UI text: a Legend row and a default label take it
+ * into the figure and the Session, which read alike in every UI language
+ * (PD-OI-106), so it is not translated.
+ * @param {FeatureLike | null | undefined} feature
+ */
+export const unnamedFeatureCaption = (feature) => `${feature?.type} at ${formatFeatureRange(feature)}`;
+
 /** @param {FeatureLike | null | undefined} feature */
 export const getFeatureCaption = (feature) => {
   const caption = firstNonInternalProteinDisplayText(
@@ -109,7 +118,7 @@ export const getFeatureCaption = (feature) => {
     feature?.locus_tag,
     feature?.note
   );
-  return caption || `${feature?.type} at ${formatFeatureRange(feature)}`;
+  return caption || unnamedFeatureCaption(feature);
 };
 
 // Python owns `location_parts[].display` (1-based INSDC). A feature without
@@ -176,20 +185,20 @@ export const normalizeMemberStrand = (strand) => {
  * read with `locationPartNumber`. A bound that does not read shows its stored
  * text, and when one side is empty the other shows alone, so a missing start
  * never reads as position 1 (OV-1015). The member popup, the feature popup's
- * member table and the Similarity drawer show this text.
+ * member table and the Similarity drawer show this text, in the GenBank location
+ * form: its digits are never grouped, as the Interactive SVG viewer writes a
+ * member's location (OV-4895).
  * @param {unknown} part
- * @param {boolean} [grouped] Group the digits by thousands (`numberText`);
- *   plain digits when omitted.
  * @returns {string}
  */
-export const locationRangeText = (part, grouped = false) => {
+export const locationRangeText = (part) => {
   if (!part || typeof part !== 'object') return '';
   const fields = /** @type {Record<string, unknown>} */ (part);
   /** @param {unknown} value @param {number} shift */
   const boundText = (value, shift) => {
     const bound = locationPartNumber(value);
     if (bound === null) return String(value === null || value === undefined ? '' : value).trim();
-    return grouped ? numberText(bound + shift) : String(bound + shift);
+    return String(bound + shift);
   };
   const startText = boundText(fields.start, 1);
   const endText = boundText(fields.end, 0);
@@ -197,7 +206,8 @@ export const locationRangeText = (part, grouped = false) => {
 };
 
 // The 1-based coordinates of every part, without the strand. Also the location
-// of the fallback caption of an unnamed feature, here and in the rule editor.
+// of an unnamed feature's caption (`unnamedFeatureCaption`). Coordinates, not a
+// shown list: they keep this order and these bytes in every UI language (PD-OI-106).
 /** @param {FeatureLike | null | undefined} feature */
 export const formatFeatureRange = (feature) => featureLocationParts(feature).map((part) => {
   const display = String(part?.display || '').trim();

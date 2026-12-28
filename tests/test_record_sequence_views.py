@@ -74,16 +74,14 @@ def _old_gc_percent(seq: object) -> float:
 
 
 def _old_digest(record: SeqRecord) -> str:
-    digest = hashlib.blake2b(digest_size=16)
-    digest.update(f"{record.id}\0{record.name}\0{record.description}\0".encode())
-    digest.update(bytes(record.seq))
-    digest.update(
-        "".join(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}" for feature in record.features).encode()
-    )
     annotations = getattr(record, "annotations", None) or {}
-    for key in sorted(annotations):
-        if not str(key).startswith("gbdraw_"):
-            digest.update(f"\0{key}\0{annotations[key]}".encode())
+    text = "".join((
+        f"{record.id}\0{record.name}\0{record.description}\0",
+        *(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}" for feature in record.features),
+        *(f"\0{key}\0{annotations[key]}" for key in sorted(annotations) if not str(key).startswith("gbdraw_")),
+    ))
+    digest = hashlib.blake2b(hashlib.blake2b(text.encode(), digest_size=16).digest(), digest_size=16)
+    digest.update(bytes(record.seq))
     return digest.hexdigest()
 
 

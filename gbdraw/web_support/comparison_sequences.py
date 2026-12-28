@@ -67,7 +67,7 @@ def read_comparison_sequence_json(path: str, *more_paths: str) -> str:
     fasta = comparison_query_fasta(comparison, ordinal=1)
     return json.dumps(
         {
-            "fasta": fasta,
+            "fasta": fasta.text(),
             "format": comparison.files[0].format,
             "recordLabel": comparison.record_label,
             "recordIds": [str(record.id) for record in comparison.records],

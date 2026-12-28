@@ -1047,3 +1047,254 @@ test('Load records the Use custom stack switch of the loaded Circular draft besi
     drawing.adv.circular_track_slots_enabled = true;
   }
 });
+
+// OV-4564: Load admits a drawing's saved Results with the checks its display runs on them, so a set the
+// drawing cannot show is dropped and listed in the Load dialog (A20) instead of failing later: a Result without
+// composition metadata in a drawing Load gives no composition (the display's composition binding refuses it), and a
+// Result that holds a Legend row of one key twice (the display's Legend binding refuses it, so no saved Legend edit
+// can be shown on it). Chromium's sanitizer writes a malformed Result as a well-formed one, as here. The display
+// also fits the canvas of a Result in a drawing with Canvas padding or a moved Legend (review): a Result without a
+// viewBox, or with an invalid one, cannot be fitted, while one without a viewBox that needs no fit loads.
+test('OV-4564: a saved Result its drawing cannot show drops its set with a row in the Load dialog', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = base.drawings.findIndex((drawing) => drawing.id === 'circular');
+  /**
+   * @param {string} shown @param {(content: string) => string} edit @param {boolean} [renamed]
+   * @param {Record<string, number> | null} [canvasPadding] The drawing's saved Canvas padding.
+   */
+  const variant = (shown, edit, renamed = false, canvasPadding = null) => {
+    const session = structuredClone(base);
+    session.ui.activeDrawingId = shown;
+    if (canvasPadding) session.drawings[circular].ui = { ...session.drawings[circular].ui, canvasPadding };
+    const [result] = session.drawings[circular].results;
+    result.content = edit(result.content);
+    if (renamed) {
+      // The Legend editor's rows of the Result, CDS renamed to Genes.
+      const order = ['tRNA', 'rRNA', 'CDS', 'GC content', 'GC skew (+)', 'GC skew (-)'];
+      session.drawings[circular].editorState = { ...session.drawings[circular].editorState, legend: {
+        originalOrder: order,
+        originalColors: { tRNA: '#e8b441', rRNA: '#71ee7d', CDS: '#54bcf8', 'GC content': '#a1a1a1', 'GC skew (+)': '#6dded3', 'GC skew (-)': '#ad72e3' },
+        entries: order.map((caption) => ({ caption: caption === 'CDS' ? 'Genes' : caption, originalCaption: caption, featureIds: [] })),
+        orderEdited: false, deletedEntries: [], colorOverrides: {}, strokeOverrides: {}, addedCaptions: []
+      } };
+    }
+    return session;
+  };
+  const twice = (content) => {
+    const [row] = /<g data-legend-key="CDS">.*?<\/g>/s.exec(content);
+    return content.replace(row, row + row);
+  };
+  const uncomposed = () => '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  // The composition metadata kept, the leading translates of its primary groups gone: the display reads the
+  // binding and those translates together, so the Result is not one it can show.
+  const noLeadingTranslate = (content) => content.replace(/(<g data-gbdraw-composition-role="primary"[^>]*?) transform="[^"]*"/g, '$1');
+  const padding = { top: 20, right: 20, bottom: 20, left: 20 };
+  const noViewBox = (content) => content.replace(/\sviewBox="[^"]*"/, '');
+  const invalidViewBox = (content) => content.replace(/\sviewBox="[^"]*"/, ' viewBox="0 0 x y"');
+  // The Legend moved 300 px right of where Python drew it.
+  const movedLegend = (content) => content.replace(/(<g data-gbdraw-composition-role="legend" id="legend" transform="translate\()([-\d.]+)/,
+    (_, head, x) => `${head}${Number(x) + 300}`);
+  /** @param {Record<string, unknown>} session */
+  const loaded = async (session) => {
+    /** @type {string[]} */
+    const dialogs = [];
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async (dialog) => { dialogs.push(...dialog.items); return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), dialogs };
+  };
+  // The same row whether the drawing is opened or not (OV-4629).
+  const results = `session-part-dropped drawings[${circular}].results`;
+  const cases = [
+    ['a Result without composition metadata in a drawing not opened', variant('linear', uncomposed), [results]],
+    ['a Legend row twice with a saved rename, drawing not opened', variant('linear', twice, true), [results]],
+    ['a Legend row twice with a saved rename, drawing opened', variant('circular', twice, true), [results]],
+    ['a Legend row twice without an edit, drawing not opened', variant('linear', twice), [results]],
+    ['composition metadata without its leading translates, drawing not opened', variant('linear', noLeadingTranslate), [results]],
+    ['composition metadata without its leading translates, drawing opened', variant('circular', noLeadingTranslate), [results]],
+    ['no viewBox in a drawing with Canvas padding, drawing not opened', variant('linear', noViewBox, false, padding), [results]],
+    ['no viewBox in a drawing with Canvas padding, drawing opened', variant('circular', noViewBox, false, padding), [results]],
+    ['an invalid viewBox in a drawing with Canvas padding, drawing not opened', variant('linear', invalidViewBox, false, padding), [results]],
+    ['a moved Legend in a Result without a viewBox, drawing not opened', variant('linear', (content) => noViewBox(movedLegend(content))), [results]],
+    ['a moved Legend in a Result without a viewBox, drawing opened', variant('circular', (content) => noViewBox(movedLegend(content))), [results]]
+  ];
+  const seen = [];
+  for (const [label, session] of cases) {
+    const { rows: listed, dialogs } = await loaded(session);
+    seen.push({ label, listed, dialogs });
+  }
+  // The row names the drawing (review M2).
+  assert.equal(base.drawings[circular].name, 'Circular');
+  const row = 'Saved diagram of the drawing "Circular": its saved Results could not be read or shown and are left out; the drawing keeps its settings.';
+  assert.deepEqual(seen, cases.map(([label, , listed]) => ({ label, listed, dialogs: [row] })));
+  // A Result without a viewBox whose canvas the display leaves as it is still loads.
+  assert.deepEqual(await loaded(variant('linear', noViewBox)), { rows: [], dialogs: [] });
+});
+
+// OV-4564 (review M2): the row of each drawing whose saved Results Load leaves out names that drawing, the opened
+// one and the other alike, so two such drawings give two rows. The name is the row's text only: two drawings of one
+// name still give a row each, which Details tells apart by the drawing's place in the file.
+test('OV-4564: each drawing whose saved Results Load leaves out has a row of its own that names it', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const uncomposed = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  /** @param {Record<string, string>} [names] Drawing names by drawing ID. */
+  const bothUncomposed = (names = {}) => {
+    const session = structuredClone(base);
+    for (const drawing of session.drawings) {
+      drawing.results[0].content = uncomposed;
+      if (Object.hasOwn(names, drawing.id)) drawing.name = names[drawing.id];
+    }
+    return session;
+  };
+  /** @param {Record<string, unknown>} session */
+  const dialogOf = async (session) => {
+    /** @type {{ items: string[], details: string[] } | null} */
+    let shown = null;
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async ({ items, details }) => { shown = { items, details }; return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    assert.ok(shown, 'the Load dialog is shown');
+    return { items: [...shown.items].sort(), details: [...shown.details].sort() };
+  };
+  /** @param {string} name */
+  const row = (name) => `Saved diagram of the drawing "${name}": its saved Results could not be read or shown and are left out; the drawing keeps its settings.`;
+  /** @param {string} id @param {string} name */
+  const detail = (id, name) => `drawings[${base.drawings.findIndex((drawing) => drawing.id === id)}].results ("${name}")`;
+  assert.equal(base.ui.activeDrawingId, 'linear', 'Linear is opened, Circular is not');
+  assert.deepEqual(await dialogOf(bothUncomposed()), {
+    items: [row('Circular'), row('Linear')],
+    details: [detail('circular', 'Circular'), detail('linear', 'Linear')].sort()
+  });
+  // Two drawings of one name: Load names the later one as the app names a copy, with a row of its own (OV-4758), and
+  // each drawing's row names it by the name it loads with.
+  const linearAt = base.drawings.findIndex((drawing) => drawing.id === 'linear');
+  assert.ok(linearAt > base.drawings.findIndex((drawing) => drawing.id === 'circular'), 'Linear is the later drawing');
+  assert.deepEqual(await dialogOf(bothUncomposed({ circular: 'Genome', linear: 'Genome' })), {
+    items: [
+      'Drawing "Genome": another drawing of this Session has the same name; it was loaded as "Genome copy".',
+      row('Genome'), row('Genome copy')
+    ].sort(),
+    details: [detail('circular', 'Genome'), `drawings[${linearAt}].name ("Genome")`, detail('linear', 'Genome copy')].sort()
+  });
+});
+
+// OV-4772: the rows of a Session 51 drawing whose saved request Load cannot read name the
+// drawing by its name as loaded, one row per drawing, also for two drawings of one mode; a drawing's rename row is
+// listed before every row that uses its new name. Three Linear drawings, the first opened.
+test('OV-4772: each drawing whose saved request Load cannot read has a row of its own that names it', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/BGC0000708-BGC0000709-copy-crop.v51-web.gbdraw', import.meta.url))]));
+  /** @param {(session: typeof base) => void} edit @param {string[]} [names] */
+  const three = (edit, names) => {
+    const session = structuredClone(base);
+    session.drawings.push({ ...structuredClone(session.drawings[1]), id: 'linear-3', name: 'Linear 3' });
+    session.ui.activeDrawingId = session.drawings[0].id;
+    names?.forEach((name, index) => { session.drawings[index].name = name; });
+    edit(session);
+    return session;
+  };
+  /** @param {Record<string, unknown>} session */
+  const dialogOf = async (session) => {
+    /** @type {{ items: string[], details: string[] } | null} */
+    let shown = null;
+    const result = await importSession(await input(session), {
+      transformLegacyResultSvg, confirmLoadRepairs: async ({ items, details }) => { shown = { items, details }; return true; }
+    });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    assert.ok(shown, 'the Load dialog is shown');
+    return { items: [...shown.items], details: [...shown.details] };
+  };
+  /** @param {typeof base} session @param {number[]} places */
+  const circularRequests = (session, places, inputs = true) => places.forEach((index) => {
+    session.drawings[index].renderRequest.mode = 'circular';
+    if (!inputs) delete session.drawings[index].webFiles;
+  });
+  assert.deepEqual(base.drawings.map(({ name, mode }) => [name, mode]), [['Linear', 'linear'], ['Linear copy', 'linear']]);
+  /** @param {string} name */
+  const other = (name) => `Saved diagram of the drawing "${name}": its settings could not be read; that diagram and its Results are left out.`;
+  /** @param {string} name */
+  const otherUnbound = (name) => `Saved diagram of the drawing "${name}": its settings could not be read; that diagram, its Results and the input files it names are left out. Choose its input files again to draw it.`;
+  // (i) Two drawings of one mode: two rows, each naming its drawing; without input files of their own too.
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1, 2])))).items,
+    [other('Linear copy'), other('Linear 3')]);
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1, 2], false)))).items,
+    [otherUnbound('Linear copy'), otherUnbound('Linear 3')]);
+  // Two names that differ past the bound read as one sentence, and still give a row each: a row is told apart by
+  // the drawing's place, never by its name.
+  const long = 'L'.repeat(70);
+  const equal = await dialogOf(three((session) => circularRequests(session, [1, 2]), ['Linear', `${long}a`, `${long}b`]));
+  assert.equal(equal.items.length, 2);
+  assert.equal(equal.items[0], equal.items[1]);
+  assert.deepEqual(equal.details.map((line) => line.split(' ')[0]), ['drawings[1].renderRequest.mode', 'drawings[2].renderRequest.mode']);
+  // (ii) The opened drawing's row names it.
+  const opened = 'Saved diagram of the drawing "Linear": the settings of the saved diagram could not be read. The saved diagram, its Results, the feature list and the run metadata are left out; the drawing keeps its settings and the input files they name.';
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [0])))).items, [opened]);
+  // (iii) A rename is listed before the row that uses the new name, in the list and under Details.
+  const uncomposed = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>';
+  const renamed = await dialogOf(three((session) => { session.drawings[1].results[0].content = uncomposed; }, ['Plot', 'Plot', 'Other']));
+  assert.deepEqual(renamed.items, [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    'Saved diagram of the drawing "Plot copy": its saved Results could not be read or shown and are left out; the drawing keeps its settings.'
+  ]);
+  assert.deepEqual(renamed.details, ['drawings[1].name ("Plot")', 'drawings[1].results ("Plot copy")']);
+  // (iv) A rename and a request row: the request row quotes the loaded name.
+  assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [1]), ['Plot', 'Plot', 'Other']))).items, [
+    'Drawing "Plot": another drawing of this Session has the same name; it was loaded as "Plot copy".',
+    other('Plot copy')
+  ]);
+  // (v) In a non-English UI a row quotes a drawing's name as the drawing bar shows it: a default name
+  // ("Linear", "Linear 3") in the UI language, as the request rows and the Results row show.
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  try {
+    await setUiLocale('ja', async () => ({ default: { Linear: '直鎖状', Circular: '環状' } }));
+    assert.deepEqual((await dialogOf(three((session) => circularRequests(session, [0, 2])))).items.sort(),
+      [opened.replace('"Linear"', '"直鎖状"'), other('直鎖状 3')].sort());
+    assert.deepEqual((await dialogOf(three((session) => { session.drawings[2].results[0].content = uncomposed; }))).items, [
+      'Saved diagram of the drawing "直鎖状 3": its saved Results could not be read or shown and are left out; the drawing keeps its settings.'
+    ]);
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
+
+// OV-4564 (review): a shown drawing whose feature catalog cannot be read takes the legacy admission of its saved
+// Results. That admission runs the display's checks too, so a Result with malformed composition metadata drops its
+// set with a row instead of failing the Load. The set keeps no Result, so no Features row says its preview stays
+// (OV-4770).
+test('OV-4564: a Result with malformed composition metadata in a drawing whose feature catalog cannot be read drops its set', async () => {
+  const session = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = session.drawings.findIndex((drawing) => drawing.id === 'circular');
+  session.ui.activeDrawingId = 'circular';
+  const drawing = session.drawings[circular];
+  drawing.editorState = { ...drawing.editorState, featureCatalog: { ...drawing.editorState.featureCatalog, schema: 1 } };
+  const [result] = drawing.results;
+  result.content = result.content.replace(/\sdata-gbdraw-composition="[^"]*"/, ' data-gbdraw-composition="{bad"');
+  const loaded = await importSession(await input(session), { transformLegacyResultSvg, confirmLoadRepairs: async () => true });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const rows = loaded.repairs.map(({ code, path }) => `${code} ${path}`);
+  assert.deepEqual(rows, [`session-part-dropped drawings[${circular}].results`]);
+});
+
+// OV-4770: the Features row says the drawing's SVG preview stays, so Load lists it only beside Results it keeps. A
+// shown drawing whose Results cannot be read and whose feature catalog cannot be read has the one row of its Results;
+// the catalog alone gives the Features row, and the preview stays.
+test('OV-4770: a feature catalog that cannot be read is listed only for a drawing that keeps its saved Results', async () => {
+  const base = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  const circular = base.drawings.findIndex((drawing) => drawing.id === 'circular');
+  /** @param {boolean} unreadResults */
+  const loaded = async (unreadResults) => {
+    const session = structuredClone(base);
+    session.ui.activeDrawingId = 'circular';
+    const drawing = session.drawings[circular];
+    drawing.editorState = { ...drawing.editorState, featureCatalog: { ...drawing.editorState.featureCatalog, schema: 1 } };
+    if (unreadResults) drawing.results[0].content = 42;
+    const result = await importSession(await input(session), { transformLegacyResultSvg, confirmLoadRepairs: async () => true });
+    assert.equal(result.status, 'ok', JSON.stringify(result.error));
+    return { rows: result.repairs.map(({ code, path }) => `${code} ${path}`), shown: state.results.value.length };
+  };
+  assert.deepEqual(await loaded(true), { rows: [`session-part-dropped drawings[${circular}].results`], shown: 0 });
+  assert.deepEqual(await loaded(false), {
+    rows: [`feature-recovery-failed drawings[${circular}].editorState.featureCatalog`], shown: base.drawings[circular].results.length
+  });
+});

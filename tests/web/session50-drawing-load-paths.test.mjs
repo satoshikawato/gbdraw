@@ -494,8 +494,8 @@ test('a Session 51 Load drops and lists the Result set of a drawing it does not 
     'the saved Legend edit applies to the Result');
   circular.results[0].content = '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>';
   const loaded = await load(session);
-  // The drawing's set is dropped where the file holds it; the drawing stays (`readDrawingResultSetParts`).
-  assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}]`]);
+  // The drawing's Results are dropped where the file holds them; the drawing stays (`readDrawingSetWithoutResults`).
+  assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}].results`]);
   assert.deepEqual(state.drawingTabs.value.map((tab) => tab.id), session.drawings.map((entry) => entry.id));
   assert.equal(state.activeDrawing().id, session.ui.activeDrawingId);
 });
@@ -517,4 +517,52 @@ test('a Session 51 Load drops and lists the Result set of the drawing it opens w
   assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}].results`]);
   assert.deepEqual(state.drawingTabs.value.map((tab) => tab.id), session.drawings.map((entry) => entry.id));
   assert.equal(state.activeDrawing().id, 'circular');
+});
+
+// OV-4629: a drawing a Session 51 Load does not open, whose saved Result set the Load drops, keeps its input files
+// and settings as they load with the set: the Load dialog says the drawing keeps its settings, so Generate there draws
+// the diagram again. Its request names its input files (records, comparisons, tracks) and, without a draft, its
+// settings; the drop leaves out the Results and what names them, as the opened drawing's drop does. The Circular
+// drawing holds a draft, the Linear one does not; a Result admission refuses (A20) and a catalog of another schema.
+test('OV-4629: a drawing a Session 51 Load does not open keeps its input files and settings when the Load drops its saved Results', async () => {
+  const { DRAWING_SLICES } = await import('./helpers/drawing-state.mjs');
+  const { drawingSliceTexts } = await import('./helpers/drawing-slice-hashes.mjs');
+  /** @param {string} id The drawing's input files and settings, runtime identities renamed. */
+  const inputsAndSettings = (id) => {
+    const { inputs, settings } = drawingSliceTexts(state, DRAWING_SLICES).renamed[id];
+    return { inputs: JSON.parse(inputs), settings: JSON.parse(settings) };
+  };
+  /** @param {unknown} file @returns {Promise<{ loaded: Awaited<ReturnType<typeof importSession>>, slots: Map<string, { results: unknown[] }> }>} */
+  const loadWithSlots = async (file) => {
+    /** @type {Map<string, { results: unknown[] }>} */
+    const slots = new Map();
+    const loaded = await importSession(await sessionLoadEvent(file), {
+      confirmLoadRepairs: async () => true,
+      installLoadedArtifactSlots: ({ stashed }) => stashed.forEach((slot) => slots.set(slot.drawingId, slot.values))
+    });
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    return { loaded, slots };
+  };
+  /** The Results a drawing that is not shown waits with in its artifact slot. @param {Map<string, { results: unknown[] }>} slots @param {string} id */
+  const resultsWaiting = (slots, id) => (slots.has(id) ? slots.get(id).results.length : 0);
+  const faults = {
+    'a Result SVG admission refuses': (entry) => { entry.results[0].content = '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>'; },
+    'a feature catalog of another schema': (entry) => { entry.editorState.featureCatalog.schema = 999; }
+  };
+  for (const id of ['circular', 'linear']) {
+    for (const [fault, apply] of Object.entries(faults)) {
+      const session = v49Session('drawings-circular-linear');
+      const index = session.drawings.findIndex((entry) => entry.id === id);
+      session.ui.activeDrawingId = session.drawings.find((entry) => entry.id !== id).id;
+      const saved = await loadWithSlots(structuredClone(session));
+      const asSaved = inputsAndSettings(id);
+      assert.notDeepEqual(asSaved.inputs, inputsAndSettings(session.ui.activeDrawingId).inputs, 'each drawing has its own files');
+      assert.ok(resultsWaiting(saved.slots, id) > 0, `${id}: the drawing waits with its saved Results`);
+      apply(session.drawings[index]);
+      const { loaded, slots } = await loadWithSlots(session);
+      assert.deepEqual(inputsAndSettings(id), asSaved, `${id}, ${fault}`);
+      assert.deepEqual(loaded.repairs.map(({ code, path: at }) => `${code} ${at}`), [`session-part-dropped drawings[${index}].results`], `${id}, ${fault}`);
+      assert.equal(resultsWaiting(slots, id), 0, `${id}, ${fault}: the drawing waits without its Results`);
+    }
+  }
 });

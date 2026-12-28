@@ -5,10 +5,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import fields
-from typing import get_args
+from typing import TypedDict, cast, get_args
 
-from gbdraw.analysis.feature_density import FEATURE_DENSITY_METRICS, FEATURE_DENSITY_STYLES, FeatureDensityTrack
+from gbdraw.analysis.feature_density import (
+    FEATURE_DENSITY_METRICS,
+    FEATURE_DENSITY_STYLES,
+    FeatureDensityEmpty,
+    FeatureDensityMetric,
+    FeatureDensityStyle,
+    FeatureDensityTrack,
+)
+from gbdraw.api.overview import overview_preset_tracks, usual_gc_size
 from gbdraw.api.region_drawing import CopyRefusalReason, NotCarriedKind, PasteNotCarriedKind, StartAfterEndReason
 from gbdraw.auto_sizes import (
     ADAPTABLE_SETTINGS,
@@ -19,7 +28,7 @@ from gbdraw.auto_sizes import (
 from gbdraw.comparisons.identity_scale import IDENTITY_SCALE_PATHS
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.labels import LinearLabelScope
-from gbdraw.config.models.objects import GcContentMode
+from gbdraw.config.models.objects import GcContentMode, circular_definition_interval_for_font
 from gbdraw.config.toml import load_config_toml
 from gbdraw.core.figure_length import figure_length_unit_table
 from gbdraw.diagrams.circular.presets import circular_auto_slot_sizes, circular_track_preset_table
@@ -37,15 +46,78 @@ from gbdraw.mode_profiles import (
     MODE_PROFILE_VERSION,
     MODE_PROFILES,
     ONE_CIRCLE_CONFIG_OVERRIDES,
+    ONE_CIRCLE_GC_WIDTH_SHARE,
     ONE_CIRCLE_REFUSALS,
+    OVERVIEW_PRESETS,
+    DiagramMode,
+    circular_definition_auto_start_px,
 )
+from gbdraw.session_request_codec import _encode_feature_density_tracks
 from gbdraw.tracks.circular import CircularTrackRendererName
 from gbdraw.tracks.parsing import FEATURE_DENSITY_SLOT_ID_PREFIX
 from gbdraw.tracks.linear import LinearTrackRendererName
+from gbdraw.tracks.scalars import ScalarUnit
 
 # The track renderers of each mode, in Python's order: the Web's slot models, editors and checks read them.
 _TRACK_RENDERERS = {"circular": CircularTrackRendererName, "linear": LinearTrackRendererName}
 _FEATURE_DENSITY_DEFAULTS = {field.name: field.default for field in fields(FeatureDensityTrack)}
+
+
+class EncodedFeatureQuery(TypedDict):
+    """A feature density track's query as a Session writes it (``_encode_feature_density_tracks``)."""
+
+    featureType: str
+    qualifier: str | None
+    value: str | None
+    minLength: int | None
+    maxLength: int | None
+
+
+class EncodedFeatureDensityTrack(TypedDict):
+    """A feature density track as a Session writes it (``_encode_feature_density_tracks``)."""
+
+    id: str
+    query: EncodedFeatureQuery
+    metric: FeatureDensityMetric
+    style: FeatureDensityStyle
+    window: int | None
+    step: int | None
+    color: str | None
+    caption: str | None
+    empty: FeatureDensityEmpty
+
+
+class GcSizePayload(TypedDict):
+    """A GC content track size: a factor of the radius (Circular) or px (Linear)."""
+
+    value: float
+    unit: ScalarUnit
+
+
+class OverviewPresetPayload(TypedDict):
+    """The Overview preset of one mode (``OVERVIEW_PRESETS``): its config values, its feature density tracks, and
+    the share of the GC content track's usual size (packaged config) that it draws the track at."""
+
+    configOverrides: dict[str, object]
+    featureDensityTracks: list[EncodedFeatureDensityTrack]
+    gcSizeShare: float
+    usualGcSize: GcSizePayload
+
+
+def _overview_presets_payload(packaged_cfg: GbdrawConfig) -> Mapping[DiagramMode, OverviewPresetPayload]:
+    payload: dict[DiagramMode, OverviewPresetPayload] = {}
+    for mode, preset in OVERVIEW_PRESETS.items():
+        usual = usual_gc_size(mode, packaged_cfg)
+        payload[mode] = {
+            "configOverrides": dict(preset.config_overrides),
+            # The codec's encoder returns plain dicts of the keys the TypedDicts above name (a test pins them).
+            "featureDensityTracks": cast(
+                list[EncodedFeatureDensityTrack], _encode_feature_density_tracks(overview_preset_tracks(mode))
+            ),
+            "gcSizeShare": ONE_CIRCLE_GC_WIDTH_SHARE,
+            "usualGcSize": {"value": usual.value, "unit": usual.unit},
+        }
+    return payload
 
 
 def _camel_threshold_name(name: str) -> str:
@@ -68,10 +140,19 @@ def mode_profiles_payload() -> dict[str, object]:
         # gbdraw/auto_sizes.py), and the Auto sizes of a Circular row
         # (gbdraw/diagrams/circular/presets.py), the settings of each mode
         # that can return to Auto, by setting ID, and the Auto tick font of a
-        # GC content or Depth axis by track thickness.
+        # GC content or Depth axis by track thickness, and the size an Auto
+        # Circular definition starts at (gbdraw/mode_profiles.py) and the line
+        # interval that follows it, and the packaged Linear definition font of
+        # short and long records.
         "autoSizes": {
             "adaptableSettings": {mode: list(settings) for mode, settings in ADAPTABLE_SETTINGS.items()},
+            "circularDefinitionStartPx": circular_definition_auto_start_px(),
+            "circularDefinitionStartInterval": circular_definition_interval_for_font(circular_definition_auto_start_px()),
             "circularSlots": circular_auto_slot_sizes(packaged_cfg),
+            "linearDefinitionFontPx": {
+                "short": packaged_cfg.objects.definition.linear.font_size.short,
+                "long": packaged_cfg.objects.definition.linear.font_size.long,
+            },
             "linearLabelSizeRecords": {
                 scope: linear_label_size_records(scope) for scope in get_args(LinearLabelScope)
             },
@@ -125,6 +206,10 @@ def mode_profiles_payload() -> dict[str, object]:
             "pasteNotCarriedKinds": list(get_args(PasteNotCarriedKind)),
             "copyRefusalReasons": list(get_args(CopyRefusalReason)),
         },
+        # The Overview preset of each mode (gbdraw/mode_profiles.py `OVERVIEW_PRESETS`, gbdraw/api/overview.py): what
+        # the Web's Overview action writes, the GC content track at `gcSizeShare` of its usual size (Linear: of the
+        # drawing's GC height when it has one).
+        "overviewPresets": _overview_presets_payload(packaged_cfg),
         # The values of labels.<mode>.line and .protection.
         "labelStyleChoices": {"line": list(LABEL_LINES), "protection": list(LABEL_PROTECTIONS)},
         "modes": {
@@ -158,4 +243,4 @@ def mode_profiles_payload() -> dict[str, object]:
     }
 
 
-__all__ = ["mode_profiles_payload"]
+__all__ = ["EncodedFeatureDensityTrack", "EncodedFeatureQuery", "mode_profiles_payload"]

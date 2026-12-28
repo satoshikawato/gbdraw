@@ -1137,11 +1137,22 @@ def test_circular_text_paths_are_deterministic_and_slot_scoped() -> None:
                 "translation": ["M" * 100],
             },
         ),
+        SeqFeature(
+            SimpleLocation(20_000, 35_000, strand=-1),
+            type="CDS",
+            qualifiers={
+                "product": ["beta"],
+                "translation": ["M" * 100],
+            },
+        ),
     ]
+    # Each embedded label is drawn once, by the features slot whose lanes placed it (OV-4181): the outer label by
+    # the outside slot, the inner label by the inside slot. The two features slots draw different labels, so their
+    # text path ids differ whatever the slot; the ticks slots, which draw the same marks, check slot scoping.
     common = {
         "legend": "none",
         "cfg": apply_config_overrides(None, {
-            "labels.circular.scope": "outer",
+            "labels.circular.scope": "both",
             "canvas.show_gc": False,
             "canvas.show_skew": False,
         }),
@@ -1201,9 +1212,9 @@ def test_circular_text_paths_are_deterministic_and_slot_scoped() -> None:
         "ticks_a": "ticks",
     }
 
-    assert path_ids_by_slot["features a"].isdisjoint(
-        path_ids_by_slot["features_a"]
-    )
+    # One text path per label: no slot draws a copy of a label another slot placed.
+    assert len(path_ids_by_slot["features a"]) == 1
+    assert len(path_ids_by_slot["features_a"]) == 1
     assert path_ids_by_slot["ticks a"].isdisjoint(path_ids_by_slot["ticks_a"])
 
 

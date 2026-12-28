@@ -134,12 +134,15 @@ def with_feature_density_slots(
     slots: Sequence[_Slot], track_ids: Sequence[str], make_slot: Callable[[str], _Slot]
 ) -> list[_Slot]:
     """A stack the reader did not write with one ``feature_density`` slot per track (``make_slot``) after its
-    features slot (at the top without one); a stack that already draws a feature density track is kept."""
+    features slot, else after its ticks slot, else at the top; a stack that already draws a feature density track
+    is kept."""
 
     stack = list(slots)
     if not track_ids or any(slot.renderer == "feature_density" for slot in stack):
         return stack
-    at = next((index + 1 for index, slot in enumerate(stack) if slot.renderer == "features"), 0)
+    renderers = [str(slot.renderer) for slot in stack]
+    anchor = next((renderer for renderer in ("features", "ticks") if renderer in renderers), None)
+    at = 0 if anchor is None else renderers.index(anchor) + 1
     return [*stack[:at], *(make_slot(track_id) for track_id in track_ids), *stack[at:]]
 
 

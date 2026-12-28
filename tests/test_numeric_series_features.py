@@ -20,6 +20,7 @@ from Bio.SeqRecord import SeqRecord
 from gbdraw.analysis.depth import DepthCoverage, depth_df, parse_depth_tsv
 from gbdraw.analysis.depth_tracks import DepthTrackCells, DepthTrackSpec, build_depth_track_dataframes, freeze_depth_tracks
 from gbdraw.analysis.windows import sliding_windows
+from tests.utils.depth_runs import dense, per_base_runs
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.diagram import assemble_circular_diagram_from_record, assemble_linear_diagram_from_records
@@ -44,7 +45,7 @@ def _write(path: Path, text: str) -> Path:
 
 
 def _depths(coverage: DepthCoverage, name: str = "rec1") -> list[float]:
-    return [float(value) for value in coverage.depths[name]]
+    return [float(value) for value in dense(coverage.depths[name])]
 
 
 def _base_config(**overrides: object) -> DepthConfigurator:
@@ -104,7 +105,7 @@ def test_bed_rows_add_their_score_to_every_base_they_cover(tmp_path: Path) -> No
     expected = [2.0] * 5 + [0.0] * 5 + [5.0] * 5 + [8.0] * 5 + [3.0] * 5
     assert _depths(coverage) == expected
     assert coverage.extents["rec1"] == (1, 25)
-    assert coverage.depths["rec1"].dtype == np.uint8
+    assert coverage.depths["rec1"].values.dtype == np.uint8
 
 
 def test_bed_rows_without_a_score_count_one_each(tmp_path: Path) -> None:
@@ -135,12 +136,12 @@ def test_a_signed_bedgraph_reads_its_negative_values(tmp_path: Path) -> None:
 
     coverage = parse_depth_tsv(str(path))
 
-    assert coverage.depths["rec1"].dtype == np.int8
+    assert coverage.depths["rec1"].values.dtype == np.int8
     assert _depths(coverage) == [-3.0] * 20 + [4.0] * 20
     big = _write(tmp_path / "big.bedgraph", "rec1\t0\t2\t-3\nrec1\t2\t4\t300\nrec1\t4\t5\t-0.5\n")
-    assert parse_depth_tsv(str(big), file_format="bedgraph").depths["rec1"].dtype == np.float64
+    assert parse_depth_tsv(str(big), file_format="bedgraph").depths["rec1"].values.dtype == np.float64
     whole = _write(tmp_path / "whole.bedgraph", "rec1\t0\t2\t-3\nrec1\t2\t4\t300\n")
-    assert parse_depth_tsv(str(whole)).depths["rec1"].dtype == np.int16
+    assert parse_depth_tsv(str(whole)).depths["rec1"].values.dtype == np.int16
 
 
 def test_a_signed_series_draws_below_and_above_zero() -> None:
@@ -159,7 +160,7 @@ def test_a_signed_series_draws_below_and_above_zero() -> None:
 
 
 def test_global_depth_bounds_may_be_negative() -> None:
-    coverage = DepthCoverage({"rec1": np.array([-8, -2, 3, 9], dtype=np.int8)}, {"rec1": (1, 4)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.array([-8, -2, 3, 9], dtype=np.int8))}, {"rec1": (1, 4)})
 
     frame = depth_df(_record(length=4), coverage, 1, 1, circular=False, min_depth=-5, max_depth=5)
 
@@ -191,7 +192,7 @@ def test_window_values_follow_the_aggregate(agg: str, tmp_path: Path) -> None:
 
 
 def test_the_largest_value_of_a_window_counts_a_left_out_base_as_zero() -> None:
-    coverage = DepthCoverage({"rec1": np.array([-5, 0, -3, -2], dtype=np.int8)}, {"rec1": (1, 4)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.array([-5, 0, -3, -2], dtype=np.int8))}, {"rec1": (1, 4)})
 
     frame = depth_df(_record(length=4), coverage, 2, 2, circular=False, agg="max")
 
@@ -200,7 +201,7 @@ def test_the_largest_value_of_a_window_counts_a_left_out_base_as_zero() -> None:
 
 
 def test_the_largest_value_of_a_circular_window_reads_round_the_origin() -> None:
-    coverage = DepthCoverage({"rec1": np.array([1, 2, 3, 4, 5, 6, 7, 9], dtype=np.uint8)}, {"rec1": (1, 8)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.array([1, 2, 3, 4, 5, 6, 7, 9], dtype=np.uint8))}, {"rec1": (1, 8)})
 
     frame = depth_df(_record(length=8), coverage, 4, 4, circular=True, agg="max")
 
@@ -209,7 +210,7 @@ def test_the_largest_value_of_a_circular_window_reads_round_the_origin() -> None
 
 
 def test_an_unknown_aggregate_is_refused() -> None:
-    coverage = DepthCoverage({"rec1": np.array([1, 2], dtype=np.uint8)}, {"rec1": (1, 2)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.array([1, 2], dtype=np.uint8))}, {"rec1": (1, 2)})
 
     with pytest.raises(ValidationError, match="agg"):
         depth_df(_record(length=4), coverage, 2, 2, circular=False, agg="median")  # type: ignore[arg-type]
@@ -235,7 +236,7 @@ def test_the_baseline_is_auto_the_mean_or_a_number_within_the_range(baseline: ob
 
 def test_a_series_range_overrides_the_global_range() -> None:
     records = [_record("rec1", length=40)]
-    coverage = DepthCoverage({"rec1": np.arange(-20, 20, dtype=np.int8)}, {"rec1": (1, 40)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.arange(-20, 20, dtype=np.int8))}, {"rec1": (1, 40)})
     specs = [
         [
             DepthTrackSpec(id="depth_1", label="A", table=coverage, track_index=0, min_value=-5.0, max_value=5.0),
@@ -259,8 +260,8 @@ def test_a_series_range_overrides_the_global_range() -> None:
 def test_a_shared_axis_shares_the_signed_auto_bounds() -> None:
     records = [_record("rec1", length=40), _record("rec2", length=40)]
     tables = {
-        "rec1": DepthCoverage({"rec1": np.full(40, -6, dtype=np.int8)}, {"rec1": (1, 40)}),
-        "rec2": DepthCoverage({"rec2": np.full(40, 3, dtype=np.int8)}, {"rec2": (1, 40)}),
+        "rec1": DepthCoverage({"rec1": per_base_runs(np.full(40, -6, dtype=np.int8))}, {"rec1": (1, 40)}),
+        "rec2": DepthCoverage({"rec2": per_base_runs(np.full(40, 3, dtype=np.int8))}, {"rec2": (1, 40)}),
     }
     specs = [[DepthTrackSpec(id="depth", label="A", table=tables[record.id])] for record in records]
 
@@ -294,7 +295,7 @@ def _spec_svg(mode: str, spec: DepthTrackSpec, *, legend: str = "none", **cfg: o
 
 def _signed_coverage() -> DepthCoverage:
     values = np.round(8 * np.sin(np.arange(400) / 30.0)).astype(np.int8)
-    return DepthCoverage({"rec1": values}, {"rec1": (1, 400)})
+    return DepthCoverage({"rec1": per_base_runs(values)}, {"rec1": (1, 400)})
 
 
 def _series_paths(svg: str) -> list[ET.Element]:
@@ -363,7 +364,7 @@ def test_a_signed_axis_labels_its_lower_bound(mode: str) -> None:
 
 def test_a_log_scaled_series_refuses_a_negative_value() -> None:
     records = [_record("rec1", length=40)]
-    coverage = DepthCoverage({"rec1": np.arange(-20, 20, dtype=np.int8)}, {"rec1": (1, 40)})
+    coverage = DepthCoverage({"rec1": per_base_runs(np.arange(-20, 20, dtype=np.int8))}, {"rec1": (1, 40)})
 
     with pytest.raises(GbdrawError) as refused:
         build_depth_track_dataframes(

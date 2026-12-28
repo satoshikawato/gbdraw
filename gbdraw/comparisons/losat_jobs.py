@@ -33,9 +33,11 @@ from typing import Callable, Hashable, Literal, Mapping, Sequence, TypedDict, ca
 
 from Bio.SeqRecord import SeqRecord
 
+from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.core.record_metadata import _read_coord_map
 from gbdraw.exceptions import ValidationError
 from gbdraw.io.filenames import given_file_name, unique_filenames
+from gbdraw.io.record_sequences import sequence_view
 
 NUCLEOTIDE_LOSAT_CACHE_SCHEMA = 2
 LOSAT_OUTFMT = "6"
@@ -46,7 +48,6 @@ LosatOutfmt = Literal["6", "6 std btop"]
 # The columns each outfmt writes after the 12 standard ones; gbdraw.io.comparisons reads them with their grammar.
 LOSAT_OUTFMT_EXTRA_COLUMNS: Mapping[LosatOutfmt, tuple[str, ...]] = {"6": (), "6 std btop": ("btop",)}
 _OUTFMT6_COLUMNS = 12
-_FASTA_LINE_WIDTH = 60
 _FASTA_HEADER = re.compile(r"^>(\S+)([^\r\n]*)", re.MULTILINE)
 
 LosatJobScope = Literal["between-sources", "within-source", "self"]
@@ -110,30 +111,19 @@ def _json_text(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-# Nucleotide FASTA text of one record.
+# Nucleotide FASTA of one record.
 
 
-def losat_fasta_text(record_id: str, sequence: str) -> str:
-    """One FASTA record as the Web writes LOSAT input: 60 columns, uppercase."""
-
-    text = str(sequence).upper()
-    lines = [
-        text[start:start + _FASTA_LINE_WIDTH]
-        for start in range(0, len(text), _FASTA_LINE_WIDTH)
-    ]
-    return f">{record_id}\n" + "\n".join(lines) + "\n"
-
-
-def losat_search_frame_fasta(record: SeqRecord) -> str:
+def losat_search_frame_fasta(record: SeqRecord) -> LosatFasta:
     """FASTA of a displayed record in its search frame.
 
     The search frame is the frame of ``-b`` tables: the selected (and cropped)
-    source record before a display reverse complement (PD-OI-073).
+    source record before a display reverse complement (PD-OI-073), read as a
+    reverse-strand view of the record's bases, not a copy.
     """
 
     _base, step = _read_coord_map(record)
-    sequence = record.seq if step == 1 else record.seq.reverse_complement()
-    return losat_fasta_text(str(record.id), str(sequence))
+    return losat_fasta(record.id, record.seq if step == 1 else sequence_view(record.seq, strand=-1))
 
 
 # Record sources and the LOSATP record-pair searches.
@@ -565,11 +555,11 @@ def plan_losat_jobs(
 
 @dataclass(frozen=True)
 class LosatBatchSide:
-    """The FASTA of one batch side; ``ids`` maps a search ID to (record, original ID)."""
+    """The FASTA of one batch side; ``ids`` maps a search ID to (record, original ID); ``hash`` is ``fasta``'s digest."""
 
     indexes: tuple[int, ...]
     ids: Mapping[str, tuple[int, str]]
-    fasta: str
+    fasta: LosatFasta
     hash: str
 
 
@@ -595,7 +585,7 @@ def prepare_losat_batches(
     jobs: Sequence[LosatJob],
     *,
     uids: Sequence[str],
-    record_fasta: Callable[[int], str],
+    record_fasta: Callable[[int], LosatFasta],
     protein: bool = False,
 ) -> tuple[LosatBatch, ...]:
     """Build the FASTA of each job side (Web ``prepareLosatSourceBatches``).
@@ -612,7 +602,7 @@ def prepare_losat_batches(
         if cached is not None:
             return cached
         ids: dict[str, tuple[int, str]] = {}
-        parts: list[str] = []
+        parts: list[LosatFasta] = []
         for index in ordered:
             fasta = record_fasta(index)
             prefix = (
@@ -622,7 +612,7 @@ def prepare_losat_batches(
             )
             ordinal = 0
 
-            def rename(match: re.Match[str]) -> str:
+            def search_header(match: re.Match[str]) -> str:
                 nonlocal ordinal
                 original_id, description = match.group(1), match.group(2)
                 search_id = f"{prefix}_{ordinal}" if prefix else original_id
@@ -635,10 +625,10 @@ def prepare_losat_batches(
                 ids[search_id] = (index, original_id)
                 return f">{search_id}{description}"
 
-            fasta = _FASTA_HEADER.sub(rename, fasta)
-            parts.append(fasta if fasta.endswith("\n") else f"{fasta}\n")
-        text = "".join(parts)
-        side = LosatBatchSide(ordered, ids, text, sha256_text(text))
+            # Each part ends with a line break; an empty part is one empty line (the Web's rule).
+            parts.append(fasta.renamed(lambda header: _FASTA_HEADER.sub(search_header, f">{header}")[1:]).line_ended())
+        side_fasta = LosatFasta.concat(parts)
+        side = LosatBatchSide(ordered, ids, side_fasta, side_fasta.digest())
         sides[ordered] = side
         return side
 
@@ -744,7 +734,6 @@ __all__ = [
     "genome_search_spaces",
     "linked_genomes",
     "losat_entry_filename",
-    "losat_fasta_text",
     "losat_pair_filename",
     "losat_record_uids",
     "losat_search_frame_fasta",

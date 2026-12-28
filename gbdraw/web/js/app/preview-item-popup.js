@@ -1,6 +1,7 @@
 // @ts-check
 /** @import { DefaultColorChange, DrawingState, LinearSeq, WebState } from '../state.js' */
-/** @import { LegendRow } from '../services/drawing/paint.js' */
+/** @import { LegendRow, UserLegendColor } from '../services/drawing/paint.js' */
+/** @import { SwatchColor } from '../services/legend-svg.js' */
 /** @import { DrawnTrack } from '../services/track-legend-rows.js' */
 /** @import { SettingApplicationId } from '../services/setting-application.js' */
 /** @import { RegionSelection } from '../services/region-axis.js' */
@@ -25,7 +26,7 @@ import {
 } from '../services/record-display-model.js';
 import { orientLinearCard } from '../services/linear-card-windows.js';
 import { appliedFeatureColorOf, colorSwatchView } from '../utils/color-utils.js';
-import { msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
+import { itemListText, msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
 
 /**
  * @typedef {{ label: string, value: string }} PreviewItemFact
@@ -79,8 +80,8 @@ import { msg, numberText, t, tn, tm, tx } from '../utils/i18n.js';
  * @property {PreviewItemState} state
  * @property {<T>(getter: () => T) => { readonly value: T }} computed Vue `computed`
  * @property {RevealSetting} revealSetting
- * @property {(entry: LegendRow) => string} readLegendEntryColor
- *   The color the Legend panel shows for a row.
+ * @property {(entry: LegendRow) => SwatchColor | UserLegendColor | undefined} readLegendEntryColor
+ *   The color the Legend panel shows for a row; none when the row has none to show.
  * @property {(caption: string) => string} [readShownLegendName]
  *   The name the Legend draws for the row that shows the key `caption` (never the key).
  * @property {(entry: LegendRow) => readonly ColorRuleLike[]} readLegendRowRules
@@ -156,7 +157,7 @@ export const defaultColorScopeLine = ({ type, replacedColor }) => (
 
 /**
  * The legend-entry popup view.
- * @param {{ entry: LegendRow, name: string, index: number, color: string, rules: readonly ColorRuleLike[],
+ * @param {{ entry: LegendRow, name: string, index: number, color: SwatchColor | UserLegendColor | undefined, rules: readonly ColorRuleLike[],
  *   featureCount: number | null, featureTypes: ReadonlySet<string>, trackKind: DrawnTrack['kind'] | null,
  *   defaultColorChanges: readonly DefaultColorChange[], pickerFallback: string }} input
  *   `name`: the name the Legend draws. `trackKind`: the kind of the track whose row it is; null: a feature row.
@@ -193,7 +194,7 @@ const buildLegendEntryView = ({
       ? tm(TRACK_ROW_SUBTITLE[trackKind])
       : featureCount == null
         ? t('Counting features…')
-        : tn(featureCount, '{count} feature', '{count} features', { count: numberText(featureCount) }),
+        : tn(featureCount, '{count} feature', '{count} features'),
     colorSource,
     defaultColorLines,
     ruleLines
@@ -202,7 +203,7 @@ const buildLegendEntryView = ({
 
 /** @param {readonly RequestRecordWindow[]} windows the request record's windows (request schema 10), none for the whole record */
 const regionText = (windows) => (windows.length
-  ? windows.map(({ start, end }) => `${numberText(start)}..${numberText(end)}`).join(', ')
+  ? itemListText(windows.map(({ start, end }) => `${numberText(start)}..${numberText(end)}`))
   : t('Whole record'));
 
 /** @param {AlignmentDecisionLike | null | undefined} decision */

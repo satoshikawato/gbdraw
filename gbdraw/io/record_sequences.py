@@ -16,8 +16,14 @@ with its cap), and nothing of it is written: the pass keeps a point of the expan
 every ``_POINT_BYTES`` expanded bytes, and a read at an offset expands from the
 point before it, or goes on from where the last read of that file stopped. The pass
 counts bytes itself and never asks the file for its position, and every read below
-a record sequence goes through ``_SequenceFile.read_at``, the one reader, so the
-Web can put its own range reader there.
+a record sequence goes through ``_SequenceFile.read_at``, the one reader, which
+reads the file at an offset through one range read (``_read_range``): a seek and a
+read here; the Web Worker puts its own there (``use_range_reader``), since Python's
+own seek refuses an offset past 2 GiB in Pyodide.
+
+The parse pass calls one hook for each block it reads (``use_parse_block_hook``): the
+prepared-input cache puts its cancel checkpoint there, so a Cancel stops a long
+parse at its next block.
 
 The sequence lines are checked in runs of lines of one length. A run laid out as
 writers lay out sequence lines (coordinates, then letters and spaces) is read
@@ -136,8 +142,13 @@ class _Rows(NamedTuple):
 def _alphabets(totals: NDArray[np.int64]) -> NDArray[np.uint8]:
     """What the bases counted in each row of ``totals`` (7 columns) hold (``gbdraw.core.base_counts``)."""
 
-    return np.where(totals[:, BEYOND_PROTEIN] > 0, OTHER,
-                    np.where(totals[:, BEYOND_NUCLEOTIDE] > 0, PROTEIN, NUCLEOTIDE)).astype(np.uint8)
+    # As 0/1 row and column numbers: a boolean index would pick rows instead.
+    beyond_protein = (totals[:, BEYOND_PROTEIN] > 0).view(np.uint8)
+    return _ALPHABET_OF[beyond_protein, (totals[:, BEYOND_NUCLEOTIDE] > 0).view(np.uint8)]
+
+
+# What bases hold, by whether some are outside the protein alphabet (row) and outside the nucleotide one (column).
+_ALPHABET_OF = np.array([[NUCLEOTIDE, PROTEIN], [OTHER, OTHER]], dtype=np.uint8)
 
 # Biopython's record start and sequence headers (Bio.GenBank.Scanner).
 _GENBANK_RECORD_START = "LOCUS       "
@@ -195,6 +206,37 @@ _FILE_KEYS = iter(range(1, 1 << 62))
 _Stamp = tuple[int, int, int]
 
 
+# ``size`` bytes of an open input file from ``offset`` (fewer only at its end); the one read at an offset.
+RangeReader = Callable[[IO[bytes], int, int], bytes]
+
+
+def _seek_and_read(handle: IO[bytes], offset: int, size: int) -> bytes:
+    handle.seek(offset)
+    return handle.read(size)
+
+
+def _no_hook() -> None:
+    pass
+
+
+_read_range: RangeReader = _seek_and_read
+_parse_block_hook: Callable[[], None] = _no_hook
+
+
+def use_range_reader(read: RangeReader) -> None:
+    """Read every input at its offsets with ``read`` from now on (the Web Worker's, at its start)."""
+
+    global _read_range
+    _read_range = read
+
+
+def use_parse_block_hook(hook: Callable[[], None]) -> None:
+    """Call ``hook`` for each block a parse pass reads, before the pass reads on; what it raises stops the pass."""
+
+    global _parse_block_hook
+    _parse_block_hook = hook
+
+
 def _stamp(handle: IO[bytes]) -> _Stamp:
     return _stamp_of(os.fstat(handle.fileno()))
 
@@ -226,13 +268,11 @@ class _Reader:
         source = self._source()
         assert source is not None  # the record reading holds its input
         if not source.gzip:
-            self.handle.seek(offset)
-            return self.handle.read(size)
+            return _read_range(self.handle, offset, size)
         points = source.points
         point = points[bisect.bisect_right(points, offset, key=_expanded_at) - 1]
         if self._expansion is None or not (self._at <= offset and point.expanded <= self._at + len(self._block)):
-            self.handle.seek(point.compressed)
-            self._expansion = GzipExpansion(self.handle.read, source.name, start=point, verify=False)
+            self._expansion = GzipExpansion(self._compressed_from(point.compressed), source.name, start=point, verify=False)
             self._at, self._block = point.expanded, b""
         pieces: list[bytes] = []
         position, end = offset, offset + size
@@ -247,8 +287,26 @@ class _Reader:
                 break  # the file ends before the bytes indexed: the caller refuses it
         return pieces[0] if len(pieces) == 1 else b"".join(pieces)
 
+    def _compressed_from(self, offset: int) -> Callable[[int], bytes]:
+        """The compressed bytes from ``offset`` on, in order, each read a range read."""
+
+        position = offset
+
+        def read(size: int) -> bytes:
+            nonlocal position
+            data = _read_range(self.handle, position, size)
+            position += len(data)
+            return data
+
+        return read
+
     def close(self) -> None:
         self.handle.close()
+
+
+def _plain_blocks(handle: IO[bytes]) -> Generator[bytes, None, None]:
+    while block := handle.read(_BLOCK_BYTES):
+        yield block
 
 
 def _expanded_at(point: GzipPoint) -> int:
@@ -464,15 +522,14 @@ class _SequenceFile:
                 self.stamp = stamp
             elif stamp != self.stamp:
                 raise self.changed()
-            if self.gzip:
-                yield from self._expanded(handle)
-            else:
-                while block := handle.read(_BLOCK_BYTES):
+            with contextlib.closing(self._expanded(handle) if self.gzip else _plain_blocks(handle)) as blocks:
+                for block in blocks:
+                    _parse_block_hook()
                     yield block
             if _stamp(handle) != self.stamp:
                 raise self.changed()
 
-    def _expanded(self, handle: IO[bytes]) -> Iterator[bytes]:
+    def _expanded(self, handle: IO[bytes]) -> Generator[bytes, None, None]:
         """A gzip input's expansion, a point of it kept every ``_POINT_BYTES`` (the points of a later pass replace
         those of an earlier one)."""
 
@@ -590,7 +647,8 @@ class _SequenceTable:
         chunk_offsets = range(offset, offset + size, _CHUNK_BYTES) if run else range(offset, offset + 1)
         index.offsets.extend(chunk_offsets)
         index.sizes.extend(min(_CHUNK_BYTES, offset + size - start) if run else size for start in chunk_offsets)
-        index.starts.extend((self.length + np.cumsum(totals[:, BASES]) - totals[:, BASES]).tolist())
+        bases = totals[:, BASES]
+        index.starts.extend((bases.cumsum() - bases + self.length).tolist())
         index.kinds.extend(bytes((kind,)) * len(chunk_offsets))
         index.alphabets.extend(_alphabets(totals).tobytes())
         self.stop = len(index.kinds)
@@ -1100,8 +1158,8 @@ def first_base_beyond(seq: Seq | MutableSeq, alphabet: int) -> int | None:
     table = _whole_table(seq)
     if table is not None:
         index = table.index
-        beyond = np.flatnonzero(np.frombuffer(index.alphabets, dtype=np.uint8, count=table.stop - table.first,
-                                              offset=table.first) > alphabet)
+        beyond = (np.frombuffer(index.alphabets, dtype=np.uint8, count=table.stop - table.first,
+                                offset=table.first) > alphabet).nonzero()[0]
         return int(index.starts[table.first + beyond[0]]) if len(beyond) else None
     column = BEYOND_NUCLEOTIDE if alphabet == NUCLEOTIDE else BEYOND_PROTEIN
     for start, span in zip(itertools.count(0, SLICE_BYTES), sequence_spans(seq, SLICE_BYTES)):
@@ -1166,7 +1224,7 @@ def _flat_run_bases(
         if values.translate(None, b" " + _DIGITS):
             return None
         prefix_spaces += values.count(b" ")
-    if histogram[_FLAT_NOT_LETTER].any():  # a byte left after deleting digits and whitespace is not a letter
+    if np.count_nonzero(histogram[_FLAT_NOT_LETTER]):  # a byte left after deleting digits and whitespace is not a letter
         return None
     kept = int(histogram[_FLAT_KEPT].sum())
     expected = count * (content - prefix) - (int(histogram[ord(" ")]) - prefix_spaces - count)
@@ -1257,7 +1315,7 @@ def _index_lines(table: _SequenceTable, offset: int, raw: bytes, fmt: SequenceFo
             stop = position + width * count
             counted = count_rows(view[position:stop], table.length, _FLAT_DELETE)
             kind = _FLAT_RUN
-            if _flat_run_bases(raw, position, width, count, ending, counted.histograms.sum(axis=0)) is None:
+            if _flat_run_bases(raw, position, width, count, ending, np.add.reduce(counted.histograms)) is None:
                 if position >= lines_until and stop - position > _CHUNK_BYTES:
                     lines_until = stop
                     continue

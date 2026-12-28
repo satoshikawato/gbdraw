@@ -545,7 +545,7 @@ test('Reset Settings clears Linear per-record display text and the alignment pla
   await openLinearFileCards(page);
   // The Gallery Session names each cluster in its record's own fields, which
   // the card of a one-record File shows; type other text into the first one.
-  await page.getByLabel('Definition for sequence 1', { exact: true }).fill('<i>Streptomyces lividus</i>');
+  await page.getByLabel('Organism / strain for sequence 1', { exact: true }).fill('<i>Streptomyces lividus</i>');
   await page.getByLabel('Subtitle / title for sequence 1', { exact: true }).fill('Lividomycin cluster');
   await page.getByLabel('Subtitle / title for sequence 1', { exact: true }).press('Tab');
   await settle(page);
@@ -588,7 +588,7 @@ test('Reset Settings clears Linear per-record display text and the alignment pla
   expect(restored.definitions).toEqual(definitionsBefore);
   expect(restored.subtitles).toEqual(before);
   // The card of the one-record File shows the restored name again.
-  await expect(page.getByLabel('Definition for sequence 1', { exact: true })).toHaveValue('<i>Streptomyces lividus</i>');
+  await expect(page.getByLabel('Organism / strain for sequence 1', { exact: true })).toHaveValue('<i>Streptomyces lividus</i>');
   expect(restored.alignmentPlan).toBe(planBefore);
 });
 

@@ -99,8 +99,8 @@ def main() -> None:
     searches: list[str] = []
 
     def fake_search(_spec, _query, subject, **_kwargs):
-        searches.append(subject)
-        return raw_rows(subject)
+        searches.append(subject.text())
+        return raw_rows(subject.text())
 
     circular_losat.run_losat_search = fake_search
     # A runtime that takes -searchsp, as the Web's LOSAT does (PD-OI-018 revision 6).

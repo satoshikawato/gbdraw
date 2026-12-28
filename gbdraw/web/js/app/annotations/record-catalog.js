@@ -5,6 +5,7 @@ import {
 } from './target-actions.js';
 import { buildDisambiguatedRecordEntries, formatRecordLength } from '../../services/record-options.js';
 import { normalizeUserFacingError } from '../../utils/error-normalization.js';
+import { numberText } from '../../utils/i18n.js';
 import { cardFileCount } from '../../services/linear-card-windows.js';
 
 /**
@@ -191,7 +192,7 @@ const finalizeRecords = (records) => withRecordSelectors(records.map((record, in
   .map((record, index) => ({
     ...record,
     index,
-    label: `#${index + 1} · ${record.recordId}${record.recordLength ? ` · ${formatRecordLength(record.recordLength)}` : ''}`
+    label: `#${numberText(index + 1)} · ${record.recordId}${record.recordLength ? ` · ${formatRecordLength(record.recordLength)}` : ''}`
   }));
 
 /**

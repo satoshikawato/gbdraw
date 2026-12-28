@@ -816,6 +816,26 @@ assert.equal(projectCanonicalSessionRequest(canonical).config.form.show_scale, t
 assert.equal(circularConfigOverrides['labels.circular.scope'], 'none');
 assert.equal(circularConfigOverrides['labels.circular.placement'], 'horizontal');
 assert.deepEqual(circularConfigOverrides['labels.filtering.blacklist_keywords'], []);
+// OV-2792: the Blacklist text typed in an fa or ar UI is cut at the Arabic
+// comma too. The request carries the words; a Session's draft keeps the text as
+// typed and Load reads it back unchanged; a request without a draft gives the
+// same words back.
+{
+  const typed = 'فرضی، ناشناخته,putative\nunknown';
+  state.filterMode.value = 'Blacklist';
+  state.manualBlacklist.value = typed;
+  // Built raw: the characterized requests below stay the ones recorded before.
+  const blacklisted = buildCanonicalRenderRequestRaw({ state, filesData });
+  assert.deepEqual(
+    blacklisted.renderRequest.diagramOptions.configOverrides['labels.filtering.blacklist_keywords'],
+    ['فرضی', 'ناشناخته', 'putative', 'unknown']
+  );
+  assert.equal(projectCanonicalSessionRequest(blacklisted).config.blacklistText, 'فرضی, ناشناخته, putative, unknown');
+  const { readBlacklistText } = await import(pathToFileURL(join(tempRoot, 'js', 'services', 'config-field-readers.js')));
+  assert.deepEqual(readBlacklistText(typed), { value: typed, lost: false });
+  state.filterMode.value = 'None';
+  state.manualBlacklist.value = '';
+}
 assert.ok(managedConfigOverridePathsForMode('circular').includes('objects.scale.show'));
 assert.ok(
   managedConfigOverridePathsForMode('circular').includes(
@@ -4520,7 +4540,12 @@ pythonCircularConfigCanonical.renderRequest.diagramOptions.config.objects.text =
 const pythonCircularConfigProjection = projectCanonicalSessionRequest(pythonCircularConfigCanonical);
 assert.equal(pythonCircularConfigProjection.config.adv.axis_stroke_width, 3);
 assert.equal(pythonCircularConfigProjection.config.adv.axis_stroke_color, '#333333');
-assert.equal(pythonCircularConfigProjection.config.adv.def_font_size, 18);
+// A full config's packaged Circular definition size (18) is Auto (null) and any other size is set, as Python's
+// `_requested_definition_font` reads the same request (OV-3323, Owner receipt B2 of 2026-12-11).
+assert.equal(pythonCircularConfigProjection.config.adv.def_font_size, null);
+const pythonCircularSetFontCanonical = structuredClone(pythonCircularConfigCanonical);
+pythonCircularSetFontCanonical.renderRequest.diagramOptions.config.objects.definition.circular.font_size = 16;
+assert.equal(projectCanonicalSessionRequest(pythonCircularSetFontCanonical).config.adv.def_font_size, 16);
 assert.equal(pythonCircularConfigProjection.config.adv.circular_definition_interval, 30);
 assert.equal(pythonCircularConfigProjection.config.adv.font_family, "'Liberation Serif', serif");
 assert.equal(pythonCircularConfigProjection.config.adv.plot_title_font_size, 30);

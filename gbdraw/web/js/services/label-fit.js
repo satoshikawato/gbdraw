@@ -17,7 +17,7 @@
 // language: each reason kind with its numbers, each record by its label kind,
 // each count by its field name.
 import { diagnosticError, isFigureLengthText } from '../utils/error-normalization.js';
-import { joinSentences, listText, msg, numberText, t, tn } from '../utils/i18n.js';
+import { itemListText, joinSentences, listText, msg, numberText, t, tm, tn } from '../utils/i18n.js';
 import { SVG_SIZE_UNIT } from './figure-size-form.js';
 import {
   LABEL_FIT_FIELDS, LABEL_FIT_LABEL_KINDS, LABEL_FIT_LIMIT_REASON_KINDS, LABEL_FIT_NOTE_FIELDS, LABEL_FIT_NOTICE_FIELDS, LABEL_FIT_REFUSED_LABEL_KINDS,
@@ -335,6 +335,16 @@ const REMAINING_FIELDS = new Set([...LABEL_FIT_NOTE_FIELDS, ...LABEL_FIT_REGION_
 const isNoteField = (field) => NOTE_FIELDS.has(field);
 
 /**
+ * The settings a row changes, as one list of the shown language (`itemListText`): each control's name, its value
+ * (an option label in the shown language, or a number as `numberText` writes it) and its unit, such as
+ * "Outer Y Offset 1,500 px, Label Mode Out".
+ * @param {readonly LabelFitSetting[]} settings
+ * @returns {string}
+ */
+export const labelFitSettingsText = (settings) => itemListText(settings.map(({ name, value, unit }) => [
+  tm(name), typeof value === 'string' ? tm(value) : numberText(value), ...(unit ? [unit] : [])].join(' ')));
+
+/**
  * The note of a row that draws with the notice: a sentence for each count it still leaves, then one naming the region
  * label warnings the figure is drawn with (I18N_STYLE 1.3: sentences, joined as the language joins them); null when it
  * leaves nothing.
@@ -367,7 +377,7 @@ export const labelFitRowReasonText = (reason) => {
     case 'font_limit': return t('Does not fit down to {size} {unit}', { size: numberText(reason.limit), unit: SIZE_UNIT });
     case 'spacing_limit': return t('Does not fit down to {spacing} {unit} label spacing', { spacing: numberText(reason.limit), unit: SIZE_UNIT });
     case 'search_bound': return tn(reason.limit, 'No value found within {count} second.',
-      'No value found within {count} seconds.', { count: numberText(reason.limit) });
+      'No value found within {count} seconds.');
     case 'combination_limit': return t('Does not fit at {size} {unit} up to Y offset {limit}',
       { size: numberText(reason.fontSize), unit: SIZE_UNIT, limit: numberText(reason.limit) });
     case 'labels_do_not_fit': return reason.counts.length

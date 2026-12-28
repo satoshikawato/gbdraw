@@ -162,7 +162,7 @@ test('Linear GUI Generate vs. Source recipe sweep', async ({ page }) => {
     await page.getByTestId('linear-genbank-2').setInputFiles(join(examples, 'MelaMJNV.gb'));
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.gb?.name)))
       .toEqual(['MjeNMV.gb', 'MelaMJNV.gb']);
-    await page.getByRole('button', { name: 'Use uploaded BLAST TSV for all adjacent pairs', exact: true }).click();
+    await page.getByRole('button', { name: 'Upload BLAST TSV for all adjacent pairs', exact: true }).click();
     await page.locator('input[type="file"][aria-label="BLAST TSV for #1 to #2"]')
       .setInputFiles(join(examples, 'MjeNMV.MelaMJNV.tblastx.out'));
   });

@@ -197,6 +197,20 @@ def test_replayed_session_resaves_losatn_edges_as_nucleotide_blast(tmp_path: Pat
 
 
 @pytest.mark.linear
+def test_a_record_in_two_pairs_is_written_once(tmp_path: Path) -> None:
+    """A record that two consecutive searches share is written once: the record between two others is one file in both."""
+
+    losat, log = _fake_losat(tmp_path)
+    linear_main([
+        "--gbk", str(LAMBDA), str(DE3), str(REPO_ROOT / "tests" / "test_inputs" / "NC_005859.1.gb"),
+        "--losat", "losatn", "--losat_bin", losat, "-o", str(tmp_path / "out"), "-f", "svg",
+    ])
+    searches = _searches(log)
+    assert len(searches) == 2
+    assert len({call[call.index(flag) + 1] for call in searches for flag in ("-query", "-subject")}) == 3
+
+
+@pytest.mark.linear
 def test_losat_output_dir_names_each_window_pair(tmp_path: Path) -> None:
     # OV-2742: the CLI named the second window pair of a record pair `<pair>.losatn.2.tsv`, the Web `<pair>.w2.tsv`.
     losat, _log = _fake_losat(tmp_path)

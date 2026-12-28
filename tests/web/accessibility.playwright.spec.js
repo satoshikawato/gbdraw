@@ -571,6 +571,89 @@ test('the Annotation lane field shows its caption and is named by it', async ({ 
   await expect(field.locator('xpath=ancestor::label[1]')).toBeVisible();
 });
 
+// R12 for the whole region annotation editor (OV-4565): every control shows a
+// caption, and its accessible name holds that caption. The caption comes from a
+// <label> or from aria-labelledby to text drawn on screen; an aria-label, a
+// placeholder, or a screen-reader-only (.sr-only) text alone is no caption. The
+// editor holds two records (so each row has its Target record select), a set,
+// a Coordinates, a Feature, and a gradient annotation, with every style row open.
+const captionProblems = (root) => root.evaluate((editor) => {
+  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: false });
+  const text = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+  const CONTROLS = 'input:not([type="hidden"]):not([type="file"]), select, textarea';
+  const SKIPPED = `${CONTROLS}, option, [aria-hidden="true"]`;
+  // Drawn on screen: visible, a box wider and taller than 1 px, and not clipped
+  // away (.sr-only keeps a 1 px box with clip: rect(0 0 0 0)).
+  const drawn = (element) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    return visible(element) && box.width > 1 && box.height > 1
+      && (style.clip === 'auto' || style.clip === '') && style.clipPath === 'none';
+  };
+  // A caption's own text: the text it draws on screen, without the controls a <label> wraps (a select's options
+  // are not its caption) and without what it hides from assistive technology (a field's hidden width copy,
+  // app/field-hint.js).
+  const ownText = (caption) => {
+    const walker = document.createTreeWalker(caption, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!text(node.textContent) || node.parentElement.closest(SKIPPED)) continue;
+      let shown = true;
+      for (let element = node.parentElement; shown; element = element.parentElement) {
+        shown = drawn(element);
+        if (element === caption) break;
+      }
+      if (shown) parts.push(node.textContent);
+    }
+    return text(parts.join(' '));
+  };
+  return Array.from(editor.querySelectorAll(CONTROLS)).filter(visible).map((control, index) => {
+    control.setAttribute('data-caption-probe', String(index));
+    const captions = [
+      ...Array.from(control.labels || []),
+      ...(control.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+        .map((id) => document.getElementById(id)).filter((element) => element && element !== control),
+    ].map(ownText).filter(Boolean);
+    return { index, captions, html: text(control.outerHTML).slice(0, 160) };
+  });
+});
+
+test('every region annotation editor control shows a caption that its name holds', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openApp(page);
+  await circularFileInput(page, 'gb').setInputFiles(join(__dirname, '../fixtures/web_batch_two_records.gb'));
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularRecordList.length), { timeout: 120_000 }).toBe(2);
+  const editor = page.locator('details').filter({ has: page.locator('summary[aria-label="Region Annotations"]') });
+  await page.evaluate(() => document.querySelectorAll('details').forEach((details) => { details.open = true; }));
+  await editor.getByRole('button', { name: 'Add annotation set' }).click();
+  await editor.getByRole('button', { name: /Coordinates/ }).click();
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    const set = app.annotationSets[0];
+    app.addCoordinateAnnotation(set);
+    app.addCoordinateAnnotation(set);
+    app.setAnnotationTargetKind(set, set.annotations[1], 'featureSpan');
+    app.setAnnotationStyle(set, set.annotations[2], 'gradient', { startColor: '#ff0000', endColor: '#0000ff' });
+  });
+  await expect(editor.locator('[data-annotation-row]')).toHaveCount(3);
+  await expect(editor.locator('[data-annotation-gradient="start"]')).toBeVisible();
+  await expect(editor.getByRole('combobox', { name: /^Target record/ })).toHaveCount(3);
+  await page.evaluate(() => document.querySelectorAll('[data-annotation-style]').forEach((details) => { details.open = true; }));
+  const controls = await captionProblems(editor);
+  // Set id, legend label, and per annotation at least its name, place, color, kind, target record, mark, label, lane,
+  // line color, and hatch.
+  expect(controls.length).toBeGreaterThanOrEqual(2 + 3 * 10);
+  const problems = [];
+  for (const { index, captions, html } of controls) {
+    if (!captions.length) { problems.push(`no visible caption: ${html}`); continue; }
+    const name = /^- \S+ "((?:[^"\\]|\\.)*)"/.exec(await editor.locator(`[data-caption-probe="${index}"]`).ariaSnapshot())?.[1] || '';
+    const fold = (value) => value.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!captions.some((caption) => fold(name).includes(fold(caption)))) problems.push(`name "${name}" lacks caption "${captions.join(' / ')}": ${html}`);
+  }
+  expect(problems).toEqual([]);
+});
+
 // UI-12 (Owner decision 2026-10-07): Generate Diagram is the last stop of the
 // settings panel in Tab order, and the bar stays fixed at the bottom, in the
 // stacked settings, in the icon rail with a docked section, and in the rail alone.
@@ -790,7 +873,10 @@ test('Label Not Shown Cancel applies nothing and returns focus to the label text
       return { overrides: JSON.stringify(app.featureOverrides), undo: window.__GBDRAW_HISTORY__.getUndoCount() };
     });
     expect(before, 'a feature without a drawn label').not.toBeNull();
-    const text = page.locator('.feature-popup input[placeholder="Edit label text"]');
+    // The legend Label names both of its controls (aria-labelledby): 'Label', then their own label.
+    const popup = page.locator('.feature-popup');
+    await expect(popup.getByRole('combobox', { name: 'Label Visibility', exact: true })).toHaveCount(1);
+    const text = popup.getByRole('textbox', { name: 'Label Text', exact: true });
     await text.fill('UNSHOWN_LABEL');
     await text.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Label Not Shown' });

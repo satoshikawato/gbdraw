@@ -205,7 +205,8 @@ def test_default_colors_file_keeps_the_built_in_color_for_a_blank_cell(tmp_path:
 def test_default_colors_file_rejects_a_shared_invalid_row(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="Invalid color 'currentColor' for feature type 'CDS'") as raised:
         _resolve_default_colors(tmp_path, "currentColor")
-    assert raised.value.diagnostic == {"code": "TABLE_INVALID", "field": "color", "reason": "COLOR"}
+    # The file line of the row (OV-4624), through load_default_colors as through the CLI.
+    assert raised.value.diagnostic == {"code": "TABLE_INVALID", "field": "color", "reason": "COLOR", "row": 2}
 
 
 

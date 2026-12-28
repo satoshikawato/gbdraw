@@ -294,7 +294,7 @@ def test_label_rules_and_the_blacklist_read_the_label_as_drawn_on_both_surfaces(
     rules = _build_label_override_rules(DataFrame([row]))
     assert _label_text(feature, {**filtering, "label_override_rules": rules}, "rec") == ("New name", "product")
 
-    web_row = {"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": "^foo bar$"}
+    web_row = {"recordId": "*", "featureType": "CDS", "qualifier": "label", "valueRegex": "^foo bar$", "line": 1}
     web = evaluate_rules(
         [match_feature("CDS", "rec", {"product": [product]}, _NO_SELECTOR, label=xml_safe_text(product))], [web_row], "label"
     )  # type: ignore[arg-type]

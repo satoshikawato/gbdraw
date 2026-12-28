@@ -6,6 +6,7 @@ the CLI and the Web search the same databases under the same raw keys.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from io import StringIO
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ from pathlib import Path
 from Bio import SeqIO
 import pytest
 
+from gbdraw.comparisons.losat_fasta import FastaRecord, LosatFasta, fasta_text
 from gbdraw.comparisons.losat_jobs import (
     LosatBatch,
     losat_search_frame_fasta,
@@ -48,8 +50,8 @@ def test_fasta_extraction_matches_web(case: dict) -> None:
         records = apply_region_specs(records, parse_region_specs([case["regionSpec"]]))
     fasta = losat_search_frame_fasta(records[0])
     expected = case["expected"]
-    assert fasta == expected["fasta"]
-    assert sha256_text(fasta) == expected["hash"]
+    assert fasta.text() == expected["fasta"]
+    assert fasta.digest() == sha256_text(expected["fasta"]) == expected["hash"]
     assert records[0].id == expected["recordId"]
 
 
@@ -58,7 +60,7 @@ def test_search_frame_undoes_a_display_reverse_complement() -> None:
     record = next(SeqIO.parse(StringIO(case["text"]), "genbank"))
     reversed_record = record.reverse_complement(id=record.id)
     reversed_record.annotations["gbdraw_coord_step"] = -1
-    assert losat_search_frame_fasta(reversed_record) == case["expected"]["fasta"]
+    assert losat_search_frame_fasta(reversed_record).text() == case["expected"]["fasta"]
 
 
 def _build_args(case: dict):
@@ -78,7 +80,13 @@ def _build_args(case: dict):
     return build
 
 
-def _plan(case: dict) -> tuple[LosatBatch, ...]:
+def _record_entries(text: str) -> LosatFasta:
+    """A vector's FASTA as the entry kind a nucleotide search writes: one ``FastaRecord`` per record."""
+
+    return LosatFasta(tuple(FastaRecord(record.description, record.seq) for record in SeqIO.parse(StringIO(text), "fasta")))
+
+
+def _plan(case: dict, entries: Callable[[str], LosatFasta] = fasta_text) -> tuple[LosatBatch, ...]:
     records = case["records"]
     jobs = plan_losat_jobs(
         source_ids=[record["source"] for record in records],
@@ -88,8 +96,25 @@ def _plan(case: dict) -> tuple[LosatBatch, ...]:
     return prepare_losat_batches(
         jobs,
         uids=[record["uid"] for record in records],
-        record_fasta=lambda index: records[index]["fasta"],
+        record_fasta=lambda index: entries(records[index]["fasta"]),
     )
+
+
+@pytest.mark.parametrize("case", _cases("losat_job_plan_cases.json"), ids=_case_id)
+def test_job_plan_of_record_entries_gives_the_web_search_ids(case: dict) -> None:
+    """The vectors' sequence lines are not 60 columns, so their bytes (and hashes) enter as text; ``FastaRecord``
+    entries, the kind a nucleotide search writes, rename their headers to the same search IDs in the same sides."""
+
+    def shape(batch: LosatBatch) -> list[object]:
+        return [batch.job.scope, [list(spec) for spec in batch.job.specs], list(batch.query.indexes),
+                list(batch.subject.indexes), {key: list(value) for key, value in batch.query.ids.items()},
+                {key: list(value) for key, value in batch.subject.ids.items()}]
+
+    expected = [
+        [job["scope"], job["specs"], job["queryIndexes"], job["subjectIndexes"], job["queryIds"], job["subjectIds"]]
+        for job in case["expected"]["jobs"]
+    ]
+    assert [shape(batch) for batch in _plan(case, _record_entries)] == expected
 
 
 @pytest.mark.parametrize("case", _cases("losat_job_plan_cases.json"), ids=_case_id)
@@ -202,7 +227,7 @@ def test_losatp_jobs_and_raw_keys_match_web(case: dict) -> None:
             build_args=lambda _query, _subject: case["args"],
         ),
         uids=[record["uid"] for record in records],
-        record_fasta=lambda index: records[index]["fasta"],
+        record_fasta=lambda index: fasta_text(records[index]["fasta"]),
         protein=True,
     )
     assert [

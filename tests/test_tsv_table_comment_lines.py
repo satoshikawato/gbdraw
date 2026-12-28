@@ -60,10 +60,13 @@ def _without_hash(row: list[str]) -> list[str]:
 def test_inline_hash_is_part_of_every_cell_value(
     tmp_path: Path, reader: Callable[[str], Any], columns: list[str], row: list[str]
 ) -> None:
+    # The action cell takes only its listed words, and the reader refuses any other at its line (OV-4647), so the
+    # visibility table starts the cell before it with "#".
+    hashed = len(row) - (2 if columns[-1] == "action" else 1)
     variants = [
         row,
         # A cell that starts with "#" and a "#" in the middle of an earlier cell.
-        [*row[:-1], "#" + row[-1]],
+        [*row[:hashed], "#" + row[hashed], *row[hashed + 1:]],
         [row[0], row[1], row[2] + "#x", *row[3:]],
     ]
     path = _write(tmp_path / "table.tsv", ["\t".join(variant) for variant in variants])

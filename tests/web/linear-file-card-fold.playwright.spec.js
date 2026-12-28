@@ -103,7 +103,7 @@ test('a loaded Session shows its File cards folded to one line each, and the hea
   await expect(first.getByRole('button', { name: 'Move File 1 down', exact: true })).toBeEnabled();
   // The content of a folded card is neither shown, nor a Tab stop, nor in the accessibility tree.
   const snapshot = await first.ariaSnapshot();
-  expect(snapshot).not.toMatch(/GenBank \/ DDBJ File|Definition for sequence|Depth tracks|Record options/);
+  expect(snapshot).not.toMatch(/GenBank \/ DDBJ File|Organism \/ strain for sequence|Depth tracks|Record options/);
   expect(await first.evaluate((card) => Array.from(card.querySelectorAll('input, select, button, summary, [tabindex]'))
     .filter((element) => element.checkVisibility() && element.tabIndex >= 0 && !element.disabled)
     .map((element) => element.getAttribute('aria-label')))).toEqual(['File 1: BGC0000708.gbk', 'Move File 1 down']);
@@ -121,7 +121,7 @@ test('a loaded Session shows its File cards folded to one line each, and the hea
   await expectFolded(page, [false, true, true, true, true]);
   await expect(header(first)).toHaveAttribute('aria-label', 'File 1: BGC0000708.gbk');
   await expect(chips(first)).toBeHidden();
-  const name = first.getByLabel('Definition for sequence 1', { exact: true });
+  const name = first.getByLabel('Organism / strain for sequence 1', { exact: true });
   await expect(name).toBeVisible();
   expect(await undoCount(page)).toBe(steps);
 
@@ -316,7 +316,7 @@ test('Show in settings of a record opens its folded card and focuses the name fi
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.getByRole('button', { name: 'Show in settings', exact: true }).click();
   };
-  const field = page.getByLabel('Definition for sequence 1', { exact: true });
+  const field = page.getByLabel('Organism / strain for sequence 1', { exact: true });
   await showInSettings();
   await expect(field).toBeFocused();
   await expectFolded(page, [false, true, true, true, true]);

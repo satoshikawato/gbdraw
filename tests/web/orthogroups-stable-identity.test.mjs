@@ -36,6 +36,8 @@ await copyModule('gbdraw/web/js/utils/contract-shape.js', 'utils/contract-shape.
 await copyModule('gbdraw/web/js/utils/field-reading.js', 'utils/field-reading.js');
 // session-resource-backing.js raises its refusals as typed diagnostics.
 await copyModule('gbdraw/web/js/utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('gbdraw/web/js/utils/limited-list.js', 'utils/limited-list.js');
 // depth-track-state.js reads a Depth series color by name.
 await copyModule('gbdraw/web/js/utils/color-utils.js', 'utils/color-utils.js');
 await copyModule('gbdraw/web/js/utils/named-colors.js', 'utils/named-colors.js');
@@ -130,6 +132,9 @@ const orthogroupSource = (await readFile(
   "from './feature-editor-svg-actions.js';"
 );
 await writeFile(join(tempDir, 'app', 'orthogroups.js'), orthogroupSource, 'utf8');
+// orthogroups.js names its highlight record with the reader of drawn values.
+await copyModule('gbdraw/web/js/services/result-paint-bases.js', 'services/result-paint-bases.js');
+await copyModule('gbdraw/web/js/services/result-records.generated.js', 'services/result-records.generated.js');
 // The member actions read through the one owner of a popup's member read (D5 review r1, MEDIUM-4).
 await copyModule('gbdraw/web/js/app/sequence-reads.js', 'app/sequence-reads.js');
 await copyModule('gbdraw/web/js/services/pairwise-match-popup.js', 'services/pairwise-match-popup.js');

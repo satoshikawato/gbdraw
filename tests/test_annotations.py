@@ -327,7 +327,8 @@ _ANNOTATION_TABLE_REFUSALS = {
     "hatch-width-not-number": (f"{_HEADER}\thatch_width\ns\ta\tband\t1\t2\tx\n", "TABLE_INVALID", {"row": 2, "reason": "FINITE"}),
     # A refusal of the row's values keeps the reason its producer states.
     "selector-value-empty": ("set_id\tid\tmark\tfeature_selector\ns\ta\tband\tlocus_tag=\n", "TABLE_INVALID", {"row": 2, "reason": "REQUIRED"}),
-    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "INPUT_INVALID", {}),
+    # The repeated id is refused at its line, as the Web refuses it (OV-4647).
+    "duplicate-id": (f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", "TABLE_INVALID", {"row": 3}),
 }
 
 
@@ -367,6 +368,22 @@ def test_annotation_table_refusals_name_the_file_line(tmp_path: Path, text: str,
         read_annotation_table(path)
     payload = serialize_web_error(caught.value, operation="generate", stage="request-validation")
     assert payload["context"]["row"] == line
+
+
+def test_a_repeated_annotation_id_is_refused_at_its_line_with_the_sets_message(tmp_path: Path) -> None:
+    """The table reader names the line of a repeated id as it names every other row it refuses (review r6, R6-2),
+    with the text ``AnnotationSet`` refuses it with, which names no line."""
+    path = tmp_path / "annotations.tsv"
+    path.write_text(f"{_HEADER}\ns\ta\tband\t1\t2\ns\ta\tband\t3\t4\n", encoding="utf-8")
+    with pytest.raises(ValidationError) as table:
+        read_annotation_table(path)
+    annotation = RegionAnnotation("a", CoordinateSpan(None, 1, 2))
+    with pytest.raises(ValidationError) as model:
+        AnnotationSet("s", (annotation, annotation))
+    assert (str(table.value), str(model.value)) == (
+        "Annotation table row 3: Duplicate annotation id 'a' in set 's'.",
+        "Duplicate annotation id 'a' in set 's'.",
+    )
 
 
 @pytest.mark.parametrize(

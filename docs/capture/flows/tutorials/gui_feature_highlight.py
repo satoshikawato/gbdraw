@@ -148,7 +148,9 @@ def _configure_slots(page: Page) -> tuple[dict[str, Any], ...]:
     features = page.get_by_role(
         "group", name="Circular track slot features", exact=True
     )
-    features.locator("select").last.select_option("split")
+    features.get_by_role(
+        "combobox", name="Feature lane features", exact=True
+    ).select_option("split")
 
     # Use custom stack gives the imported set its own row, annotations_1; a
     # second Annotations row would draw the set twice (OV-3216).
@@ -441,7 +443,7 @@ def capture_gui_feature_highlight(
         with page.expect_file_chooser() as chooser:
             open_ancestor_details(page.get_by_role("button", name="Import TSV", exact=True)).click()
         chooser.value.set_files(tables["regions"])
-        expect(page.get_by_label("Annotation set id", exact=True)).to_have_value(
+        expect(page.get_by_role("textbox", name="Annotation set id", exact=True)).to_have_value(
             "mitochondrial_regions"
         )
         toggle_disclosure(annotations)
@@ -458,7 +460,7 @@ def capture_gui_feature_highlight(
 
         title = page.get_by_label("Titles and Record Labels", exact=True)
         toggle_disclosure(title)
-        page.get_by_role("textbox", name="Plot Title", exact=True).fill(TITLE)
+        page.get_by_role("textbox", name="Plot Title text", exact=True).fill(TITLE)
         page.get_by_label("Plot Title Position", exact=True).select_option("top")
         toggle_disclosure(title)
         legend = page.get_by_label("Legend settings", exact=True)

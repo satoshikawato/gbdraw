@@ -5,7 +5,6 @@ import hashlib
 import re
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from xml.sax.saxutils import escape
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, TypeVar
 
 from Bio.Seq import Seq, SequenceDataAbstractBaseClass
@@ -32,13 +31,19 @@ RecordSourceKind = Literal["genbank", "gff_fasta", "fasta", "memory"]
 RECORD_ORIGIN_ANNOTATION = "gbdraw_record_origin"
 
 
-@dataclass(frozen=True)
-class RecordOrigin:
+# A named tuple: every record a reader returns holds one, so it is built as cheaply as a value can be (OV-4327 review
+# r2, fix round 3C); immutable, and a copy of it is itself.
+class RecordOrigin(NamedTuple):
     """Where the request planner read a planned record from, kept on the record (``RECORD_ORIGIN_ANNOTATION``).
 
     Only the planner writes it, on each record it finishes (``record_planning._keep_record_origin``).
     ``content`` is the record's :class:`RecordContent` then: the origin holds only while the record still has that
-    content (:func:`held_record_origin`), so a copy of the record keeps it and an edit ends it.
+    content (:func:`held_record_origin`), so a copy of the record keeps it and an edit ends it. An origin that names
+    no file (``source_paths`` empty) and no window (``window_of`` None) is read only for the record's names and its
+    place in its source, so its content covers the names and the sequence (``features=False``): an edit of its
+    features or annotations keeps it, and the record draws and is saved as edited (OV-4327 review r3). An origin
+    with a file or a window covers the features too, since its readers write the file's bytes or the source's
+    window in place of the record (``ResolvedRecordProvenance.origin``, OV-4327 review r4).
     ``window_of`` is the key of the record whose window the record draws (D-01).
     """
 
@@ -55,12 +60,20 @@ class RecordOrigin:
     # The ID of every record of the source, in source order: the records a depth file given for it may name.
     source_record_ids: tuple[str, ...] = ()
 
+    # A copy of a record keeps its origin itself: the origin holds only values that cannot change, so a drawing that
+    # copies k records of an N-record file copies no list of N IDs (OV-4327 review r3).
+    def __copy__(self) -> RecordOrigin:
+        return self
+
+    def __deepcopy__(self, memo: dict[int, object]) -> RecordOrigin:
+        return self
+
 
 def held_record_origin(record: SeqRecord) -> RecordOrigin | None:
     """Where the planner read ``record`` from, while ``record`` is unchanged since; else ``None`` (OV-2923)."""
 
     origin = (getattr(record, "annotations", None) or {}).get(RECORD_ORIGIN_ANNOTATION)
-    if isinstance(origin, RecordOrigin) and origin.content.same_as(RecordContent(record)):
+    if isinstance(origin, RecordOrigin) and origin.content.holds_for(record):
         return origin
     return None
 
@@ -71,9 +84,11 @@ def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
     input)."""
 
     ids: list[str] = []
+    sources: set[int] = set()  # the ID tuples taken: records of one file share one (k drawn records cost N, not k x N)
     for record in records:
         origin = held_record_origin(record)
-        if origin is not None:
+        if origin is not None and id(origin.source_record_ids) not in sources:
+            sources.add(id(origin.source_record_ids))
             ids.extend(origin.source_record_ids)
         ids.append(str(record.id))
     return tuple(dict.fromkeys(ids))
@@ -83,31 +98,46 @@ class RecordContent:
     """What ``record`` draws at one moment: its names, sequence, features and annotations other than gbdraw's own.
 
     Its :attr:`digest` (:func:`record_content_digest`) is read only when a reader asks for it. The text is taken
-    at once; a sequence that cannot change (a ``Seq`` over bytes or over its input file) is held, not read, so a
-    record planned or cut and never compared reads no base for it. Two contents of the same held sequence with the
-    same text are the same (:meth:`same_as`) without a read; any others compare their digests. Qualifiers are read
+    at once, as a digest of the names, features and annotations, so a content holds no copy of them (OV-4327 review
+    r2); with ``features=False`` there is no text (the origin of a record that names no file and no window): the
+    content is the names and the sequence. The names are held as they are, since they cannot change, so a content of them hashes
+    nothing until its digest is read and adds no object to its record (OV-4327 fix round 3C). A sequence
+    that cannot change (a ``Seq`` over bytes or over its input file) is held, not read, so a record planned or cut and
+    never compared reads no base for it. Two contents of the same held sequence with the same names and
+    text are the same (:meth:`same_as`) without a read; any others compare their digests. Qualifiers are read
     in their order: a copy keeps it, and a reordering that draws alike only ends an origin, which is safe.
     """
 
-    __slots__ = ("_head", "_seq", "_tail", "_digest")
+    __slots__ = ("_id", "_name", "_description", "_text", "_seq", "_digest")
 
-    def __init__(self, record: SeqRecord) -> None:
-        self._head = f"{record.id}\0{record.name}\0{record.description}\0".encode()
-        annotations = getattr(record, "annotations", None) or {}
-        self._tail = "".join((
-            *(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}" for feature in record.features),
-            *(f"\0{key}\0{annotations[key]}" for key in sorted(annotations) if not str(key).startswith("gbdraw_")),
-        )).encode()
+    def __init__(self, record: SeqRecord, *, features: bool = True) -> None:
+        self._id: object = record.id
+        self._name: object = record.name
+        self._description: object = record.description
+        self._text: bytes | None = None  # the digest of the names, features and annotations; None without features
+        if features:
+            text = self._names_text()
+            annotations = getattr(record, "annotations", None) or {}
+            for feature in record.features:
+                text.update(f"\0{feature.type}\0{feature.location}\0{feature.qualifiers!r}".encode())
+            for key in sorted(annotations):
+                if not str(key).startswith("gbdraw_"):
+                    text.update(f"\0{key}\0{annotations[key]}".encode())
+            self._text = text.digest()
         seq = record.seq
-        held = isinstance(seq, Seq) and isinstance(seq._data, (bytes, SequenceDataAbstractBaseClass)) and seq.defined
+        data = getattr(seq, "_data", None)
+        # Bytes are always defined; an undefined sequence is a sequence data class whose ``defined`` is false.
+        held = isinstance(seq, Seq) and (
+            isinstance(data, bytes) or isinstance(data, SequenceDataAbstractBaseClass) and seq.defined
+        )
         self._seq = seq if held else None
         self._digest = None if self._seq is not None else self._hash(seq)
 
     def _hash(self, seq: object) -> str:
-        digest = hashlib.blake2b(self._head, digest_size=16)
+        text = self._text if self._text is not None else self._names_text().digest()
+        digest = hashlib.blake2b(text, digest_size=16)
         for span in sequence_spans(seq):  # a span at a time: the digest holds no copy of the sequence
             digest.update(span)
-        digest.update(self._tail)
         return digest.hexdigest()
 
     @property
@@ -118,13 +148,24 @@ class RecordContent:
             self._digest = self._hash(self._seq)
         return self._digest
 
+    def holds_for(self, record: SeqRecord) -> bool:
+        """Whether ``record`` still has this content, read as this content was (with or without its features)."""
+
+        return self.same_as(RecordContent(record, features=self._text is not None))
+
     def same_as(self, other: RecordContent) -> bool:
-        """Whether ``other`` is this content: the same held sequence and text, else the same digest."""
+        """Whether ``other`` is this content: the same held sequence, names and text, else the same digest."""
 
         if (self._seq is not None and other._seq is not None and self._seq._data is other._seq._data
-                and self._head == other._head and self._tail == other._tail):
+                and self._text == other._text and self._id == other._id and self._name == other._name
+                and self._description == other._description):
             return True
         return self.digest == other.digest
+
+    def _names_text(self) -> hashlib.blake2b:
+        """The digest the text starts from: the record's ID, name and description."""
+
+        return hashlib.blake2b(f"{self._id}\0{self._name}\0{self._description}\0".encode(), digest_size=16)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RecordContent) and self.same_as(other)
@@ -133,7 +174,7 @@ class RecordContent:
         return hash(self.digest)
 
     def __copy__(self) -> RecordContent:
-        return self  # it holds only bytes and a sequence that cannot change
+        return self  # it holds only names, bytes and a sequence, none of which can change
 
     def __deepcopy__(self, memo: dict[int, object]) -> RecordContent:
         return self
@@ -413,6 +454,19 @@ def _mapped_feature_location_parts(
     return tuple(parts)
 
 
+def source_part_count(feature: object, record: object) -> int:
+    """How many parts ``feature``, of the drawn ``record``, has in the record's source: one per part, and two for a
+    part that a crop across the origin draws across the source's origin (``_source_intervals``). The feature
+    catalog writes these parts for the feature (``location_parts``)."""
+
+    coord_base, coord_step = _read_coord_map(record)
+    return len(
+        _mapped_feature_location_parts(
+            feature, coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+        )
+    )
+
+
 def _copy_source_feature_identity(
     source: object,
     target: object,
@@ -684,30 +738,62 @@ def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:
     return 0 <= start and (end <= length or over_origin and start < length and end - start <= length)
 
 
-def location_fits_record(parts: Iterable[Location], length: int, *, over_origin: bool) -> bool:
+def _on_one_turn(start: int, end: int, length: int) -> tuple[int, tuple[tuple[int, int], ...]]:
+    """The one rule that reads a part ``start..end`` (0-based, half-open) of a feature on a circular record of
+    ``length`` bases on the record's own turn: the shift, ``-length`` for a part that holds bases only past the end
+    (as NCBI writes a part of a feature over the origin one turn on so the location stays in increasing order:
+    ``121..130`` for ``21..30`` on 100 bp; OV-4798), ``length`` for a part that starts before the origin (a part
+    once reversed), ``2 * length`` for a part that runs from before minus one turn into it (a span over the origin
+    written one turn on, once reversed), else 0; and the part's pieces on that turn in increasing order, itself or, where it runs past the
+    end, the piece up to the end and the piece from the start. An empty part at the end (``[100:100]``, GenBank's
+    ``100^1``) holds no base past it and stays. Up to one turn: a part further out stays outside the turn."""
+
+    shift = -length if start >= length and end > length else 2 * length if start < -length < end else length if start < 0 else 0
+    low, high = start + shift, end + shift
+    return shift, ((low, high),) if high <= length else ((low, length), (0, high - length))
+
+
+def location_fits_record(parts: Iterable[Location], length: int, *, over_origin: bool, circular: bool) -> bool:
     """Whether a location fits in a record of ``length`` bases (OV-3678, OV-3724).
 
     Each part lies in the record. On a record drawn as a circle (``over_origin``) a part may also start in the
     record and run past its end, covering at most all of it: the GFF3 way to write a span over the origin, which
     :func:`location_over_origin` writes as the join it is; or, the location once reversed (a reversal writes
     ``81..110`` on 100 bp as ``[-10:20]``), every part may start before the origin and end in the record, so a
-    reversed record fits as the record it was reversed from (OV-4143). A part that starts outside the record
-    otherwise, is longer than it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
+    reversed record fits as the record it was reversed from (OV-4143). On a record that is itself circular
+    (``circular``, which implies ``over_origin``) a part one turn on, or once reversed one turn before the origin,
+    is the same bases one turn back (:func:`_on_one_turn`, OV-4798), as long as the location from its first base to
+    its last covers at most one turn (``join(1..80,101..160)`` on 100 bp covers 160 bases and does not fit); on any
+    other record it lies outside, as D-199 leaves a feature that does not fit its record out. A part of another
+    sequence (``ref``) lies on no turn of this one. A part that starts outside the record otherwise, is longer than
+    it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
     """
 
-    spans = [(int(part.start), int(part.end)) for part in parts]
-    return all(_part_fits(start, end, length, over_origin) for start, end in spans) or over_origin and all(
-        _part_fits(length - end, length - start, length, True) for start, end in spans
+    spans = [(int(part.start), int(part.end), bool(getattr(part, "ref", None))) for part in parts]
+    if all(0 <= start and end <= length for start, end, _ref in spans):
+        return True
+    own = [(start, end) for start, end, ref in spans if not ref]
+    if not circular or not any(start >= length or end <= 0 for start, end in own):
+        turned = [(start, end) for start, end, _ref in spans]
+    elif max(end for _start, end in own) - min(start for start, _end in own) > length:
+        return False
+    else:
+        turned = [
+            (start, end) if ref else (start + (shift := _on_one_turn(start, end, length)[0]), end + shift)
+            for start, end, ref in spans
+        ]
+    return all(_part_fits(start, end, length, over_origin) for start, end in turned) or over_origin and all(
+        _part_fits(length - end, length - start, length, True) for start, end in turned
     )
 
 
 def location_on_one_turn(location: Location, length: int) -> Location:
     """``location``, read round a circle of ``length`` bases from a place up to one turn past its origin (or before
-    it), on one turn: a part past the origin moves one turn, and a part across it is split there
-    (``_source_intervals``) into the part up to the end and the part from the start, in biological order. The cut
-    points at the origin are exact; the part's own ends keep their kind and fuzz. ``location`` itself when every
-    part lies on the turn. The inverse of ``gbdraw.io.regions._unwrapped_location``, which reads a crop across the
-    origin on two turns.
+    it), on one turn (:func:`_on_one_turn`): a part past the end moves one turn, and a part across the end is split
+    there into the part up to the end and the part from the start, in biological order. The cut points at the
+    origin are exact; the part's own ends keep their kind and fuzz. ``location`` itself when every part lies on the
+    turn. The inverse of ``gbdraw.io.regions._unwrapped_location``, which reads a crop across the origin on two
+    turns.
 
     It moves any part, so it reads only a place known to lie on two turns (a crop across the origin); a feature's
     location goes through :func:`location_over_origin`, which first checks that it fits."""
@@ -716,18 +802,17 @@ def location_on_one_turn(location: Location, length: int) -> Location:
         return location
     parts: list[Location] = []
     for part in location.parts:
-        start = int(part.start)
-        intervals = _source_intervals(start, int(part.end), 1, 1, length)
+        shift, pieces = _on_one_turn(int(part.start), int(part.end), length)
         # A position plus an offset keeps its kind and fuzz (minus gives a plain int).
-        shifted = part if intervals[0][0] == start else part._shift(intervals[0][0] - start)
-        if len(intervals) == 1:
+        shifted = part._shift(shift) if shift else part
+        if len(pieces) == 1:
             parts.append(shifted)
             continue
-        pieces = [
+        cut = [
             SimpleLocation(shifted.start, ExactPosition(length), strand=part.strand),
             SimpleLocation(ExactPosition(0), shifted.end + (-length), strand=part.strand),
         ]
-        parts.extend(reversed(pieces) if part.strand == -1 else pieces)
+        parts.extend(reversed(cut) if part.strand == -1 else cut)
     if len(parts) == 1:
         return parts[0]
     return CompoundLocation(parts, operator=getattr(location, "operator", None) or "join")
@@ -737,12 +822,15 @@ def location_over_origin(location: Location, length: int) -> Location:
     """A feature's ``location`` on a circular record of ``length`` bases: a part that starts in the record and runs
     past its end (at most one turn) is split at the origin into the part up to the end and the part from the start,
     in biological order, as a GenBank file writes ``join(81..100,1..10)`` for GFF3's ``81..110`` on 100 bp; once
-    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`). The cut points at the origin are exact; the part's
-    own ends keep their kind and fuzz.
+    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`); a part one turn on reads one turn back
+    (``101..110`` is ``1..10``, OV-4798). The cut points at the origin are exact; the part's own ends keep their kind
+    and fuzz.
 
-    Only a location that fits the record over its origin (:func:`location_fits_record` with ``over_origin``, as
-    written or as reversed) is read so; any other location, one that lies in the record or one that does not fit it,
-    is returned as it is, so no reader moves a feature outside its record to a place modulo its length (D-199).
+    Only a location that fits the record over its origin (:func:`location_fits_record` with ``over_origin`` and
+    ``circular``, as written or as reversed) is read so; any other location, one that lies in the record or one that
+    does not fit it, is returned as it is, so no reader moves a feature outside its record to a place modulo its
+    length (D-199). It reads a feature the fit kept: the fit (``gbdraw.io.record_fit.fit_features_to_record``) leaves
+    a part one turn on out of a record that is not itself circular.
 
     The one owner of reading a part past a record's origin as its join (OV-3724): crops, the Linear axis, display
     projection, feature density and protein extraction read such a part through it. The feature keeps the location
@@ -751,7 +839,7 @@ def location_over_origin(location: Location, length: int) -> Location:
 
     spans = [(int(part.start), int(part.end)) for part in location.parts]
     if all(0 <= start and end <= length for start, end in spans) or not location_fits_record(
-        location.parts, length, over_origin=True,
+        location.parts, length, over_origin=True, circular=True,
     ):
         return location
     return location_on_one_turn(location, length)

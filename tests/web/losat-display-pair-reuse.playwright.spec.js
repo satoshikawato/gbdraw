@@ -61,7 +61,7 @@ const openLayoutControls = (page) => (
 
 const setRows = async (page, rows) => {
   for (const [index, row] of rows.entries()) {
-    await page.getByLabel(`Linear record row for sequence ${index + 1}`).fill(String(row));
+    await page.getByLabel(new RegExp(`^Linear record row for #${index + 1} `)).fill(String(row));
   }
   await expect.poll(() => page.evaluate(() => (
     window.__GBDRAW_APP__.linearRecordRows.map((entry) => entry.row)
@@ -70,7 +70,7 @@ const setRows = async (page, rows) => {
 
 const turnOffRows = async (page) => {
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').uncheck();
+  await page.getByLabel('Arrange in rows').uncheck();
   await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearRecordLayoutEnabled))
     .toBe(false);
 };
@@ -136,7 +136,7 @@ const openSimilarityGroups = async (page, rows) => {
   ))).toEqual(PAIR_SOURCES.map((source) => source.name));
   await chooseLosatp(page, 'orthogroup');
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').check();
+  await page.getByLabel('Arrange in rows').check();
   await setRows(page, rows);
 };
 
@@ -317,7 +317,7 @@ test('A grid arranged in the Web draws LOSATP Collinear blocks between every rec
   await page.getByRole('checkbox', { name: 'Build similarity groups with within-record searches', exact: true }).check();
   await page.getByRole('combobox', { name: 'Collinear search between' }).selectOption('all');
   await openLayoutControls(page);
-  await page.getByLabel('Arrange linear records in rows').check();
+  await page.getByLabel('Arrange in rows').check();
   await setRows(page, [1, 1, 2]);
   // GridA and GridB share row 1; GridC sits in row 2.
   expect((await generate(page)).links).toEqual(['0->2 1-330 61-360', '1->2 31-360 61-360']);
@@ -353,7 +353,7 @@ test('The windows of one record each draw their LOSATP Collinear blocks to the r
   await chooseLosatp(page, 'collinear');
   await page.getByRole('checkbox', { name: 'Build similarity groups with within-record searches', exact: true }).check();
   await page.getByRole('combobox', { name: 'Collinear search between' }).selectOption('all');
-  await page.getByRole('spinbutton', { name: 'Collinear minimum block genes' }).fill('1');
+  await page.getByRole('spinbutton', { name: 'Collinear min block genes' }).fill('1');
   // Drawn units: GridA 1-120 (0), GridA 121-360 (1), GridB (2); window coordinates are the unit's own.
   expect((await generate(page)).links).toEqual(['0->2 1-90 31-120', '1->2 1-210 151-360']);
 });

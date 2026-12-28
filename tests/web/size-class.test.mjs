@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { createAutoValueDisplay } from '../../gbdraw/web/js/app/auto-value-display.js';
+import { createAutoValueDisplay, formatBp } from '../../gbdraw/web/js/app/auto-value-display.js';
 import { createCircularTrackSlotEditor } from '../../gbdraw/web/js/app/circular-track-slots.js';
 import {
   circularDrawingRegionNote, circularDrawingWindowRows, circularEstimateLengths, circularFormCrop, circularRequestDiagrams, linearCardRegion,
@@ -11,7 +11,8 @@ import {
 
 import { createDefaultAdv, createDefaultForm } from '../../gbdraw/web/js/services/session-active-config-contract.js';
 import { oneCircleLengths } from '../../gbdraw/web/js/services/one-circle-layout.js';
-import { sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
+import { drawnDefinitionFontPx, sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
+import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 import { withDrawings as withFixtureDrawings } from './helpers/drawing-state.mjs';
 
 // Every drawing holds the settings its Session preserved (state.js); a case
@@ -381,11 +382,20 @@ test('OV-519: the track preview estimates the shown Result by its record, not it
   assert.equal(featureWidthEstimate(three, firstOff, { ...batch, mode: 'linear' }, 1), '≈ 18.5 px (estimate)');
 });
 
-/** @param {string} text "500 kbp (auto)" -> 500000 */
+// A length of an Auto text is a number of the UI: numberText writes it, grouped like every other number.
+test('an Auto length writes its number through numberText', () => {
+  assert.equal(formatBp(1500), '1,500 bp');
+  assert.equal(formatBp(2_500_000), '2,500 kbp');
+  assert.equal(formatBp(1_500_000_000), '1,500 Mbp');
+  assert.equal(formatBp(10_000), '10 kbp');
+  assert.equal(formatBp(Number.NaN), '');
+});
+
+/** @param {string} text "500 kbp (auto)" -> 500000, "1,500 bp (auto)" -> 1500 */
 const shownBp = (text) => {
-  const match = /^([\d.]+) (Mbp|kbp|bp)/.exec(text);
+  const match = /^([\d.,]+) (Mbp|kbp|bp)/.exec(text);
   assert.ok(match, text);
-  return Number(match[1]) * { Mbp: 1_000_000, kbp: 1000, bp: 1 }[/** @type {'Mbp' | 'kbp' | 'bp'} */ (match[2])];
+  return Number(match[1].replaceAll(',', '')) * { Mbp: 1_000_000, kbp: 1000, bp: 1 }[/** @type {'Mbp' | 'kbp' | 'bp'} */ (match[2])];
 };
 
 // Python's tiers reach the Web hints through mode-profiles.generated.js; every
@@ -467,8 +477,8 @@ test('a Depth series field without its own tick shows the drawing\'s tick as its
     }), { circularDiagrams: () => [diagramOf([16_569])], linearRecordLengths: () => [16_569] });
     const series = { index: 1, config: { height: null } };
     const own = display({ depth_large_tick_interval: 5000, depth_small_tick_interval: 1000, depth_tick_font_size: 9 });
-    assert.equal(own.autoValueText('depthLargeTick'), '5000 (auto)', mode);
-    assert.equal(own.autoValueText('depthSmallTick'), '1000 (auto)', mode);
+    assert.equal(own.autoValueText('depthLargeTick'), '5,000 (auto)', mode);
+    assert.equal(own.autoValueText('depthSmallTick'), '1,000 (auto)', mode);
     assert.equal(own.autoValueText('depthTickFont', series), '9 px (auto)', mode);
     const none = display({});
     assert.equal(none.autoValueText('depthLargeTick'), 'ends (auto)', mode);
@@ -610,4 +620,48 @@ test('the Auto notes of a drawing on one circle show the values its circle draws
   ];
   assert.equal(featureWidthEstimate(nearBoundary, oneCircle()), '≈ 18.5 px (estimate)');
   assert.equal(featureWidthEstimate(nearBoundary, circularDrawing({ multi_record_canvas: true })), '≈ 37 px (estimate)');
+});
+
+// OV-3323 (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK): an Auto Circular definition starts at the packaged size and is
+// drawn smaller when a line would touch a track. The note shows the size the shown Result drew it at, which Python
+// writes into the Result's track-slot geometry (`definitionFontSizePx`), and the start size before such a Result;
+// both come from Python (the start size through mode-profiles.generated.js).
+test('the Circular definition font note shows the size the shown Result drew an Auto definition at (OV-3323)', () => {
+  const start = MODE_PROFILE_DATA.autoSizes.circularDefinitionStartPx;
+  assert.equal(start, 18);
+  const note = (/** @type {() => number | null} */ circularDefinitionDrawnPx) => createAutoValueDisplay(
+    withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }),
+    { circularDefinitionDrawnPx }
+  ).autoValueText('definitionFontSize');
+  assert.equal(note(() => null), '18 px (auto)', 'no Result that drew it smaller: the start size');
+  assert.equal(note(() => 9.5), '9.5 px (auto)', 'the drawn size');
+  assert.equal(createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, form: {}, adv: {} }))
+    .autoValueText('definitionFontSize'), '18 px (auto)', 'no reader registered');
+
+  // Python writes the drawn size on every record of a Result that drew it smaller, and nothing otherwise.
+  const geometry = {
+    mode: 'circular',
+    records: [
+      { resultIndex: 0, recordIndex: 0, definitionFontSizePx: 9.5 },
+      { resultIndex: 0, recordIndex: 1, definitionFontSizePx: 9.5 },
+      { resultIndex: 1, recordIndex: 0 }
+    ]
+  };
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 0 }), 9.5);
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 1 }), null, 'drawn at the start size');
+  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 2 }), null, 'no such Result');
+  assert.equal(drawnDefinitionFontPx({ geometry: { ...geometry, mode: 'linear' }, resultIndex: 0 }), null, 'Linear');
+  assert.equal(drawnDefinitionFontPx({ geometry: null, resultIndex: 0 }), null, 'no geometry');
+});
+
+// OV-3323: the Linear definition font note reads Python's packaged sizes (config.toml
+// `objects.definition.linear.font_size`) through the generated mode profiles, not a copy.
+test('the Linear definition font note shows Python\'s packaged size for short and long records', () => {
+  assert.deepEqual({ ...MODE_PROFILE_DATA.autoSizes.linearDefinitionFontPx }, { short: 24, long: 10 });
+  const note = (/** @type {number} */ length) => createAutoValueDisplay(
+    withDrawings({ mode: { value: 'linear' }, form: {}, adv: {} }),
+    { linearRecordLengths: () => [length] }
+  ).autoValueText('definitionFontSize');
+  assert.equal(note(20_000), '24 px (auto)');
+  assert.equal(note(500_000), '10 px (auto)');
 });

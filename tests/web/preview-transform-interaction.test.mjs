@@ -53,6 +53,8 @@ const copyModule = async (source, destination) => {
 };
 
 await copyModule('utils/error-normalization.js', 'utils/error-normalization.js');
+// error-normalization.js lists the items of a list that leaves some out with this leaf.
+await copyModule('utils/limited-list.js', 'utils/limited-list.js');
 // error-normalization.js reads Python's figure length units from the generated mode profiles.
 await copyModule('mode-profiles.generated.js', 'mode-profiles.generated.js');
 await copyModule('utils/i18n.js', 'utils/i18n.js');
@@ -1087,7 +1089,7 @@ completeCase('preview replacement cancels the canonical lifecycle before rebindi
 
 // OV-912: the surface's `v-preview-transform` (components.js) binds the projection of the view, which writes the transition.
 const componentsSource = await readFile(join(repoRoot, 'gbdraw', 'web', 'js', 'components.js'), 'utf8');
-assert.match(indexHtml, /ref="svgContainer"[^>]*\sv-preview-transform[\s>]/);
+assert.match(indexHtml, /ref="bindPreviewSurface"[^>]*\sv-preview-transform[\s>]/);
 assert.match(componentsSource, /projectPreviewSurface\(element, state\)/);
 assert.match(indexHtml, /@pointercancel="endPan"/);
 assert.match(indexHtml, /@lostpointercapture="endPan"/);

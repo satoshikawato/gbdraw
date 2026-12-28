@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 
-import { compileDirectEditorMutationPlan, displayedLegendRowColors, editorPaintDomains, LIVE_EDIT_DOMAINS } from '../../gbdraw/web/js/app/candidate-render.js';
+import { compileDirectEditorMutationPlan, createShownLegendRowColors, editorPaintDomains, LIVE_EDIT_DOMAINS } from '../../gbdraw/web/js/app/candidate-render.js';
+import { shownLegendRowColorsReader } from './helpers/drawing-state.mjs';
 import {
   requireUniqueEditableLabelBindings
 } from '../../gbdraw/web/js/app/feature-editor/label-actions.js';
@@ -51,6 +52,7 @@ import {
 import { ruleKey } from '../../gbdraw/web/js/services/rule-matchers.js';
 import { recordColorMatches, recordDeclinedColorRules, requestWithoutResources } from './helpers/rule-matches.mjs';
 import { displayedFeatureAddressing, featureOverrideKey } from '../../gbdraw/web/js/services/feature-override-identity.js';
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
 
@@ -1043,18 +1045,19 @@ test('the executor draws Legend names by the naming rule and never a row key', (
 // typing a row's own name or drawn name into its name field is no rename.
 test('the Legend owner shows a row by its drawn name and reads which typed names are the row itself', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const mounted = buildSvgRoot();
   const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendRowNames = { value: new Map() };
   const owner = createLegendEntryActions({
-    state: {
+    state: withPythonLegendRows({
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: ['#112233', '#445566'].map((color) => ({ feat: 'CDS', qual: 'gene', val: color, color, cap: 'Shared' })) })
-    },
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
+    }),
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames
   });
   reconcileMountedResult(mounted, two);
@@ -1081,18 +1084,19 @@ test('the Legend owner shows a row by its drawn name and reads which typed names
 // color first, else the first in legend order.
 test('the Legend owner finds the row a typed name names, by its key', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const mounted = buildSvgRoot();
   const rule = (color) => ({ caption: `Shared [${color}]`, name: 'Shared', color, xPos: null, yPos: null, ifAbsent: true });
   const two = { ...createEmptySvgMutationPlan(1).operationsByResult[0], legendAdds: [rule('#112233'), rule('#445566')] };
   const legendEntries = { value: ['CDS', 'Shared [#112233]', 'Shared [#445566]'].map((caption) => ({ caption, originalCaption: caption, color: caption === 'CDS' ? '#54bcf8' : caption.slice(8, 15) })) };
   const owner = createLegendEntryActions({
-    state: {
+    state: withPythonLegendRows({
       results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
       displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] }, ruleMatchingPending: { value: false },
       originalLegendOrder: { value: [] }, originalLegendColors: { value: {} },
       activeDrawing: () => ({ manualSpecificRules: [], legendEntries, deletedLegendEntries: { value: [] }, legendColorOverrides: {} })
-    },
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
+    }),
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []),
     legendRowNames: { value: new Map() }
   });
   reconcileMountedResult(mounted, two);
@@ -1115,6 +1119,7 @@ test('the Legend owner finds the row a typed name names, by its key', async () =
 // a deleted row returns in the color stored under its key.
 test('the Legend owner keeps the edits of two rows of one name under their keys', async () => {
   const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
+  const { withPythonLegendRows } = await import('./helpers/drawing-state.mjs');
   const { createLegendStrokeActions } = await import('../../gbdraw/web/js/app/legend/stroke-actions.js');
   const mounted = buildSvgRoot();
   const added = { caption: 'GC content', color: '#aaaaaa', xPos: null, yPos: null };
@@ -1126,15 +1131,15 @@ test('the Legend owner keeps the edits of two rows of one name under their keys'
   ] });
   const drawing = { manualSpecificRules: [], ...paint.view, slices: { paint: paint.handle } };
   const strokeOptionsOpen = new Set();
-  const state = {
+  const state = withPythonLegendRows({
     results: { value: [] }, svgContainer: { value: { querySelector: () => mounted } },
     displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: { value: [] },
     originalLegendOrder: { value: ['CDS', 'GC content'] }, originalLegendColors: { value: {} },
     legendStrokeOptionsOpen: strokeOptionsOpen,
     activeDrawing: () => drawing,
     sessionOperationAvailability: () => null
-  };
-  const owner = createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  });
+  const owner = createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   const strokes = createLegendStrokeActions({ state });
   assert.equal(owner.updateLegendEntryColor(1, '#ff0000'), true);
   assert.equal(owner.updateLegendEntryColor(0, '#0000ff'), true);
@@ -1149,7 +1154,7 @@ test('the Legend owner keeps the edits of two rows of one name under their keys'
   // An old copy of its swatch in the kept row is no color of its (V-OD22).
   drawing.deletedLegendEntries.value[0].color = '#aaaaaa';
   owner.restoreDeletedLegendEntries();
-  const shown = displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []);
+  const shown = shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []);
   assert.deepEqual(drawing.legendEntries.value.map((entry) => [entry.originalCaption, Object.hasOwn(entry, 'color'), shown.listed(entry)]),
     [['CDS', false, '#0000ff'], ['GC content', false, '#ff0000']], 'a row returns in the color stored under its key, which it holds no copy of');
 });
@@ -1186,7 +1191,7 @@ test('Load keeps a saved Result\'s bytes when its records change nothing', () =>
     });
     assert.equal(plan.kind, 'MUTATING');
     return captureMetrics(() => admitCurrentSessionResults(createCurrentSessionResultSource(results, admission), {
-      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser
+      mutationPlan: plan, sanitizer: sanitizer({ calls: 0 }), parser: FakeDomParser, displayChecks: { bindsComposition: null }
     }));
   };
   const drawn = admit('#aaaaaa');
@@ -1755,9 +1760,11 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
   const current = admitCurrentSessionResults(currentSource, {
     mutationPlan: createEmptySvgMutationPlan(1),
     sanitizer: sanitizer(calls),
-    parser: FakeDomParser
+    parser: FakeDomParser,
+    displayChecks: { bindsComposition: null }
   });
-  assert.equal(FakeDomParser.calls, 0);
+  // A saved Result is parsed once, for the checks its drawing's display runs on it (OV-4564).
+  assert.equal(FakeDomParser.calls, 1);
   assert.equal(current[0].content.includes('<script>'), false);
   assert.equal(getCommittedSvgResultMetadata(current[0]).selectedFeatureTypes, null);
   assert.throws(
@@ -1767,11 +1774,64 @@ test('current-session and legacy-import remain explicit, incompatible boundaries
 
   const legacy = admitLegacyImportedResults(
     createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]),
-    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'] }
+    { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser, selectedFeatureTypes: ['CDS'], displayChecks: null }
   );
-  assert.equal(FakeDomParser.calls, 1);
+  assert.equal(FakeDomParser.calls, 2);
   assert.equal(getCommittedSvgResultMetadata(legacy[0]).sourceClass, 'legacy-import');
   assert.deepEqual(getCommittedSvgResultMetadata(legacy[0]).selectedFeatureTypes, ['CDS']);
+});
+
+// OV-4564 (review): both Load admissions take the display's checks as a required option, so a caller cannot leave
+// them out by omission; null says it has none. Every reader compares the option with null, so an omitted one fails at
+// its first read (a TypeError) and admits nothing: a reader that tested it for falsiness would skip the checks here.
+test('a saved Result admission without the display checks throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  assert.throws(
+    () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1) }),
+    { name: 'TypeError', message: /bindsComposition/ }
+  );
+  assert.throws(
+    () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), plain),
+    { name: 'TypeError', message: /bindsComposition/ }
+  );
+});
+
+test('a display check port whose bindsComposition is neither a function nor null throws', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  for (const port of [{ bindsComposition: true }, {}]) {
+    assert.throws(
+      () => admitCurrentSessionResults(currentSource, { ...plain, mutationPlan: createEmptySvgMutationPlan(1), displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+    assert.throws(
+      () => admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), { ...plain, displayChecks: port }),
+      { name: 'TypeError', message: /bindsComposition/ }
+    );
+  }
+});
+
+// The display mounts the root the plan's transforms leave, so its checks read that root, not the saved text.
+test('the display checks of a saved Result run after the plan\'s transforms', () => {
+  const results = [{ name: 'diagram.svg', content: '<svg><path id="f0001"/></svg>' }];
+  const currentSource = createCurrentSessionResultSource(results, admitFeatureCatalog(catalog(), results, { mode: 'linear' }));
+  const plain = { sanitizer: { sanitize: (value) => value }, parser: FakeDomParser };
+  /** @type {Array<[string | null, string]>} */
+  const seen = [];
+  const displayChecks = { bindsComposition: (svg, sourceClass) => { seen.push([svg.getAttribute('data-probe'), sourceClass]); } };
+  const mark = (svg) => { svg.setAttribute('data-probe', 'transformed'); return true; };
+  admitCurrentSessionResults(currentSource, {
+    ...plain,
+    mutationPlan: { kind: 'MUTATING', operationsByResult: [{ ...createEmptySvgMutationPlan(1).operationsByResult[0], callerTransforms: [mark] }] },
+    displayChecks
+  });
+  admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'legacy.svg', content: '<svg></svg>' }]), {
+    ...plain, transformSvg: mark, displayChecks
+  });
+  assert.deepEqual(seen, [['transformed', 'current-session'], ['transformed', 'legacy-import']]);
 });
 
 // The elements and attributes of an SVG text as FakeElements (the saved
@@ -1828,7 +1888,7 @@ test('a Session 29 or 30 Result is admitted with one match attribute', () => {
 
     const [admitted] = admitLegacyImportedResults(
       createLegacyImportResultSource(normalizeLogicalResults(session.results)),
-      { sanitizer: { sanitize: (value) => value }, parser: textParser }
+      { sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null }
     );
     const content = getCommittedSvgContent(admitted);
     assert.equal(content.includes('data-gbdraw-pairwise-match-id'), false, name);
@@ -1954,7 +2014,7 @@ test('the Legend extraction after Load reads no user color as Python\'s swatch',
       legendStrokeOverrides: {}, legendColorOverrides: { ...saved.legendColorOverrides }, manualSpecificRules: [],
       skipCaptureBaseConfig: ref(false), svgContent: ref(null)
     });
-    createLegendEntryActions({ state, readLegendRowColors: (drawing) => displayedLegendRowColors(state, drawing, []) })
+    createLegendEntryActions({ state, readLegendRowColors: (drawing) => shownLegendRowColors(state, drawing, []) })
       .extractLegendEntries({ replaceGeneratedInventory: true });
     return state.originalLegendColors.value;
   };
@@ -2049,7 +2109,7 @@ test('Load writes a paint only CairoSVG reads in the spelling a browser draws an
   // A Session older than 40 saved no catalog: its Results are admitted without one, and read the same way.
   const textParser = class { parseFromString(text) { return { documentElement: parseSvgText(text), querySelector: () => null }; } };
   const [legacy] = admitLegacyImportedResults(createLegacyImportResultSource(results), {
-    sanitizer: { sanitize: (value) => value }, parser: textParser
+    sanitizer: { sanitize: (value) => value }, parser: textParser, displayChecks: null
   });
   const admitted = parseSvgText(getCommittedSvgContent(legacy));
   assert.deepEqual(['fill', 'stroke'].map((name) => admitted.querySelector('#f0001').getAttribute(name)),

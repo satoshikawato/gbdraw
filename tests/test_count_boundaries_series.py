@@ -8,16 +8,24 @@ window still draws its GC content track, in Circular and in Linear.
 
 from __future__ import annotations
 
+import copy
 import json
+import pickle
+import random
 import re
+import sys
 import xml.etree.ElementTree as ElementTree
 import zipfile
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from types import FrameType
 
 import pandas as pd
 import pytest
+from Bio.Seq import Seq
+from Bio.SeqFeature import FeatureLocation, SeqFeature
+from Bio.SeqRecord import SeqRecord
 
 import gbdraw
 import gbdraw.analysis.depth as depth_module
@@ -32,9 +40,16 @@ from gbdraw.api import (
     LinearDiagramRequest,
     RecordCardinality,
     RecordInput,
+    InMemoryRecordSource,
     RenderOutputRequest,
+    load_session_document,
+    materialize_session,
     render_request,
+    render_session,
+    save_session_document,
 )
+import gbdraw.api.request_render as request_render
+from gbdraw.api.record_planning import resolve_record_inputs
 from gbdraw.api.request_render import CircularBatchRenderResult, RequestRenderResult
 from gbdraw.api.options import (
     CircularDiagramOptions,
@@ -43,10 +58,10 @@ from gbdraw.api.options import (
     DepthTrackInput,
     LinearDiagramOptions,
 )
-from gbdraw.core.record_metadata import RECORD_ORIGIN_ANNOTATION, RecordContent, RecordOrigin
+from gbdraw.core.record_metadata import RECORD_ORIGIN_ANNOTATION, RecordContent, RecordOrigin, held_record_origin
 from gbdraw.exceptions import GbdrawError, stated_diagnostic
 from gbdraw.tracks.circular import default_circular_track_slots
-from tests.utils.count_boundaries import record, run_cli, svg_text, svgs, write_genbank
+from tests.utils.count_boundaries import record, run_cli, svg_text, svgs, write_genbank, write_gff_fasta
 from tests.utils.svg_figure import DrawnTrack, read_figure
 
 # rec1 rows: 100x over its first half, 1x after.
@@ -129,6 +144,311 @@ def test_a_record_drawn_alone_never_draws_rows_its_file_gives_another_record(inp
     assert run_cli(inputs, mode, "--records_table", "second.tsv", "-o", "none", "-f", "svg").returncode == 0
     assert _tracks(inputs / "fig.svg", "depth") == []
     assert svg_text(inputs / "fig.svg") == svg_text(inputs / "none.svg")
+
+
+def _read_records(inputs: Path, reader: str) -> list[SeqRecord]:
+    """rec1 and rec2 of one file, read by the Python reader ``reader``."""
+
+    linear = [record(1, topology="linear"), record(2, topology="linear")]
+    if reader == "genbank":
+        return gbdraw.read_genbank(inputs / "two.gb")
+    gff, fasta = write_gff_fasta(inputs, "two", linear)
+    return gbdraw.read_gff(gff, fasta) if reader == "gff" else gbdraw.read_fasta(fasta)
+
+
+@pytest.mark.parametrize("mode", ["circular", "linear"])
+@pytest.mark.parametrize("reader", ["genbank", "gff", "fasta"])
+@pytest.mark.parametrize("passed", ["rec2 alone", "all"])
+def test_a_record_read_in_python_draws_the_rows_its_file_gives_it_as_on_the_cli(
+    inputs: Path, mode: str, reader: str, passed: str
+) -> None:
+    """OV-4327: records read by ``read_genbank``, ``read_gff`` or ``read_fasta`` remember the other records of their
+    file, as the CLI reads them. rec2 passed alone with a depth file of rec1's rows draws none of them: its figure is,
+    byte for byte, its figure with no depth input (the CLI's ``#2`` row,
+    ``test_a_record_drawn_alone_never_draws_rows_its_file_gives_another_record``); both records passed draw rec1's
+    Depth track only."""
+
+    records = _read_records(inputs, reader)
+    drawn = records[1:] if passed == "rec2 alone" else records
+    rows = str(inputs / "rec1.tsv")
+    draw, options = (gbdraw.draw_linear, gbdraw.LinearOptions) if mode == "linear" else (gbdraw.draw_circular, gbdraw.CircularOptions)
+    source = rows if len(drawn) == 1 else (rows,) * len(drawn)
+    svg = draw(drawn, options=options(depth_tracks=(gbdraw.DepthTrackOptions(source=source),))).to_svg()
+    tracks = [track for track in read_figure(svg).tracks if track.slot_id == "depth"]
+    if passed == "rec2 alone":
+        assert tracks == []
+        assert svg == draw(drawn).to_svg()
+    else:
+        assert len(tracks) == 1 and _filled_height(tracks[0]) > 0
+
+
+@pytest.mark.linear
+@pytest.mark.parametrize("edit", ["qualifier", "feature added", "annotation"])
+def test_a_record_read_in_python_and_edited_draws_and_saves_its_edit_with_the_rows_its_file_gives_it(
+    inputs: Path, edit: str
+) -> None:
+    """OV-4327 fix round 3B: rec2 of two.gb, read in Python, its features or annotations edited, drawn alone with a
+    depth file of rec1's rows. Its origin names no file and is read only for the record's names and its place in its
+    file, so the edit keeps it: rec2 draws none of rec1's rows (rec1 is of its input, as before the edit), draws the
+    edit (its figure is that of the edited record drawn with no depth input; a qualifier is drawn by none here, so the
+    Session is read for it), and
+    its Session replays the live figure byte for byte. Before, the edit ended the origin and rec2, then its own input,
+    drew rec1's rows as its only reference."""
+
+    def drawn(record: SeqRecord, prefix: str) -> str:
+        render_request(LinearDiagramRequest(
+            records=(RecordInput(InMemoryRecordSource(record)),),
+            output=RenderOutputRequest(output_prefix=prefix, output_directory=inputs, overwrite=True),
+        ))
+        return svg_text(inputs / f"{prefix}.svg")
+
+    rec2 = gbdraw.read_genbank(inputs / "two.gb")[1]
+    unedited = drawn(rec2, "unedited")
+    if edit == "qualifier":
+        rec2.features[0].qualifiers["product"] = ["an edited product"]
+        rec2.features[0].qualifiers["gene"] = ["edited"]
+    elif edit == "feature added":
+        rec2.features.append(SeqFeature(FeatureLocation(10, 400, 1), type="CDS", qualifiers={"product": ["added"]}))
+    else:
+        rec2.annotations["topology"] = "circular"
+        rec2.features[0].type = "tRNA"
+    assert held_record_origin(rec2) is not None
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(rec2)),),
+        options=LinearDiagramOptions(depth_tracks=(DepthTrackInput(source=str(inputs / "rec1.tsv")),)),
+        output=RenderOutputRequest(output_prefix="live", output_directory=inputs, overwrite=True),
+    )
+    render_request(request)
+    save_session_document(inputs / "live.gbdraw", request)
+    replay = inputs / "replay"
+    replay.mkdir()
+    with materialize_session(load_session_document(inputs / "live.gbdraw"), output_directory=replay) as materialized:
+        render_session(materialized)
+        saved = b"".join(path.read_bytes() for path in materialized.resource_paths.values())
+
+    live = svg_text(inputs / "live.svg")
+    # The Session holds the record as edited (a qualifier no figure here draws, too).
+    assert (b"an edited product" in saved) == (edit == "qualifier")
+    assert [track for track in read_figure(inputs / "live.svg").tracks if track.slot_id == "depth"] == []
+    assert live == drawn(rec2, "plain")
+    assert (live == unedited) == (edit == "qualifier")
+    assert svg_text(replay / "live.svg") == live
+
+
+class _Searched(Exception):
+    pass
+
+
+def _protein_record(index: int) -> SeqRecord:
+    """``rec<index>``: one CDS of an open reading frame every such record shares (a protein LOSATP counts)."""
+
+    rng = random.Random(7)
+    codons = [a + b + c for a in "ACGT" for b in "ACGT" for c in "ACGT" if a + b + c not in {"TAA", "TAG", "TGA"}]
+    orf = "ATG" + "".join(rng.choice(codons) for _ in range(199)) + "TAA"
+    flank = random.Random(index)
+    bases = "".join(flank.choice("ACGT") for _ in range(100)) + orf + "".join(flank.choice("ACGT") for _ in range(900))
+    result = SeqRecord(Seq(bases), id=f"rec{index}", name=f"rec{index}", description=f"record {index}",
+                       annotations={"molecule_type": "DNA", "topology": "linear"})
+    result.features.append(SeqFeature(FeatureLocation(100, 100 + len(orf), 1), type="CDS",
+                                      qualifiers={"product": [f"p{index}"], "transl_table": ["11"]}))
+    return result
+
+
+@pytest.mark.parametrize("program", ["losatp", "losatn"])
+@pytest.mark.parametrize("reader", ["genbank", "gff"])
+def test_a_record_read_in_python_searches_what_was_read_after_its_file_is_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader: str, program: str
+) -> None:
+    """OV-4327 review r1: a record a Python reader returns holds what was read, so the caller may delete its file. A
+    LOSATP search counts the proteins of the records read (its database size) and a LOSATN search their genome
+    length from the records, not from the file: with the file deleted, both search what they search with it kept."""
+
+    def searched(write: bool) -> object:
+        records = [_protein_record(1), _protein_record(2)]
+        if reader == "genbank":
+            write_genbank(tmp_path / "two.gb", records)
+            paths = [tmp_path / "two.gb"]
+            read = gbdraw.read_genbank(paths[0])
+        else:
+            paths = list(write_gff_fasta(tmp_path, "two", records))
+            read = gbdraw.read_gff(*paths)
+        if not write:
+            for path in paths:
+                path.unlink()
+        with pytest.raises(_Searched):
+            gbdraw.draw_linear(read, options=gbdraw.LinearOptions(comparisons=gbdraw.LinearComparisonOptions(
+                losat=program, **({"losatp_mode": "pairwise"} if program == "losatp" else {}),
+            )))
+        return seen.pop()
+
+    seen: list[object] = []
+    if program == "losatp":
+        sizes = request_render._losatp_database_sizes
+
+        def spy_sizes(loaded: object) -> object:
+            seen.append(sizes(loaded))  # type: ignore[arg-type]
+            raise _Searched
+
+        monkeypatch.setattr(request_render, "_losatp_database_sizes", spy_sizes)
+    else:
+        def spy_search(options: object, *, records: list[object], **_kwargs: object) -> object:
+            seen.append([(record.source_id, record.source_length) for record in records])  # type: ignore[attr-defined]
+            raise _Searched
+
+        monkeypatch.setattr(request_render, "resolve_linear_nucleotide_losat", spy_search)
+    kept = searched(write=True)
+    assert searched(write=False) == kept
+
+
+@pytest.mark.parametrize("change", ["rewritten", "deleted"])
+def test_a_session_of_a_record_read_in_python_replays_what_was_read(inputs: Path, change: str) -> None:
+    """OV-4327 review r1: rec2 of a three-record file, read in Python and drawn alone with a depth file of rec1's
+    rows; its file is rewritten (rec2 now 2,000 bp) or deleted before the Session is saved. The Session holds the
+    record as read, so its replay is the live figure byte for byte, with no Depth track (rec1 is of its input)."""
+
+    write_genbank(inputs / "three.gb", [record(index, topology="linear") for index in (1, 2, 3)])
+    rec2 = gbdraw.read_genbank(inputs / "three.gb")[1]
+    if change == "deleted":
+        (inputs / "three.gb").unlink()
+    else:
+        write_genbank(inputs / "three.gb", [record(1, topology="linear"), record(2, topology="linear", length=2000)])
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(rec2)),),
+        options=LinearDiagramOptions(depth_tracks=(DepthTrackInput(source=str(inputs / "rec1.tsv")),)),
+        output=RenderOutputRequest(output_prefix="live", output_directory=inputs, overwrite=True),
+    )
+    render_request(request)
+    save_session_document(inputs / "live.gbdraw", request)
+    replay = inputs / "replay"
+    replay.mkdir()
+    with materialize_session(load_session_document(inputs / "live.gbdraw"), output_directory=replay) as materialized:
+        render_session(materialized)
+
+    assert svgs(replay) == ["live.svg"]
+    assert [track for track in read_figure(inputs / "live.svg").tracks if track.slot_id == "depth"] == []
+    assert svg_text(replay / "live.svg") == svg_text(inputs / "live.svg")
+
+
+@pytest.mark.parametrize("reader", ["fasta", "genbank"])
+def test_a_python_reader_keeps_one_list_of_its_files_record_ids_for_all_of_its_records(
+    tmp_path: Path, reader: str
+) -> None:
+    """OV-4327 review r2: a file of 4,000 300-bp contigs, read in Python. Its records share one tuple of the file's
+    record IDs, so what they hold, and their pickle, grows with the records, not with their square: about 400 bytes a
+    record on the base, 20 kB when each record held its own copy of the 4,000 IDs."""
+
+    count = 4000
+    rng = random.Random(3)
+    contigs = [
+        SeqRecord(Seq("".join(rng.choices("ACGT", k=300))), id=f"ctg{index:06d}", name=f"ctg{index:06d}",
+                  description="x", annotations={"molecule_type": "DNA", "topology": "linear"})
+        for index in range(count)
+    ]
+    if reader == "fasta":
+        (tmp_path / "many.fa").write_text("".join(f">{item.id}\n{item.seq}\n" for item in contigs))
+        records = gbdraw.read_fasta(tmp_path / "many.fa")
+    else:
+        write_genbank(tmp_path / "many.gb", contigs)
+        records = gbdraw.read_genbank(tmp_path / "many.gb")
+
+    origins = [item.annotations[RECORD_ORIGIN_ANNOTATION] for item in records]
+    assert origins[1].source_record_ids == tuple(str(item.id) for item in contigs)
+    assert len({id(origin.source_record_ids) for origin in origins}) == 1
+    assert len(pickle.dumps(records)) < count * 1500
+
+
+def test_drawing_records_read_in_python_copies_as_much_whatever_the_count_of_their_files_records(tmp_path: Path) -> None:
+    """OV-4327 review r3: drawing 3 records of a file read in Python copies each of them, but not the list of its
+    file's record IDs that each record's origin holds: the drawing copies as much from a file of 3,000 records as
+    from one of 30 (on the fix round 2 head, 3 x 2,970 more). Counted in calls of ``copy.deepcopy``, recursive ones
+    too."""
+
+    rng = random.Random(5)
+    deepcopy = copy.deepcopy.__code__
+
+    def copies_to_draw(count: int) -> int:
+        path = tmp_path / f"many{count}.fa"
+        path.write_text("".join(f">ctg{index:06d}\n{''.join(rng.choices('ACGT', k=300))}\n" for index in range(count)))
+        records = gbdraw.read_fasta(path)
+        calls = [0]
+
+        def profile(frame: FrameType, event: str, _arg: object) -> None:
+            if event == "call" and frame.f_code is deepcopy:
+                calls[0] += 1
+
+        previous = sys.getprofile()
+        sys.setprofile(profile)
+        try:
+            svg = gbdraw.draw_linear(records[:3]).to_svg()
+        finally:
+            sys.setprofile(previous)
+        assert svg and calls[0]
+        return calls[0]
+
+    assert copies_to_draw(3000) == copies_to_draw(30)
+
+
+def test_drawing_records_read_in_python_compares_no_list_of_their_files_record_ids(tmp_path: Path) -> None:
+    """OV-4327 fix round 3B: drawing k records read in Python from a file of N compares no record's list of the
+    file's N record IDs (the request rebinds each drawn record's display and presentation and compares only those),
+    so the drawing does not compare k x N IDs. Counted in calls of the list's ``__eq__``; on the fix round 3A head,
+    one call per drawn record."""
+
+    class _CountedIds(tuple[str, ...]):
+        compared = 0
+
+        def __eq__(self, other: object) -> bool:
+            _CountedIds.compared += 1
+            return tuple.__eq__(self, other)
+
+        __hash__ = tuple.__hash__
+
+    path = tmp_path / "many.fa"
+    rng = random.Random(11)
+    path.write_text("".join(f">ctg{index:04d}\n{''.join(rng.choices('ACGT', k=300))}\n" for index in range(300)))
+    records = gbdraw.read_fasta(path)
+    ids = _CountedIds(records[0].annotations[RECORD_ORIGIN_ANNOTATION].source_record_ids)
+    for item in records:
+        item.annotations[RECORD_ORIGIN_ANNOTATION] = item.annotations[RECORD_ORIGIN_ANNOTATION]._replace(
+            source_record_ids=ids
+        )
+
+    assert gbdraw.draw_linear(records[:3]).to_svg()
+    assert _CountedIds.compared == 0
+
+
+@pytest.mark.parametrize("reader", ["genbank", "gff", "fasta"])
+def test_a_record_read_in_python_has_the_origin_its_drawing_plans_for_it_held_in_memory(inputs: Path, reader: str) -> None:
+    """OV-4327 review r2: a reader plans each file once, and each record as the in-memory record its caller holds
+    (``_pending_records`` with ``fit="none"``). Its origin is the one the planner writes for that record given in memory with no origin,
+    but for the IDs of its file's records."""
+
+    rec2 = _read_records(inputs, reader)[1]
+    read = rec2.annotations[RECORD_ORIGIN_ANNOTATION]
+    plain = copy.deepcopy(rec2)
+    del plain.annotations[RECORD_ORIGIN_ANNOTATION]
+    [planned] = resolve_record_inputs(
+        [RecordInput(InMemoryRecordSource(plain))], gff_candidate_features=None, gff_keep_all_features=True,
+    ).records
+    in_memory = planned.annotations[RECORD_ORIGIN_ANNOTATION]
+
+    assert read.source_record_ids == ("rec1", "rec2") and in_memory.source_record_ids == ("rec2",)
+    assert read._replace(source_record_ids=()) == in_memory._replace(source_record_ids=())
+
+
+def test_a_file_of_a_record_without_bases_reads_its_other_records_for_drawing(inputs: Path) -> None:
+    """OV-4327 review r1: ``read_genbank`` returns every record of a file, also one without its bases (a CONTIG line):
+    the record with bases draws, and the drawing that takes the other refuses it, naming why."""
+
+    contig = Path(__file__).resolve().parent / "fixtures/input_variants/pgap_contig_no_sequence.gb"
+    (inputs / "mixed.gb").write_text((inputs / "one.gb").read_text() + contig.read_text())
+    records = gbdraw.read_genbank(inputs / "mixed.gb")
+
+    assert [str(item.id) for item in records] == ["rec1", "NZ_PGAP01000002.1"]
+    assert gbdraw.draw_linear(records[:1]).to_svg()
+    with pytest.raises(GbdrawError, match="has no sequence") as refused:
+        gbdraw.draw_linear(records[1:])
+    assert stated_diagnostic(refused.value) == {"code": "INPUT_UNREADABLE", "reason": "SEQUENCE_UNDEFINED"}
 
 
 @pytest.mark.circular

@@ -67,7 +67,7 @@ def test_a_span_of_a_forward_record_reads_its_source_bases_with_a_source_header(
         "wrapsOrigin": False, "originWindow": False, "recordLength": 16569, "header": "NC_012920.1:4001-4100",
         "sequence": _BASES[4000:4100],
     }
-    # 60 columns, uppercase: the one FASTA writer of the package (losat_fasta_text).
+    # 60 columns, uppercase: the one FASTA writer of the package (LosatFasta).
     lines = reply["fasta"].splitlines()
     assert lines[0] == ">NC_012920.1:4001-4100"
     assert [len(line) for line in lines[1:]] == [60, 40]

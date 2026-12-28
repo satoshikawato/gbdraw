@@ -39,6 +39,7 @@ from gbdraw.session_io import (
     SessionBuildContext,
     SessionFileBinding,
     SessionResourceFile,
+    SessionRunSpec,
     SessionResources,
     _write_validated_session_file,
     refuse_json_session_output,
@@ -203,6 +204,8 @@ def parse_session_pre_args(
     add_dpi_arg(parser)
     add_font_file_args(parser)
     namespace, unknown = parser.parse_known_args(list(cmd_args))
+    if any(token == "--preset" or token.startswith("--preset=") for token in unknown):
+        parser.error("--preset applies to a new drawing; a Session already holds its tracks.")
     if unknown:
         parser.error(
             "--session cannot be combined with unsupported option(s): "
@@ -478,13 +481,17 @@ def save_session_sidecar_if_requested(
     output_prefix: str | None,
     run_result: DiagramRunResult,
     cmd_args: Sequence[str] | None = None,
-    source_session: Mapping[str, object] | None = None,
+    replayed: SessionRunSpec | None = None,
     source_resources: Mapping[str, SessionResourceSource] | None = None,
-    cli_invocation_args: Sequence[str] = (),
-    file_bindings: Sequence[SessionFileBinding] = (),
     overwrite: bool = False,
+    records_cli_invocation: bool = True,
 ) -> Path | None:
-    """Build and write a GUI session sidecar when requested."""
+    """Build and write a GUI session sidecar when requested.
+
+    ``replayed`` is the run spec of a replayed Session (``session_to_cli_args``): the new Session keeps its files,
+    command line and file bindings; without it they come from ``cmd_args``. ``records_cli_invocation`` is False when
+    the command line named a preset (``--preset``), whose values the command wrote into the request: the command
+    line is then not the drawing's settings, and the Session records no ``cliInvocation``."""
 
     if not save_session and not session_output:
         return None
@@ -512,13 +519,13 @@ def save_session_sidecar_if_requested(
     )
     assert sidecar_path is not None
 
-    if source_session is not None:
-        embedded_files = source_session.get("files")
+    if replayed is not None:
+        embedded_files = replayed.source_session.get("files")
         if not isinstance(embedded_files, Mapping):
             raise ValidationError("Source session has no files to preserve.")
         session_files: Mapping[str, Any] = embedded_files
-        invocation_args = tuple(str(arg) for arg in cli_invocation_args)
-        bindings = tuple(file_bindings)
+        invocation_args = replayed.cli_invocation_args
+        bindings = replayed.file_bindings
     else:
         invocation_args = tuple(strip_session_output_args(cmd_args or ()))
         session_files, bindings = collect_embedded_files_from_cli_args(
@@ -554,9 +561,9 @@ def save_session_sidecar_if_requested(
             mode=run_result.mode,
             output_prefix=context_output_prefix,
             render_formats=run_result.render_formats,
-            source_session=source_session,
+            source_session=replayed.source_session if replayed is not None else None,
             source_resources=source_resources,
-            cli_invocation_args=invocation_args,
+            cli_invocation_args=invocation_args if records_cli_invocation else None,
             file_bindings=tuple(bindings),
             run_metadata=run_result.run_metadata,
         ),

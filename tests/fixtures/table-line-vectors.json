@@ -1,0 +1,1962 @@
+{
+ "description": "The lines of every text table that Python reads through gbdraw/io/table_text.py::read_table_lines, read by Python and by the Web reader of that table (gbdraw/web/js/utils/python-spaces.js `pythonTableLines`): every U+FEFF at the start of the text goes, a line ends at \\r\\n, \\r or \\n (universal newlines), and a line is blank or a comment once the spaces Python's str.strip() takes (U+0085 and U+001C-U+001F among them) and the U+FEFF at both ends are gone (a U+FEFF before # hides no comment); line numbers count every line. A key cell loses the spaces str.strip() takes and the U+FEFF around it, in any order, on both sides (gbdraw/io/table_text.py::strip_table_cell, `stripTableCell`). `rows`: the feature type (annotation set id; for Specific colors type<TAB>qualifier<TAB>value) of each row drawn, in order; `cells`: every key cell of each rule drawn, in column order; `refusedLine`: the 1-based line both refuse. Default colors keep the palette color for a row without a color cell. `legacyRows`: read as a table of a Session 31-39 (the Web's `legacyRows`, Python's `legacy_table_rows`). A table is checked line by line in file order: on each line its cell count, then its empty cells, then its color or action, and the first line that fails one of these checks is refused; the patterns of a table are checked only once every line has passed them, so an invalid pattern above another error is refused after that error (OV-4647). Readers: tests/test_table_line_vectors.py and tests/web/table-line-vectors.test.mjs.",
+ "cases": [
+  {
+   "table": "default-colors",
+   "name": "a lone carriage return ends a line",
+   "text": "CDS\tred\rtRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "CRLF line ends",
+   "text": "CDS\tred\r\ntRNA\tblue\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\nCDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿feature_type\tcolor\nCDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿CDS\tred\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a header line",
+   "text": "feature_type\tcolor\nCDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a header line after a row",
+   "text": "CDS\tred\nfeature_type\tcolor\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line of only U+0085",
+   "text": "CDS\tred\n\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line of only U+001C",
+   "text": "CDS\tred\n\u001c\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line of only U+FEFF",
+   "text": "CDS\tred\n﻿\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line of only a tab",
+   "text": "CDS\tred\n\t\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+0085 before a comment",
+   "text": "CDS\tred\n# note\t1\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line of one cell",
+   "text": "CDS\tred\ngene\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a line that starts with [",
+   "text": "CDS\tred\n[section]\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+0085 around the type cell",
+   "text": "CDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "spaces and U+001C around the type cell",
+   "text": "tRNA\tblue\n \u001cCDS\u001f \tred\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF around the type cell",
+   "text": "tRNA\tblue\n﻿CDS﻿\tred\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "tRNA\tblue\n﻿\u001c﻿CDS ﻿\tred\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a row whose type starts with [",
+   "text": "[x]\tred\ntRNA\tblue\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tred\n﻿# note\t1\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tred\n﻿ ﻿# note\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\nfeature_type﻿\tcolor\nCDS\tred\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "a row whose type starts with [ and an invalid color",
+   "text": "CDS\tred\n[x]\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "a type of only U+FEFF and an invalid color",
+   "text": "CDS\tred\n﻿\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "an empty type and an invalid color",
+   "text": "CDS\tred\n\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "a type of only spaces and an invalid color",
+   "text": "CDS\tred\n \tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "an invalid color after a comment and a blank line",
+   "text": "# note\nCDS\tred\n\ntRNA\tnotacolor\n",
+   "refusedLine": 4
+  },
+  {
+   "table": "specific-colors",
+   "name": "a lone carriage return ends a line",
+   "text": "CDS\tproduct\tx\tred\rtRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "CRLF line ends",
+   "text": "CDS\tproduct\tx\tred\r\ntRNA\tproduct\ty\tblue\r\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿feature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿CDS\tproduct\tx\tred\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line",
+   "text": "feature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line after a row",
+   "text": "CDS\tproduct\tx\tred\nfeature_type\tqualifier_key\tvalue\tcolor\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line of only U+0085",
+   "text": "CDS\tproduct\tx\tred\n\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line of only U+001C",
+   "text": "CDS\tproduct\tx\tred\n\u001c\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line of only U+FEFF",
+   "text": "CDS\tproduct\tx\tred\n﻿\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line of only a tab",
+   "text": "CDS\tproduct\tx\tred\n\t\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+0085 before a comment",
+   "text": "CDS\tproduct\tx\tred\n# note\t1\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line of one cell",
+   "text": "CDS\tproduct\tx\tred\ngene\ntRNA\tproduct\ty\tblue\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "a line that starts with [",
+   "text": "CDS\tproduct\tx\tred\n[section]\ntRNA\tproduct\ty\tblue\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+0085 around the type cell",
+   "text": "CDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "spaces and U+001C around the type cell",
+   "text": "tRNA\tproduct\ty\tblue\n \u001cCDS\u001f \tproduct\tx\tred\n",
+   "rows": [
+    "tRNA\tproduct\ty",
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF around the type cell",
+   "text": "tRNA\tproduct\ty\tblue\n﻿CDS﻿\tproduct\tx\tred\n",
+   "rows": [
+    "tRNA\tproduct\ty",
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "tRNA\tproduct\ty\tblue\n﻿\u001c﻿CDS ﻿\tproduct\tx\tred\n",
+   "rows": [
+    "tRNA\tproduct\ty",
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a row whose type starts with [",
+   "text": "[x]\tproduct\tx\tred\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "[x]\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct\tx\tred\n﻿# note\t1\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct\tx\tred\n﻿ ﻿# note\ntRNA\tproduct\ty\tblue\n",
+   "rows": [
+    "CDS\tproduct\tx",
+    "tRNA\tproduct\ty"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type﻿\t﻿qualifier_key﻿\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+0085 and spaces around the qualifier and value",
+   "text": " CDS \tproduct \t x\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a type cell of only spaces",
+   "text": "CDS\tproduct\tx\tred\n \tproduct\ty\tblue\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "U+FEFF around the qualifier and value",
+   "text": "CDS\t﻿product﻿\t﻿\u001cx﻿\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "an empty type cell in the only row",
+   "text": "\tproduct\tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "an empty qualifier cell in the only row",
+   "text": "CDS\t\tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a qualifier cell of only spaces",
+   "text": "CDS\t \tx\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value cell of only spaces",
+   "text": "CDS\tproduct\t \tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a type cell of only U+FEFF",
+   "text": "CDS\tproduct\tx\tred\n﻿\tproduct\ty\tblue\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value cell of only U+FEFF and U+0085",
+   "text": "CDS\tproduct\t﻿﻿\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "a U+FEFF in the second header cell of line 1",
+   "text": "feature_type\t﻿qualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a U+FEFF before the header after a comment",
+   "text": "# c\n﻿feature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line of six cells",
+   "text": "feature_type\tqualifier_key\tvalue\tcolor\tcaption\textra\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a header line of two cells",
+   "text": "feature_type\tqualifier_key\nCDS\tproduct\tx\tred\n",
+   "rows": [
+    "CDS\tproduct\tx"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a lone carriage return ends a line",
+   "text": "CDS\tproduct,gene\rtRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "CRLF line ends",
+   "text": "CDS\tproduct,gene\r\ntRNA\tgene\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\nCDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿feature_type\tpriorities\nCDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿CDS\tproduct,gene\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a header line",
+   "text": "feature_type\tpriorities\nCDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a header line after a row",
+   "text": "CDS\tproduct,gene\nfeature_type\tpriorities\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line of only U+0085",
+   "text": "CDS\tproduct,gene\n\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line of only U+001C",
+   "text": "CDS\tproduct,gene\n\u001c\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line of only U+FEFF",
+   "text": "CDS\tproduct,gene\n﻿\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line of only a tab",
+   "text": "CDS\tproduct,gene\n\t\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+0085 before a comment",
+   "text": "CDS\tproduct,gene\n# note\t1\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line of one cell",
+   "text": "CDS\tproduct,gene\ngene\ntRNA\tgene\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a line that starts with [",
+   "text": "CDS\tproduct,gene\n[section]\ntRNA\tgene\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+0085 around the type cell",
+   "text": "CDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "spaces and U+001C around the type cell",
+   "text": "tRNA\tgene\n \u001cCDS\u001f \tproduct,gene\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF around the type cell",
+   "text": "tRNA\tgene\n﻿CDS﻿\tproduct,gene\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "tRNA\tgene\n﻿\u001c﻿CDS ﻿\tproduct,gene\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a row whose type starts with [",
+   "text": "[x]\tproduct,gene\ntRNA\tgene\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct,gene\n﻿# note\t1\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct,gene\n﻿ ﻿# note\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type﻿\tpriorities\nCDS\tproduct,gene\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a lone carriage return ends a line",
+   "text": "CDS\tproduct\tkinase\rtRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "CRLF line ends",
+   "text": "CDS\tproduct\tkinase\r\ntRNA\tgene\tx\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\nCDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿feature_type\tqualifier\tkeyword\nCDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿CDS\tproduct\tkinase\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a header line",
+   "text": "feature_type\tqualifier\tkeyword\nCDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a header line after a row",
+   "text": "CDS\tproduct\tkinase\nfeature_type\tqualifier\tkeyword\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line of only U+0085",
+   "text": "CDS\tproduct\tkinase\n\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line of only U+001C",
+   "text": "CDS\tproduct\tkinase\n\u001c\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line of only U+FEFF",
+   "text": "CDS\tproduct\tkinase\n﻿\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line of only a tab",
+   "text": "CDS\tproduct\tkinase\n\t\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+0085 before a comment",
+   "text": "CDS\tproduct\tkinase\n# note\t1\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line of one cell",
+   "text": "CDS\tproduct\tkinase\ngene\ntRNA\tgene\tx\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a line that starts with [",
+   "text": "CDS\tproduct\tkinase\n[section]\ntRNA\tgene\tx\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+0085 around the type cell",
+   "text": "CDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "spaces and U+001C around the type cell",
+   "text": "tRNA\tgene\tx\n \u001cCDS\u001f \tproduct\tkinase\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF around the type cell",
+   "text": "tRNA\tgene\tx\n﻿CDS﻿\tproduct\tkinase\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "tRNA\tgene\tx\n﻿\u001c﻿CDS ﻿\tproduct\tkinase\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a row whose type starts with [",
+   "text": "[x]\tproduct\tkinase\ntRNA\tgene\tx\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "CDS\tproduct\tkinase\n﻿# note\t1\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "CDS\tproduct\tkinase\n﻿ ﻿# note\ntRNA\tgene\tx\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿feature_type\t﻿qualifier﻿\tkeyword﻿\nCDS\tproduct\tkinase\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a lone carriage return ends a line",
+   "text": "*\tCDS\tproduct\tx\toff\r*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "CRLF line ends",
+   "text": "*\tCDS\tproduct\tx\toff\r\n*\ttRNA\tgene\ty\tshow\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\n*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿record_id\tfeature_type\tqualifier\tvalue\taction\n*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿*\tCDS\tproduct\tx\toff\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a header line",
+   "text": "record_id\tfeature_type\tqualifier\tvalue\taction\n*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a header line after a row",
+   "text": "*\tCDS\tproduct\tx\toff\nrecord_id\tfeature_type\tqualifier\tvalue\taction\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line of only U+0085",
+   "text": "*\tCDS\tproduct\tx\toff\n\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line of only U+001C",
+   "text": "*\tCDS\tproduct\tx\toff\n\u001c\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line of only a tab",
+   "text": "*\tCDS\tproduct\tx\toff\n\t\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+0085 before a comment",
+   "text": "*\tCDS\tproduct\tx\toff\n# note\t1\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line of one cell",
+   "text": "*\tCDS\tproduct\tx\toff\ngene\n*\ttRNA\tgene\ty\tshow\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a line that starts with [",
+   "text": "*\tCDS\tproduct\tx\toff\n[section]\n*\ttRNA\tgene\ty\tshow\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+0085 around the type cell",
+   "text": "*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "spaces and U+001C around the type cell",
+   "text": "*\ttRNA\tgene\ty\tshow\n*\t \u001cCDS\u001f \tproduct\tx\toff\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF around the type cell",
+   "text": "*\ttRNA\tgene\ty\tshow\n*\t﻿CDS﻿\tproduct\tx\toff\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "*\ttRNA\tgene\ty\tshow\n*\t﻿\u001c﻿CDS ﻿\tproduct\tx\toff\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a row whose type starts with [",
+   "text": "*\t[x]\tproduct\tx\toff\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿# note\t1\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿ ﻿# note\n*\ttRNA\tgene\ty\tshow\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿record_id﻿\tfeature_type﻿\t﻿qualifier\t﻿value﻿\taction﻿\n*\tCDS\tproduct\tx\toff\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "an invalid action after a comment and a blank line",
+   "text": "# note\n*\tCDS\tproduct\tx\toff\n\n*\ttRNA\tgene\ty\tbogus\n",
+   "refusedLine": 4
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a type cell of only spaces after a comment",
+   "text": "# note\n*\tCDS\tproduct\tx\toff\n*\t \tgene\ty\tshow\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a type cell of only U+FEFF",
+   "text": "*\t﻿\tproduct\tx\toff\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a value cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\toff\n*\ttRNA\tgene\t﻿\tshow\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "a record cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\toff\n﻿\ttRNA\tgene\ty\tshow\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "a lone carriage return ends a line",
+   "text": "*\tCDS\tproduct\tx\tL1\r*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "CRLF line ends",
+   "text": "*\tCDS\tproduct\tx\tL1\r\n*\ttRNA\tgene\ty\tL2\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\n*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿record_id\tfeature_type\tqualifier\tvalue\tlabel_text\n*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "two byte order marks before a row",
+   "text": "﻿﻿*\tCDS\tproduct\tx\tL1\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a header line",
+   "text": "record_id\tfeature_type\tqualifier\tvalue\tlabel_text\n*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a header line after a row",
+   "text": "*\tCDS\tproduct\tx\tL1\nrecord_id\tfeature_type\tqualifier\tvalue\tlabel_text\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a line of only U+0085",
+   "text": "*\tCDS\tproduct\tx\tL1\n\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a line of only U+001C",
+   "text": "*\tCDS\tproduct\tx\tL1\n\u001c\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a line of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\tL1\n﻿\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a line of only a tab",
+   "text": "*\tCDS\tproduct\tx\tL1\n\t\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+0085 before a comment",
+   "text": "*\tCDS\tproduct\tx\tL1\n# note\t1\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a line of one cell",
+   "text": "*\tCDS\tproduct\tx\tL1\ngene\n*\ttRNA\tgene\ty\tL2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "a line that starts with [",
+   "text": "*\tCDS\tproduct\tx\tL1\n[section]\n*\ttRNA\tgene\ty\tL2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "U+0085 around the type cell",
+   "text": "*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "spaces and U+001C around the type cell",
+   "text": "*\ttRNA\tgene\ty\tL2\n*\t \u001cCDS\u001f \tproduct\tx\tL1\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF around the type cell",
+   "text": "*\ttRNA\tgene\ty\tL2\n*\t﻿CDS﻿\tproduct\tx\tL1\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "*\ttRNA\tgene\ty\tL2\n*\t﻿\u001c﻿CDS ﻿\tproduct\tx\tL1\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a row whose type starts with [",
+   "text": "*\t[x]\tproduct\tx\tL1\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "*\tCDS\tproduct\tx\tL1\n﻿# note\t1\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "*\tCDS\tproduct\tx\tL1\n﻿ ﻿# note\n*\ttRNA\tgene\ty\tL2\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\n﻿record_id\tfeature_type﻿\t﻿qualifier﻿\tvalue﻿\tlabel_text\n*\tCDS\tproduct\tx\tL1\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a type cell of only spaces after a comment",
+   "text": "# note\n*\tCDS\tproduct\tx\tL1\n\n*\t \tgene\ty\tL2\n",
+   "refusedLine": 4
+  },
+  {
+   "table": "label-override",
+   "name": "a type cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\tx\tL1\n*\t﻿\tgene\ty\tL2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "a value cell of only U+FEFF",
+   "text": "*\tCDS\tproduct\t﻿\tL1\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "annotations",
+   "name": "a lone carriage return ends a line",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\rtRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "CRLF line ends",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\r\ntRNA\ta2\tbracket\t2\t20\r\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "two byte order marks before a comment",
+   "text": "﻿﻿# note\nset_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "two byte order marks before the header",
+   "text": "﻿﻿set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a line of only U+0085",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a line of only U+001C",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n\u001c\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a line of only U+FEFF",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a line of only a tab",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n\t\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+0085 before a comment",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n# note\t1\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a line of one cell",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\ngene\ntRNA\ta2\tbracket\t2\t20\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "annotations",
+   "name": "a line that starts with [",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n[section]\ntRNA\ta2\tbracket\t2\t20\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "annotations",
+   "name": "U+0085 around the type cell",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "spaces and U+001C around the type cell",
+   "text": "set_id\tid\tmark\tstart\tend\ntRNA\ta2\tbracket\t2\t20\n \u001cCDS\u001f \ta1\tbracket\t1\t10\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF around the type cell",
+   "text": "set_id\tid\tmark\tstart\tend\ntRNA\ta2\tbracket\t2\t20\n﻿CDS﻿\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF and U+001C in turn around the type cell",
+   "text": "set_id\tid\tmark\tstart\tend\ntRNA\ta2\tbracket\t2\t20\n﻿\u001c﻿CDS ﻿\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "tRNA",
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a row whose type starts with [",
+   "text": "set_id\tid\tmark\tstart\tend\n[x]\ta1\tbracket\t1\t10\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF before a comment on a later line",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿# note\t1\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF, a space and U+FEFF before a comment",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿ ﻿# note\ntRNA\ta2\tbracket\t2\t20\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "U+FEFF around the header cells after a comment",
+   "text": "# note\nset_id﻿\t﻿id﻿\tmark\tstart﻿\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a header cell that ends in U+FEFF",
+   "text": "set_id\tid﻿\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "a set id of only U+FEFF",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\n﻿\ta2\tbracket\t2\t20\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "default-colors",
+   "name": "a Session 31-39 table: lone carriage return, U+0085 line, short row",
+   "legacyRows": true,
+   "text": "CDS\tred\rgene\n\ntRNA\tblue\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "a Session 31-39 table: lone carriage return, U+0085 line, short row",
+   "legacyRows": true,
+   "text": "CDS\tgene\rgene\n\ntRNA\tgene\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a Session 31-39 table: lone carriage return, U+0085 line, short row",
+   "legacyRows": true,
+   "text": "CDS\tgene\tx\rgene\n\ntRNA\tgene\ty\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿CDS \tproduct﻿\t﻿ kinase\u001c\n",
+   "cells": [
+    [
+     "CDS",
+     "product",
+     "kinase"
+    ]
+   ]
+  },
+  {
+   "table": "feature-visibility",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿* \t CDS﻿\tproduct﻿\t﻿x \t﻿ off\n",
+   "cells": [
+    [
+     "*",
+     "CDS",
+     "product",
+     "x",
+     "off"
+    ]
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "spaces, U+0085 and U+FEFF around every key cell",
+   "text": "# c\n﻿*\t﻿CDS\t product﻿\t﻿x\u001c\tL1\n",
+   "cells": [
+    [
+     "*",
+     "CDS",
+     "product",
+     "x"
+    ]
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the color None is the color none, not a missing cell",
+   "text": "CDS\tNone\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the color NA is text, which the color check refuses",
+   "text": "tRNA\tblue\nCDS\tNA\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4635: the feature types NA, null and nan are text",
+   "text": "NA\tred\nnull\tblue\nnan\tgreen\n",
+   "rows": [
+    "NA",
+    "null",
+    "nan"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4635: the feature type None is text, not a missing cell",
+   "text": "None\tproduct\n",
+   "rows": [
+    "None"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4635: the priorities NA and N/A are text",
+   "text": "CDS\tNA\ntRNA\tN/A\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4636: a row with an empty type and a valid color colors no feature and is dropped",
+   "text": "CDS\tred\n\tblue\ntRNA\tgreen\n",
+   "rows": [
+    "CDS",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4636: a row whose type is only spaces or U+FEFF and whose color is valid is dropped",
+   "text": "CDS\tred\n \t#00f\n﻿\tnone\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4636: an empty type cell is refused at its line",
+   "text": "CDS\tproduct,gene\n\tproduct,gene\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4636: an empty priorities cell is refused at its line",
+   "text": "# c\ntRNA\tgene\nCDS\t\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty type cell is refused at its line",
+   "text": "CDS\tproduct\tkinase\n\tproduct\tkinase\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty qualifier cell is refused at its line",
+   "text": "\n\nCDS\t\tkinase\n",
+   "refusedLine": 3
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4636: an empty keyword cell is the empty pattern, not a missing cell",
+   "text": "CDS\tproduct\t\n",
+   "cells": [
+    [
+     "CDS",
+     "product",
+     ""
+    ]
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: a row whose type is only spaces or U+FEFF is dropped",
+   "text": "CDS\tproduct\tkinase\n \tproduct\tkinase\n﻿\tgene\tdnaA\n",
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: a row whose qualifier is only spaces or U+FEFF is dropped",
+   "text": "CDS\t \tkinase\ntRNA\tgene\tx\nCDS\t﻿ \tdnaA\n",
+   "rows": [
+    "tRNA"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4637: in a Session 31-39 repair a type of only U+FEFF is dropped too",
+   "text": "CDS\tgene\tdnaA\textra\n﻿\tproduct\tkinase\n",
+   "legacyRows": true,
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4638: an empty file holds no annotations",
+   "text": "",
+   "rows": []
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4638: a file of only comments and blank lines holds no annotations",
+   "text": "# set_id\tid\tmark\tstart\tend\n\n \t\n﻿# note\n",
+   "rows": []
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4639: in a Session 31-39 repair a row whose type starts with [ is read as a row",
+   "text": "[x]\tred\ntRNA\tblue\n",
+   "legacyRows": true,
+   "rows": [
+    "[x]",
+    "tRNA"
+   ]
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4639: in a Session 31-39 repair a row whose type starts with [ and whose color is invalid is listed, as any row",
+   "text": "[x]\tnotacolor\nCDS\tred\n",
+   "legacyRows": true,
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid color on line 1 and an empty type on line 2",
+   "text": "CDS\tproduct\tx\tnotacolor\n\tproduct\ty\tred\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid color on line 1 and a line of two cells on line 2",
+   "text": "CDS\tproduct\tx\tnotacolor\nCDS\tproduct\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an empty value on line 1 and a line of seven cells on line 2",
+   "text": "CDS\tproduct\t\tred\nCDS\tproduct\ty\tred\tcap\textra\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "specific-colors",
+   "name": "OV-4647: an invalid pattern on line 1 and an invalid color on line 2: patterns are checked last",
+   "text": "CDS\tproduct\t(\tred\nCDS\tgene\ty\tnotacolor\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "default-colors",
+   "name": "OV-4647: an invalid color on line 1 and a line of three cells on line 2",
+   "text": "CDS\tnotacolor\ntRNA\tblue\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "qualifier-priority",
+   "name": "OV-4647: an empty type on line 1 and a line of three cells on line 2",
+   "text": "\tproduct\nCDS\tgene\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4647: an empty type on line 1 and a line of four cells on line 2",
+   "text": "\tproduct\tx\nCDS\tproduct\tx\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-whitelist",
+   "name": "OV-4647: an invalid pattern on line 1 and an empty qualifier on line 2: patterns are checked last",
+   "text": "CDS\tproduct\t(\nCDS\t\tx\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an empty type on line 1 and a line of six cells on line 2",
+   "text": "*\t\tproduct\tx\toff\n*\tCDS\tproduct\tx\toff\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an invalid action on line 1 and a line of two cells on line 2",
+   "text": "*\tCDS\tproduct\tx\tbogus\n*\tCDS\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an empty type on line 2 and a line of two cells on line 3",
+   "text": "*\tCDS\tproduct\tx\toff\n*\t\tgene\ty\tshow\n*\tCDS\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "feature-visibility",
+   "name": "OV-4647: an invalid pattern on line 1 and an invalid action on line 2: patterns are checked last",
+   "text": "*\tCDS\tproduct\t(\toff\n*\tCDS\tgene\ty\tbogus\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an empty type on line 1 and a line of six cells on line 2",
+   "text": "*\t\tproduct\tx\tL1\n*\tCDS\tproduct\tx\tL2\textra\n",
+   "refusedLine": 1
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an empty value on line 2 and a line of two cells on line 3",
+   "text": "*\tCDS\tproduct\tx\tL1\n*\tCDS\tgene\t\tL2\n*\tCDS\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "label-override",
+   "name": "OV-4647: an invalid pattern on line 1 and an empty type on line 2: patterns are checked last",
+   "text": "*\tCDS\tproduct\t(\tL1\n*\t\tgene\ty\tL2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: an empty set_id on line 2 and a line of two cells on line 3",
+   "text": "set_id\tid\tmark\tstart\tend\n\ta1\tbracket\t1\t10\ntRNA\ta2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: an invalid mark on line 2 and a line of two cells on line 3",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbogusmark\t1\t10\ntRNA\ta2\n",
+   "refusedLine": 2
+  },
+  {
+   "table": "annotations",
+   "name": "OV-4647: a repeated id on line 3 and an empty set_id on line 4",
+   "text": "set_id\tid\tmark\tstart\tend\nCDS\ta1\tbracket\t1\t10\nCDS\ta1\tbracket\t2\t20\n\ta3\tbracket\t3\t30\n",
+   "refusedLine": 3
+  }
+ ],
+ "regexDescription": "A cell Python compiles as a regular expression (re.compile with re.IGNORECASE) is decided by Python alone: the Web import sends Python's check through the `evaluateCatalogRules` Worker operation the file's text for a Label whitelist (kind `whitelist`, through the rule preparation's `checkWhitelist`, read with the command line's reader) and the rows it read, each with its file line (`checked`), for a Label override table (`label`) and a Specific colors table (`color`), and takes the file only when Python takes it, so a pattern only JavaScript reads is refused and one only Python reads is taken. `rows` or `refusedLine` is the outcome of the command line reading the file and of Python's check of the text or of `checked`; patterns whose verdict depends on the Python version (a++, (?>a)) are left out. Python checks the patterns after every line has passed the other checks, on the command line and in the Web import alike (OV-4647): an invalid pattern does not hide a later line's other error.",
+ "regexCases": [
+  {
+   "table": "label-whitelist",
+   "name": "a keyword both sides refuse names its file line",
+   "text": "# note\nfeature_type\tqualifier\tkeyword\nCDS\tproduct\tdnaA\n\ntRNA\tgene\t(\n",
+
+   "refusedLine": 5
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a named group only Python reads is taken",
+   "text": "CDS\tproduct\t(?P<g>dna)A\n",
+
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "an inline flag only Python reads is taken",
+   "text": "CDS\tproduct\t(?i)dnaA\n",
+
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a named group only JavaScript reads is refused",
+   "text": "CDS\tproduct\tx\nCDS\tgene\t(?<g>dna)\n",
+
+   "refusedLine": 2
+  },
+  {
+   "table": "label-whitelist",
+   "name": "a Unicode property only JavaScript reads is refused",
+   "text": "﻿CDS\tproduct\t\\p{L}\n",
+
+   "refusedLine": 1
+  },
+  {
+   "table": "label-override",
+   "name": "a value both sides refuse names its file line",
+   "text": "# note\nrecord_id\tfeature_type\tqualifier\tvalue\tlabel_text\n*\tCDS\tproduct\tdnaA\tDnaA\n\n*\ttRNA\tgene\t(\tT\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "dnaA",
+     "line": 3
+    },
+    {
+     "recordId": "*",
+     "featureType": "tRNA",
+     "qualifier": "gene",
+     "valueRegex": "(",
+     "line": 5
+    }
+   ],
+   "refusedLine": 5
+  },
+  {
+   "table": "label-override",
+   "name": "a named group only Python reads is taken",
+   "text": "*\tCDS\tproduct\t(?P<g>dna)A\tDnaA\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "(?P<g>dna)A",
+     "line": 1
+    }
+   ],
+   "rows": [
+    "CDS"
+   ]
+  },
+  {
+   "table": "label-override",
+   "name": "a named group only JavaScript reads is refused",
+   "text": "*\tCDS\tproduct\tx\tX\n*\tCDS\tgene\t(?<g>dna)\tY\n",
+   "checked": [
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "product",
+     "valueRegex": "x",
+     "line": 1
+    },
+    {
+     "recordId": "*",
+     "featureType": "CDS",
+     "qualifier": "gene",
+     "valueRegex": "(?<g>dna)",
+     "line": 2
+    }
+   ],
+   "refusedLine": 2
+  },
+  {
+   "table": "specific-colors",
+   "name": "a value both sides refuse names its file line",
+   "text": "# note\nfeature_type\tqualifier_key\tvalue\tcolor\nCDS\tproduct\tdnaA\tred\n\ntRNA\tgene\t(\tblue\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "dnaA",
+     "line": 3
+    },
+    {
+     "feat": "tRNA",
+     "qual": "gene",
+     "val": "(",
+     "line": 5
+    }
+   ],
+   "refusedLine": 5
+  },
+  {
+   "table": "specific-colors",
+   "name": "a named group only Python reads is taken",
+   "text": "CDS\tproduct\t(?P<g>dna)A\tred\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "(?P<g>dna)A",
+     "line": 1
+    }
+   ],
+   "rows": [
+    "CDS\tproduct\t(?P<g>dna)A"
+   ]
+  },
+  {
+   "table": "specific-colors",
+   "name": "a named group only JavaScript reads is refused",
+   "text": "CDS\tproduct\tx\tred\nCDS\tgene\t(?<g>dna)\tblue\n",
+   "checked": [
+    {
+     "feat": "CDS",
+     "qual": "product",
+     "val": "x",
+     "line": 1
+    },
+    {
+     "feat": "CDS",
+     "qual": "gene",
+     "val": "(?<g>dna)",
+     "line": 2
+    }
+   ],
+   "refusedLine": 2
+  }
+ ]
+}

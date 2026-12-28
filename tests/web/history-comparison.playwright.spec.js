@@ -10,7 +10,7 @@ test('comparison off has its own Undo step after a record definition edit', asyn
     await generate(page);
     const baseline = await page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount());
     await page.getByRole('button', { name: 'Record options for sequence 2', exact: true }).click();
-    const definition = page.getByLabel('Definition for sequence 2', { exact: true });
+    const definition = page.getByLabel('Organism / strain for sequence 2', { exact: true });
     await definition.fill('HISTORY_RECORD_TWO');
     await definition.press('Tab');
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount())).toBe(baseline + 1);

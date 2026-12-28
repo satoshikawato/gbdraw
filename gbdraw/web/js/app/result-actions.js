@@ -287,7 +287,8 @@ export const createClickedFeatureCopy = ({ clickedFeature }) => {
     const cf = clickedFeature.value;
     if (!cf) return;
     const { title, product } = clickedFeatureHeading.value;
-    copyTextToClipboard([title, product, clickedFeatureSummary.value, ...cf.detailRows.map((row) => `${tm(row.label)}: ${row.value}`)]
+    // A row is one line of the UI language: its label and its value are two values of one key.
+    copyTextToClipboard([title, product, clickedFeatureSummary.value, ...cf.detailRows.map((row) => t('{label}: {value}', { label: tm(row.label), value: row.value }))]
       .filter(Boolean).join('\n'));
   };
   const copyClickedFeatureQualifiers = () => {

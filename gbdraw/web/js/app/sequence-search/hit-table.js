@@ -4,7 +4,7 @@
 // (`hit-outline.js`; no History step, not saved, not exported, and the figure keeps every hit), the no-hit message, and
 // Save Raw LOSAT TSV.
 import { computed } from '../../utils/reactivity.js';
-import { numberText, t, tn } from '../../utils/i18n.js';
+import { joinSentences, numberText, t, tn } from '../../utils/i18n.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import { outlinedHitIds, searchPrograms } from '../../services/sequence-search.js';
 import { createSearchHitOutline } from './hit-outline.js';
@@ -53,8 +53,8 @@ export const createSearchHitTable = (panel, { activeDrawing, shownRoot }) => {
   const programs = computed(() => new Map((shownOutcome.value?.queries ?? []).map(({ name, program }) => [name, program])));
   /** @param {SearchHit} hit */
   const hitLengthText = (hit) => (programs.value.get(hit.query) === 'tblastn'
-    ? t('{length} aa', { length: String(hit.alignmentLength) })
-    : String(hit.alignmentLength));
+    ? t('{length} aa', { length: hit.alignmentLength })
+    : numberText(hit.alignmentLength));
   const chips = computed(() => (shownOutcome.value?.queries ?? []).map(({ name }) => ({
     name, count: (shownOutcome.value?.hits ?? []).filter((hit) => hit.query === name).length
   })));
@@ -65,7 +65,7 @@ export const createSearchHitTable = (panel, { activeDrawing, shownRoot }) => {
     const names = outcome.queries.map(({ name, length, program }) => (program === 'tblastn'
       ? t('No hits for {query} ({length} aa)', { query: name, length: numberText(length) })
       : t('No hits for {query} ({length} bp)', { query: name, length: numberText(length) })));
-    return [...names, tn(outcome.rowsLeftOut, 'The thresholds removed {count} alignment.', 'The thresholds removed {count} alignments.', { count: numberText(outcome.rowsLeftOut) })].join(' ');
+    return joinSentences(...names, tn(outcome.rowsLeftOut, 'The thresholds removed {count} alignment.', 'The thresholds removed {count} alignments.'));
   });
   // The hits the drawing outlines, by the shown set's id and the hits' annotation ids.
   const outline = computed(() => {

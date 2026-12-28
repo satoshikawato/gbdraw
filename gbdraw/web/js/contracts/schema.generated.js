@@ -200,6 +200,10 @@ export const TYPE_COLOR_VALUE = 'palette';
 // gbdraw/features/colors.py: FALLBACK_TYPE_COLOR
 export const FALLBACK_TYPE_COLOR = '#d3d3d3';
 
+// gbdraw/core/typed_list.py: TYPED_LIST_SEPARATORS
+/** @type {readonly ['\r\n', '\r', '\n', ',', '،']} */
+export const TYPED_LIST_SEPARATORS = Object.freeze(['\r\n', '\r', '\n', ',', '،']);
+
 // gbdraw/api/record_planning.py: CLI_RECORD_KEY_PREFIX
 export const CLI_RECORD_KEY_PREFIX = 'record-';
 
@@ -1052,8 +1056,11 @@ export const RECORD_INDEX_SELECTOR_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u
 // gbdraw/layout/record_placement.py: RECORD_ROW_PATTERN
 export const RECORD_ROW_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*\\+?([0-9]{1,4300})[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]*';
 
-// gbdraw/layout/record_placement.py: PYTHON_SPACE_PATTERN
+// gbdraw/core/typed_list.py: PYTHON_SPACE_PATTERN
 export const PYTHON_SPACE_PATTERN = '[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]';
+
+// gbdraw/core/typed_list.py: TYPED_LIST_TRIMMED_PATTERN
+export const TYPED_LIST_TRIMMED_PATTERN = '(?:[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028-\\u2029\\u202f\\u205f\\u3000]|\\ufeff)';
 
 // gbdraw/core/text.py: XML_FORBIDDEN_CHARACTER_PATTERN
 export const XML_FORBIDDEN_CHARACTER_PATTERN = '[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ud800-\\udfff\\ufffe\\uffff]';

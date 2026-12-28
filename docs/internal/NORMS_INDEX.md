@@ -118,6 +118,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `core-pr` | `core` | never |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `core-pr` | `core` | never |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `core-pr` | `core` | never |
 
 ### Allowlists
 
@@ -160,6 +161,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [SCENARIO-DECLARATION](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#scenario-declarations) | `tests/test_scenario_declarations.py` | `UNDECLARED_CLI_OPTIONS` | py-set |
 | [AXE-VIOLATIONS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#axe-violations) | `tests/web/axe-accessibility.playwright.spec.js` | `AXE_VIOLATIONS` | count-map |
 | [SEQUENCE-COPIES](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#whole-record-sequence-copies) | `tests/test_record_sequence_copies.py` | `SITES` | py-count-map |
+| [FEATURE-OBJECTS](ARCHITECTURE_FITNESS_FUNCTION_RATCHET.md#feature-objects-outside-the-feature-table) | `tests/test_feature_objects.py` | `SITES` | py-count-map |
 
 ## Product Contract records and the tests that cite them
 
@@ -550,12 +552,18 @@ under "Cited ids without a record".
 - [PD-OI-077](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-077-outfmt-6-tables-with-extra-columns): outfmt 6 tables with extra columns. ACCEPTED, concern `comparison.outfmt6-extra-columns`, scenario revision 1.
   - `tests/test_comparison_tables.py`
 
-- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 3, supersedes scenario revision 2.
+- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 4, supersedes scenario revision 3.
+  - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
+  - `tests/test_circular_label_packer.py`
   - `tests/test_circular_track_narrowing.py`
+  - `tests/test_figure_size.py`
   - `tests/test_session_resources.py`
+  - `tests/web/circular-auto-definition-font.playwright.spec.js`
+  - `tests/web/label-fit.playwright.spec.js`
   - `tests/web/run-info.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
+  - `tests/web/size-class.test.mjs`
 
 - [PD-OI-079](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-079-generate-before-saving-a-legacy-session): Generate before saving a legacy Session. ACCEPTED, concern `web.session.legacy-save`, scenario revision 1.
   - `tests/web/drawing-list.test.mjs`
@@ -655,6 +663,7 @@ under "Cited ids without a record".
   - `tests/web/scale-visibility.playwright.spec.js`
   - `tests/web/session-active-mode.playwright.spec.js`
   - `tests/web/session-loading-feedback.playwright.spec.js`
+  - `tests/web/session-save-lifecycle.playwright.spec.js`
   - `tests/web/setting-application.test.mjs`
   - `tests/web/settings-only-session.playwright.spec.js`
   - `tests/web/similarity-alignment-actions.test.mjs`
@@ -710,6 +719,8 @@ under "Cited ids without a record".
   - `tests/web/load-repair-dialog.test.mjs`
 
 - [PD-OI-099](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-099-confirm-what-load-cannot-restore-before-it-loads): Confirm what Load cannot restore before it loads. ACCEPTED, concern `web.session.load-repair-confirmation`, scenario revision 1.
+  - `tests/fixtures/session_admission_vectors.json`
+  - `tests/web/session-drawing-names.test.mjs`
 
 - [PD-OI-100](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-100-rich-feature-popup-outside-undo): Rich Feature Popup outside Undo. ACCEPTED, concern `web.history.rich-feature-popup`, scenario revision 1.
   - `tests/web/helpers/drawing-state.mjs`
@@ -773,6 +784,7 @@ under "Cited ids without a record".
   - `tests/web/i18n-catalogs.test.mjs`
   - `tests/web/physical-sides.test.mjs`
   - `tests/web/sequence-search.playwright.spec.js`
+  - `tests/web/similarity-popup-views.test.mjs`
   - `tests/web/ui-language.playwright.spec.js`
 
 - [PD-OI-107](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-107-organism-name-lines-from-record-metadata): Organism name lines from record metadata. ACCEPTED, concern `diagram-generation.organism-name-lines`, scenario revision 1.
@@ -1005,12 +1017,19 @@ under "Cited ids without a record".
   - `tests/test_session_io.py`
   - `tests/web/session-request.test.mjs`
 
-- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 1.
+- [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.
   - `tests/test_gc_flat_legend_rows.py`
   - `tests/test_gc_series_style.py`
 
+- [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
+  - `tests/web/overview-preset.test.mjs`
+
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`
+
+- [PD-OI-2292](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2292-the-web-replans-a-legend-with-the-boxes-python-placed-it-with): The Web replans a Legend with the boxes Python placed it with. ACCEPTED, concern `web.composition-replan-exact-boxes`, scenario revision 1.
+
+- [PD-OI-2356](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2356-prepare-the-inputs-for-generate-when-a-file-is-chosen-and-when-a-session-loads): Prepare the inputs for Generate when a file is chosen and when a Session loads. ACCEPTED, concern `web.input-preparation.at-choice`, scenario revision 1.
 
 ### Cited ids without a record
 

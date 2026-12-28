@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { withDrawings } from './helpers/drawing-state.mjs';
+import { shownLegendRowColorsReader, withDrawings } from './helpers/drawing-state.mjs';
 import { makeTempDir } from './helpers/temp-dir.cjs';
 
 const repoRoot = process.cwd();
@@ -39,7 +39,8 @@ const { createLegendEntryActions } = await import(
 );
 // The root's reader of the colors Legend rows show (app-setup.js); without a
 // displayed Result, a row shows the color it records.
-const { displayedLegendRowColors } = await import(pathToFileURL(join(tempRoot, 'app', 'candidate-render.js')));
+const { createShownLegendRowColors } = await import(pathToFileURL(join(tempRoot, 'app', 'candidate-render.js')));
+const shownLegendRowColors = shownLegendRowColorsReader(createShownLegendRowColors);
 // The root's reader without a displayed Result or its inventory: a row shows the color it holds.
 const NO_DISPLAYED_RESULT = { svgContent: { value: null }, originalLegendOrder: { value: [] }, originalLegendColors: { value: {} } };
 const { draftLegendRows, legendEditConfigLeaves, legendRowIds } = await import(pathToFileURL(join(tempRoot, 'services', 'legend-draft-rows.js')));
@@ -283,7 +284,7 @@ const mockLegendEntry = (caption, color, x) => {
       dirtyMarks += 1;
       return true;
     },
-    readLegendRowColors: (drawing) => displayedLegendRowColors({ ...NO_DISPLAYED_RESULT,
+    readLegendRowColors: (drawing) => shownLegendRowColors({ ...NO_DISPLAYED_RESULT,
       originalLegendOrder: state.originalLegendOrder, originalLegendColors: state.originalLegendColors }, drawing, [])
   });
   // The layout owner lays the Legend out after a restore (zero shift).
@@ -341,7 +342,7 @@ const mockLegendEntry = (caption, color, x) => {
   ];
   // A new Result: the extraction writes its swatches (OV-282, OV-1725).
   actions.extractLegendEntries();
-  const shown = displayedLegendRowColors({ ...NO_DISPLAYED_RESULT,
+  const shown = shownLegendRowColors({ ...NO_DISPLAYED_RESULT,
     originalLegendOrder: state.originalLegendOrder, originalLegendColors: state.originalLegendColors }, state, []);
   assert.deepEqual(
     state.legendEntries.value.map((entry) => ({
@@ -902,6 +903,20 @@ const mockLegendEntry = (caption, color, x) => {
   }, ['CDS', '#111111'], ['tRNA', '#222222']);
   actions.extractLegendEntries();
   assert.deepEqual(named(), [['CDS', 'CDS'], ['tRNA', 'tRNA']]);
+  // OV-4816: a Generate under Legend position none draws no Legend; each rename waits in the drawing, as for a row
+  // the Result leaves out (OV-120), so the Generate that draws the Legend again names the rows so.
+  const gcRenamed = { caption: 'GC pct', originalCaption: 'GC content', color: '#a1a1a1', featureIds: [] };
+  redraw([cds, gcRenamed, skewRenamed], { inventory: ['CDS', 'GC content', 'GC skew (+)'] });
+  state.svgContainer.value = { querySelector: () => new MockElement('svg') };
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(state.dormantLegendEntries.value.map(({ caption, originalCaption }) => [caption, originalCaption]),
+    [['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'Legend none keeps the renames');
+  state.svgContainer.value = { querySelector: () => svg };
+  featureLegend.children.forEach((entry) => { entry.parentElement = null; });
+  featureLegend.children = [];
+  [['CDS', '#111111'], ['GC content', '#a1a1a1'], ['GC skew (+)', '#6dded3']].forEach(([caption, color], index) => row(caption, color, index));
+  actions.extractLegendEntries({ replaceGeneratedInventory: true });
+  assert.deepEqual(named(), [['CDS', 'CDS'], ['GC pct', 'GC content'], ['GC skew (-)', 'GC skew (+)']], 'the Legend back names the rows');
 }
 
 {
@@ -946,7 +961,7 @@ const mockLegendEntry = (caption, color, x) => {
   let commits = 0;
   const actions = createLegendEntryActions({
     state: withDrawings(state), commitActiveResultEdit: () => { commits += 1; return true; }, readActiveResultIdentity: () => 'result-1',
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
   });
   const listed = () => state.legendEntries.value.map(({ caption, color }) => [caption, color]);
   const drawnRows = shownRows();
@@ -1024,13 +1039,15 @@ const mockLegendEntry = (caption, color, x) => {
   });
   assert.deepEqual(recolored.diff.update, [{ caption: 'New', color: '#00aa00' }]);
   assert.equal(recolored.apply(), null);
-  // The row of Python's shows its rules' color once the caller writes them (`displayedLegendRowColors`); the
+  // The row of Python's shows its rules' color once the caller writes them (`createShownLegendRowColors`); the
   // commit writes none into it (OV-282).
   assert.equal(state.legendEntries.value[1], listedRows[1]);
   const rules = state.manualSpecificRules;
   state.manualSpecificRules = [{ feat: 'CDS', qual: 'gene', val: 'new', color: '#00aa00', cap: 'New' }];
-  const shownOnResult = displayedLegendRowColors({
-    ...state, svgContent: { value: '<svg/>' }, extractedFeatures: ref([{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['new'] } }])
+  const shownOnResult = shownLegendRowColors({
+    // The spread drops the state's non-enumerable members: the Legend rows `withDrawings` built over its surface.
+    ...state, displayedPythonLegendRows: state.displayedPythonLegendRows,
+    svgContent: { value: '<svg/>' }, extractedFeatures: ref([{ type: 'CDS', svg_id: 'cds', qualifiers: { gene: ['new'] } }])
   }, withDrawings(state).activeDrawing(), []);
   assert.deepEqual(shownOnResult.listed(state.legendEntries.value[1]), '#00aa00');
   state.manualSpecificRules = rules;
@@ -1093,7 +1110,7 @@ const mockLegendEntry = (caption, color, x) => {
     };
     const actions = createLegendEntryActions({
       state: withDrawings(state), commitActiveResultEdit: () => true, readActiveResultIdentity: () => 'result-1',
-      readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+      readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
     });
     const prepared = await actions.prepareFileLegendEntries([{ caption: 'Marker', color: '#e63946' }], {
       ownedKeys: new Set(['CDS']), ...(defaultRowOf ? { defaultRowOf } : {})
@@ -1143,7 +1160,7 @@ const mockLegendEntry = (caption, color, x) => {
     };
     const actions = createLegendEntryActions({
       state: withDrawings(state), commitActiveResultEdit: () => true, readActiveResultIdentity: () => 'result-1',
-      readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+      readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
     });
     const prepared = await actions.prepareFileLegendEntries([{ caption: 'Marker', color: '#e63946' }], {
       ownedKeys: new Set(['Marker', 'other proteins']),
@@ -1211,7 +1228,7 @@ const mockLegendEntry = (caption, color, x) => {
     featureLegend.children.splice(0);
     order.listed.forEach((caption, index) => featureLegend.appendChild(mockLegendEntry(caption, colors[caption], index * 70)));
     const actions = createLegendEntryActions({
-      state: withDrawings(state), readActiveResultIdentity: () => 'result-1', readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+      state: withDrawings(state), readActiveResultIdentity: () => 'result-1', readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
     });
     return {
       state, actions,
@@ -1318,7 +1335,7 @@ const mockLegendEntry = (caption, color, x) => {
   const actions = createLegendEntryActions({
     state: withDrawings(state),
     commitActiveResultEdit: () => true,
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
   });
   await actions.restoreDeletedLegendEntries();
   const colors = Object.fromEntries(state.legendEntries.value.map((entry) => [entry.caption, entry.color]));
@@ -1346,7 +1363,7 @@ const mockLegendEntry = (caption, color, x) => {
   };
   const actions = createLegendEntryActions({
     state: withDrawings(state), commitActiveResultEdit: () => true,
-    readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
+    readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, [])
   });
   await actions.restoreDeletedLegendEntries();
   assert.deepEqual(state.legendEntries.value.map(({ caption, color }) => [caption, color]), [['Phage', '#0000ff']]);
@@ -1447,7 +1464,7 @@ const mockLegendEntry = (caption, color, x) => {
     extractedFeatures: ref([]),
     skipCaptureBaseConfig: ref(false)
   };
-  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   const strokeActions = createLegendStrokeActions({ state: withDrawings(state) });
   assert.equal(actions.updateLegendEntryColor(0, '#ff0000'), true);
   assert.deepEqual(state.legendColorOverrides, { Alpha: '#ff0000', Beta: '#ff0000' }, 'the color reaches both keys');
@@ -1498,7 +1515,7 @@ const mockLegendEntry = (caption, color, x) => {
     dormantLegendEntries: ref([]), originalLegendOrder: ref(['Alpha', 'Beta']), originalLegendColors: ref({}),
     legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
   };
-  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   const keepBoth = () => {
     actions.readLegendRowNames();
     return actions.keepBothNamesOf({ name: 'Beta', renamedKey: 'Alpha', targetKey: null, color: '#112233', deletedKey: 'Beta' });
@@ -1531,7 +1548,7 @@ const mockLegendEntry = (caption, color, x) => {
     deletedLegendEntries: ref([]), dormantLegendEntries: ref([]), originalLegendOrder: ref(['tRNA', 'beta']), originalLegendColors: ref({}),
     legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
   };
-  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+  const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
   actions.readLegendRowNames();
   typeRow.querySelector('path').setAttribute('fill', '#123456');
   assert.deepEqual(actions.keepBothNamesOf({ name: 'tRNA', renamedKey: 'beta', targetKey: 'tRNA', color: '#e8b441' }),
@@ -1566,7 +1583,7 @@ const mockLegendEntry = (caption, color, x) => {
       originalLegendOrder: ref(['tRNA', 'rRNA']), originalLegendColors: ref({}),
       legendStrokeOverrides: {}, legendColorOverrides: {}, manualSpecificRules: [], skipCaptureBaseConfig: ref(false)
     };
-    const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => displayedLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
+    const actions = createLegendEntryActions({ state: withDrawings(state), readLegendRowColors: (drawing) => shownLegendRowColors(NO_DISPLAYED_RESULT, drawing, []) });
     actions.readLegendRowNames();
     return actions;
   };

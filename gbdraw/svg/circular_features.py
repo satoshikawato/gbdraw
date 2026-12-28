@@ -10,7 +10,7 @@ explicit-radii functions.
 """
 
 import math
-from typing import TYPE_CHECKING, Dict, Union
+from typing import TYPE_CHECKING, Callable, Dict, NamedTuple, Union
 
 from .arrows import (
     LinearBlockGlyph,
@@ -18,13 +18,13 @@ from .arrows import (
     block_path_with_open_caps,
     cap_arrow_head_length,
     has_arrow_shaft,
-    in_drawing_order,
     is_legacy_arrow_short,
     linear_block_glyph,
     set_arrow_shoulder,
 )
-from ..features.objects import feature_runs, run_location
 from ..layout.circular import calculate_feature_position_factors_circular
+from ..features.objects import circular_drawn_parts
+from ..layout.record_coordinates import span_over_origin
 from .circular_arcs import circle_arc_to, circle_point, position_angle, span_angle
 from .path_data import path_point
 
@@ -45,9 +45,7 @@ def _arc_to(radius: float, from_position: float, span_bp: float, total_length: i
 def _span_bp(coord_dict: Dict[str, Union[str, int]], total_length: int) -> int:
     """The bases a block covers, from its raw bounds: ``end - start``, plus the record's length for a block over
     the origin (start > end). A block over the whole record (1..N) covers N."""
-    coord_start = int(coord_dict["coord_start"])
-    coord_end = int(coord_dict["coord_end"])
-    return coord_end - coord_start if coord_end >= coord_start else coord_end - coord_start + total_length
+    return span_over_origin(int(coord_dict["coord_start"]), int(coord_dict["coord_end"]), total_length)
 
 
 def _strand_ends(coord_dict: Dict[str, Union[str, int]], total_length: int) -> tuple[str, int, int, float]:
@@ -96,7 +94,7 @@ def generate_circular_intron_path_with_radii(
     raw_end = int(coord_dict["coord_end"])
     arc_start = raw_start % total_length
     # A connector spans a half-open gap between two parts (``connector_gaps``), start < end.
-    coord_len_bp = (raw_end % total_length - arc_start) % total_length
+    coord_len_bp = span_over_origin(arc_start, raw_end % total_length, total_length)
     # Introns follow the axis direction (clockwise in this coordinate system).
     feature_path = (
         f"M {_point(center_radius_px, arc_start, total_length)} "
@@ -229,13 +227,11 @@ def generate_circular_narrow_arrow_shaft_path_with_radii(
 
 
 def circular_feature_parts(feature_object: "FeatureObject", total_length: int) -> list[tuple[CircularCoordDict, bool]]:
-    """The parts a Circular feature is drawn with, each with its ``is_last``, in drawing order
-    (``in_drawing_order``: lines under blocks): its pieces (the record's display fragments when it is projected,
-    else its location parts), each run of them as one piece (``feature_runs``: a part cut at the display axis,
-    parts that touch in the feature's own order, over the origin or not, D-232). The feature path and the leader
-    anchor (``circular_feature_edge_radii_at``) read these same parts."""
+    """The parts a Circular feature is drawn with (``circular_drawn_parts``), each with its ``is_last``, in drawing
+    order, as the path functions read them. The feature path and its outline (``circular_feature_edge_radii``), which the
+    leader anchor reads, read these parts."""
     parts: list[tuple[CircularCoordDict, bool]] = []
-    for coord in (run_location(run, total_length) for run in feature_runs(feature_object, total_length)):
+    for coord in circular_drawn_parts(feature_object, total_length):
         coord_dict: CircularCoordDict = {
             "coord_type": str(coord.kind),
             "coord_strand": coord.strand,
@@ -245,7 +241,7 @@ def circular_feature_parts(feature_object: "FeatureObject", total_length: int) -
             "open_end": coord.open_end,
         }
         parts.append((coord_dict, bool(coord.is_last)))
-    return in_drawing_order(parts, lambda part: str(part[0]["coord_type"]))
+    return parts
 
 
 def _ray_radius_on_chord(angle_deg: float, start: tuple[float, float], end: tuple[float, float]) -> float:
@@ -258,22 +254,32 @@ def _ray_radius_on_chord(angle_deg: float, start: tuple[float, float], end: tupl
     return (start[0] * dy - start[1] * dx) / across
 
 
-def circular_block_edge_radii_at(
+class CircularOutline(NamedTuple):
+    """The outline a Circular block or feature is drawn with: its inner and outer radius as a function of the
+    position (``radii_at``), and the positions where those radii step, at an arrowhead's shoulder (``steps_bp``).
+    Between the steps and the blocks' ends each radius changes one way only, so over an interval its widest extent
+    lies at the interval's ends or at a step within it."""
+
+    radii_at: Callable[[float], tuple[float, float]]
+    steps_bp: tuple[float, ...]
+
+
+def circular_block_edge_radii(
     coord_dict: CircularCoordDict,
     glyph: LinearBlockGlyph,
-    position_bp: float,
     total_length: int,
     head_length_bp: float,
     inner_radius_px: float,
     center_radius_px: float,
     outer_radius_px: float,
     shaft_width_ratio: float,
-) -> tuple[float, float]:
-    """The inner and outer radius, at ``position_bp`` (held to the block), of the outline the block's path draws as
-    ``glyph`` (``generate_circular_*_path_with_radii``): the lane's edges on a rectangle, the shaft's on a narrowed
-    shaft, and in an arrowhead the straight edges from the shoulder's corners to the tip on the centre radius."""
+) -> CircularOutline:
+    """The outline the block's path draws as ``glyph`` (``generate_circular_*_path_with_radii``), its radii held to
+    the block: the lane's edges on a rectangle, the shaft's on a narrowed shaft, and in an arrowhead the straight
+    edges from the shoulder's corners to the tip on the centre radius, a step at the shoulder when the head is wider
+    than the shaft. The shaft, head and corners are measured once."""
     if glyph == "rectangle":
-        return inner_radius_px, outer_radius_px
+        return CircularOutline(lambda _position_bp: (inner_radius_px, outer_radius_px), ())
     full_width = float(shaft_width_ratio) == 1.0
     shaft_inner_px, shaft_outer_px = (
         (inner_radius_px, outer_radius_px)
@@ -281,56 +287,78 @@ def circular_block_edge_radii_at(
         else calculate_arrow_shaft_bounds(inner_radius_px, center_radius_px, outer_radius_px, shaft_width_ratio)
     )
     if glyph == "shaft":
-        return shaft_inner_px, shaft_outer_px
-    coord_strand, tail, tip, direction, coord_len_bp = _arrow_span(coord_dict, total_length)
+        return CircularOutline(lambda _position_bp: (shaft_inner_px, shaft_outer_px), ())
+    _coord_strand, tail, tip, direction, coord_len_bp = _arrow_span(coord_dict, total_length)
     if full_width:
         head_bp, triangle = float(head_length_bp), is_legacy_arrow_short(coord_len_bp, head_length_bp)
     else:
         head_bp = cap_arrow_head_length(coord_len_bp, head_length_bp)
         triangle = not has_arrow_shaft(coord_len_bp, head_bp)
     shoulder_from_tail_bp = 0.0 if triangle else coord_len_bp - head_bp
-    from_tail_bp = (direction * (float(position_bp) - tail)) % total_length
-    if from_tail_bp > coord_len_bp:
-        # Past the block: hold to the nearer end.
-        from_tail_bp = coord_len_bp if from_tail_bp - coord_len_bp < total_length - from_tail_bp else 0.0
-    if from_tail_bp < shoulder_from_tail_bp:
-        return shaft_inner_px, shaft_outer_px
-    shoulder_angle = position_angle(tail + direction * shoulder_from_tail_bp, total_length)
+    shoulder_bp = (tail + direction * shoulder_from_tail_bp) % total_length
+    shoulder_angle = position_angle(shoulder_bp, total_length)
     tip_point = circle_point(center_radius_px, position_angle(tip, total_length))
-    angle = position_angle(tail + direction * from_tail_bp, total_length)
-    return (
-        _ray_radius_on_chord(angle, circle_point(inner_radius_px, shoulder_angle), tip_point),
-        _ray_radius_on_chord(angle, circle_point(outer_radius_px, shoulder_angle), tip_point),
-    )
+    inner_corner = circle_point(inner_radius_px, shoulder_angle)
+    outer_corner = circle_point(outer_radius_px, shoulder_angle)
+
+    def radii_at(position_bp: float) -> tuple[float, float]:
+        from_tail_bp = (direction * (float(position_bp) - tail)) % total_length
+        if from_tail_bp > coord_len_bp:
+            # Past the block: hold to the nearer end.
+            from_tail_bp = coord_len_bp if from_tail_bp - coord_len_bp < total_length - from_tail_bp else 0.0
+        if from_tail_bp < shoulder_from_tail_bp:
+            return shaft_inner_px, shaft_outer_px
+        angle = position_angle(tail + direction * from_tail_bp, total_length)
+        return (
+            _ray_radius_on_chord(angle, inner_corner, tip_point),
+            _ray_radius_on_chord(angle, outer_corner, tip_point),
+        )
+
+    return CircularOutline(radii_at, () if triangle or full_width else (shoulder_bp,))
 
 
-def circular_feature_edge_radii_at(
+def circular_feature_edge_radii(
     feature_object: "FeatureObject",
-    position_bp: float,
     total_length: int,
     head_length_bp: float,
     radii_px: tuple[float, float, float],
     shaft_width_ratio: float,
-) -> tuple[float, float]:
-    """The inner and outer radius of the outline ``feature_object`` is drawn with at ``position_bp``, in its lane of
-    ``radii_px`` (inner, centre, outer): read on the drawn block that holds the position, or the nearest one. A
-    leader that starts there starts on the feature's ink, also beside an arrowhead that narrows toward its tip."""
-    best: tuple[float, CircularCoordDict, bool] | None = None
-    for coord_dict, is_last in circular_feature_parts(feature_object, total_length):
-        if coord_dict["coord_type"] != "block":
-            continue
-        span_bp = _span_bp(coord_dict, total_length)
-        offset_bp = (float(position_bp) - int(coord_dict["coord_start"])) % total_length
-        miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
-        if best is None or miss_bp < best[0]:
-            best = (miss_bp, coord_dict, is_last)
-    if best is None:
-        return radii_px[0], radii_px[2]
-    _, coord_dict, is_last = best
-    glyph = linear_block_glyph(feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio)
-    return circular_block_edge_radii_at(
-        coord_dict, glyph, position_bp, total_length, head_length_bp, *radii_px, shaft_width_ratio
-    )
+) -> CircularOutline:
+    """The outline of one feature in one lane: at a position, the inner and outer radius it is drawn with, read on
+    the drawn block that holds the position, or the nearest one, so a leader that starts there starts on the
+    feature's ink, also beside an arrowhead that narrows toward its tip. The feature's drawn blocks, their glyphs and
+    their outlines (``circular_block_edge_radii``) are read once, for a caller that reads many positions."""
+    blocks = [
+        (
+            int(coord_dict["coord_start"]),
+            _span_bp(coord_dict, total_length),
+            circular_block_edge_radii(
+                coord_dict,
+                linear_block_glyph(
+                    feature_object.glyph_kind, str(coord_dict["coord_strand"]), is_last, shaft_width_ratio
+                ),
+                total_length,
+                head_length_bp,
+                *radii_px,
+                shaft_width_ratio,
+            ),
+        )
+        for coord_dict, is_last in circular_feature_parts(feature_object, total_length)
+        if coord_dict["coord_type"] == "block"
+    ]
+
+    def radii_at(position_bp: float) -> tuple[float, float]:
+        best: tuple[float, Callable[[float], tuple[float, float]]] | None = None
+        for start_bp, span_bp, block_outline in blocks:
+            offset_bp = (float(position_bp) - start_bp) % total_length
+            miss_bp = 0.0 if offset_bp <= span_bp else min(offset_bp - span_bp, total_length - offset_bp)
+            if best is None or miss_bp < best[0]:
+                best = (miss_bp, block_outline.radii_at)
+        if best is None:
+            return radii_px[0], radii_px[2]
+        return best[1](position_bp)
+
+    return CircularOutline(radii_at, tuple(step for _start, _span, outline in blocks for step in outline.steps_bp))
 
 
 def generate_circular_intron_path(
@@ -483,8 +511,9 @@ def generate_circular_arrowhead_path(
 
 __all__ = [
     "CircularCoordDict",
-    "circular_block_edge_radii_at",
-    "circular_feature_edge_radii_at",
+    "CircularOutline",
+    "circular_block_edge_radii",
+    "circular_feature_edge_radii",
     "circular_feature_parts",
     "generate_circular_arrow_path",
     "generate_circular_arrow_path_with_radii",

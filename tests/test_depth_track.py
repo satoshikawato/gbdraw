@@ -47,6 +47,7 @@ from gbdraw.layout.scalar_axis import _prepare_depth_plot_dataframe
 from gbdraw.linear_comparison import LinearComparison
 from gbdraw.api.assembly_inputs import CircularAssemblyInputs, LinearAssemblyInputs
 from tests.utils.circular_drawer_fakes import patch_series_groups
+from tests.utils.depth_runs import dense
 
 
 # These tests read the numbered tick labels; the default draws one range label per axis (D-16).
@@ -550,11 +551,11 @@ def test_renders_read_a_depth_file_once_until_it_changes(
 
     first = read_cached_depth_coverage(str(depth_file))
     assert read_cached_depth_coverage(str(depth_file)) is first
-    assert first.depths["rec1"].tolist() == [10, 12]
+    assert dense(first.depths["rec1"]).tolist() == [10, 12]
 
     depth_file.write_text("rec1\t1\t11\nrec1\t2\t12\nrec1\t3\t13\n", encoding="utf-8")
 
-    assert read_cached_depth_coverage(str(depth_file)).depths["rec1"].tolist() == [11, 12, 13]
+    assert dense(read_cached_depth_coverage(str(depth_file)).depths["rec1"]).tolist() == [11, 12, 13]
 
 
 def test_read_depth_tsv_returns_a_new_table_on_every_call(tmp_path: Path) -> None:
@@ -2860,7 +2861,7 @@ def test_read_depth_tsv_returns_string_names_and_renders_read_the_parsed_file(
     assert table["reference_name"].dtype == pd.StringDtype()
     table.loc[table["reference_name"] == "rec1", "reference_name"] = "NC_000913.3"
     assert table["reference_name"].tolist() == ["NC_000913.3", "rec2"]
-    assert {name: depths.tolist() for name, depths in internal.depths.items()} == {"rec1": [10], "rec2": [0, 12]}
+    assert {name: dense(depths).tolist() for name, depths in internal.depths.items()} == {"rec1": [10], "rec2": [0, 12]}
 
 
 @pytest.mark.parametrize("case", ["crop", "reverse", "forward_control"])

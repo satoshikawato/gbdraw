@@ -12,6 +12,7 @@ import { loadPageVue } from './helpers/vue-runtime.mjs';
 import { installSvgDom } from '../../tools/svg-dom.mjs';
 import { installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { row, svgOf } from './helpers/legend-result-svg.mjs';
+import { withDrawings } from './helpers/drawing-state.mjs';
 
 const Vue = loadPageVue();
 globalThis.window = { Vue, DOMPurify: { sanitize: (value) => value } };
@@ -23,7 +24,7 @@ installSessionImportWorker();
 
 const { createLegendEntryActions } = await import('../../gbdraw/web/js/app/legend/entry-actions.js');
 const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
-const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+const { createDisplayedPythonLegendRows, displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 const { ruleKey } = await import('../../gbdraw/web/js/services/rule-matchers.js');
 const { recordColorMatches, requestWithoutResources } = await import('./helpers/rule-matches.mjs');
 
@@ -41,9 +42,21 @@ const countedFeatures = (features) => {
 // The Legend owner of one drawing, its mounted root, and the Vue state the Legend tab reads.
 const legendOwner = ({ rules, svg, features = [], order = [] }) => {
   const drawing = Vue.reactive({ manualSpecificRules: rules });
-  const mounted = { root: svg };
+  // The preview surface: each Result root is mounted on a new surface element, as Vue mounts it.
+  const surfaceOf = (root) => ({ querySelector: () => root });
+  const svgContainer = Vue.shallowRef(surfaceOf(svg));
+  const mounted = {
+    get root() { return svgContainer.value.querySelector('svg'); },
+    set root(root) { svgContainer.value = surfaceOf(root); }
+  };
+  // The revisions of the mounted root and Python's rows read from it, as state.js builds them.
+  const resultEditRevision = Vue.shallowRef(0);
+  const mountedResultRevision = Vue.shallowRef(0);
   const state = {
-    results: Vue.ref([]), svgContainer: Vue.shallowRef({ querySelector: () => mounted.root }),
+    results: Vue.ref([]), svgContainer, resultEditRevision, mountedResultRevision,
+    displayedPythonLegendRows: createDisplayedPythonLegendRows({
+      surface: svgContainer, editRevision: resultEditRevision, mountedRevision: mountedResultRevision
+    }),
     displayedResultMetadata: () => null, legendKeyIsStale: () => false,
     extractedFeatures: Vue.shallowRef(countedFeatures(features)),
     originalLegendOrder: Vue.ref(order), originalLegendColors: Vue.ref({}),
@@ -101,13 +114,17 @@ test('a new Result renames the rows it changes once its Legend is read', () => {
   assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
 });
 
-// The mounted root's rows change in place (no new root): the names follow
-// once its Legend is read again (`legendRowNames`, the signal of that read).
+// The mounted root's rows change in place (no new root): Python's rows of the
+// root, and so the rules of each row, are read again when the edit is
+// committed (`resultEditRevision`); the names the Result shows are read again
+// by `readLegendRowNames`.
 test('rows changed in place on the same root rename the rows they change once its Legend is read', () => {
   const svg = svgOf([row('CDS', '#84b9ec', 0)]);
   const owner = legendOwner({ rules: [typedRule()], svg, order: ['CDS'] });
   assert.equal(owner.actions.legendRowName('CDS [#ff0000]'), 'CDS');
   svg.querySelector('g[data-legend-key]').setAttribute('data-legend-key', 'tRNA');
+  // The executor's commit of an edit of the mounted root (`commitActiveResultEdit`).
+  owner.state.resultEditRevision.value += 1;
   owner.actions.readLegendRowNames();
   assert.equal(owner.mounted.root, svg, 'the root stays');
   assert.equal(owner.freshName('CDS [#ff0000]'), 'CDS [#ff0000]');
@@ -150,3 +167,107 @@ test('the rule matches recorded while the preparation runs name the rows once it
   assert.equal(owner.actions.legendRowName('Group [#11aa55]'), 'Group [#11aa55]');
   assert.equal(owner.freshName('Group [#11aa55]'), 'Group [#11aa55]');
 });
+
+// The Result of the highlight case: two drawn blocks (the first one's feature is the rule's) with Python's block stroke
+// (`stroke`, `width`), the Legend rows of CDS and the rule "Mine", the Legend owner, and the similarity-group editor
+// whose group holds the first block.
+const highlightCase = async ({ stroke = '#000000', width = '0.5' } = {}) => {
+  const { createOrthogroupEditor } = await import('../../gbdraw/web/js/app/orthogroups.js');
+  const block = (id, stable, fill) => `<path id="${id}" data-gbdraw-feature-id="${id}" data-gbdraw-record-index="0"`
+    + ` data-gbdraw-stable-feature-id="${stable}" fill="${fill}" stroke="${stroke}" stroke-width="${width}" d="M0 0h1"/>`;
+  const legendRow = (key, fill, y) => `<g data-legend-key="${key}" transform="translate(0,${y})">`
+    + `<path fill="${fill}" stroke="${stroke}" stroke-width="${width}" d="M0 0h1"/><text>${key}</text></g>`;
+  const svg = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg"><g id="features">${block('f1', 's1', '#ff0000')}`
+    + `${block('f2', 's2', '#84b9ec')}</g><g id="legend"><g id="feature_legend">${legendRow('CDS', '#84b9ec', 0)}`
+    + `${legendRow('Mine', '#ff0000', 20)}</g></g></svg>`, 'image/svg+xml').documentElement;
+  const feature = (id, stable, gene) => ({ type: 'CDS', svg_id: id, record_idx: 0, stable_feature_id: stable, qualifiers: { gene: [gene] } });
+  const rule = { feat: 'CDS', qual: 'gene', val: '^b$', color: '#ff0000', cap: 'Mine' };
+  const owner = legendOwner({ rules: [rule], svg, features: [feature('f1', 's1', 'b'), feature('f2', 's2', 'a')], order: ['CDS', 'Mine'] });
+  const editor = createOrthogroupEditor({
+    state: withDrawings({
+      mode: 'linear', orthogroups: Vue.ref([{ id: 'og_1', members: [{ recordIndex: 0, stableFeatureId: 's1' }] }]),
+      selectedOrthogroupId: Vue.ref('og_1'), orthogroupSearch: Vue.ref(''), orthogroupSortMode: Vue.ref('id'),
+      clickedFeature: Vue.ref(null), showRightDrawer: Vue.ref(false), rightDrawerTab: Vue.ref('features'),
+      svgContainer: owner.state.svgContainer, linearSeqs: Vue.reactive([]),
+      extractedFeatures: owner.state.extractedFeatures, biologicalFeatures: Vue.ref([])
+    }),
+    memberAction: () => null
+  });
+  const read = () => ({
+    ruleLine: Object.fromEntries([...owner.state.displayedPythonLegendRows.value].map(([key, row]) => [key, row.ruleLine])),
+    rules: ['CDS', 'Mine'].map((key) => legendRowRules(key, displayedLegendRowContext(owner.state, owner.drawing)).length)
+  });
+  return { svg, owner, editor, read };
+};
+
+// OV-3738 review 2 N1: the similarity-group highlight strokes the mounted feature paths blue until it is cleared
+// (app/orthogroups.js). It is no value of the drawing: a rule row's line is compared with the block stroke Python
+// drew, read through the highlight, so its rules stay those before the highlight while it is on, after an edit
+// committed during it, and after it is cleared.
+test('a similarity-group highlight changes neither the rows read from the Result nor their rules', async () => {
+  const { svg, owner, editor, read } = await highlightCase();
+  const before = read();
+  assert.deepEqual(before, { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] });
+  const firstBlock = svg.getElementById('f1');
+  editor.highlightOrthogroupById('og_1');
+  assert.equal(firstBlock.getAttribute('stroke'), '#2563eb', 'the first drawn block is highlighted');
+  assert.deepEqual(read(), before, 'highlighted');
+  // An edit of the mounted root committed while the group is highlighted (`commitActiveResultEdit`).
+  owner.state.resultEditRevision.value += 1;
+  assert.deepEqual(read(), before, 'an edit committed while highlighted');
+  editor.clearOrthogroupHighlight();
+  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the highlight is cleared');
+  assert.deepEqual(read(), before, 'highlight cleared');
+  owner.state.resultEditRevision.value += 1;
+  assert.deepEqual(read(), before, 'the next edit committed');
+});
+
+/** @param {{ svg: Element, owner: { state: { resultEditRevision: { value: number } } } }} highlighted */
+const strokeEditor = async ({ svg, owner }) => {
+  const { createEmptySvgMutationPlan, reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  return (featureStrokes) => {
+    reconcileMountedResult(svg, { ...createEmptySvgMutationPlan(1).operationsByResult[0], featureStrokes });
+    // The executor's commit of an edit of the mounted root (`commitActiveResultEdit`).
+    owner.state.resultEditRevision.value += 1;
+  };
+};
+
+// OV-3738 review 3 P1: the highlight's record holds the stroke a path showed before it, which is the user's stroke edit
+// when the feature was edited. An edit withdrawn while the group is highlighted returns the path and that record to
+// Python's stroke, so the rows keep their rules.
+test('a stroke edit withdrawn while its feature is highlighted is not read as Python\'s stroke', async () => {
+  const { svg, owner, editor, read } = await highlightCase();
+  const { pythonDrawnAttribute } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+  const firstBlock = svg.getElementById('f1');
+  const edit = await strokeEditor({ svg, owner });
+  edit([{ renderedId: 'f1', strokeColor: '#ff0000', strokeWidth: 3 }]);
+  assert.equal(firstBlock.getAttribute('stroke'), '#ff0000', 'the stroke edit is drawn');
+  editor.highlightOrthogroupById('og_1');
+  assert.equal(firstBlock.getAttribute('stroke'), '#2563eb', 'the first drawn block is highlighted');
+  edit([]);
+  assert.equal(firstBlock.getAttribute('stroke'), '#000000', 'the withdrawn edit returns the path to Python\'s stroke');
+  assert.equal(pythonDrawnAttribute(firstBlock, 'stroke'), '#000000');
+  assert.deepEqual(read(), { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] }, 'the edit withdrawn while highlighted');
+});
+
+// OV-3738 review 4 P1: Python's own block stroke may have the highlight's color or width. The highlight's record is
+// kept in step by the executor's writers, so a stroke edit withdrawn while the feature is highlighted leaves Python's
+// stroke in the record, whatever its value, and nothing reads the highlight's value to tell the two apart.
+for (const [stroke, width] of [['#2563eb', '0.5'], ['#000000', '2.4']]) {
+  test(`a stroke edit withdrawn while highlighted reads Python's block stroke ${stroke} / ${width}`, async () => {
+    const { svg, owner, editor, read } = await highlightCase({ stroke, width });
+    const { pythonDrawnAttribute } = await import('../../gbdraw/web/js/services/result-paint-bases.js');
+    const firstBlock = svg.getElementById('f1');
+    const edit = await strokeEditor({ svg, owner });
+    const before = read();
+    assert.deepEqual(before, { ruleLine: { CDS: true, Mine: true }, rules: [0, 1] });
+    edit([{ renderedId: 'f1', strokeColor: '#ff0000', strokeWidth: 3 }]);
+    editor.highlightOrthogroupById('og_1');
+    edit([]);
+    assert.deepEqual(['stroke', 'stroke-width'].map((name) => pythonDrawnAttribute(firstBlock, name)), [stroke, width]);
+    assert.deepEqual(read(), before, 'the edit withdrawn while highlighted');
+    editor.clearOrthogroupHighlight();
+    assert.deepEqual(['stroke', 'stroke-width'].map((name) => firstBlock.getAttribute(name)), [stroke, width], 'cleared');
+    assert.deepEqual(read(), before, 'highlight cleared');
+  });
+}

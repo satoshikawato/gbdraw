@@ -168,7 +168,7 @@ comparison; prefix `linear_regions_orientation`.
 
 | Output | Class / decision | Selector or action state | Caption intent | Alt text |
 | --- | --- | --- | --- | --- |
-| `docs/images/h-gui-03/record-layout.png` | `D-OP`; Keep expected | Add two sequences; fill both definitions/ranges; check reverse complement only for sequence 2; enable row layout; enter rows 1 and 2 and gap 24; set Above and the ruler; scroll `Arrange linear records in rows` into view. | Show record order, rows, and regions together. | Linear record rows with selected coordinate regions |
+| `docs/images/h-gui-03/record-layout.png` | `D-OP`; Keep expected | Add two sequences; fill both definitions/ranges; check reverse complement only for sequence 2; enable row layout; enter rows 1 and 2 and gap 24; set Above and the ruler; scroll `Arrange in rows` into view. | Show record order, rows, and regions together. | Linear record rows with selected coordinate regions |
 | `docs/images/h-gui-03/orientation-result.png` | `D-RESULT`; Recapture | Generate; assert record order, range text `1-48502` / `42925-1`, two non-overlapping rows, no matches, and ruler ticks; fit to 30%. | Verify reverse-complement orientation and the ruler. | Linear diagram with one reversed record and a coordinate ruler |
 
 Gallery relation: `vibrio-harveyi-group-collinear` is contextual multi-row

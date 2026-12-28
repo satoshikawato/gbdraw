@@ -178,15 +178,25 @@ const LTR_RUN = new RegExp(String.raw`(?:${LTR_WORD}[ \u00A0])*${LTR_UNIT}${LTR_
 const ONE_PLACEHOLDER = /^\{[A-Za-z_][A-Za-z0-9_]*\}$/;
 
 /**
- * Puts each value that `params` gives in place of its `{name}`; any other
- * placeholder stays. The values go in as they are: the English text of an
- * error (utils/error-normalization.js) and every left-to-right language.
+ * A value as a text shows it: a number as `numberText` writes it, so every
+ * number of a sentence reads alike (`1,234 of 4,321`) whichever call gives
+ * it; a text value keeps its characters.
+ * @param {string | number} value
+ * @returns {string}
+ */
+const valueText = (value) => (typeof value === 'number' ? numberText(value) : value);
+
+/**
+ * Puts each value that `params` gives in place of its `{name}` (`valueText`);
+ * any other placeholder stays. No isolates: the English text of an error
+ * (utils/error-normalization.js), a stored text and every left-to-right
+ * language.
  * @param {string} text
  * @param {TranslationParams | undefined} params
  * @returns {string}
  */
 export const fillText = (text, params) => (params
-  ? text.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? String(params[name]) : whole))
+  ? text.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? valueText(params[name]) : whole))
   : text);
 
 /**
@@ -207,7 +217,7 @@ const holdsValue = (run, params) => [...run.matchAll(PLACEHOLDER)].some(([, name
 const isolatedRun = (run, params) => {
   if (!holdsValue(run, params)) return run;
   if (ONE_PLACEHOLDER.test(run)) return `${FSI}${fillText(run, params)}${PDI}`;
-  return `${LRI}${run.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? `${FSI}${String(params[name])}${PDI}` : whole))}${PDI}`;
+  return `${LRI}${run.replace(PLACEHOLDER, (/** @type {string} */ whole, /** @type {string} */ name) => (Object.hasOwn(params, name) ? `${FSI}${valueText(params[name])}${PDI}` : whole))}${PDI}`;
 };
 
 /**
@@ -285,14 +295,18 @@ export const pluralTranslation = (rules, entries, count, one, other) => {
   return Object.hasOwn(entries, key) ? textOf(entries[key]) : null;
 };
 
+// The placeholder a slot keeps in place of a count (`I18nText` fills it with an element).
+const COUNT_SLOT = '{count}';
+
 /**
  * The shown text of a count. The shown locale's plural rules
  * (Intl.PluralRules) choose the form, and that form's English text is the
  * catalog key: `fr` and `pt` take `one` for 0 and 1, `en` and `es` for 1
  * only, `ja`, `zh-Hans`, `zh-Hant` and `ko` never. A value with plural
  * forms gives the text of the category (`pluralTranslation`). A missing
- * translation shows the form English chooses. `{count}` is the count unless
- * `params` gives it.
+ * translation shows the form English chooses. `{count}` is always the count,
+ * as `numberText` writes it (`1,234`); a `{count}` that `params` gives is
+ * not shown, except the kept placeholder `{ count: '{count}' }` of a slot.
  * @param {number} count
  * @param {string} one
  * @param {string} other
@@ -303,8 +317,19 @@ export const tn = (count, one, other, params) => {
   const english = pluralForm(ENGLISH_PLURALS, count, one, other);
   // Read the locale first: a render that calls `tn()` depends on it.
   const shown = locale.value === SOURCE_LOCALE ? english : pluralTranslation(shownPlurals, catalog, count, one, other) ?? english;
-  return substitute(shown, { count, ...params });
+  return substitute(shown, { ...params, count: params?.count === COUNT_SLOT ? COUNT_SLOT : count });
 };
+
+/**
+ * A count as `tn` words it in English, in every UI language: the form the
+ * English plural rules choose, with `{count}` as `numberText` writes it. The
+ * English text of an error (utils/error-normalization.js) that holds a count.
+ * @param {number} count
+ * @param {string} one
+ * @param {string} other
+ * @returns {string}
+ */
+export const englishCountText = (count, one, other) => fillText(pluralForm(ENGLISH_PLURALS, count, one, other), { count });
 
 /**
  * The shown text of an English text that needs a different translation in
@@ -392,38 +417,82 @@ export const thenArrow = () => (shownLocale().dir === 'rtl' ? '←' : '→');
 
 /**
  * "a, then b" written outside a catalog text (`#1 → #2`, current →
- * restored): `a → b` in a left-to-right language; in a right-to-left one
- * `a ← b` as one right-to-left isolate (RLI ... PDI) with each side isolated
- * (FSI ... PDI), so it reads right to left also inside a sentence's isolate
- * or a list item, and each side keeps its own order. Use `thenArrow()` only
- * where the arrow stands between two elements rendered apart.
+ * restored, a path `5,000 → 9,000 → 1 → 200`): `a → b` in a left-to-right
+ * language; in a right-to-left one `a ← b` as one right-to-left isolate
+ * (RLI ... PDI) with each step isolated (FSI ... PDI), so it reads right to
+ * left also inside a sentence's isolate or a list item, and each step keeps
+ * its own order. A key never writes this arrow between two placeholders. Use
+ * `thenArrow()` only where the arrow stands between two elements rendered
+ * apart.
  * @param {string} first
- * @param {string} then
+ * @param {...string} then the steps after `first`, at least one
  * @returns {string}
  */
-export const thenText = (first, then) => (shownLocale().dir === 'rtl'
-  ? `${RLI}${FSI}${first}${PDI} ${thenArrow()} ${FSI}${then}${PDI}${PDI}`
-  : `${first} ${thenArrow()} ${then}`);
+export const thenText = (first, ...then) => (shownLocale().dir === 'rtl'
+  ? `${RLI}${[first, ...then].map((step) => `${FSI}${step}${PDI}`).join(` ${thenArrow()} `)}${PDI}`
+  : [first, ...then].join(` ${thenArrow()} `));
+
+/**
+ * A part of a list: an item, or the text the list pattern writes between items.
+ * @typedef {{ type: 'element' | 'literal', value: string }} ListPart
+ */
+
+/**
+ * A list in a right-to-left language: one right-to-left isolate (RLI ... PDI)
+ * with each item an isolate of its own (FSI ... PDI), so the list reads right
+ * to left also inside a sentence's isolate and an item keeps its own order.
+ * The direction marks a pattern may write go. No parts show as the empty text.
+ * @param {readonly ListPart[]} parts
+ * @returns {string}
+ */
+const rightToLeftList = (parts) => (parts.length
+  ? `${RLI}${parts.map(({ type, value }) => (type === 'element' ? `${FSI}${value}${PDI}` : value.replace(DIRECTION_MARKS, ''))).join('')}${PDI}`
+  : '');
 
 /**
  * Shown texts as one list: "A", "A and B", "A, B, and C" in English, the
- * locale's own list pattern (Intl.ListFormat) in the other locales. In a
- * right-to-left language the list is one right-to-left isolate (RLI ... PDI)
- * and each item an isolate of its own (FSI ... PDI), without the direction
- * marks the pattern may write, so the list reads right to left also inside a
- * sentence's isolate and an item keeps its own order.
+ * locale's own list pattern (Intl.ListFormat) in the other locales, read
+ * right to left in a right-to-left language (`rightToLeftList`).
  * @param {readonly string[]} items
  * @returns {string}
  */
 export const listText = (items) => {
   const { tag, dir } = shownLocale();
-  if (dir === 'rtl') {
-    const parts = new Intl.ListFormat(tag, { type: 'conjunction' }).formatToParts(items);
-    return `${RLI}${parts.map(({ type, value }) => (type === 'element' ? `${FSI}${value}${PDI}` : value.replace(DIRECTION_MARKS, ''))).join('')}${PDI}`;
-  }
+  if (dir === 'rtl') return rightToLeftList(new Intl.ListFormat(tag, { type: 'conjunction' }).formatToParts(items));
   if (tag !== SOURCE_LOCALE) return new Intl.ListFormat(tag, { type: 'conjunction' }).format(items);
-  if (items.length < 3) return items.join(' and ');
-  return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
+  return englishListText(items);
+};
+
+/**
+ * A list that ends in "and" as English writes it ("A", "A and B", "A, B, and
+ * C"): `listText` in English, and the English text of an error in every UI
+ * language (utils/error-normalization.js).
+ * @param {readonly string[]} items
+ * @returns {string}
+ */
+export const englishListText = (items) => (items.length < 3
+  ? items.join(' and ')
+  : `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`);
+
+/** What separates the items of `itemListText`. */
+const ITEM_SEPARATOR = ', ';
+
+/**
+ * Shown items one after the other with no conjunction (record ids, gene
+ * names, file names, ranges, translated names): `A, B, C`, the bytes of
+ * `items.join(', ')`, read right to left in a right-to-left language as
+ * `listText` reads its list (`rightToLeftList`). No items show as the empty
+ * text. A list that ends in "and" is `listText`.
+ * @param {readonly string[]} items each already a shown text
+ * @returns {string}
+ */
+export const itemListText = (items) => {
+  if (shownLocale().dir !== 'rtl') return items.join(ITEM_SEPARATOR);
+  return rightToLeftList(items.flatMap((value, index) => {
+    /** @type {ListPart} */
+    const element = { type: 'element', value };
+    return index ? [{ type: 'literal', value: ITEM_SEPARATOR }, element] : [element];
+  }));
 };
 
 // Every number of the UI and of an exported interactive file reads alike in every
@@ -436,11 +505,12 @@ const fixedNumberTexts = new Map();
  * A number as the UI writes it in every language (PD-OI-106: "Numbers keep the
  * English decimal point and digit grouping in every language"): `4,641,652`,
  * `0.25`, never the browser's or the shown locale's digits and grouping. Every
- * fraction digit is kept, or exactly `fractionDigits` of them. The one owner of
- * number text; the exported interactive file's viewer keeps a copy
- * (`numberText` in services/standalone-interactivity-assets.js), pinned to this
- * one by tests/web/feature-search-scope.test.mjs.
- * @param {number} value
+ * fraction digit is kept, or exactly `fractionDigits` of them. A decimal text
+ * ("18014398509481985", a count Python wrote) keeps every digit, also past
+ * 2**53. The one owner of number text; the exported interactive file's viewer
+ * keeps a copy (`numberText` in services/standalone-interactivity-assets.js),
+ * pinned to this one by tests/web/feature-search-scope.test.mjs.
+ * @param {number | `${number}`} value
  * @param {number} [fractionDigits]
  * @returns {string}
  */

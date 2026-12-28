@@ -250,7 +250,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install core test dependencies
-        run: python -m pip install -e ".[export,typecheck]" pytest pytest-timeout pytest-xdist "pytest-cov>=7.0" Pillow
+        run: python -m pip install -e ".[export,gff3-oracle,typecheck]" pytest pytest-timeout pytest-xdist "pytest-cov>=7.0" Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -312,7 +312,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install core test dependencies
-        run: python -m pip install -e ".[export,typecheck]" pytest pytest-timeout pytest-xdist Pillow
+        run: python -m pip install -e ".[export,gff3-oracle,typecheck]" pytest pytest-timeout pytest-xdist Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -436,7 +436,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install Gallery test dependencies
-        run: python -m pip install -e ".[export]" pytest pytest-timeout Pillow
+        run: python -m pip install -e ".[export,gff3-oracle]" pytest pytest-timeout Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat

@@ -134,3 +134,27 @@ test('the app notice lists its items through notice-lines, as lists of its first
   assert.ok([...all(root)].every((node) => node.tag !== 'li' || node.parent.tag === 'ul'), 'every item is in a list');
   app.unmount();
 });
+
+// Review r1 finding 3: a file control that holds several files names the first two and how many more with the one
+// owner of a list that leaves items out (`listWithMoreText`), not a "+N" of its own glued after the names.
+test('a file control with several files names the first two and how many more as the UI language lists them', async () => {
+  const { FileUploader } = await import('../../gbdraw/web/js/components.js');
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const label = (names) => {
+    const scope = Vue.effectScope();
+    const setup = scope.run(() => FileUploader.setup({ modelValue: names.map((name) => ({ name })) }, { emit() {} }));
+    const text = setup.selectedLabel.value;
+    scope.stop();
+    return text;
+  };
+  assert.equal(label(['a.gb']), 'a.gb');
+  assert.equal(label(['a.gb', 'b.gb']), '2 files: a.gb and b.gb');
+  assert.equal(label(['a.gb', 'b.gb', 'c.gb']), '3 files: a.gb, b.gb, and one more');
+  assert.equal(label(['a.gb', 'b.gb', 'c.gb', 'd.gb', 'e.gb']), '5 files: a.gb, b.gb, and 3 more');
+  try {
+    await setUiLocale('de', async () => ({ default: { '{count} files: {names}': '{count} Dateien: {names}', '{count} more': '{count} weitere' } }));
+    assert.equal(label(['a.gb', 'b.gb', 'c.gb', 'd.gb', 'e.gb']), '5 Dateien: a.gb, b.gb und 3 weitere');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});
