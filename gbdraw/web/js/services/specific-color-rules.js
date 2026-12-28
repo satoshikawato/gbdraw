@@ -8,6 +8,7 @@ import { ruleKey, ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
 /** @import { DrawnLegendRows, PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
+/** @import { LegendRowName } from './legend-row-names.js' */
 /** @import { LegendOrderRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
@@ -69,6 +70,25 @@ const RULE_ROW_ID_PREFIX = 'rule:';
 export const ruleSelectorRowId = (rule) => {
   const normalized = normalizeSpecificRule(rule);
   return `${RULE_ROW_ID_PREFIX}${xmlSafeJson(JSON.stringify([normalized.feat, normalized.qual, normalized.val]))}`;
+};
+// THE rules that draw and name a Legend row: the first rule of each selector (`ruleSelectorRowId`), in table order.
+// Python colors a feature by its first matching rule, so a later rule of the same selector draws no feature and
+// names no row, whatever its caption or color (RV10f N4). A reader of which rule names a selector's row (the live
+// compile's names, the rule rows of a table, a commit's recaption) reads it here.
+/**
+ * @template {SpecificRuleInput} R
+ * @param {readonly R[]} rules
+ * @returns {R[]}
+ */
+export const rowNamingRules = (rules) => {
+  /** @type {Set<string>} */
+  const selectors = new Set();
+  return rules.filter((rule) => {
+    const id = ruleSelectorRowId(rule);
+    if (selectors.has(id)) return false;
+    selectors.add(id);
+    return true;
+  });
 };
 // Whether a Legend row key is a rule row's id in the form `ruleSelectorRowId` writes (Python's `rule_selector_id`), read
 // where only the key is known: a Result's row without the rules that drew it (D-106).
@@ -294,7 +314,8 @@ export const savedFeatureColorEdits = (edits, { rules, typeColors } = { rules: [
  * The Legend state the allocation reads.
  * @typedef {object} LegendRowContext
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendRow>} pythonRows Python's rows of the displayed
- *   Result (`pythonLegendRows`; none before the first Generate). A rule is compared with each row's key
+ *   Result (`pythonLegendRows`; none before the first Generate); a live reader's name a rule row as the next
+ *   Generate writes it (feature-visibility.js `nextGenerateLegendRows`, D-117). A rule is compared with each row's key
  *   and the fill Python drew for it, as Python allocates (`generated_fills`, R15-4), never with the
  *   color a row's swatch shows (OV-294).
  * @property {readonly string[]} originalLegendOrder
@@ -673,11 +694,15 @@ export const drawnFeatureRowKeys = (context, { editRowOf = () => undefined } = {
  * @typedef {{ palette: FeatureTypeColors, types: readonly string[] }} RuleFills
  */
 
-// The drawn types of a Legend row context, in the order they first appear.
+// The drawn types of a Legend row context, in the order they first appear, read from its features once, when a
+// reader first needs them: only a rule for every type of the type color value draws a row per drawn type
+// (`typedRowFills`), so the rows of other rules are keyed without a pass over the features.
 /** @param {DrawnLegendState} context @returns {RuleFills} */
-export const ruleFillsOf = ({ features = [], palette }) => ({
-  palette, types: [...new Set(Array.from(features, (feature) => normalizeText(feature.type)))]
-});
+export const ruleFillsOf = ({ features = [], palette }) => {
+  /** @type {readonly string[] | null} */
+  let types = null;
+  return { palette, get types() { return (types ??= [...new Set(Array.from(features, (feature) => normalizeText(feature.type)))]); } };
+};
 
 // A rule as the row it draws for a feature of `type` reads it, normalized:
 // of the type color value, in the color of its own type, or, a rule for every
@@ -1199,10 +1224,16 @@ export const ruleLegendCaptions = (context) => {
   return (rule, type) => (typeof rule?.rowId === 'string' ? ruleRowId(rule) : ruleRowId(ruleInFills(rule ?? {}, fills, type), type));
 };
 
-// THE rows the captioned rules of `context.rules` draw: each rule once in
-// every fill it draws (`typedRowFills`: a rule for every type of the type
-// color value once per drawn type), with the key Generate draws the row under
-// (`ruleLegendCaptions`) and its name, the rule's caption. A reader of a
+// THE rows the captioned rules of `context.rules` can draw: each rule that
+// names its selector's row (`rowNamingRules`) once in every fill it draws
+// (`typedRowFills`: a rule for every type of the type color value once per
+// drawn type), with the key Generate draws the row under
+// (`ruleLegendCaptions`) and its name, the rule's caption. A rule keeps its
+// row while no feature takes it yet (Python then draws none). A fill has no
+// row where an earlier rule of the same qualifier and value takes every
+// feature of its type first (Python colors a feature by its first matching
+// rule): a rule of that type (a copy a Legend rename writes before a rule for
+// every type, `reviseLegendRowRules`) or one for every type. A reader of a
 // table's rule rows reads them here, never a rule's key without its type
 // (OV-3803). `context.features` is read more than once.
 /**
@@ -1210,11 +1241,33 @@ export const ruleLegendCaptions = (context) => {
  * @returns {{ key: PythonLegendKey, name: string }[]}
  */
 export const captionedRuleRows = (context) => {
-  const captioned = (context.rules || []).filter((rule) => normalizeText(rule?.cap));
-  if (captioned.length === 0) return [];
+  const naming = rowNamingRules(context.rules || []);
+  if (!naming.some((rule) => normalizeText(rule?.cap))) return [];
   const fills = ruleFillsOf(context);
-  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
+  /** @type {Set<string>} The selectors of the rules before the one read. */
+  const earlier = new Set();
+  return naming.flatMap((rule) => {
+    const rows = normalizeText(rule?.cap)
+      ? typedRowFills(rule, fills).filter(({ type }) => ![type, '*'].some((feat) => earlier.has(ruleSelectorRowId({ ...rule, feat })))) : [];
+    earlier.add(ruleSelectorRowId(rule));
+    return rows;
+  }).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
 };
+
+// THE names the next Generate writes a Result's rule rows with (D-106, D-117): each rule row of the Result's table
+// (`captionedRuleRows`) that Python drew in the Result, by its key, with its rule's caption, which Python wrote
+// under the rules of the Result's last Generate as another name where the caption changed since. The live figure
+// shows them (the compile's renames that keep the key) and every live landing of an edit's key reads the rows by
+// them (feature-visibility.js `nextGenerateLegendRows`, the executor's `keptKeyNames`), as Generate lands the edit.
+/**
+ * @param {LegendRowContext} context
+ * @param {readonly { key: PythonLegendKey, name: string }[]} [rows] `captionedRuleRows(context)`, where the reader
+ *   holds them.
+ * @returns {Map<PythonLegendKey, LegendRowName>}
+ */
+export const generatedRuleRowNames = (context, rows = captionedRuleRows(context)) => new Map(rows
+  .filter(({ key }) => typeof context.pythonRows.get(key)?.name === 'string')
+  .map(({ key, name }) => [key, /** @type {LegendRowName} */ (name)]));
 
 // THE Legend states of the Results of a drawing that its rule rows are keyed
 // in: the table (its rules and inventory) over each Result's own drawn state
@@ -1264,31 +1317,11 @@ export const resultsRuleRowKeys = (contexts) => new Set(resultsRuleRows(contexts
  * @typedef {{ caption: PythonLegendKey, name?: string, color: string }} RuleLegendIntent
  */
 
-// The Legend rows of a rule table: one per row id (`ruleRowId`), whichever rules draw a row.
-/**
- * @param {readonly Partial<SpecificColorRule>[] | null | undefined} rules
- * @param {RuleFills} fills The type colors and drawn types the rows are drawn with (`ruleRowFills`).
- */
-export const buildLegendIntents = (rules, fills) => {
-  // An intent is a rule's Legend row: its key (`caption`), its color, and its
-  // name (the rule's caption) where that is not the key, as `data-legend-name`.
-  /** @type {Map<PythonLegendKey, RuleLegendIntent>} */
-  const byCaption = new Map();
-  for (const rule of rules || []) {
-    for (const normalized of ruleRowFills(rule, fills)) {
-      const caption = ruleRowId(normalized);
-      if (caption && !byCaption.has(caption)) {
-        byCaption.set(caption, { caption, color: normalized.color, ...ruleRowName(normalized.cap, caption) });
-      }
-    }
-  }
-  return { intents: [...byCaption.values()] };
-};
-
 // The rules each Legend row of the Legend state `context` draws, by the row's
 // key, in table order: editing a row edits its rules. A rule's row is its
 // selector's row id (`ruleRowId`), never a caption, so a rule's color or name
-// never moves it. One reading keys every row: `context.features` is read once,
+// never moves it. One reading keys every row: `context.features` is read at
+// most once, and only for a rule that draws a row per drawn type (`ruleFillsOf`),
 // so a reader of many rows (the Legend tab's names, OV-4201) reads the state
 // once.
 /**
@@ -1297,12 +1330,10 @@ export const buildLegendIntents = (rules, fills) => {
  * @returns {ReadonlyMap<PythonLegendKey, readonly Partial<SpecificColorRule>[]>}
  */
 export const legendRowRulesByKey = (context) => {
-  const { features = [] } = context;
-  const read = { ...context, features: [...features] };
-  const fills = ruleFillsOf(read);
+  const fills = ruleFillsOf(context);
   /** @type {Map<PythonLegendKey, Partial<SpecificColorRule>[]>} */
   const byKey = new Map();
-  for (const rule of read.rules || []) {
+  for (const rule of context.rules || []) {
     for (const key of new Set(ruleRowFills(rule, fills).map((each) => ruleRowId(each)))) {
       const rules = byKey.get(key);
       if (rules) rules.push(rule);

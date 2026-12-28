@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { compileDirectEditorMutationPlan, namedLegendCaption } from '../../gbdraw/web/js/app/candidate-render.js';
@@ -650,6 +650,49 @@ test('the rows of a rule of the type color value are its rule\'s rows by their k
   }
 });
 
+// RV10f N4: two rules of one selector draw one row, which Python names by the first (its first matching rule colors
+// every feature the second would): the live compile names the row as Python wrote it, never by the shadowed rule's
+// caption, and where Python wrote another name it shows the first rule's caption, as the next Generate draws it.
+test('the live compile names a repeated selector\'s row by its first rule, as Python draws it', () => {
+  const key = 'rule:["CDS","product","^A$"]';
+  const options = {
+    catalogAdmission: admission(),
+    manualSpecificRules: [
+      { feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'X' },
+      { feat: 'CDS', qual: 'product', val: '^A$', color: '#00aa00', cap: 'W' }
+    ],
+    legendEntries: [{ caption: key, originalCaption: key, color: '#ff0000' }],
+    originalLegendOrder: [key]
+  };
+  const renamesWhenPythonWrote = (name) => compileDirectEditorMutationPlan({ ...options, livePreview: {
+    drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: {}, drawnContext: null,
+    features: [], pythonRows: new Map([[key, { key, name, color: '#ff0000' }]])
+  } }).operationsByResult[0].legendRenames.map(({ from, to }) => [from, to]);
+  assert.deepEqual(renamesWhenPythonWrote('X'), [[key, 'X']], 'Python wrote the first rule\'s caption: the name it has (D-117)');
+  assert.deepEqual(renamesWhenPythonWrote('Old'), [[key, 'X']], 'the row shows the first rule\'s caption');
+});
+
+// D-113: a live rename that keeps the row's key writes its name (`data-legend-name`) with Python's name as a record;
+// the Result then shows a Legend structure edit (`legendStructureEdited`), so a later projection with no operation
+// returns the row to Python's name, and the reconcile's reverse leaves no structure edit.
+test('a live name that keeps the row key is a Legend structure edit until the reconcile returns it', async () => {
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { reconcileMountedResult, createEmptySvgMutationPlan } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { legendStructureEdited } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="Old"><path fill="#123456" transform="translate(0, 7)"/><text transform="translate(22, 7)">Old</text></g></g></g></svg>`).documentElement;
+  const none = createEmptySvgMutationPlan(1).operationsByResult[0];
+  assert.equal(legendStructureEdited(svg), false);
+  reconcileMountedResult(svg, { ...none, legendRenames: [{ from: key, to: 'New', allowMissing: false, keepsKey: true }] });
+  const row = svg.querySelector('g[data-legend-key]');
+  assert.deepEqual([row.getAttribute('data-legend-key'), row.getAttribute('data-legend-name')], [key, 'New']);
+  assert.equal(legendStructureEdited(svg), true, 'the live name is a structure edit');
+  reconcileMountedResult(svg, none);
+  assert.equal(row.getAttribute('data-legend-name'), 'Old');
+  assert.equal(legendStructureEdited(svg), false, 'back to Python\'s name');
+});
+
 // A batch is keyed per Result at Generate, as Python keys each Result of
 // `gbdraw circular` with several records: a rule for every type of the type
 // color value draws a row per drawn type, keyed by its selector and the type
@@ -1104,4 +1147,134 @@ test('two rows of one name keep their own Legend edits: fills, strokes, addition
     ['GC content', '#ff0000', 'translate(22, 7)', 'GC skew (1)'],
     ['GC skew', '#0000ff', 'translate(22, 31)', 'GC skew (2)']
   ], 'each row takes its own fill and its place in the order');
+});
+
+// OV-4940 (RV10g F6): a rename keyed by a name lands on a rule row by the name the row has where it is drawn, its
+// rule's caption (D-106), not by the name Python wrote under an earlier caption. A batch draws rule A's row as "tRNA"
+// in Result 1; the rule is renamed "Q" there, and the tRNA row of Result 2 is renamed "Y" (dormant in Result 1).
+// Generate draws "Q" in Result 1 (Python lands "tRNA" on no row there); the live figure draws "Q" too.
+test('a rename keyed by a name lands on a rule row by its rule\'s caption on the live figure, as Generate draws it', async () => {
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { legendRowName, pythonLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="tRNA"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">tRNA</text></g><g data-legend-key="other proteins"><path fill="#94a3b8" transform="translate(0, 31)"/><text transform="translate(22, 31)">other proteins</text></g></g></g></svg>`).documentElement;
+  const { operationsByResult } = compileDirectEditorMutationPlan({
+    catalogAdmission: admission(),
+    manualSpecificRules: [{ feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'Q' }],
+    legendEntries: [
+      { caption: key, originalCaption: key, color: '#ff0000' },
+      { caption: 'other proteins', originalCaption: 'other proteins', color: '#94a3b8' }
+    ],
+    dormantLegendEntries: [{ caption: 'Y', originalCaption: 'tRNA', color: '#123456' }],
+    originalLegendOrder: [key, 'other proteins'],
+    livePreview: {
+      drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: {}, drawnContext: null,
+      features: [], pythonRows: pythonLegendRows(svg)
+    }
+  });
+  reconcileMountedResult(svg, operationsByResult[0]);
+  const row = svg.querySelector('#feature_legend > g');
+  assert.deepEqual([legendRowName(row), row.querySelector('text').textContent], ['Q', 'Q'],
+    'the rule row is drawn as its rule\'s caption, as Generate draws it');
+});
+
+// OV-4943 (D-117): every Legend edit keyed by a name lands on a rule row by the name the next Generate writes the row
+// with, its rule's caption, on the live figure as at Generate; never by the name Python wrote under an earlier caption.
+// Python drew rule A's row as "tRNA" (its caption at the last Generate); the rule is now captioned "Q", and the edits
+// name the tRNA type row, which this Result does not draw. Generate draws the rule row "Q", shown, in its rule's
+// color, unstroked, after "other proteins" where the order asks it (Python lands "tRNA" on no row). The live
+// preview reads the displayed Result's rows as the app does (`displayedLegendRowContext`).
+describe('OV-4943: a Legend edit keyed by a name lands on a rule row by its rule\'s caption, live as at Generate', () => {
+  const key = 'rule:["CDS","product","^A$"]';
+  const listed = [{ caption: key, originalCaption: key, color: '#ff0000' }, { caption: 'other proteins', originalCaption: 'other proteins', color: '#94a3b8' }];
+  const tRNA = { caption: 'tRNA', originalCaption: 'tRNA', color: '#123456' };
+  // The rule row and "other proteins" of the displayed Result as Python drew them, after the live edits `edits`.
+  const liveRows = async (edits, { color = '#ff0000' } = {}) => {
+    const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+    const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+    const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+    installSvgDom();
+    const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="tRNA"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">tRNA</text></g><g data-legend-key="other proteins"><path fill="#94a3b8" transform="translate(0, 31)"/><text transform="translate(22, 31)">other proteins</text></g></g></g></svg>`).documentElement;
+    const rules = [{ feat: 'CDS', qual: 'product', val: '^A$', color, cap: 'Q' }];
+    const originalLegendOrder = [key, 'other proteins', 'tRNA'];
+    const state = {
+      svgContainer: { value: { querySelector: () => svg } }, originalLegendOrder: { value: originalLegendOrder },
+      // A drawn CDS whose rule match is not known yet: the rule colors its row (`draftLegendRowColors`).
+      extractedFeatures: { value: [{ type: 'CDS', svg_id: 'f1', fill_color: '#ff0000', qualifiers: {} }] }, displayedResultMetadata: () => null
+    };
+    const { pythonRows, features, sharedLegendKeys } = displayedLegendRowContext(state, { manualSpecificRules: rules });
+    const { operationsByResult } = compileDirectEditorMutationPlan({
+      catalogAdmission: admission(), manualSpecificRules: rules, legendEntries: listed, originalLegendOrder, ...edits,
+      livePreview: {
+        drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder', 'legendFills', 'legendStrokes'],
+        paletteColors: {}, drawnContext: null, pythonRows, features, sharedLegendKeys
+      }
+    });
+    reconcileMountedResult(svg, operationsByResult[0]);
+    return svg.querySelectorAll('#feature_legend > g').map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('display'),
+      row.querySelector('path').getAttribute('fill'), row.querySelector('path').getAttribute('stroke'), row.querySelector('text').textContent]);
+  };
+  const ruleRow = (fill = '#ff0000') => [key, null, fill, null, 'Q'];
+  const otherRow = ['other proteins', null, '#94a3b8', null, 'other proteins'];
+
+  test('a hide of the name the rule row had hides no row', async () => {
+    assert.deepEqual(await liveRows({ deletedLegendEntries: [tRNA] }), [ruleRow(), otherRow]);
+  });
+  test('a Legend color of the name the rule row had colors no row', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendColorOverrides: { tRNA: '#00ff00' } }), [ruleRow(), otherRow]);
+  });
+  test('a Legend stroke of the name the rule row had strokes no row', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendStrokeOverrides: { tRNA: { strokeColor: '#00ff00', strokeWidth: 2 } } }),
+      [ruleRow(), otherRow]);
+  });
+  test('an order of the name the rule row had moves no row', async () => {
+    assert.deepEqual(await liveRows({ legendOrderEdited: true, legendEntries: [tRNA, listed[1], listed[0]] }), [otherRow, ruleRow()]);
+  });
+  // The compile's own fill of the rule row (its rule's new color) is sent: no user fill lands on the row.
+  test('a rule\'s new color shows on its row beside a Legend color of the name the row had', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendColorOverrides: { tRNA: '#00ff00' } }, { color: '#0000ff' }),
+      [ruleRow('#0000ff'), otherRow]);
+  });
+});
+
+// The Legend panel's readers of a row, the rows' colors and the Legend item popup read one Legend row context per
+// change of what it reads (`createShownLegendRowContext`), not one per row: a pass over the rows builds it once, a
+// committed edit or a mount of the root builds it again, and a root mounted since, or another drawing, reads its own.
+test('the shown Legend row context is built once per change of the mounted root', async () => {
+  const { loadPageVue } = await import('./helpers/vue-runtime.mjs');
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { createShownLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+  const { legendRowRules } = await import('../../gbdraw/web/js/services/specific-color-rules.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const root = (name) => new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="${name}"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">${name}</text></g></g></g></svg>`).documentElement;
+  const previousWindow = globalThis.window;
+  const Vue = loadPageVue();
+  globalThis.window = { Vue };
+  try {
+    let mounted = root('Old');
+    const drawing = { manualSpecificRules: [{ feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'Q' }] };
+    const edits = Vue.shallowRef(0);
+    const state = {
+      svgContainer: { value: { querySelector: () => mounted } }, originalLegendOrder: { value: [key] },
+      extractedFeatures: { value: [{ type: 'CDS', svg_id: 'f1', fill_color: '#ff0000', qualifiers: { product: ['A'] } }] },
+      displayedResultMetadata: () => null, activeDrawing: () => drawing
+    };
+    const read = createShownLegendRowContext(state, [edits]);
+    const shown = read(drawing);
+    assert.equal(shown.pythonRows.get(key)?.name, 'Q', 'the rows by the names the next Generate writes');
+    const rows = Array.from({ length: 20 }, () => read(drawing));
+    assert.ok(rows.every((each) => each === shown), 'a pass over 20 rows reads one context');
+    assert.deepEqual(rows.map((each) => legendRowRules(key, each).length), Array(20).fill(1));
+    edits.value += 1;
+    assert.notEqual(read(drawing), shown, 'a committed edit of the root builds it again');
+    const edited = read(drawing);
+    mounted = root('Q');
+    assert.notEqual(read(drawing), edited, 'a root mounted since reads its own');
+    assert.notEqual(read({ manualSpecificRules: [] }), read({ manualSpecificRules: [] }), 'another drawing reads its own');
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });

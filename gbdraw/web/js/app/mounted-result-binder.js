@@ -63,7 +63,7 @@ import { normalizeUserFacingError } from '../utils/error-normalization.js';
  * @property {(svg: SVGSVGElement, options?: { resultIdentity?: string, liveResultIdentities?: string[] }) => string[]} captureResultInventory
  * @property {(identity: string | undefined, options?: { restored?: boolean }) => unknown} adoptResultInventory
  * @property {(options?: { commit?: boolean }) => unknown} onLegendGeometryChanged
- * @property {(options?: { replaceGeneratedInventory?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }) => unknown} extractLegendEntries
+ * @property {(options?: { replaceGeneratedInventory?: boolean, resultSelection?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }) => unknown} extractLegendEntries
  * @property {() => unknown} setupLegendDrag
  *   The Legend owner's methods.
  * @property {(result: SvgResultEntry) => string} getResultIdentity
@@ -175,9 +175,11 @@ export const createMountedLegendBinding = ({
           rootGeneration: context.rootGeneration
         });
         // A draw that replays an edited Legend order replays it on the displayed
-        // mode's Results only.
+        // mode's Results only. A selection keeps the renames of the rows the
+        // Result shown before drew, as a draw does (OV-4941).
         extractLegendEntries({
           replaceGeneratedInventory: !selecting && drawn,
+          resultSelection: selecting,
           liveRedraw: context.bindingOptions.liveRedrawLegend ?? null,
           liveResultIdentities: results.value.map(getResultIdentity)
         });

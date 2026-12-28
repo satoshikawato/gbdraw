@@ -1938,7 +1938,8 @@ def resolve_feature_inputs(
         load_comparison_colors,
     )
     _check_color_table_colors(color_table)
-    # The one read of the rules' feature types for every reader of the table (the drawn colors, the Legend rows).
+    # The table's feature types read once for every reader of the table (the Legend rows); the rule compile reads
+    # its own the same way (``build_specific_color_rules``).
     color_table = feature_type_cells_read(color_table)
     specific_color_rules = render_stage("color_rules", build_specific_color_rules, color_table)
     return ResolvedFeatureInputs(

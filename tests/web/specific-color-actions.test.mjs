@@ -11,7 +11,7 @@ import {
   colorRuleJoinableGroups, colorRuleLegendGroups, diffLegendIntents, joinedGroupColor, joinedRuleColor, legendRowRules, retiredRuleRows,
   prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleLegendCaptions, savedResetTypeColors,
   savedFeatureColorEdits, savedRuleCaption, savedSpecificRules, specificRuleHasQualifier, captionedRuleRows, ruleRowId,
-  resultLegendRowContexts, resultsRuleRowKeys, buildLegendIntents
+  resultLegendRowContexts, resultsRuleRowKeys
 } from '../../gbdraw/web/js/services/specific-color-rules.js';
 import { isTypeColorValue } from '../../gbdraw/web/js/utils/color-utils.js';
 import { displayedLegendRowContext, legendRuleOrder } from '../../gbdraw/web/js/services/feature-visibility.js';
@@ -1468,9 +1468,10 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     const rule = { ...sharedRule };
     const state = {
       manualSpecificRules: [rule],
-      svgContainer: mounted([[key, '#445566'], [SHARED, '#445566', { display: 'none', 'data-legend-merged': key }]]),
+      // Python writes a rule row's caption as its name (`data-legend-name`).
+      svgContainer: mounted([[key, '#445566'], [SHARED, '#445566', { display: 'none', 'data-legend-merged': key, 'data-legend-name': 'Shared' }]]),
       results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#445566' }),
-      extractedFeatures: ref([cds]), biologicalFeatures: ref([cds]), clickedFeature: ref(null), errorLog: ref(null),
+      extractedFeatures: ref([cds]), biologicalFeatures: ref([cds]), clickedFeature: ref(null), errorLog: ref(null), displayedResultMetadata: () => null,
       featureStyleScopeDialog: { show: true, kind: 'fill', feat: cds, color: '#ff0000', strokeColor: null, strokeWidth: null,
         legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0,
         defaultColorChanges: defaultColorType ? [{ type: defaultColorType, replacedColor: null }] : [] },
@@ -2282,7 +2283,6 @@ test('a rule row is named by its caption as the Result writes it (OV-4561)', () 
   const one = { rules: [live], features: [feature], palette: {}, pythonRows: new Map(), originalLegendOrder: [] };
   assert.deepEqual(captionedRuleRows(one), [{ key: ruleRowId(live), name: 'Ribo somal' }]);
   assert.deepEqual(ruleCommitLegendRows(one, [], [live]).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
-  assert.deepEqual(buildLegendIntents([live], { palette: {}, types: [] }).intents, [{ caption: ruleRowId(live), color: '#ff0000', name: 'Ribo somal' }]);
 });
 // OV-4616: the editors read a caption as the Legend does (`writtenLegendCaption`): a color edit named only with a
 // character XML forbids (U+0001) or one that draws nothing (U+200B) names no row, as no caption, and a name with

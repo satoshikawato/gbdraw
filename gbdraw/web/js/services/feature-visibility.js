@@ -17,12 +17,14 @@ import { pythonTableLines, stripTableCell } from '../utils/python-spaces.js';
 import { appliedFeatureColors } from '../utils/color-utils.js';
 import { cloneJsonData } from './json-clone.js';
 import { drawnLegendRows, pythonLegendRows } from './legend-svg.js';
+import { computed } from '../utils/reactivity.js';
 import { featureEditsOf, setFeatureOverrideRow, setFeaturePlacementRow } from './drawing/feature-edits.js';
 import { paintOf, setFeatureStroke } from './drawing/paint.js';
 import { replaceAnnotationTarget } from './drawing/annotation-sets.js';
 import { featureOverrideKey } from './feature-override-identity.js';
 import {
-  colorRuleJoinableGroups, colorRuleLegendGroups, featureLegendRows, legendRuleCaption, ruleFillsOf, ruleRowFills, ruleRowId
+  colorRuleJoinableGroups, colorRuleLegendGroups, featureLegendRows, generatedRuleRowNames, isRuleRowKey, legendRuleCaption,
+  ruleFillsOf, ruleRowFills, ruleRowId
 } from './specific-color-rules.js';
 /** @import { PaintSlice } from './drawing/paint.js' */
 /** @import { ExtractedFeature } from './feature-metadata-extraction.js' */
@@ -982,23 +984,89 @@ const NO_LEGEND_KEYS = new Set();
  * @typedef {LegendRowContext & { sharedLegendKeys: ReadonlySet<PythonLegendKey>, drawnRows: DrawnLegendRows }} DisplayedLegendRowContext
  */
 
+// Python's rows of a mounted Result (`pythonLegendRows`) by the names the next Generate writes them with
+// (`generatedRuleRowNames`, D-117): a rule row Python wrote under an earlier caption of its rule by the caption. Every
+// live landing of a Legend edit's key reads a Result's rows here, the compile's (`displayedLegendRowContext`) and the
+// Legend tab's, as Generate lands the edit; the executor reads the same names from the compile's renames that keep
+// the key. A Result without a rule row reads no feature.
+/**
+ * @param {SVGSVGElement | null | undefined} svg
+ * @param {Omit<LegendRowContext, 'pythonRows'>} table The drawing's table over the Result's drawn state.
+ * @returns {Map<PythonLegendKey, PythonLegendRow>}
+ */
+export const nextGenerateLegendRows = (svg, table) => {
+  const rows = pythonLegendRows(svg);
+  if (![...rows.keys()].some(isRuleRowKey)) return rows;
+  const written = new Map([...generatedRuleRowNames({ ...table, pythonRows: rows })].filter(([key, name]) => rows.get(key)?.name !== name));
+  return written.size > 0 ? pythonLegendRows(svg, written) : rows;
+};
+
+/**
+ * @typedef {Parameters<typeof displayedDrawnFeatures>[1] & { manualSpecificRules: readonly Partial<SpecificColorRule>[] }} DisplayedLegendDrawing
+ */
+
+// The displayed Result's rows by the names the next Generate writes them with (`nextGenerateLegendRows`), over the
+// shown drawing's table and drawn state; `svg`: the mounted Result.
+/**
+ * @param {DisplayedLegendState} state @param {DisplayedLegendDrawing} drawing
+ * @param {SVGSVGElement | null | undefined} [svg]
+ */
+export const displayedNextGenerateRows = (state, drawing, svg = state.svgContainer.value?.querySelector('svg')) => (
+  nextGenerateLegendRows(svg, displayedLegendTable(state, drawing))
+);
+// The shown drawing's table over its drawn state, which its displayed Result's rows are read in.
+/** @param {DisplayedLegendState} state @param {DisplayedLegendDrawing} drawing @returns {Omit<LegendRowContext, 'pythonRows'>} */
+const displayedLegendTable = (state, drawing) => ({
+  rules: drawing.manualSpecificRules, ...displayedDrawnState(state, drawing), originalLegendOrder: state.originalLegendOrder.value
+});
+
 // The Legend state of the displayed Result that every caller of the N-06
 // allocation (specific-color-rules.js) and of the track rows (track-legend-rows.js) reads: the compile,
 // the Legend panel, the feature popup, the Legend editor and the rule commit.
 /**
  * @param {DisplayedLegendState} state
- * @param {Parameters<typeof displayedDrawnFeatures>[1] & { manualSpecificRules: readonly Partial<SpecificColorRule>[] }} drawing
+ * @param {DisplayedLegendDrawing} drawing
  * @returns {DisplayedLegendRowContext}
  */
-export const displayedLegendRowContext = (state, drawing) => ({
-  rules: drawing.manualSpecificRules,
-  pythonRows: pythonLegendRows(state.svgContainer.value?.querySelector('svg')),
-  drawnRows: drawnLegendRows(state.svgContainer.value?.querySelector('svg')),
-  ...displayedDrawnState(state, drawing),
-  originalLegendOrder: state.originalLegendOrder.value,
-  sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
-    ?? NO_LEGEND_KEYS
-});
+export const displayedLegendRowContext = (state, drawing) => {
+  const svg = state.svgContainer.value?.querySelector('svg');
+  const table = displayedLegendTable(state, drawing);
+  return {
+    ...table,
+    pythonRows: nextGenerateLegendRows(svg, table),
+    drawnRows: drawnLegendRows(svg),
+    sharedLegendKeys: /** @type {ReadonlySet<PythonLegendKey> | undefined} */ (state.displayedResultMetadata()?.legendRowFacts?.suppressed)
+      ?? NO_LEGEND_KEYS
+  };
+};
+
+/**
+ * A count that rises at each change of the mounted root that no reactive state shows: an edit of it committed (R1,
+ * `resultEditRevision`) or a root the binder made ready (`mountedResultRevision`).
+ * @typedef {{ readonly value: number }} MountedRootRevision
+ */
+
+// The Legend row context of the shown drawing's displayed Result (`displayedLegendRowContext`), built once per change
+// of what it reads: the drawing's table and drawn state (reactive), and the mounted root, whose edits and mounts
+// `revisions` count. The Legend panel's readers of a row, the rows' colors and the Legend item popup read it, so a
+// pass over the rows builds one context, not one per row. A reader of another drawing, or of a root mounted since
+// the context was built (a History restore of the shown bytes, while it binds), gets a context of its own.
+/**
+ * @param {DisplayedLegendState & Pick<WebState, 'activeDrawing'>} state
+ * @param {readonly MountedRootRevision[]} revisions
+ * @returns {(drawing: DisplayedLegendDrawing) => DisplayedLegendRowContext}
+ */
+export const createShownLegendRowContext = (state, revisions) => {
+  const shown = computed(() => {
+    revisions.forEach((revision) => revision.value);
+    return { root: state.svgContainer.value?.querySelector('svg') ?? null, context: displayedLegendRowContext(state, state.activeDrawing()) };
+  });
+  return (drawing) => {
+    if (drawing !== state.activeDrawing()) return displayedLegendRowContext(state, drawing);
+    const { root, context } = shown.value;
+    return root === (state.svgContainer.value?.querySelector('svg') ?? null) ? context : displayedLegendRowContext(state, drawing);
+  };
+};
 
 /**
  * The color-rule Legend groups of the displayed Result for features of `types`, all of them: the types join the drawn

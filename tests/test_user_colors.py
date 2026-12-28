@@ -33,6 +33,7 @@ from gbdraw.config.modify import validate_config_overrides
 from gbdraw.exceptions import ValidationError
 from gbdraw.io import colors as color_io
 from gbdraw.io.colors import is_user_color, load_default_colors, resolve_color_to_hex
+from gbdraw.render.interactive_svg import InteractiveSvgContext
 from gbdraw.session import load_session_document, materialize_session, session_to_request
 from tests.utils.session_files import read_session_payload
 
@@ -184,6 +185,58 @@ def test_a_feature_type_cell_with_edge_spaces_still_colors_its_features(
     assert blocks == ["#54bcf8", fill]
     if rule:
         assert ">Red</text>" in svg
+
+
+def test_the_popup_context_reads_a_rule_type_cell_with_edge_spaces_as_the_drawing_does() -> None:
+    # RV10f N8: a color table given as a DataFrame (the Python API) is compiled into rules by the drawing and by the
+    # popup context (``build_interactive_svg_context``) through one compile, which reads each type cell trimmed
+    # (D-111), so the rule ` repeat_region ` colors the feature in both, as the rule `repeat_region` does.
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import SeqFeature, SimpleLocation
+    from Bio.SeqRecord import SeqRecord
+
+    from gbdraw.api import build_interactive_svg_context
+
+    record = SeqRecord(Seq("ATGC" * 300), id="r1", annotations={"molecule_type": "DNA"})
+    record.features = [SeqFeature(SimpleLocation(10, 310, 1), type="repeat_region", qualifiers={"product": ["A"]})]
+
+    def context_of(feature_type: str) -> object:
+        table = DataFrame(
+            [[feature_type, "product", "^A$", "#ff0000", "X"]],
+            columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+        )
+        return build_interactive_svg_context(
+            [record], selected_features_set=["CDS"], color_table=table, default_colors=load_default_colors("")
+        )
+
+    assert context_of(" repeat_region ") == context_of("repeat_region")
+
+
+def test_the_popup_context_applies_a_color_table_given_without_default_colors() -> None:
+    # OV-4874: the drawing compiles a color table into rules whether or not the caller passes default colors (the
+    # rules read only the table), and a rule draws a feature of a type the selection leaves out. The popup context
+    # compiled the table only when default colors came with it, so without them it named no such feature.
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import SeqFeature, SimpleLocation
+    from Bio.SeqRecord import SeqRecord
+
+    from gbdraw.api import build_interactive_svg_context
+
+    record = SeqRecord(Seq("ATGC" * 300), id="r1", annotations={"molecule_type": "DNA"})
+    record.features = [SeqFeature(SimpleLocation(10, 310, 1), type="repeat_region", qualifiers={"product": ["A"]})]
+    table = DataFrame(
+        [["repeat_region", "product", "^A$", "#ff0000", "X"]],
+        columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+    )
+
+    def context_of(default_colors: DataFrame | None) -> InteractiveSvgContext:
+        return build_interactive_svg_context(
+            [record], selected_features_set=["CDS"], color_table=table, default_colors=default_colors
+        )
+
+    without_defaults = context_of(None)
+    assert [feature["type"] for feature in without_defaults.features] == ["repeat_region"]
+    assert without_defaults == context_of(load_default_colors(""))
 
 
 @pytest.mark.parametrize("written", [" CDS", "CDS ", "\ufeffCDS\u00a0"])

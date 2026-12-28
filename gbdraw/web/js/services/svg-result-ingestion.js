@@ -1,6 +1,7 @@
 // @ts-check
 /** @import { FeatureCatalogAdmission } from './feature-catalog.js' */
 /** @import { FeatureRowKeys, LegendRowReach, PythonLegendKey, PythonLegendRow, RenderedFeatureId } from './legend-svg.js' */
+/** @import { LegendRowName } from './legend-row-names.js' */
 /** @import { RenderedIdentityCollection } from './session-feature-metadata.js' */
 /** @import { FeatureTypeColors, LegendRowFeature, SpecificColorRule } from './specific-color-rules.js' */
 /** @import { SvgSanitizer } from './svg-sanitization.js' */
@@ -1299,20 +1300,33 @@ const applyFeatureOperations = (index, operations) => {
 // Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on each key it
 // lands on in the Result (`legendEditRows`, V-OD26, D-73, D-76, D-77): its own row's, the rows of its name, or its
 // type's "other" row's; a key that reads no row stays on itself (OV-63). A stroke lands on no row the drawing's
-// deletes hide (`deletedKeys`, OV-293, OV-4670).
+// deletes hide (`deletedKeys`, OV-293, OV-4670). `written`: the names the next Generate writes rows with where they
+// are not Python's (the pass's renames that keep the key, `keptKeyNames`), by which every kind reads the rows
+// (D-117).
 /**
  * @template T
  * @param {LazyMutationIndex} index @param {readonly T[]} edits
  * @param {(edit: T) => string} keyOf The key an edit names.
  * @param {(edit: T, key: PythonLegendKey) => T} landed The edit on a key it lands on.
+ * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} written
  * @param {readonly string[]} [deletedKeys] The keys of the drawing's deletes, for strokes.
  * @returns {T[]}
  */
-const landedLegendEdits = (index, edits, keyOf, landed, deletedKeys = []) => {
+const landedLegendEdits = (index, edits, keyOf, landed, written, deletedKeys = []) => {
   if (edits.length === 0) return [];
-  const rows = legendEditRows(pythonLegendRows(index.svg), edits.map(keyOf), deletedKeys);
+  const rows = legendEditRows(pythonLegendRows(index.svg, written), edits.map(keyOf), deletedKeys);
   return edits.flatMap((edit, at) => rows[at].map((key) => landed(edit, key)));
 };
+
+// The names of a pass's renames that keep the row's key (`keepsKey`: a rule
+// row's caption, D-106), by the row's key: the names the next Generate writes
+// those rows with. A rename keyed by a name reads a rule row by its caption, as
+// Generate lands it, not by the name Python wrote under an earlier caption, so
+// the rule's own name is the one drawn (OV-4940); every other kind of edit
+// reads the rows by them too (OV-4943).
+/** @param {SvgMutationOperations['legendRenames']} renames @returns {Map<PythonLegendKey, LegendRowName>} */
+const keptKeyNames = (renames) => new Map(renames.filter(({ keepsKey }) => keepsKey)
+  .map(({ from, to }) => [/** @type {PythonLegendKey} */ (from), /** @type {LegendRowName} */ (to)]));
 
 // The renames and the deletes of one pass. Returns whether a row's key or
 // display changed.
@@ -1320,8 +1334,9 @@ const landedLegendEdits = (index, edits, keyOf, landed, deletedKeys = []) => {
  * @param {LazyMutationIndex} index
  * @param {Pick<SvgMutationOperations, 'legendRenames' | 'legendDeletes'>} operations
  * @param {((caption: string) => boolean) | undefined} mayBeAbsent
+ * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} written The pass's `keptKeyNames`.
  */
-const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
+const applyLegendRowEdits = (index, operations, mayBeAbsent, written) => {
   let changed = false;
   // A rename keeps the row in place and Python's key as a record; the Legend
   // layout then places every row in the Legend's order, as Python does (OV-156).
@@ -1330,7 +1345,7 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   // A rename or a delete edits the row of its key only: the rows still of one
   // name and swatch after the edits are drawn as one by `nameLegendRows` (D-64),
   // and an edit of a merged row lists each of its keys (`legendRowKeys`).
-  landedLegendEdits(index, operations.legendRenames, ({ from }) => from, (rename, from) => ({ ...rename, from })).forEach(({ from, to, allowMissing, keepsKey = false }) => {
+  landedLegendEdits(index, operations.legendRenames, ({ from }) => from, (rename, from) => ({ ...rename, from }), written).forEach(({ from, to, allowMissing, keepsKey = false }) => {
     requireLegendEntries(index, from, { allowMissing }, mayBeAbsent).forEach((entry) => {
       changed = setPaintAttribute(index, entry, keepsKey ? 'data-legend-name' : 'data-legend-key', to) || changed;
     });
@@ -1339,7 +1354,7 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent) => {
   // without the delete shows it in its place.
   // A rule commit's retired row (`retire`) stays hidden, with no record, until
   // Python draws the Legend again; it alone leaves the row it was merged into.
-  landedLegendEdits(index, operations.legendDeletes, ({ caption }) => caption, (deletion, caption) => ({ ...deletion, caption })).forEach(({ caption, allowMissing, retire = false }) => {
+  landedLegendEdits(index, operations.legendDeletes, ({ caption }) => caption, (deletion, caption) => ({ ...deletion, caption }), written).forEach(({ caption, allowMissing, retire = false }) => {
     requireLegendEntries(index, caption, { allowMissing }).forEach((entry) => {
       unmergeLegendRow(entry);
       changed = (retire ? setAttributeIfDifferent(entry, 'display', 'none') : setPaintAttribute(index, entry, 'display', 'none'))
@@ -1364,6 +1379,8 @@ const applyLegendOperations = (index, operations, {
 } = {}) => {
   /** @param {SvgMutationOperations['legendFills'][number] | LegendStrokeOperation} operation A fill, a stroke, or the like: each names its row by `caption`. */
   const requireRow = (operation) => requireLegendEntries(index, operation.caption, operation, mayBeAbsent);
+  // The names the next Generate writes rows with, by which every edit of this pass lands (OV-4943).
+  const written = keptKeyNames(operations.legendRenames);
   let changed = false;
   // Python never draws a row the Legend editor added, so the row is added first and
   // a fill or stroke on it then finds it like a generated row (OV-86). An added row
@@ -1428,7 +1445,7 @@ const applyLegendOperations = (index, operations, {
     }));
     changed = true;
   });
-  landedLegendEdits(index, operations.legendFills, ({ caption }) => caption, (fill, caption) => ({ ...fill, caption })).forEach((operation) => {
+  landedLegendEdits(index, operations.legendFills, ({ caption }) => caption, (fill, caption) => ({ ...fill, caption }), written).forEach((operation) => {
     const { color } = operation;
     requireRow(operation).forEach((entry) => {
       const swatch = legendSwatch(entry);
@@ -1437,14 +1454,14 @@ const applyLegendOperations = (index, operations, {
     });
   });
   // Read after this pass added its rows, as the feature popup reads the displayed Result.
-  applyLegendStrokes(index, landedLegendEdits(index, operations.legendStrokes, ({ caption }) => caption, (stroke, caption) => ({ ...stroke, caption }),
+  applyLegendStrokes(index, landedLegendEdits(index, operations.legendStrokes, ({ caption }) => caption, (stroke, caption) => ({ ...stroke, caption }), written,
     [...new Set(operations.legendStrokes.flatMap(({ deletedKeys }) => deletedKeys))]), requireRow);
-  changed = applyLegendRowEdits(index, operations, mayBeAbsent) || changed;
+  changed = applyLegendRowEdits(index, operations, mayBeAbsent, written) || changed;
   // The edited Legend order is replayed last, over the renderer's slots (D-08).
   // A displayed batch Result that already follows it keeps its order, so the
   // entries only that Result draws keep their places (B18).
   operations.legendOrder.forEach(({ captions }) => {
-    const landed = landedLegendEdits(index, captions.map((caption) => caption.trim()), (caption) => caption, (_, caption) => caption);
+    const landed = landedLegendEdits(index, captions.map((caption) => caption.trim()), (caption) => caption, (_, caption) => caption, written);
     index.legends().groups.forEach((group) => { changed = orderLegendGroup(group, landed, displayed) || changed; });
   });
   return changed;
@@ -1641,7 +1658,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
  *   (`readStoredDrawingDraft`, `legendOfFoldedRuleRows`).
  * @property {FeatureTypeColors} palette The drawing's type colors, in which its Results' rule rows are keyed.
  * @property {readonly LegendRuleRowRekey[]} [ruleRowRekeys] The rows of the mode's Legend that Load moved to the ids
- *   of their rules (`sessionLegendEditsByRuleRowId`); the other fields are already under the ids.
+ *   of their rules (`sessionLegendEditsByRuleRowId`), and the rule rows the fold gave new ids (`FoldedRuleRowNames.ids`);
+ *   the other fields are already under the ids.
  * @property {'circular' | 'linear'} mode
  * @property {boolean} resultsRecordPythonPaint The Session's Results carry records of Python's paint
  *   (`SourceFacts`, read from the file's own version: a Session 27-44 Python converted saved none).

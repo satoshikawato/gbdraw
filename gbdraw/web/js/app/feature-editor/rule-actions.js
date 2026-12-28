@@ -23,7 +23,7 @@ import { getFeatureColorRuleHash, unnamedFeatureCaption } from '../../services/f
 import {
   drawnFeatureRowKeys, drawnRuleMatches, legendColorCopies, legendRowRules,
   retiredRuleRows, prepareSpecificColorImport, reviseLegendRowRules, revisesWholeRuleRows, ruleCommitLegendRows, ruleFillsOf, ruleRowColors,
-  ruleRowFills, ruleRowId, ruleSelectorRowId, rulesDrawAlike, specificRuleHasQualifier, writtenLegendCaption
+  ruleRowFills, ruleRowId, rowNamingRules, ruleSelectorRowId, rulesDrawAlike, specificRuleHasQualifier, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { downloadTextFile } from '../../services/text-download.js';
 import {
@@ -542,21 +542,13 @@ const placedRuleRows = (written, rekeyed, legendPlacement) => {
 };
 
 // The caption each rule row is written with, by its rule's selector (`ruleSelectorRowId`, which also keys every row of
-// a rule for every type, `<selector>@<type>`): the first rule of a selector, as Python's first matching rule draws it.
+// a rule for every type, `<selector>@<type>`): the rule that names the selector's row (`rowNamingRules`).
 /** @param {readonly Partial<SpecificColorRule>[]} rules @returns {Map<string, string>} */
-const captionsBySelector = (rules) => {
-  /** @type {Map<string, string>} */
-  const captions = new Map();
-  rules.forEach((rule) => {
-    const id = ruleSelectorRowId(rule);
-    if (!captions.has(id)) captions.set(id, writtenLegendCaption(rule.cap));
-  });
-  return captions;
-};
+const captionsBySelector = (rules) => new Map(rowNamingRules(rules).map((rule) => [ruleSelectorRowId(rule), writtenLegendCaption(rule.cap)]));
 // D-106 addendum 5: whether a write revises a rule under another caption (a whole-row rename, a caption typed in the
 // table, a Legend name typed in the popup on a row's only feature). A rule row's name has one carrier, its rule's
 // caption, so such a commit shows the Legend structure though it adds and retires no row, and the shared compile names
-// the row by the caption (`unwrittenCaptions`). The rule is found by its identity, its selector, in the table before
+// the row by the caption (`generatedNames`). The rule is found by its identity, its selector, in the table before
 // the step and the candidate table (OV-4870: a build Python answers returns new rule objects, so no row the build
 // revised names it). The rows an earlier commit showed before Python draws them stay, as at every Legend show: they
 // are the rules' rows, which the show removes none of (`restoreLegendStructure` removes the editor's rows only), and a

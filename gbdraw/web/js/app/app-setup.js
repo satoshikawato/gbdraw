@@ -31,7 +31,7 @@ import { displayedLegendRowColors, editorPaintDomains, keptLegendRowColors, LIVE
 import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayedResultProjection, createEditorIntentShow, createMountedEditorIntentProjection } from './editor-intent.js';
 import { createMountedLegendBinding, createMountedResultReadiness, mountBindsComposition } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
-import { displayedLegendRowContext } from '../services/feature-visibility.js';
+import { createShownLegendRowContext, displayedLegendRowContext } from '../services/feature-visibility.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { DEFAULT_LINEAR_OUTPUT_PREFIX } from '../utils/download-names.js';
 import { ONE_CIRCLE_LIMITS } from '../services/one-circle-layout.js';
@@ -1266,6 +1266,9 @@ export const createAppSetup = () => {
   const legendRowRulePorts = { commitLegendRowRules: /** @type {never} */ (null) };
   const legendActions = createLegendManager({
     state,
+    // The Legend row context of the shown drawing's displayed Result, built once per change of what it reads: the
+    // Legend panel's row rules, strokes and colors and the Legend item popup's rules read it.
+    readLegendRowContext: createShownLegendRowContext(state, [resultEditRevision, mountedResultRevision]),
     commitLegendRowRules: (...args) => legendRowRulePorts.commitLegendRowRules(...args),
     beginHistoryTransaction: history.begin,
     commitHistoryTransaction: history.commit,
@@ -1319,7 +1322,9 @@ export const createAppSetup = () => {
   // through `readLegendRowColors`; a drawing that is not shown has no
   // displayed Result, and its rows show the user's colors and Python's
   // swatches of the Result it keeps (its artifact slot's Legend).
-  const legendRowColors = computed(() => displayedLegendRowColors(state, state.activeDrawing(), readDrawnTracks()));
+  const legendRowColors = computed(() => displayedLegendRowColors(
+    state, state.activeDrawing(), readDrawnTracks(), state.svgContent.value ? legendActions.readLegendRowContext(state.activeDrawing()) : null
+  ));
   /** @type {import('./candidate-render.js').ReadLegendRowColorsPort} */
   const readLegendRowColors = (drawing) => (drawing === state.activeDrawing() ? legendRowColors.value
     : keptLegendRowColors(drawing, keptSetLegend(historySnapshots.artifactSlots, drawing.id, state.activeDrawingId.value)));
@@ -3346,7 +3351,7 @@ export const createAppSetup = () => {
     readLegendEntryColor: legendEntryColor,
     readShownLegendName: legendActions.shownLegendName,
     findLegendRowNamed: legendActions.findLegendRowNamed,
-    readLegendRowRules: (entry) => legendRowRules(legendEntryKey(entry), displayedLegendRowContext(state, state.activeDrawing())),
+    readLegendRowRules: (entry) => legendRowRules(legendEntryKey(entry), legendActions.readLegendRowContext(state.activeDrawing())),
     countLegendCaptionFeatures: featureActions.countLegendCaptionFeatures,
     readLegendTrackKind: (entry) => displayedTrackLegendRows(state.activeDrawing()).get(legendEntryKey(entry))?.kind ?? null,
     readLegendRowDefaultColorChanges: (entry) => featureActions.legendRowDefaultColorChanges(legendEntryKey(entry)),

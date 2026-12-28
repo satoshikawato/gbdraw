@@ -12,7 +12,7 @@ from gbdraw.core.color import normalize_hex_color
 from gbdraw.core.numeric import JS_WHITESPACE
 from gbdraw.core.text import XML_FORBIDDEN_CHARACTER_PATTERN, xml_safe_json, xml_safe_text
 from gbdraw.exceptions import ValidationError
-from gbdraw.io.colors import browser_color_spelling
+from gbdraw.io.colors import browser_color_spelling, feature_type_cells_read
 from gbdraw.io.table_text import invalid_table_regex, numbered_rows
 
 from .ids import compute_feature_hash as compute_feature_hash
@@ -41,16 +41,19 @@ def build_specific_color_rules(
     take the rule name its row and no other rule's (D-44). Rules are keyed by the folded qualifier key
     (``fold_qualifier_key``), so a key matches in any letter case and with spaces around it; the table, and the
     selector id, keep the key as written. A color only CairoSVG reads as written gets a spelling a browser draws too
-    (``browser_color_spelling``).
+    (``browser_color_spelling``). Each feature type cell is read as gbdraw reads a feature type
+    (``feature_type_cells_read``, D-111), here for every caller (the drawing, the popup context, a configurator given
+    a table), so a rule written `` x `` colors the features of type ``x`` wherever its table is compiled.
 
     A pattern Python cannot compile is refused with the 1-based line of its row:
     ``lines`` gives each row's (None for a row without one, which the refusal
-    names no line for), else ``numbered_rows`` reads it from the table.
+    names no line for), else ``numbered_rows`` reads it from the table (the read keeps the table's index).
     """
 
     rows: dict[str, dict[str, list[tuple[re.Pattern[str], str, str, str]]]] = {}
     if isinstance(color_table, DataFrame) and not color_table.empty:
-        numbered = numbered_rows(color_table) if lines is None else zip(lines, color_table.itertuples(index=False))
+        read = feature_type_cells_read(color_table)
+        numbered = numbered_rows(read) if lines is None else zip(lines, read.itertuples(index=False))
         for line, row in numbered:
             try:
                 pattern = re.compile(row.value, re.IGNORECASE)

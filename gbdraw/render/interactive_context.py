@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, Sequence, TypeVar, cast
 from Bio.SeqRecord import SeqRecord
 from pandas import DataFrame
 
-from gbdraw.features.colors import preprocess_color_tables
+from gbdraw.features.colors import build_specific_color_rules
 from gbdraw.features.visibility import compile_feature_visibility_rules
 from gbdraw.exceptions import ExportError, ValidationError
 from gbdraw.api.prepared import cancel_checkpoint, record_prepared_input_metric
@@ -141,6 +141,10 @@ def build_interactive_svg_context(
     normally pass ``feature_visibility_table``. Each record is read as the
     drawing of ``mode`` reads it, by its transform in ``record_transforms``
     (``records_as_drawn``): no entry names a feature that drawing leaves out.
+    ``color_table`` is compiled into rules as the drawing compiles it
+    (``build_specific_color_rules``), which reads the table alone: a rule can
+    draw a feature of a type the selection leaves out. ``default_colors`` is
+    accepted and not read: no popup entry depends on a feature's type color.
     """
 
     if feature_visibility_table is not None and feature_visibility_rules is not None:
@@ -157,8 +161,8 @@ def build_interactive_svg_context(
         else compile_feature_visibility_rules(feature_visibility_table)
     )
     resolved_color_rules = specific_color_rules
-    if resolved_color_rules is None and color_table is not None and default_colors is not None:
-        resolved_color_rules, _ = preprocess_color_tables(color_table, default_colors)
+    if color_table is not None:
+        resolved_color_rules = build_specific_color_rules(color_table)
     drawn_mode = mode or ("linear" if linear_rendered_feature_ids else "circular")
     drawn_records = records_as_drawn(records, record_transforms, circle_diagram=drawn_mode == "circular")
     resolved_annotations = (

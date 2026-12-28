@@ -1,7 +1,7 @@
 // @ts-check
 /** @import { DrawingState, WebState } from '../../state.js' */
 /** @import { LegendRowName } from '../../services/legend-row-names.js' */
-/** @import { PythonLegendKey, ResultLegendRow, ShownLegendRowNames, SwatchColor } from '../../services/legend-svg.js' */
+/** @import { PythonLegendKey, PythonLegendRow, ResultLegendRow, ShownLegendRowNames, SwatchColor } from '../../services/legend-svg.js' */
 /** @import { KeepBothNames, KeepBothNamesPort } from '../feature-editor/color-actions.js' */
 /** @import { LegendRowContext } from '../../services/specific-color-rules.js' */
 /**
@@ -34,7 +34,6 @@ import {
   getAllFeatureLegendGroups,
   legendRowKeys,
   ownLegendColor,
-  pythonLegendRows,
   recordedLegendOrder,
   rekeyLegendRecords,
   resultLegendRows,
@@ -59,7 +58,7 @@ import {
   diffLegendIntents, legendRowEditKeys, legendRowRules, legendRowRulesByKey, otherFeatureRowKey, rulesOfLegendRow, writtenLegendCaption
 } from '../../services/specific-color-rules.js';
 import { draftLegendRows, rekeyLegendRowIds } from '../../services/legend-draft-rows.js';
-import { displayedDrawnState, displayedLegendRowContext } from '../../services/feature-visibility.js';
+import { displayedDrawnState, displayedLegendRowContext, displayedNextGenerateRows } from '../../services/feature-visibility.js';
 import { computed } from '../../utils/reactivity.js';
 
 // A row's caption as the Result writes it (`writtenLegendCaption`, the one caption reading): a caption a Session saved
@@ -72,15 +71,16 @@ const legendCaption = (entry) => writtenLegendCaption(entry?.caption);
 // lands them (`legendRowEditKeys`, D-73, D-76, D-77). The compile's fills are those of rows not deleted
 // (`styledRow`). A row's name is the last rename the compile sends of its own key, as the executor writes the names
 // in their order; a name that lands on the row from another key (a type key's on its "other" row) stays that key's
-// edit, and the name field shows it as the Result draws it (`shownLegendEntryName`).
+// edit, and the name field shows it as the Result draws it (`shownLegendEntryName`). `rows`: the Result's rows by the
+// names the next Generate writes them with, by which the compile and the executor land the edits
+// (`displayedNextGenerateRows`, D-117).
 /**
- * @param {SVGSVGElement} svg
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendRow>} rows
  * @param {{ entries: readonly EntryRecord[], dormant: readonly EntryRecord[], deleted: readonly EntryRecord[],
  *   inventory: readonly string[] }} intent The drawing's Legend intent.
  * @param {Readonly<Record<string, string>>} overrides The drawing's `legendColorOverrides`.
  */
-const landedRowEdits = (svg, { entries, dormant, deleted, inventory }, overrides) => {
-  const rows = pythonLegendRows(svg);
+const landedRowEdits = (rows, { entries, dormant, deleted, inventory }, overrides) => {
   const draft = draftLegendRows({
     legendEntries: entries, dormantLegendEntries: dormant, deletedLegendEntries: deleted, originalLegendOrder: inventory, pythonRows: rows
   });
@@ -92,14 +92,15 @@ const landedRowEdits = (svg, { entries, dormant, deleted, inventory }, overrides
     colorOn: legendRowEditKeys(rows, Object.keys(overrides).filter((key) => !draft.deletedCaptions.has(key)))
   };
 };
-// The rows of `inherit` and the keys of every Legend color that lands on one of them (`legendRowEditKeys`, D-73).
+// The rows of `inherit` and the keys of every Legend color that lands on one of them (`legendRowEditKeys`, D-73), over
+// the Result's rows by the names the next Generate writes them with (`displayedNextGenerateRows`).
 /**
- * @param {SVGSVGElement | null} svg @param {Readonly<Record<string, string>>} overrides
+ * @param {ReadonlyMap<PythonLegendKey, PythonLegendRow>} rows @param {Readonly<Record<string, string>>} overrides
  * @param {readonly PythonLegendKey[]} inherit
  * @returns {PythonLegendKey[]}
  */
-const inheritedColorKeys = (svg, overrides, inherit) => {
-  const colorOn = legendRowEditKeys(pythonLegendRows(svg), Object.keys(overrides));
+const inheritedColorKeys = (rows, overrides, inherit) => {
+  const colorOn = legendRowEditKeys(rows, Object.keys(overrides));
   return inherit.flatMap((key) => [key, ...(colorOn.get(key) || [])]);
 };
 
@@ -963,7 +964,8 @@ export const createLegendEntryActions = ({
     const rows = resultLegendRows(svg);
     if (!rows) return null;
     const known = new Set(inventory);
-    const { deletedOn, nameOf, colorOn } = landedRowEdits(svg, { entries, dormant, deleted, inventory }, overrides);
+    const { deletedOn, nameOf, colorOn } = landedRowEdits(displayedNextGenerateRows(state, state.activeDrawing(), svg),
+      { entries, dormant, deleted, inventory }, overrides);
     const hiddenKeys = new Set(hidden);
     /** @param {(entry: EntryRecord) => boolean} test */
     const intentEntry = (test) => entries.find(test) || dormant.find(test);
@@ -1175,13 +1177,15 @@ export const createLegendEntryActions = ({
     return { keep: inventory.filter((caption) => hidden.has(caption) || undrawn.has(caption)) };
   };
 
-  // The drawing's Legend list on the displayed Result (`listLegendRows`), and
-  // after a draw the inventory and the dormant renames it leaves.
+  // The drawing's Legend list on the displayed Result (`listLegendRows`), the
+  // dormant renames a draw or a Result selection leaves, and after a draw the
+  // inventory.
   /**
-   * @param {{ replaceGeneratedInventory?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }} [options]
+   * @param {{ replaceGeneratedInventory?: boolean, resultSelection?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }} [options]
+   *   `resultSelection`: another Result of the drawing is shown, whose rows replace those of the Result shown before.
    *   `liveRedraw`: the draw is a live redraw, which keeps these rows of the inventory though it stops drawing them.
    */
-  const extractLegendEntries = ({ replaceGeneratedInventory = false, liveRedraw = null, liveResultIdentities = [] } = {}) => {
+  const extractLegendEntries = ({ replaceGeneratedInventory = false, resultSelection = false, liveRedraw = null, liveResultIdentities = [] } = {}) => {
     const drawing = state.activeDrawing();
     readLegendRowNames();
     if (!svgContainer.value) {
@@ -1199,8 +1203,10 @@ export const createLegendEntryActions = ({
     const previousDormant = drawing.dormantLegendEntries.value;
     const mounted = listLegendRows(svg, legendIntentOf(drawing));
     // OV-120, OV-4816: a draw keeps the rename of each row it does not draw, also when it draws no Legend; the
-    // rename applies again when a later Generate draws the row.
-    if (replaceGeneratedInventory) {
+    // rename applies again when a later Generate draws the row. A Result selection keeps it the same way
+    // (OV-4941): the drawing's Legend edits are the drawing's, so the rename of a row only another Result draws
+    // stays for the next Generate, a Save, and that Result shown again.
+    if (replaceGeneratedInventory || resultSelection) {
       replaceDormantLegendRows(drawing.slices.paint, keptRowsOf(dormantAfterDraw(drawing, {
         previous: [...previousEntries], dormant: [...previousDormant], drawn: mounted ? mounted.entries : []
       })));
@@ -1260,7 +1266,7 @@ export const createLegendEntryActions = ({
     recolorLegendRows(drawing.slices.paint, keys, color, originalLegendOrder.value);
     // The rows of `inherit` follow their type's default color again: no Legend color lands on them, their own or
     // their type key's (`legendRowEditKeys`, D-73).
-    inheritedColorKeys(mountedRoot(), drawing.legendColorOverrides, inherit).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
+    inheritedColorKeys(displayedNextGenerateRows(state, drawing, mountedRoot()), drawing.legendColorOverrides, inherit).forEach((key) => setLegendColor(drawing.slices.paint, key, null));
   };
 
   // A Legend row color writes the editor intent only; app/editor-intent.js

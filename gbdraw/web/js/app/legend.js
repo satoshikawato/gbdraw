@@ -42,6 +42,9 @@ import { computed } from '../utils/reactivity.js';
  * @property {() => unknown} showLegendStructure The root's show of the Legend structure intent (R1).
  * @property {import('./legend/entry-actions.js').LegendEntryActionsOptions['readHiddenTrackRows']} [readHiddenTrackRows]
  *   The root's keys of the rows whose drawn track a drawing hides (OV-1198), which the Legend list leaves out.
+ * @property {import('./legend/stroke-actions.js').LegendStrokeActionsOptions['readLegendRowContext']} [readLegendRowContext]
+ *   The root's Legend row context of the displayed Result for a drawing, built once per change of what it reads
+ *   (`createShownLegendRowContext`); the row rules and the strokes read it, by default one of their own per read.
  */
 
 /** @param {LegendManagerOptions} options */
@@ -56,14 +59,15 @@ export const createLegendManager = ({
   readLegendRowColors,
   legendRowNames,
   showLegendStructure,
-  readHiddenTrackRows
+  readHiddenTrackRows,
+  readLegendRowContext = (drawing) => displayedLegendRowContext(state, drawing)
 }) => {
   const layoutActions = createLegendLayoutActions({
     readRegisteredFontFaces: () => registeredLegendFaces(state.loadedFonts.value)
   });
   const entryActions = createLegendEntryActions({ state, readActiveResultIdentity, readLegendRowColors, legendRowNames, readHiddenTrackRows });
   const sortActions = createLegendSortActions({ state, showLegendStructure, shownLegendEntryName: entryActions.shownLegendEntryName });
-  const strokeActions = createLegendStrokeActions({ state });
+  const strokeActions = createLegendStrokeActions({ state, readLegendRowContext });
   // The keys a listed row stands for on the displayed Result (D-35: its own
   // and those of the rows merged into it), each with the rules it draws, by its
   // key among Python's rows (OV-294).
@@ -72,7 +76,7 @@ export const createLegendManager = ({
     /** @type {LegendRow | undefined} */
     const entry = drawing.legendEntries.value[index];
     if (!entry) return [];
-    const context = displayedLegendRowContext(state, drawing);
+    const context = readLegendRowContext(drawing);
     return legendRowKeys(state.svgContainer.value?.querySelector?.('svg'), legendEntryKey(entry))
       .map((key) => ({ key, rules: legendRowRules(key, context) }));
   };
@@ -85,6 +89,8 @@ export const createLegendManager = ({
 
   return {
     ...entryActions,
+    // The Legend row context the row rules and strokes read, for the root's other readers of it.
+    readLegendRowContext,
     // What the Legend list reads to name and key its rows, which the root hands to the template as it is.
     legendListView: {
       shownLegendName: entryActions.shownLegendName,

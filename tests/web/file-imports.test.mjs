@@ -132,7 +132,7 @@ const { parseColorTable, parsePriorityRules, parseSpecificRules, parseWhitelistR
 );
 const {
   applySpecificRuleProvenance,
-  buildLegendIntents,
+  captionedRuleRows,
   diffLegendIntents,
   prepareSpecificColorImport,
   ruleRowId
@@ -254,8 +254,8 @@ assert.equal(applySpecificRuleProvenance(canonicalRules, [
 ])[0].fromFile, undefined);
 // A rule's Legend row is keyed by its selector (the row id), never by its caption; the caption is the
 // row's drawn name (receipt legend.row-identity, 2026-12-13: a rule row is told apart by its selector).
-assert.deepEqual(buildLegendIntents(canonicalRules, { palette: {}, types: [] }).intents, [
-  { caption: ruleRowId(canonicalRules[0]), color: '#112233', name: 'Alpha' }
+assert.deepEqual(captionedRuleRows({ rules: canonicalRules, pythonRows: new Map(), features: [], palette: {}, originalLegendOrder: [] }), [
+  { key: ruleRowId(canonicalRules[0]), name: 'Alpha' }
 ]);
 assert.equal(ruleRowId(canonicalRules[0]), 'rule:["CDS","gene","alpha"]');
 
