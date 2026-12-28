@@ -5568,3 +5568,22 @@ def test_a_cds_shared_by_two_transcripts_of_a_nested_record_gives_one_protein() 
 
     proteins = extract_cds_proteins([record]).proteins_by_record[0]
     assert [(protein.feature_index, protein.start, protein.end) for protein in proteins] == [(2, 99, 399)]
+
+
+def test_a_cds_listed_under_a_region_and_its_gene_takes_the_ancestors_the_walk_meets_it_under() -> None:
+    # The one walk meets a CDS listed under a region and under the region's gene once, below the gene, so its protein
+    # names that gene as its parent even without Parent qualifiers, as the recursion it replaced did.
+    def feature(kind: str, start: int, end: int, feature_id: str) -> SeqFeature:
+        made = SeqFeature(FeatureLocation(start, end, 1), type=kind, id=feature_id, qualifiers={"ID": [feature_id]})
+        made.sub_features = []
+        return made
+
+    region = feature("region", 0, 3000, "chr")
+    gene = feature("gene", 99, 1400, "g1")
+    cds = feature("CDS", 99, 399, "c1")
+    region.sub_features = [gene, cds]
+    gene.sub_features = [cds]
+    record = SeqRecord(Seq("GCA" * 1000), id="r1", name="r1", features=[region], annotations={"molecule_type": "DNA"})
+
+    proteins = extract_cds_proteins([record]).proteins_by_record[0]
+    assert [(protein.gff_id, protein.gene_parent_id) for protein in proteins] == [("c1", "g1")]

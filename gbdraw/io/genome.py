@@ -475,19 +475,18 @@ def _normalize_gff3_feature_list(
     if joined is None:
         joined = {}
     grouped_features: list[list[SeqFeature]] = []
-    group_indexes: dict[tuple[str, str, int | None], int] = {}
+    group_indexes: dict[tuple[str, str], int] = {}
 
     # BCBio-GFF lists a row once per absent parent at the top level, and twice under a parent named twice: each row
     # is read once per level, never joined with itself.
     for feature in features if len(features) == 1 else dict(zip(map(id, features), features)).values():
         feature_id = _gff3_feature_id(feature)
         location = getattr(feature, "location", None)
-        if feature_id is None or location is None:
+        if feature_id is None or location is None or (top_level and feature.qualifiers.get("Parent")):
             grouped_features.append([feature])
             continue
 
-        alone = id(feature) if top_level and feature.qualifiers.get("Parent") else None
-        key = (str(feature.type), feature_id, alone)
+        key = (str(feature.type), feature_id)
         group_index = group_indexes.get(key)
         if group_index is None:
             group_indexes[key] = len(grouped_features)

@@ -3467,7 +3467,7 @@ def _iter_record_features(
         ancestors = ancestors_of.get(id(feature), ())
         items.append((indexes[id(feature)], feature, ancestors))
         for sub_feature in getattr(feature, "sub_features", None) or ():
-            ancestors_of.setdefault(id(sub_feature), ancestors + (feature,))
+            ancestors_of[id(sub_feature)] = ancestors + (feature,)
     return items
 
 
