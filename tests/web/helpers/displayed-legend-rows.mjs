@@ -69,7 +69,8 @@ export const displayedLegendRows = async (state, drawing, { withShown = false } 
 // The Results of the shown drawing of `state`, each mounted as its own root, with the Legend entry actions over
 // `state` and the Result switches the mounted-Result binder makes (`switchTo`: capture the Result's inventory, show the
 // live compile on it, adopt its inventory, then `extractLegendEntries({ resultSelection })`). `mountLoaded` mounts
-// Result 1 as a Load does; `shownRows` gives the shown Result's rows [key, name] that show.
+// Result 1 as a Load does; `shownRows` shows the drawing's edits on the shown Result, as the live preview does after
+// an edit, and gives its rows [key, name] that show.
 export const mountedResults = async (state) => {
   const { createLegendEntryActions } = await import('../../../gbdraw/web/js/app/legend/entry-actions.js');
   const { displayedLegendRowColors, LIVE_EDIT_DOMAINS } = await import('../../../gbdraw/web/js/app/candidate-render.js');
@@ -103,7 +104,9 @@ export const mountedResults = async (state) => {
       actions.adoptResultInventory(ids[at]);
       actions.extractLegendEntries({ resultSelection: true, liveResultIdentities: ids });
     },
-    shownRows: async () => (await legendRowsOf(roots[shownAt], { withShown: true }))
-      .filter(([, , , , , shown]) => shown).map(([key, name]) => [key, name])
+    shownRows: async () => {
+      await show();
+      return (await legendRowsOf(roots[shownAt], { withShown: true })).filter(([, , , , , shown]) => shown).map(([key, name]) => [key, name]);
+    }
   };
 };

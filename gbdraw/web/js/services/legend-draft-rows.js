@@ -836,7 +836,8 @@ const landedEditKeysOfFold = (before, after, ids, legend, pythonRowsByResult) =>
 // hidden row whose name moved to its rules named by its key, such a dormant name left out, so the rule's caption is
 // the one carrier; each other edit the fold read under the rows it landed on at Load moved there (a listed row of a
 // moved id to its place), a row's own edit of that kind kept (a dormant name moves onto the listed or hidden row of its
-// row's key, but not onto a row whose own name moved to its rules, where the rule's caption holds the later name).
+// row's key, but not onto a rule row: the rule's caption is that row's one name (D-106), and a dormant name keyed by the
+// caption Python drew the row with stays dormant, which names the row by its rule's caption live and in the request).
 /**
  * @template {LegendEntryInput} E
  * @template S
@@ -859,9 +860,9 @@ export const legendOfFoldedRuleRows = (legend, { keys, rekeys }) => {
   const hidden = named(legend.deletedEntries);
   const deletedEntries = movedEntries(hidden, rekeys.hidden, new Set(hidden.map(keyOf)));
   const dormant = legend.dormantEntries.filter((entry) => !keys.has(keyOf(entry)));
-  /** @param {readonly E[]} rows @returns {E[]} The rows, each unnamed one of a dormant name's row named by it. */
+  /** @param {readonly E[]} rows @returns {E[]} The rows, each unnamed one of a dormant name's row but a rule row named by it. */
   const takingDormantNames = (rows) => rows.map((entry) => {
-    const name = text(entry.caption) === keyOf(entry) && !keys.has(keyOf(entry))
+    const name = text(entry.caption) === keyOf(entry) && !keys.has(keyOf(entry)) && !isRuleRowKey(keyOf(entry))
       && dormant.find((each) => (rekeys.names.get(keyOf(each)) ?? []).includes(keyOf(entry)));
     return name ? { ...entry, caption: name.caption } : entry;
   });

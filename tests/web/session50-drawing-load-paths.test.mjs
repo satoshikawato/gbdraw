@@ -37,7 +37,7 @@ installSessionImportWorker();
 const sessionConfig = await import('../../gbdraw/web/js/services/config.js');
 sessionConfig.setUnmanagedConfigOverrideValidator(async (payload) => ({ result: await validateWebConfigOverrides(payload) }));
 const { state } = await import('../../gbdraw/web/js/state.js');
-const { importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
+const { exportSession, importSession } = callerSession(sessionConfig, state, await sessionRollbackPort(state));
 const { requestLegendEditLeaves } = await import('../../gbdraw/web/js/services/session-request.js');
 const { featureTypeLegendGroups } = await import('../../gbdraw/web/js/services/feature-visibility.js');
 
@@ -1082,7 +1082,7 @@ for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
     leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] }, inventory: [RV10G_RULE_A, 'other proteins'] }],
   ['batch_type_two_rules', [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C']], [['tRNA', 't'], ['CDS', 'D']]],
     [ruleLine('^A$', 'tRNA'), ruleLine('^B$', 'tRNA', '#00aa00')], [['tRNA', 'Y'], [RV10G_RULE_B, 'Z']], {
-      rules: ['CDS ^A$ #ff0000 tRNA', 'CDS ^B$ #00aa00 Z'], listed: [[RV10G_RULE_A, 'Y'], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS],
+      rules: ['CDS ^A$ #ff0000 tRNA', 'CDS ^B$ #00aa00 Z'], listed: [[RV10G_RULE_A, RV10G_RULE_A], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS],
       deleted: [], dormant: [['tRNA', 'Y']], leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] },
       inventory: [RV10G_RULE_A, RV10G_RULE_B, 'other proteins'] }],
   ['star_hide_written_name_id', MIXED, [STAR_A], [['X', '', 'true'], [starRow('CDS'), 'Y']], {
@@ -1198,4 +1198,69 @@ test('a Legend rename of a row only another Result draws stays when a Result wit
   await results.switchTo(1);
   assert.deepEqual(await results.shownRows(), [[RV10G_RULE_A, 'Y'], ['other proteins', 'W']], 'Result 2 shown after the rename');
   state.selectedResultIndex.value = 0;
+});
+
+// RV10h H3 (OV-4942 rest, D-106): a rule row's one name is its rule's caption. A CLI name keyed by a type (`tRNA -> Y`)
+// that Python also landed on rule A's row, whose rule writes "tRNA", stays the type's name at Load and names rule A's
+// row by its caption, live and in the request; Load names no rule row with it. So a Save and a second Load draw what
+// the CLI drew, a new caption of rule A shows at once (the type's name no longer lands on it), and a rename of the type
+// row in Result 2 lands on rule A's row in Result 1. CLI: Result 1 A "Y", B "Z"; Result 2 tRNA "Y".
+const H3_RECORDS = [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C']], [['tRNA', 't'], ['CDS', 'D']]];
+const H3_CLI = [[[RV10G_RULE_A, 'Y'], [RV10G_RULE_B, 'Z'], OTHER_PROTEINS], [['tRNA', 'Y'], ['CDS', 'CDS']]];
+const loadH3 = async (name) => {
+  const { withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  const session = await loadCliRuleRowNames(`gbdraw-rv10h-h3-${name}-`, H3_RECORDS,
+    [ruleLine('^A$', 'tRNA'), ruleLine('^B$', 'tRNA', '#00aa00')], [['tRNA', 'Y'], [RV10G_RULE_B, 'Z']]);
+  await withTreeSerializer(async () => load(session));
+  return state.activeDrawing();
+};
+const shownH3 = async (drawing) => {
+  const { displayedLegendRows } = await import('./helpers/displayed-legend-rows.mjs');
+  const shown = [];
+  for (let at = 0; at < H3_RECORDS.length; at += 1) {
+    state.selectedResultIndex.value = at;
+    shown.push((await displayedLegendRows(state, drawing, { withShown: true })).shown
+      .filter(([, , , , , isShown]) => isShown).map(([key, shownName]) => [key, shownName]));
+  }
+  state.selectedResultIndex.value = 0;
+  return shown;
+};
+const H3_LOADED = {
+  rules: ['CDS ^A$ #ff0000 tRNA', 'CDS ^B$ #00aa00 Z'], listed: [[RV10G_RULE_A, RV10G_RULE_A], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS],
+  dormant: [['tRNA', 'Y']], leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] }, shown: H3_CLI
+};
+const h3State = async (drawing) => {
+  const { rules, listed, dormant, leaves } = ruleRowNameState(drawing);
+  return { rules, listed, dormant, leaves, shown: await shownH3(drawing) };
+};
+
+test('a CLI Session\'s type name Python landed on a rule row stays one carrier through a Save and a second Load (OV-4942)', async () => {
+  const { withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+  const drawing = await loadH3('save');
+  assert.deepEqual(await h3State(drawing), H3_LOADED, 'after Load');
+  const saved = await exportSession('h3', { askChoice: async () => 'download' });
+  assert.equal(saved.status, 'saved');
+  await withTreeSerializer(async () => load(await readSavedSession(saved.blob)));
+  assert.deepEqual(await h3State(state.activeDrawing()), H3_LOADED, 'after a Save and a second Load');
+});
+
+test('a new caption of a rule row a CLI type name landed on shows at once (OV-4942)', async () => {
+  const drawing = await loadH3('caption');
+  drawing.manualSpecificRules[0].cap = 'P';
+  assert.deepEqual((await shownH3(drawing))[0], [[RV10G_RULE_A, 'P'], [RV10G_RULE_B, 'Z'], OTHER_PROTEINS]);
+  assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_names': [['tRNA', 'Y']] },
+    'the next Generate draws rule A as "P" (the type\'s name lands on no row of that name in Result 1)');
+});
+
+test('a rename of a type row in one Result lands on the rule row of its name in another, after a CLI Load (OV-4942)', async () => {
+  const { mountedResults } = await import('./helpers/displayed-legend-rows.mjs');
+  const drawing = await loadH3('type');
+  const results = await mountedResults(state);
+  await results.mountLoaded();
+  await results.switchTo(1);
+  drawing.legendEntries.value = drawing.legendEntries.value.map((entry) => (entry.originalCaption === 'tRNA' ? { ...entry, caption: 'W' } : entry));
+  assert.deepEqual(await results.shownRows(), [['tRNA', 'W'], ['CDS', 'CDS']], 'Result 2 after the rename');
+  await results.switchTo(0);
+  assert.deepEqual(await results.shownRows(), [[RV10G_RULE_A, 'W'], [RV10G_RULE_B, 'Z'], OTHER_PROTEINS], 'Result 1 shown');
+  assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_names': [['tRNA', 'W']] });
 });
