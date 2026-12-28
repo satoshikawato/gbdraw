@@ -97,7 +97,7 @@ public contracts and default diagrams remain stable.
 ### Public surface and sessions
 
 - Update `gbdraw.api.__all__` and `tests/fixtures/public_contract.json` together.
-  Build the new contract with the test helper, then review and apply only intended
+  Write the new contract with `PYTHONPATH=. python tests/test_public_contract.py`, then keep only intended
   changes; never accept a broad snapshot rewrite blindly.
 - Re-export public table models and readers from `gbdraw.api.io` while sharing the
   existing CLI-compatible validation owner.
