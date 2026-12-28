@@ -60,6 +60,7 @@ InputWarningCode = Literal[
     "scale_marks_thinned",
     "depth_rows_not_found",
     "ribbons_not_drawn",
+    "ribbons_without_room",
 ]
 NO_DRAWABLE_FEATURES: InputWarningCode = "no_drawable_features"
 COMPARISON_ROWS_FILTERED_OUT: InputWarningCode = "comparison_rows_filtered_out"
@@ -74,9 +75,15 @@ ONE_CIRCLE_INPUT_NOT_DRAWN: InputWarningCode = "one_circle_input_not_drawn"
 SCALE_MARKS_THINNED: InputWarningCode = "scale_marks_thinned"
 DEPTH_ROWS_NOT_FOUND: InputWarningCode = "depth_rows_not_found"
 RIBBONS_NOT_DRAWN: InputWarningCode = "ribbons_not_drawn"
+RIBBONS_WITHOUT_ROOM: InputWarningCode = "ribbons_without_room"
+# What the build of a figure on one circle writes, and the Web shows, when its tracks leave the ribbons no room.
+RIBBONS_WITHOUT_ROOM_MESSAGE = "The tracks leave no room inside the circle for the ribbons, so none is drawn."
 # The warnings of inputs a figure does not draw in its layout: the build of a request writes them where it names
-# their sources (``log_one_circle_omissions``), so ``log_input_warnings`` leaves them out.
-_LAYOUT_WARNINGS: frozenset[InputWarningCode] = frozenset({ONE_CIRCLE_INPUT_NOT_DRAWN, RIBBONS_NOT_DRAWN})
+# their sources (``log_one_circle_omissions``), and the builder of records on one circle writes the ribbons it leaves
+# without room (``gbdraw.api.diagram.build_circular_multi_diagram``), so ``log_input_warnings`` leaves them out.
+_LAYOUT_WARNINGS: frozenset[InputWarningCode] = frozenset(
+    {ONE_CIRCLE_INPUT_NOT_DRAWN, RIBBONS_NOT_DRAWN, RIBBONS_WITHOUT_ROOM}
+)
 # Warnings of inputs drawn in full: the Web does not head them "Part of the input was not drawn".
 INPUT_WARNINGS_OF_DRAWN_INPUT: frozenset[InputWarningCode] = frozenset(
     {COMPARISON_RECORD_ID_REPEATED, SCALE_MARKS_THINNED}
@@ -182,6 +189,9 @@ class InputSummary:
     # The sources of the ribbons a figure keeps but does not draw, as its layout is not one circle: each table's name
     # once, or "the given comparisons" for rows given without one, in the order of the planned comparisons.
     ribbons_not_drawn: tuple[str, ...] = ()
+    # The figure draws records on one circle with ribbons, and its tracks leave them no room, so it draws none
+    # (``gbdraw.api.diagram.ribbons_without_room``).
+    ribbons_without_room: bool = False
 
 
 class InputWarningPayload(TypedDict):
@@ -793,6 +803,8 @@ def input_warnings(summary: InputSummary) -> tuple[InputWarning, ...]:
         InputWarning(RIBBONS_NOT_DRAWN, _ribbons_not_drawn_message(name), ("ribbons", name))
         for name in summary.ribbons_not_drawn
     )
+    if summary.ribbons_without_room:
+        warnings.append(InputWarning(RIBBONS_WITHOUT_ROOM, RIBBONS_WITHOUT_ROOM_MESSAGE, ("ribbons", "room")))
     warnings.extend(
         InputWarning(COMPARISON_RECORD_ID_REPEATED, item.message, (item.source_path,))
         for item in summary.repeated_comparison_ids
@@ -950,6 +962,8 @@ __all__ = [
     "RecordPayload",
     "RegionPayload",
     "RIBBONS_NOT_DRAWN",
+    "RIBBONS_WITHOUT_ROOM",
+    "RIBBONS_WITHOUT_ROOM_MESSAGE",
     "SCALE_MARKS_THINNED",
     "input_summary_lines",
     "input_summary_payload",

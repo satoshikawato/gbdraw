@@ -199,6 +199,7 @@ from .diagram import (
     label_fit_report,
     resolve_default_colors,
     resolve_feature_inputs,
+    ribbons_without_room,
 )
 from .input_summary import (
     InputSummary,
@@ -3977,6 +3978,7 @@ def _plan_input_summary(
         return InputSummary(
             (), comparisons, left_out, record_captions_left_out=captions_left_out, one_circle_omitted=omitted,
             ribbons_not_drawn=_ribbons_not_drawn(plan.request),
+            ribbons_without_room=one_circle and ribbons_without_room(drawing),
         )
     inputs = plan.inputs
     summary = summarize_inputs(
@@ -4001,6 +4003,7 @@ def _plan_input_summary(
         one_circle_omitted=omitted,
         depth_rows_absent=() if one_circle else _plan_depth_rows_absent(plan),
         ribbons_not_drawn=_ribbons_not_drawn(plan.request),
+        ribbons_without_room=one_circle and ribbons_without_room(drawing),
     )
 
 

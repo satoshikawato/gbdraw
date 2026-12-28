@@ -22,7 +22,14 @@ from pathlib import Path
 
 import pytest
 
+import pandas as pd
+
+from gbdraw.api.options import CircularRibbonOptions
+from gbdraw.api.request_render import CircularRequestPlan, build_request_plan_diagram, plan_request
 from gbdraw.config.toml import load_config_toml
+from gbdraw.io.comparisons import COMPARISON_COLUMNS
+from gbdraw.linear_comparison import LinearComparison
+from gbdraw.render.document import document_parts
 from tests.utils import svg_figure_configs
 from tests.utils.cli_in_process import run_gbdraw
 from tests.utils.svg_figure import DrawnFigure, DrawnPaint, DrawnText, read_figure
@@ -35,8 +42,10 @@ from tests.utils.svg_figure_configs import (
     RefusalInvariantViolation,
     RegionCase,
     SlotId,
+    build_request,
     circular_figure_config,
     figure_command,
+    record_id,
     render_figure,
     shrink,
     write_figure_inputs,
@@ -313,6 +322,31 @@ def test_every_axis_reaches_the_drawing(axis: str) -> None:
     before, after = _AXIS_PAIRS[axis]
     assert before != after
     assert _what_gbdraw_did(before) != _what_gbdraw_did(after), f"{axis} changes nothing: {after!r}"
+
+
+# ----------------------------------------------------------------------------------------------- ribbons
+
+_ONE_CIRCLE = replace(
+    _TWO, regions=(), region_placement="auto", slot_order=_ONE_SLOTS[:-1], record_layout="one_circle", labels="both"
+)
+
+
+@pytest.mark.circular
+def test_ribbons_between_the_records_of_one_circle_touch_no_text_and_stay_in_the_frame() -> None:
+    request = build_request(_ONE_CIRCLE)
+    rows = pd.DataFrame(
+        [(record_id(0), record_id(1), 99.0, 1_500, 0, 0, 1_000, 2_500, 3_000, 4_500, 1e-50, 900.0)],
+        columns=list(COMPARISON_COLUMNS),
+    )
+    ribbons = CircularRibbonOptions(comparisons=(LinearComparison(0, 1, rows),))
+    plan = plan_request(replace(request, options=replace(request.options, ribbons=ribbons)))
+    assert isinstance(plan, CircularRequestPlan)
+    figure = read_figure(document_parts(build_request_plan_diagram(plan).drawing).body())
+    ribbon = lambda paint: paint.kind == "other" and paint.identity == "ribbons"  # noqa: E731
+    assert sum(1 for paint in figure.paints if ribbon(paint)) == 1
+    # No text lies on a ribbon, and the ribbons stay in the frame (the figure's other texts are the sub-areas' work).
+    violations = figure_violations(figure, mode="circular", texts=lambda text: True, paints=ribbon)
+    assert [v for v in violations if any(isinstance(part, DrawnPaint) and ribbon(part) for part in (v.subject, v.other))] == []
 
 
 # ----------------------------------------------------------------------------------------------- shrinking

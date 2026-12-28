@@ -95,6 +95,7 @@ from gbdraw.annotations import (
     resolve_annotations,
 )
 from gbdraw.api.config import apply_config_overrides
+from gbdraw.api.input_summary import RIBBONS_WITHOUT_ROOM_MESSAGE
 from gbdraw.api.record_planning import ComparisonRecordBinding, decide_linear_wrap
 from gbdraw.api.options import (
     CIRCULAR_DEFAULT_PLOT_TITLE_POSITION,
@@ -5282,9 +5283,16 @@ def build_circular_multi_diagram(
         assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="maps"
     )
     # The figure is assembled several times to size it and fit its labels; only the drawn one is reported.
-    if one_circle and not _require_circular_assembly_result(drawing).ribbons_have_room:
-        logger.warning("The tracks leave no room inside the circle for the ribbons, so none is drawn.")
+    if one_circle and ribbons_without_room(drawing):
+        logger.warning("%s", RIBBONS_WITHOUT_ROOM_MESSAGE)
     return drawing
+
+
+def ribbons_without_room(drawing: Drawing) -> bool:
+    """Whether ``drawing``, records on one circle, has ribbons its tracks leave no room for, so it draws none
+    (``CircularAssemblyResult.ribbons_have_room`` of the drawn assembly)."""
+
+    return not _require_circular_assembly_result(drawing).ribbons_have_room
 
 
 __all__ = [

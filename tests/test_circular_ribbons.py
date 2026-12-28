@@ -4,8 +4,10 @@ which order, how they are painted, and the disc inside the tracks and labels tha
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from dataclasses import replace
 
 import pandas as pd
@@ -15,6 +17,14 @@ from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api.diagram import build_circular_diagram, build_circular_multi_diagram
+from gbdraw.api.input_summary import (
+    RIBBONS_WITHOUT_ROOM,
+    InputSummary,
+    input_summary_payload,
+    input_warnings,
+    log_input_warnings,
+    log_one_circle_omissions,
+)
 from gbdraw.api.options import (
     CircularDiagramOptions,
     CircularMultiRecordOptions,
@@ -22,7 +32,8 @@ from gbdraw.api.options import (
     CircularRibbonOptions,
     CircularTrackOptions,
 )
-from gbdraw.api.request_render import PreparedDiagramRequest, build_request_diagram
+from gbdraw.api import overview_options, plan_circular_request
+from gbdraw.api.request_render import PreparedDiagramRequest, build_request_diagram, build_request_plan_diagram
 from gbdraw.api.requests import (
     CircularDiagramRequest,
     InMemoryRecordSource,
@@ -224,11 +235,17 @@ def test_a_match_across_the_display_start_of_its_record_is_drawn_as_one_ribbon_o
 def _nearest_ink(svg: str, kind: str) -> float:
     """The distance from the circle's centre to the nearest ink of the texts of ``kind``."""
 
+    return _nearest(svg, [part for text in read_figure(svg).texts if text.kind == kind for part in text.parts])
+
+
+def _nearest(svg: str, outlines: Sequence[Sequence[tuple[float, float]]]) -> float:
+    """The distance from the circle's centre to the nearest point of ``outlines`` (closed, canvas px)."""
+
     group = next(item for item in ET.fromstring(svg).iter(f"{_SVG}g") if item.get("id") == "ribbons")
     moves = re.findall(rf"translate\(({_NUMBER}),({_NUMBER})\)", group.attrib["transform"])
     cx, cy = (sum(float(move[axis]) for move in moves) for axis in (0, 1))
     distances = []
-    for part in (part for text in read_figure(svg).texts if text.kind == kind for part in text.parts):
+    for part in outlines:
         for (x0, y0), (x1, y1) in zip(part, (*part[1:], part[0])):
             dx, dy = x1 - x0, y1 - y0
             along = min(1.0, max(0.0, ((cx - x0) * dx + (cy - y0) * dy) / ((dx * dx + dy * dy) or 1.0)))
@@ -270,6 +287,72 @@ def test_tracks_that_leave_no_room_are_drawn_without_ribbons_and_one_warning(cap
     svg = _svg(records, match, options=_gc_track(0.95))
     assert _ribbons(svg) == [] and 'id="ribbons"' not in svg
     assert warnings() == ["The tracks leave no room inside the circle for the ribbons, so none is drawn."]
+
+
+@pytest.mark.circular
+def test_the_web_is_told_once_that_the_tracks_leave_the_ribbons_no_room(caplog: pytest.LogCaptureFixture) -> None:
+    def summary(width: float) -> InputSummary:
+        prepared = build_request_diagram(CircularDiagramRequest(
+            records=[RecordInput(InMemoryRecordSource(_record("a", 30_000))),
+                     RecordInput(InMemoryRecordSource(_record("b", 20_000)))],
+            options=replace(_gc_track(width), ribbons=CircularRibbonOptions(
+                comparisons=(_comparison(0, 1, (1, 5_000, 1, 5_000)),))),
+            layout=CircularMultiRecordOptions(record_layout="one_circle"),
+        ))
+        assert isinstance(prepared, PreparedDiagramRequest)
+        return prepared.input_summary
+
+    message = "The tracks leave no room inside the circle for the ribbons, so none is drawn."
+    assert [item for item in input_warnings(summary(0.3)) if item.code == RIBBONS_WITHOUT_ROOM] == []
+    no_room = summary(0.95)
+    payload = input_summary_payload(no_room, result_index=0, result_name="a.svg")
+    assert {"code": RIBBONS_WITHOUT_ROOM, "message": message} in payload["warnings"]
+    caplog.clear()
+    log_input_warnings(no_room)
+    log_one_circle_omissions(no_room)
+    # The build wrote it once already; the summary's loggers do not repeat it.
+    assert [item.getMessage() for item in caplog.records if "ribbons" in item.getMessage()] == []
+
+
+@pytest.mark.circular
+def test_the_overview_preset_draws_the_ribbons_inside_its_tracks(caplog: pytest.LogCaptureFixture) -> None:
+    records = [_record("a", 30_000, *((start, start + 900) for start in range(100, 29_000, 1_500))),
+               _record("b", 20_000, *((start, start + 900) for start in range(100, 19_000, 1_500)))]
+    svg = _svg(records, _comparison(0, 1, (1, 5_000, 1, 5_000), (9_001, 12_000, 15_000, 12_001)),
+               options=overview_options(CircularDiagramOptions()))
+    assert len(_ribbons(svg)) == 2
+    assert not [item for item in caplog.records if "ribbons" in item.getMessage()]
+    figure = read_figure(svg)
+    # The preset's feature density and GC tracks lie outside the ribbons' disc.
+    # Each point of the tracks' outlines (sampled to about 0.25 px; an open outline must not be closed by a chord).
+    points = [[point] for paint in figure.paints if paint.kind == "track" for outline in paint.outlines for point in outline]
+    assert points
+    radius = _corners(_ribbons(svg)[0])[-1]
+    assert 0.0 < radius <= _nearest(svg, points) - RIBBON_DISC_GAP_PX + 0.01
+
+
+@pytest.mark.circular
+def test_a_session_of_a_ribbon_request_draws_the_same_figure_once_its_table_is_gone(tmp_path: Path) -> None:
+    from gbdraw.session import load_session_document, materialize_session, save_session_document, session_to_request
+
+    table = tmp_path / "a_vs_b.tsv"
+    table.write_text("a\tb\t99.0\t5000\t0\t0\t1\t5000\t1\t5000\t1e-50\t900\n", encoding="utf-8")
+    request = CircularDiagramRequest(
+        records=[RecordInput(InMemoryRecordSource(_record("a", 30_000))),
+                 RecordInput(InMemoryRecordSource(_record("b", 20_000)))],
+        options=CircularDiagramOptions(ribbons=CircularRibbonOptions(blast_files=(str(table),))),
+        layout=CircularMultiRecordOptions(record_layout="one_circle"),
+    )
+    planned = plan_circular_request(request)
+    drawn = build_request_plan_diagram(planned).drawing.tostring()
+    assert len(_ribbons(drawn)) == 1
+    session = tmp_path / "ribbons.gbdraw"
+    save_session_document(session, planned.request)
+    table.unlink()
+    with materialize_session(load_session_document(session), output_directory=tmp_path / "read") as materialized:
+        replayed = build_request_diagram(session_to_request(materialized))
+    assert isinstance(replayed, PreparedDiagramRequest)
+    assert replayed.drawing.tostring() == drawn
 
 
 @pytest.mark.circular
