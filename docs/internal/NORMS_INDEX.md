@@ -923,6 +923,7 @@ under "Cited ids without a record".
   - `tests/web/diagram-resource-recovery.test.mjs`
   - `tests/web/diagram-resource-staging.test.mjs`
   - `tests/web/feature-label-visual-unit.test.mjs`
+  - `tests/web/feature-record-filter.test.mjs`
   - `tests/web/file-content-token.test.mjs`
   - `tests/web/history-file-budget.test.mjs`
   - `tests/web/input-copies.playwright.spec.js`

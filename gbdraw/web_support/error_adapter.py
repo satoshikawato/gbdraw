@@ -259,9 +259,9 @@ def _diagnostic(error: BaseException) -> tuple[str, dict] | None:
         known = [track for track in kept_tracks if track in SWITCHED_TRACK_IDS]
         if known:
             context["keptInsideTracks"] = ",".join(dict.fromkeys(known))
-    # The input file a gzip cap refused, by the name of the file the user chose (PD-OI-116).
+    # The input file a gzip cap refused (PD-OI-116), or one that stopped reading, by the name of the file the user chose.
     input_name = diagnostic.get("inputName")
-    if diagnostic.get("reason") == "GZIP_EXPANDED_SIZE" and isinstance(input_name, str):
+    if diagnostic["code"] == "INPUT_UNREADABLE" and isinstance(input_name, str):
         shown_name = _CONTROL_CHARACTERS.sub(" ", input_name).strip()[:INPUT_NAME_CHARACTERS].rstrip()
         if shown_name:
             context["inputName"] = shown_name

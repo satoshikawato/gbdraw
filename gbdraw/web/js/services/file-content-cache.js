@@ -951,7 +951,10 @@ export const releaseFileContentCache = (file) => {
  */
 export const inputContentBlob = async (file) => {
   const stored = sessionResourceStoredBytes(file);
-  if (stored?.blob) return stored.blob();
+  if (stored?.blob) {
+    // A view has no File to read instead: its gone file is the input's refusal, naming it.
+    return stored.blob().catch((error) => { throw refusedReadError(error, file); });
+  }
   const key = asCacheKey(file);
   // A first read writes the copy: whether the File has one is known once it ends.
   // Meanwhile a hold keeps the bytes that read shares, in case there is none.
@@ -972,16 +975,20 @@ export const inputContentBlob = async (file) => {
 };
 
 /**
- * Whether `file`'s content Blob (`inputContentBlob`) is a copy file (PD-OI-121): a File's copy, once its first read
- * has written it, or the file a Session resource view's stored bytes rest in (a Load's copy). Such a Blob reads
- * only while a use holds its copy; any other content Blob holds its bytes itself.
+ * Whether `file`'s content Blob (`inputContentBlob`) is a copy file (PD-OI-121) that still opens: a File's copy, once
+ * its first read has written it, or the file a Session resource view's stored bytes rest in (a Load's copy). Such a
+ * Blob reads only while a use holds its copy; any other content Blob holds its bytes itself. A copy whose file is
+ * gone (the site's storage cleared under the page) is no copy: the Worker cannot read it, and the input's content
+ * Blob is then the File's own bytes.
  * @param {FileLike} file
  * @returns {Promise<boolean>}
  */
 export const keepsInputCopy = async (file) => {
-  if (sessionResourceStoredBytes(file)?.blob) return true;
+  const stored = sessionResourceStoredBytes(file);
   const key = asCacheKey(file);
-  return Boolean(key && await fileCopies.get(key));
+  const copy = stored?.blob ? stored : key ? await fileCopies.get(key) : null;
+  if (!copy?.blob) return false;
+  return copy.blob().then(() => true, () => false);
 };
 
 /**

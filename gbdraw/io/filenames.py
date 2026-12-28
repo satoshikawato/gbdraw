@@ -184,6 +184,27 @@ class FileInputError(InputFileError, FileRefusal):
     """A file that is missing or cannot be read (:class:`FileRefusal`)."""
 
 
+class UnreadableFileError(FileInputError):
+    """A file that stopped reading, or changed, while gbdraw read it: ``INPUT_UNREADABLE``, whose ``inputName`` names
+    the file as the message does (the name its copy was given, :func:`named_input_error`), so the Web names the file
+    the user chose (a Web copy deleted under the page)."""
+
+    def __init__(self, template: str, path: str | PathLike[str], *, reason: str = "") -> None:
+        super().__init__(template, path, diagnostic={"code": "INPUT_UNREADABLE"}, reason=reason)
+
+    def _refuse(
+        self,
+        template: str,
+        files: dict[str, str],
+        given: dict[str, str],
+        values: dict[str, str],
+        diagnostic: Mapping[str, object] | None,
+    ) -> None:
+        ((field, file),) = files.items()
+        named = {**(diagnostic or {}), "inputName": given.get(field, Path(file).name)}
+        super()._refuse(template, files, given, values, named)
+
+
 def named_input_error(error: CopiedInputError, file_names: Mapping[str, str]) -> CopiedInputError:
     """``error`` naming each copy it read by the name ``file_names`` give it (:func:`copied_file_name`); ``error``
     itself for files read under their own names. The one rule by which a refusal of input files is named."""
@@ -230,6 +251,7 @@ def given_input_names(file_names: Mapping[str, str] | None) -> Iterator[None]:
 
 
 __all__ = [
-    "FileInputError", "FileParseError", "FileRefusal", "FileValidationError", "copied_file_name", "given_file_name",
-    "given_input_names", "named_input_error", "named_input_path", "safe_embedded_filename", "source_path_key", "unique_filename", "unique_filenames",
+    "FileInputError", "FileParseError", "FileRefusal", "FileValidationError", "UnreadableFileError", "copied_file_name",
+    "given_file_name", "given_input_names", "named_input_error", "named_input_path", "safe_embedded_filename",
+    "source_path_key", "unique_filename", "unique_filenames",
 ]
