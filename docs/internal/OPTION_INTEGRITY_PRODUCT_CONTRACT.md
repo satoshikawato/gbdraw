@@ -17135,7 +17135,7 @@ Owner `satoshikawato`:
   that implement it follow in later pull requests that cite `PD-OI-2356`; until
   they merge, the Web still behaves as the narrowed terms said.
 
-### PD-OI-9999: Add several input files, and the files of a dropped folder, in Linear and Circular
+### PD-OI-2366: Add several input files, and the files of a dropped folder, in Linear and Circular
 
 - Concern key: `input.add-files-and-folders`
 - Scenario revision: `1`
@@ -17147,7 +17147,7 @@ Owner `satoshikawato`:
 - Selected outcome: `B / ADD-FILES-ZONE-FOLDER-DROP`
 - Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
   and its nine-field JSON representation below.
-- Decision source: its Revision #9999 entry below. The receipt below
+- Decision source: its Revision #2366 entry below. The receipt below
   reproduces the approved text byte for byte, with the date of the approval
   in its Decision date, and the JSON below reproduces all nine fields of it
   without translation or additional terms. The runtime that implements it
@@ -17198,9 +17198,9 @@ Decision date: 2026-12-28
 }
 ```
 
-#### Revision #9999
+#### Revision #2366
 
-`PD-OI-9999` is added (`B / ADD-FILES-ZONE-FOLDER-DROP`, concern
+`PD-OI-2366` is added (`B / ADD-FILES-ZONE-FOLDER-DROP`, concern
 `input.add-files-and-folders`). It comes from two replies of the Product
 Decision Owner `satoshikawato`:
 
