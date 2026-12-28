@@ -479,7 +479,7 @@ const captionsBySelector = (rules) => new Map(rowNamingRules(rules).map((rule) =
 // D-106 addendum 5: whether a write revises a rule under another caption (a whole-row rename, a caption typed in the
 // table, a Legend name typed in the popup on a row's only feature). A rule row's name has one carrier, its rule's
 // caption, so such a commit shows the Legend structure though it adds and retires no row, and the shared compile names
-// the row by the caption (`unwrittenCaptions`). The rule is found by its identity, its selector, in the table before
+// the row by the caption (`generatedNames`). The rule is found by its identity, its selector, in the table before
 // the step and the candidate table (OV-4870: a build Python answers returns new rule objects, so no row the build
 // revised names it). The rows an earlier commit showed before Python draws them stay, as at every Legend show: they
 // are the rules' rows, which the show removes none of (`restoreLegendStructure` removes the editor's rows only), and a

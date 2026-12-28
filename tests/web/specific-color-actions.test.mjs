@@ -1463,9 +1463,10 @@ test('the popup\'s Legend item scope recolors and restrokes every row a merged r
     const rule = { ...sharedRule };
     const state = {
       manualSpecificRules: [rule],
-      svgContainer: mounted([[key, '#445566'], [SHARED, '#445566', { display: 'none', 'data-legend-merged': key }]]),
+      // Python writes a rule row's caption as its name (`data-legend-name`).
+      svgContainer: mounted([[key, '#445566'], [SHARED, '#445566', { display: 'none', 'data-legend-merged': key, 'data-legend-name': 'Shared' }]]),
       results: ref([]), selectedResultIndex: ref(0), appliedPaletteColors: ref({ CDS: '#445566' }),
-      extractedFeatures: ref([cds]), biologicalFeatures: ref([cds]), clickedFeature: ref(null),
+      extractedFeatures: ref([cds]), biologicalFeatures: ref([cds]), clickedFeature: ref(null), displayedResultMetadata: () => null,
       featureStyleScopeDialog: { show: true, kind: 'fill', feat: cds, color: '#ff0000', strokeColor: null, strokeWidth: null,
         legendName: key, matchingRule: null, siblingCount: 1, ruleMatchCount: 0,
         defaultColorChanges: defaultColorType ? [{ type: defaultColorType, replacedColor: null }] : [] },

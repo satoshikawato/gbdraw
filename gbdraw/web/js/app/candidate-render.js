@@ -3,6 +3,7 @@
 /** @import { GenerationResponse } from '../services/diagram-generation.js' */
 /** @import { LegendOrderOperation, LegendStrokeOperation, LegendStrokeReach, SavedFeatureColorEdit, SavedStrokeEdit, SvgAdmissionRuntime, SvgResultEntry, SvgResultTransform } from '../services/svg-result-ingestion.js' */
 /** @import { FeatureRowKeys, PythonLegendKey, PythonLegendRow, RenderedFeatureId, SwatchColor } from '../services/legend-svg.js' */
+/** @import { LegendRowName } from '../services/legend-row-names.js' */
 /** @import { FeatureLegendRow, FeatureTypeColors, LegendRowContext, LegendRowFeature, SpecificColorRule } from '../services/specific-color-rules.js' */
 /** @import { DrawnTrack, TrackLegendRows } from '../services/track-legend-rows.js' */
 /** @import { DrawingState, WebState } from '../state.js' */
@@ -19,7 +20,7 @@ import { featureRowTargets } from '../services/feature-catalog.js';
 import { overrideKeyTargets } from '../services/feature-identity.js';
 import { labelSourceTextsByResult, recordLabelSourceTexts } from '../services/preview-affordances.js';
 import { ruleMatcher } from '../services/rule-matchers.js';
-import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, captionedRuleRows, ruleLegendCaptions, ruleRowFills, writtenLegendCaption } from '../services/specific-color-rules.js';
+import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, isTrackLegendKey, landedLegendRowKeys, legendRowEditKeys, legendRowType, resultLegendRowContexts, captionedRuleRows, generatedRuleRowNames, ruleLegendCaptions, ruleRowFills, writtenLegendCaption } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
 import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
@@ -696,14 +697,15 @@ const compiledRuleRowContexts = (rules, originalCaptions, livePreview, catalogAd
 // a row a color edit names), and is dormant elsewhere (D-60, D-61). It never
 // reaches the rule rows: an edit belongs to its row, not to the row's name.
 // A rule row's name has one carrier, its rule's caption (a whole-row rename
-// and Load write it there, D-106): `unwrittenCaptions` gives, for a Result, the
-// rule rows Python wrote with another name (`data-legend-name`, un-numbered),
-// which a Result shows by their rule's caption until a Generate draws it. A
-// compile without Python's rows (Generate's) gives none.
+// and Load write it there, D-106): `generatedNames` gives, for a Result, the
+// names the next Generate writes the rule rows Python drew with
+// (`generatedRuleRowNames`, D-117), which a Result shows where Python wrote
+// another name, until a Generate draws it. A compile without Python's rows
+// (Generate's) gives none.
 /**
  * @param {readonly LegendRowContext[]} contexts One per Result.
  * @returns {{ ruleRowKeys: Set<string>, legacyRuleCaption: (key: string) => boolean,
- *   unwrittenCaptions: (resultIndex: number) => { key: PythonLegendKey, name: string }[] }}
+ *   generatedNames: (resultIndex: number) => ReadonlyMap<PythonLegendKey, LegendRowName> }}
  */
 const ruleRowKeysOf = (contexts) => {
   const rowsOf = new Map([...new Set(contexts)].map((context) => [context, captionedRuleRows(context)]));
@@ -711,28 +713,22 @@ const ruleRowKeysOf = (contexts) => {
   const ruleRowKeys = new Set(rows.map(({ key }) => /** @type {string} */ (key)));
   const captions = new Set(rows.map(({ name }) => name).filter((name) => !ruleRowKeys.has(name) && !isTrackLegendKey(name)));
   /** @param {number} resultIndex */
-  const unwrittenCaptions = (resultIndex) => {
-    const context = contexts[resultIndex];
-    return (rowsOf.get(context) ?? []).filter(({ key, name }) => {
-      const written = context.pythonRows.get(key)?.name;
-      return typeof written === 'string' && written !== name;
-    });
-  };
-  return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key), unwrittenCaptions };
+  const generatedNames = (resultIndex) => generatedRuleRowNames(contexts[resultIndex], rowsOf.get(contexts[resultIndex]));
+  return { ruleRowKeys, legacyRuleCaption: (key) => captions.has(key), generatedNames };
 };
 
 // The renames each Result's Legend takes: those the draft sends (`nameEdits`), a listed row's, then the dormant ones,
-// which a Result may not draw; then each rule row with no listed rename of its own shows its rule's caption where
-// Python wrote another name (`unwrittenCaptions`, D-106); Python's numbering of rows of one name stays
+// which a Result may not draw; then each rule row with no listed rename of its own takes the name the next Generate
+// writes it with, its rule's caption (`generatedNames`, D-106, D-117); Python's numbering of rows of one name stays
 // (`nameLegendRows`).
 /**
  * @param {MutableOperations[]} operationsByResult
  * @param {readonly NormalizedLegendEntry[]} nameEdits
  * @param {{ mayBeMissing: (entry: NormalizedLegendEntry) => boolean, legacyRuleCaption: (key: string) => boolean,
  *   featureRowsIn: (resultIndex: number) => ResultFeatureRows,
- *   unwrittenCaptions: (resultIndex: number) => { key: PythonLegendKey, name: string }[] }} reads
+ *   generatedNames: (resultIndex: number) => ReadonlyMap<PythonLegendKey, LegendRowName> }} reads
  */
-const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyRuleCaption, featureRowsIn, unwrittenCaptions }) => {
+const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyRuleCaption, featureRowsIn, generatedNames }) => {
   nameEdits.forEach((entry) => {
     const from = entry.originalCaption;
     const allowMissing = mayBeMissing(entry);
@@ -744,9 +740,9 @@ const addLegendRenames = (operationsByResult, nameEdits, { mayBeMissing, legacyR
     }));
   });
   const listed = new Set(nameEdits.map((entry) => entry.originalCaption));
-  operationsByResult.forEach((operations, resultIndex) => unwrittenCaptions(resultIndex)
-    .filter(({ key }) => !listed.has(key))
-    .forEach(({ key, name }) => operations.legendRenames.push({ from: key, to: name, allowMissing: true, keepsKey: true })));
+  operationsByResult.forEach((operations, resultIndex) => [...generatedNames(resultIndex)]
+    .filter(([key]) => !listed.has(key))
+    .forEach(([key, name]) => operations.legendRenames.push({ from: key, to: name, allowMissing: true, keepsKey: true })));
 };
 
 // The Legend row each feature color edit puts its rendered features in
@@ -957,7 +953,7 @@ const compilePlanBundle = ({
   // A listed row is a rule's row by its key, never by the rule's name: a
   // caption written in several colors is the key of none of its rows
   // (OV-643). A rule draws a row in each fill it draws (OV-3803).
-  const { ruleRowKeys, legacyRuleCaption, unwrittenCaptions } = ruleRowKeysOf(ruleRowContexts);
+  const { ruleRowKeys, legacyRuleCaption, generatedNames } = ruleRowKeysOf(ruleRowContexts);
 
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
@@ -985,7 +981,7 @@ const compilePlanBundle = ({
     const dormantNames = new Set(dormantEntries);
     addLegendRenames(operationsByResult, legendRows.nameEdits, {
       mayBeMissing: (entry) => dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(entry.originalCaption),
-      legacyRuleCaption, featureRowsIn, unwrittenCaptions
+      legacyRuleCaption, featureRowsIn, generatedNames
     });
     currentEntries.forEach((entry) => {
       if (

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { compileDirectEditorMutationPlan, namedLegendCaption } from '../../gbdraw/web/js/app/candidate-render.js';
@@ -668,7 +668,7 @@ test('the live compile names a repeated selector\'s row by its first rule, as Py
     drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: {}, drawnContext: null,
     features: [], pythonRows: new Map([[key, { key, name, color: '#ff0000' }]])
   } }).operationsByResult[0].legendRenames.map(({ from, to }) => [from, to]);
-  assert.deepEqual(renamesWhenPythonWrote('X'), [], 'Python wrote the first rule\'s caption: no rename');
+  assert.deepEqual(renamesWhenPythonWrote('X'), [[key, 'X']], 'Python wrote the first rule\'s caption: the name it has (D-117)');
   assert.deepEqual(renamesWhenPythonWrote('Old'), [[key, 'X']], 'the row shows the first rule\'s caption');
 });
 
@@ -1178,4 +1178,63 @@ test('a rename keyed by a name lands on a rule row by its rule\'s caption on the
   const row = svg.querySelector('#feature_legend > g');
   assert.deepEqual([legendRowName(row), row.querySelector('text').textContent], ['Q', 'Q'],
     'the rule row is drawn as its rule\'s caption, as Generate draws it');
+});
+
+// OV-4943 (D-117): every Legend edit keyed by a name lands on a rule row by the name the next Generate writes the row
+// with, its rule's caption, on the live figure as at Generate; never by the name Python wrote under an earlier caption.
+// Python drew rule A's row as "tRNA" (its caption at the last Generate); the rule is now captioned "Q", and the edits
+// name the tRNA type row, which this Result does not draw. Generate draws the rule row "Q", shown, in its rule's
+// color, unstroked, after "other proteins" where the order asks it (Python lands "tRNA" on no row). The live
+// preview reads the displayed Result's rows as the app does (`displayedLegendRowContext`).
+describe('OV-4943: a Legend edit keyed by a name lands on a rule row by its rule\'s caption, live as at Generate', () => {
+  const key = 'rule:["CDS","product","^A$"]';
+  const listed = [{ caption: key, originalCaption: key, color: '#ff0000' }, { caption: 'other proteins', originalCaption: 'other proteins', color: '#94a3b8' }];
+  const tRNA = { caption: 'tRNA', originalCaption: 'tRNA', color: '#123456' };
+  // The rule row and "other proteins" of the displayed Result as Python drew them, after the live edits `edits`.
+  const liveRows = async (edits, { color = '#ff0000' } = {}) => {
+    const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+    const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+    const { displayedLegendRowContext } = await import('../../gbdraw/web/js/services/feature-visibility.js');
+    installSvgDom();
+    const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="tRNA"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">tRNA</text></g><g data-legend-key="other proteins"><path fill="#94a3b8" transform="translate(0, 31)"/><text transform="translate(22, 31)">other proteins</text></g></g></g></svg>`).documentElement;
+    const rules = [{ feat: 'CDS', qual: 'product', val: '^A$', color, cap: 'Q' }];
+    const originalLegendOrder = [key, 'other proteins', 'tRNA'];
+    const state = {
+      svgContainer: { value: { querySelector: () => svg } }, originalLegendOrder: { value: originalLegendOrder },
+      // A drawn CDS whose rule match is not known yet: the rule colors its row (`draftLegendRowColors`).
+      extractedFeatures: { value: [{ type: 'CDS', svg_id: 'f1', fill_color: '#ff0000', qualifiers: {} }] }, displayedResultMetadata: () => null
+    };
+    const { pythonRows, features, sharedLegendKeys } = displayedLegendRowContext(state, { manualSpecificRules: rules });
+    const { operationsByResult } = compileDirectEditorMutationPlan({
+      catalogAdmission: admission(), manualSpecificRules: rules, legendEntries: listed, originalLegendOrder, ...edits,
+      livePreview: {
+        drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder', 'legendFills', 'legendStrokes'],
+        paletteColors: {}, drawnContext: null, pythonRows, features, sharedLegendKeys
+      }
+    });
+    reconcileMountedResult(svg, operationsByResult[0]);
+    return svg.querySelectorAll('#feature_legend > g').map((row) => [row.getAttribute('data-legend-key'), row.getAttribute('display'),
+      row.querySelector('path').getAttribute('fill'), row.querySelector('path').getAttribute('stroke'), row.querySelector('text').textContent]);
+  };
+  const ruleRow = (fill = '#ff0000') => [key, null, fill, null, 'Q'];
+  const otherRow = ['other proteins', null, '#94a3b8', null, 'other proteins'];
+
+  test('a hide of the name the rule row had hides no row', async () => {
+    assert.deepEqual(await liveRows({ deletedLegendEntries: [tRNA] }), [ruleRow(), otherRow]);
+  });
+  test('a Legend color of the name the rule row had colors no row', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendColorOverrides: { tRNA: '#00ff00' } }), [ruleRow(), otherRow]);
+  });
+  test('a Legend stroke of the name the rule row had strokes no row', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendStrokeOverrides: { tRNA: { strokeColor: '#00ff00', strokeWidth: 2 } } }),
+      [ruleRow(), otherRow]);
+  });
+  test('an order of the name the rule row had moves no row', async () => {
+    assert.deepEqual(await liveRows({ legendOrderEdited: true, legendEntries: [tRNA, listed[1], listed[0]] }), [otherRow, ruleRow()]);
+  });
+  // The compile's own fill of the rule row (its rule's new color) is sent: no user fill lands on the row.
+  test('a rule\'s new color shows on its row beside a Legend color of the name the row had', async () => {
+    assert.deepEqual(await liveRows({ dormantLegendEntries: [tRNA], legendColorOverrides: { tRNA: '#00ff00' } }, { color: '#0000ff' }),
+      [ruleRow('#0000ff'), otherRow]);
+  });
 });

@@ -51,7 +51,8 @@ const resultOf = (rows, named = {}) => {
 const pythonRenamed = (key, name, fill, y) => row(name, fill, y, { [resultBaseAttribute('data-legend-key')]: key });
 
 const editorOf = ({
-  deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [], result = svgOf(splitRows()), results = 1
+  deleted = [], colors = {}, strokes = {}, inventory = ['CDS'], listedEntries = [], dormant = [], result = svgOf(splitRows()), results = 1,
+  rules = []
 } = {}) => {
   let svg = result;
   const state = withDrawings({
@@ -60,7 +61,7 @@ const editorOf = ({
     displayedResultMetadata: () => null, extractedFeatures: ref([]), adv: {},
     legendEntries: ref(listedEntries), deletedLegendEntries: ref(deleted.map((key) => ({ caption: key, originalCaption: key }))),
     dormantLegendEntries: ref(dormant), originalLegendOrder: ref(inventory), originalLegendColors: ref({}),
-    legendStrokeOverrides: { ...strokes }, legendColorOverrides: { ...colors }, manualSpecificRules: [],
+    legendStrokeOverrides: { ...strokes }, legendColorOverrides: { ...colors }, manualSpecificRules: rules,
     skipCaptureBaseConfig: ref(false), svgContent: ref(null),
     sessionOperationAvailability: () => null, legendKeyIsStale: () => false, legendStrokeOptionsOpen: new Set()
   });
@@ -284,4 +285,22 @@ test('Sort by default orders the rows outside the generated order by the names t
     .sortLegendEntriesByDefault();
   const shown = drawing.legendEntries.value.map((entry) => actions.shownLegendEntryName(entry));
   assert.deepEqual(shown, ['gene', 'Coding', 'Dune'], 'the "other" row shown Coding comes before the editor row Dune');
+});
+
+// OV-4943 (D-117): the Legend tab reads an edit keyed by a name on the rows by the names the next Generate writes them
+// with, as the live figure and Generate land it: Python drew the rule row "Marker" under an earlier caption; the rule
+// is now captioned "Q", so a hide, a color and a stroke of "Marker" land on no row.
+const RECAPTIONED = [{ feat: 'CDS', qual: 'product', val: 'p0', color: RED, cap: 'Q' }];
+test('OV-4943: the Legend tab lists a rule row a hide of the name Python wrote it with does not hide', () => {
+  const { listed } = editorOf({ deleted: ['Marker'], rules: RECAPTIONED });
+  assert.ok(listed().includes(RULE), 'the rule row is listed, as Generate draws it');
+});
+test('OV-4943: a Legend color of the name Python wrote a rule row with is not that row\'s color', () => {
+  const { actions, drawing } = editorOf({ colors: { Marker: '#00ff00' }, rules: RECAPTIONED });
+  actions.writeLegendRowColor(drawing, [], '#123456', { inherit: [RULE] });
+  assert.deepEqual(drawing.legendColorOverrides, { Marker: '#00ff00' }, 'the color lands on no row: the rule row inherits none of it');
+});
+test('OV-4943: the Legend tab shows no stroke of the name Python wrote a rule row with on that row', () => {
+  const { listed, strokes } = editorOf({ strokes: { Marker: { strokeColor: RED, strokeWidth: 3 } }, rules: RECAPTIONED });
+  assert.equal(strokes.getLegendEntryStrokeColor(listed().indexOf(RULE)), '', 'the rule row shows no stroke');
 });

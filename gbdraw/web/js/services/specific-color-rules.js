@@ -8,6 +8,7 @@ import { ruleMatcher } from './rule-matchers.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 import { xmlSafeJson, xmlSafeText } from '../utils/xml-text.js';
 /** @import { DrawnLegendRows, PythonLegendKey, PythonLegendRow, SwatchColor } from './legend-svg.js' */
+/** @import { LegendRowName } from './legend-row-names.js' */
 /** @import { LegendOrderRuleRow } from '../contracts/rule-synthesis.generated.js' */
 
 /**
@@ -313,7 +314,8 @@ export const savedFeatureColorEdits = (edits, { rules, typeColors } = { rules: [
  * The Legend state the allocation reads.
  * @typedef {object} LegendRowContext
  * @property {ReadonlyMap<PythonLegendKey, PythonLegendRow>} pythonRows Python's rows of the displayed
- *   Result (`pythonLegendRows`; none before the first Generate). A rule is compared with each row's key
+ *   Result (`pythonLegendRows`; none before the first Generate); a live reader's name a rule row as the next
+ *   Generate writes it (feature-visibility.js `nextGenerateLegendRows`, D-117). A rule is compared with each row's key
  *   and the fill Python drew for it, as Python allocates (`generated_fills`, R15-4), never with the
  *   color a row's swatch shows (OV-294).
  * @property {readonly string[]} originalLegendOrder
@@ -1231,6 +1233,21 @@ export const captionedRuleRows = (context) => {
     return rows;
   }).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
 };
+
+// THE names the next Generate writes a Result's rule rows with (D-106, D-117): each rule row of the Result's table
+// (`captionedRuleRows`) that Python drew in the Result, by its key, with its rule's caption, which Python wrote
+// under the rules of the Result's last Generate as another name where the caption changed since. The live figure
+// shows them (the compile's renames that keep the key) and every live landing of an edit's key reads the rows by
+// them (feature-visibility.js `nextGenerateLegendRows`, the executor's `keptKeyNames`), as Generate lands the edit.
+/**
+ * @param {LegendRowContext} context
+ * @param {readonly { key: PythonLegendKey, name: string }[]} [rows] `captionedRuleRows(context)`, where the reader
+ *   holds them.
+ * @returns {Map<PythonLegendKey, LegendRowName>}
+ */
+export const generatedRuleRowNames = (context, rows = captionedRuleRows(context)) => new Map(rows
+  .filter(({ key }) => typeof context.pythonRows.get(key)?.name === 'string')
+  .map(({ key, name }) => [key, /** @type {LegendRowName} */ (name)]));
 
 // THE Legend states of the Results of a drawing that its rule rows are keyed
 // in: the table (its rules and inventory) over each Result's own drawn state

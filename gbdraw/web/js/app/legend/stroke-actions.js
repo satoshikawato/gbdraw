@@ -1,5 +1,6 @@
 // @ts-check
-import { drawnLegendRowStroke, legendRowKeys, pythonLegendRows } from '../../services/legend-svg.js';
+import { drawnLegendRowStroke, legendRowKeys } from '../../services/legend-svg.js';
+import { displayedNextGenerateRows } from '../../services/feature-visibility.js';
 import { clearStrokes, legendEntryKey, setLegendStroke } from '../../services/drawing/paint.js';
 import { draftLegendRows } from '../../services/legend-draft-rows.js';
 import { legendRowEditKeys } from '../../services/specific-color-rules.js';
@@ -7,11 +8,13 @@ import { storedOriginalStroke } from '../../services/style-overrides.js';
 /** @import { PythonLegendKey } from '../../services/legend-svg.js' */
 /** @import { StrokeOverride } from '../../services/style-overrides.js' */
 /** @import { DrawingState, WebState } from '../../state.js' */
+/** @import { DisplayedLegendDrawing, DisplayedLegendState } from '../../services/feature-visibility.js' */
 /** @typedef {{ caption?: unknown, originalCaption?: unknown }} StrokedLegendEntry A listed Legend row. */
 
 /**
  * @typedef {object} LegendStrokeActionsOptions
- * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'legendStrokeOptionsOpen' | 'originalLegendOrder'>} state
+ * @property {Pick<WebState, 'activeDrawing' | 'sessionOperationAvailability' | 'svgContainer' | 'legendStrokeOptionsOpen' | 'originalLegendOrder'>
+ *   & DisplayedLegendState} state
  */
 
 // The Legend row stroke edits write the editor intent only. The editor intent
@@ -22,15 +25,19 @@ import { storedOriginalStroke } from '../../services/style-overrides.js';
 // (`legendEntryKey`), so two rows of one name keep their own; an edit of a row
 // that the Legend draws for merged rows writes each of their keys (D-35).
 // The keys of the strokes that land on each row of the displayed Result, over the compile's stroked rows (a deleted
-// row's stroke is none, `styledRow`), as the executor lands them (`legendRowEditKeys`, D-73).
+// row's stroke is none, `styledRow`), as the executor lands them (`legendRowEditKeys`, D-73), on the rows by the
+// names the next Generate writes them with (`displayedNextGenerateRows`, D-117).
 /**
- * @param {Pick<DrawingState, 'deletedLegendEntries' | 'legendStrokeOverrides'>} drawing
- * @param {readonly PythonLegendKey[]} originalLegendOrder @param {SVGSVGElement | null | undefined} svg
+ * @param {LegendStrokeActionsOptions['state']} state
+ * @param {Pick<DrawingState, 'deletedLegendEntries' | 'legendStrokeOverrides'> & DisplayedLegendDrawing} drawing
+ * @param {SVGSVGElement | null | undefined} svg
  * @returns {(key: PythonLegendKey) => PythonLegendKey[]}
  */
-const landedStrokes = (drawing, originalLegendOrder, svg) => {
-  const pythonRows = pythonLegendRows(svg);
-  const rows = draftLegendRows({ deletedLegendEntries: drawing.deletedLegendEntries.value, originalLegendOrder, pythonRows });
+const landedStrokes = (state, drawing, svg) => {
+  const pythonRows = displayedNextGenerateRows(state, drawing, svg);
+  const rows = draftLegendRows({
+    deletedLegendEntries: drawing.deletedLegendEntries.value, originalLegendOrder: state.originalLegendOrder.value, pythonRows
+  });
   const landed = legendRowEditKeys(pythonRows,
     Object.keys(drawing.legendStrokeOverrides).filter((key) => rows.styledRow(key) !== null));
   return (key) => landed.get(key) || [];
@@ -44,7 +51,7 @@ const strokedRowAt = (state, idx) => {
   const drawing = state.activeDrawing();
   const entry = drawing.legendEntries.value[idx];
   const svg = state.svgContainer.value?.querySelector?.('svg');
-  return entry ? { entry, keys: legendRowKeys(svg, legendEntryKey(entry)), strokesOn: landedStrokes(drawing, state.originalLegendOrder.value, svg) } : null;
+  return entry ? { entry, keys: legendRowKeys(svg, legendEntryKey(entry)), strokesOn: landedStrokes(state, drawing, svg) } : null;
 };
 // The stroke the row of `key` shows: the first own override among the strokes that land on it. A key is free text:
 // only an own entry is an override (OV-532).
