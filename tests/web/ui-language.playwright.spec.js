@@ -1199,7 +1199,7 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   const header = page.locator('summary:has(.file-card-chip)').first();
   // The chip cuts the name's start and shows its end whole (`fileNameEnd` in app/file-card.js); the start holds the
   // whole name for the tooltip.
-  const file = header.locator('.file-card-chip-start');
+  const file = header.locator('.name-start');
   await expect(header.locator('.file-card-chip-names')).toHaveText(name);
   await expect(file).toHaveAttribute('data-cut-text', name);
   expect(await file.evaluate((element) => element.scrollWidth > element.clientWidth), 'the file name is cut').toBe(true);
@@ -1217,7 +1217,8 @@ test('a cut file name or record ID shows whole in the house tooltip on pointer a
   const display = page.locator('[data-record-rotation]').first();
   const displayId = display.locator('[data-cut-text]').first();
   await expect(displayId).toHaveText(ids[0]);
-  expect(await displayId.evaluate((element) => element.scrollWidth > element.clientWidth), 'the card\'s record ID is cut').toBe(true);
+  // The ID is cut in the middle (OV-4589): its start shortens, its end shows whole.
+  expect(await displayId.locator('.name-start').evaluate((element) => element.scrollWidth > element.clientWidth), 'the card\'s record ID is cut').toBe(true);
   const topology = display.getByRole('checkbox');
   const checked = await topology.isChecked();
   await topology.click();

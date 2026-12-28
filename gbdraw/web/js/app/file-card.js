@@ -119,11 +119,14 @@ export const fileCardLineText = (parts) => parts.join(' + ');
 export const fileCardLine = (inputType, slots) => fileCardLineText(fileCardLineParts(inputType, slots));
 
 /**
- * A file name as a folded header's file chip shows it (D-16): the start, which
- * shortens with an ellipsis where the chip has no room for the whole name, and
- * the end, which always shows whole, so Files whose names differ only at their
- * end ("BGC0000708.gbk", "BGC0000709.gbk") stay apart. Shown side by side they
- * are the name; the header's accessible name and tooltip give it whole.
+ * A name cut in the middle, as a folded header's file chip shows a file name
+ * (D-16) and a record's Topology and display start card its record ID
+ * (OV-4589): the start, which shortens with an ellipsis where there is no room
+ * for the whole name (`.name-start`, its width fitted by `fittedStartWidth`),
+ * and the end, which always shows whole, so names that differ only at their
+ * end ("BGC0000708.gbk", "BGC0000709.gbk"; "BGC0000708", "BGC0000709") stay
+ * apart. Shown side by side they are the name; the accessible name or
+ * description and the tooltip give it whole.
  * @typedef {object} FileNameEnd
  * @property {string} start The name before its end; '' for a name no longer than its end.
  * @property {string} end The last `NAME_END_STEM_LENGTH` characters of the stem and the extension ("0708.gbk").
@@ -159,6 +162,7 @@ export const fileCardNeedLine = (inputType, slots, index) => {
 
 // One unit of the browsers' layout (1/64 px): a width within it counts as fitting.
 const LAYOUT_UNIT = 1 / 64;
+const NAME_START = '.name-start';
 const WRAPPED = 'data-file-card-wrapped';
 const FOLDED_SUMMARY = ':scope > .file-card-fold:not([open]) > summary';
 
@@ -180,7 +184,7 @@ export const fittedStartWidth = (prefixWidths, ellipsis, room) => {
   return (kept.length ? kept[kept.length - 1] : 0) + ellipsis + LAYOUT_UNIT;
 };
 
-/** @param {Element} start A chip name's start (`.file-card-chip-start`), one text. @returns {number[]} */
+/** @param {Element} start A name's start (`.name-start`), one text. @returns {number[]} */
 const prefixWidths = (start) => {
   const text = start.firstChild;
   if (!(text instanceof Text)) return [];
@@ -212,6 +216,20 @@ const ellipsisWidth = (start) => {
 };
 
 /**
+ * Gives each cut name start its fitted width (`fittedStartWidth`) in the room
+ * the layout leaves it now. The caller has cleared their widths (`style.maxWidth`)
+ * and settled the layout around them; every room is read before any width is written.
+ * @param {readonly HTMLElement[]} starts
+ */
+const fitNameStarts = (starts) => {
+  const rooms = starts.map((start) => start.getBoundingClientRect().width);
+  starts.forEach((start, index) => {
+    const width = fittedStartWidth(prefixWidths(start), ellipsisWidth(start), rooms[index]);
+    if (width !== null) start.style.maxWidth = `${width}px`;
+  });
+};
+
+/**
  * Lays out one card's folded header (D-17). Where its line would leave the
  * names less than their flex basis (`.file-card-fold-names`, css/tailwind.input.css),
  * the card takes `data-file-card-wrapped` and its buttons go to a second line
@@ -222,18 +240,14 @@ const ellipsisWidth = (start) => {
  */
 const fitFileCard = (card) => {
   /** @type {HTMLElement[]} */
-  const starts = Array.from(card.querySelectorAll(`${FOLDED_SUMMARY} .file-card-chip-start`));
+  const starts = Array.from(card.querySelectorAll(`${FOLDED_SUMMARY} ${NAME_START}`));
   card.removeAttribute(WRAPPED);
   starts.forEach((start) => { start.style.maxWidth = ''; });
   const names = card.querySelector(`${FOLDED_SUMMARY} .file-card-fold-names`);
   if (!names || !names.getClientRects().length) return;
   if (card.querySelector(':scope > .file-card-actions')
       && names.getBoundingClientRect().width < parseFloat(getComputedStyle(names).flexBasis)) card.setAttribute(WRAPPED, '');
-  const rooms = starts.map((start) => start.getBoundingClientRect().width);
-  starts.forEach((start, index) => {
-    const width = fittedStartWidth(prefixWidths(start), ellipsisWidth(start), rooms[index]);
-    if (width !== null) start.style.maxWidth = `${width}px`;
-  });
+  fitNameStarts(starts);
 };
 
 /** @type {WeakMap<HTMLElement, { fit: () => void, stop: () => void }>} */
@@ -278,6 +292,62 @@ const fileCardFit = {
   unmounted: (card) => {
     cardFits.get(card)?.stop();
     cardFits.delete(card);
+  }
+};
+
+/** @type {WeakMap<HTMLElement, Element>} the row each name of `nameEndFit` sits in */
+const rowOfName = new WeakMap();
+/** @type {Map<Element, Set<HTMLElement>>} the names of `nameEndFit` in each row it watches */
+const namesOfRow = new Map();
+/** @type {ResizeObserver | null} */
+let nameRowObserver = null;
+
+/** @param {Iterable<HTMLElement>} names Names of `nameEndFit`. */
+const fitNames = (names) => {
+  /** @type {HTMLElement[]} */
+  const starts = [...names].flatMap((name) => Array.from(name.querySelectorAll(`:scope > ${NAME_START}`)));
+  starts.forEach((start) => { start.style.maxWidth = ''; });
+  fitNameStarts(starts);
+};
+const fitEveryName = () => fitNames([...namesOfRow.values()].flatMap((names) => [...names]));
+
+// `v-name-end-fit="name"` on a name cut in the middle outside a File card (a
+// record's title, `.name-end`: its start and end, `fileNameEnd`) fits its start
+// (`fittedStartWidth`) once it shows, each time the name changes, each time the
+// row it sits in changes width (a pane that narrows, a fold that opens), and
+// once a font loads. One observer watches the rows of every such name and fits
+// all names it reports in one pass, every room read before any width is
+// written. It watches the row, which the fit does not resize, so a fit never
+// reports itself.
+/** @typedef {{ value: string, oldValue?: string | null }} NameEndFitBinding */
+export const nameEndFit = {
+  /** @param {HTMLElement} name */
+  mounted: (name) => {
+    const row = name.parentElement;
+    if (!row || typeof ResizeObserver !== 'function') return;
+    if (!nameRowObserver) {
+      nameRowObserver = new ResizeObserver((entries) => fitNames(entries.flatMap(({ target }) => [...(namesOfRow.get(target) ?? [])])));
+      document.fonts.addEventListener('loadingdone', fitEveryName);
+    }
+    rowOfName.set(name, row);
+    const names = namesOfRow.get(row);
+    // A row it watches already reports no first size: fit the name now.
+    if (names) { names.add(name); fitNames([name]); return; }
+    namesOfRow.set(row, new Set([name]));
+    nameRowObserver.observe(row);
+  },
+  /** @param {HTMLElement} name @param {NameEndFitBinding} binding */
+  updated: (name, { value, oldValue }) => { if (value !== oldValue && rowOfName.has(name)) fitNames([name]); },
+  /** @param {HTMLElement} name */
+  unmounted: (name) => {
+    const row = rowOfName.get(name);
+    rowOfName.delete(name);
+    const names = row ? namesOfRow.get(row) : undefined;
+    if (!row || !names) return;
+    names.delete(name);
+    if (names.size) return;
+    namesOfRow.delete(row);
+    nameRowObserver?.unobserve(row);
   }
 };
 

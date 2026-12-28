@@ -487,7 +487,7 @@ test('an upload zone cuts a long file name at its end and keeps its icon (OV-600
     };
     // The name the tooltip shows whole: the zone's name, or the chip's name start (D-16), after the icon.
     const name = element.querySelector('i + [data-cut-text], i + * > [data-cut-text]');
-    const end = element.querySelector('[data-file-name-end]');
+    const end = element.querySelector('[data-name-end]');
     return {
       icon: inside(element.querySelector('i')), name: inside(name), cut: name.scrollWidth > name.clientWidth,
       overflow: getComputedStyle(name).textOverflow,

@@ -212,3 +212,60 @@ test('the card\'s file control asks before a Replace removes Depth files, and re
   await expect(dialog).toHaveCount(0);
   expect(await depthRows()).toEqual([['a.tsv', null], [null, 'b.tsv']]);
 });
+
+// OV-4589: at the narrowest left pane a record's title on its Topology and display start card is cut in the middle, as
+// a folded File chip cuts a file name (`fileNameEnd` in app/file-card.js): the end of each ID shows whole, so records
+// whose IDs share a long start (BGC0000708, BGC0000709) stay apart, and the place beside it is not overlapped. The
+// whole ID stays in what the topology checkbox describes and in the tooltip.
+test('at the narrowest pane a cut record title keeps its end, so records stay apart (OV-4589)', async ({ page }) => {
+  test.setTimeout(300_000);
+  await openApp(page);
+  await page.evaluate(() => { window.__GBDRAW_APP__.sidebarWidth = 240; });
+  await addZone(page).locator('input[type=file]').setInputFiles(['BGC0000708.gbk', 'BGC0000709.gbk']
+    .map((name) => path.resolve('tests/test_inputs', name)));
+  const rows = page.locator('[data-record-rotation]');
+  await expect(rows).toHaveCount(2, { timeout: 180_000 });
+  // The record title of a card: the cut text its topology checkbox describes.
+  const titleOf = (row) => row.evaluateHandle((card) => document.getElementById(
+    card.querySelector('input[type=checkbox]').getAttribute('aria-describedby').split(/\s+/)[0]));
+  for (const [index, id] of ['BGC0000708', 'BGC0000709'].entries()) {
+    const title = await titleOf(rows.nth(index));
+    const shown = await title.evaluate((element) => {
+      // Each character of the ID as drawn: whether a box that clips it (its own, or one it sits in up to the title)
+      // shows it whole.
+      const characters = [];
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        for (let offset = 0; offset < text.data.length; offset += 1) {
+          const range = document.createRange();
+          range.setStart(text, offset);
+          range.setEnd(text, offset + 1);
+          const box = range.getBoundingClientRect();
+          let visible = true;
+          for (let clip = text.parentElement; clip; clip = clip === element ? null : clip.parentElement) {
+            if (getComputedStyle(clip).overflowX === 'visible') continue;
+            const room = clip.getBoundingClientRect();
+            if (box.left < room.left - 0.5 || box.right > room.right + 0.5) visible = false;
+          }
+          characters.push({ char: text.data[offset], visible });
+        }
+      }
+      const whole = document.createRange();
+      whole.selectNodeContents(element);
+      const place = element.nextElementSibling.getBoundingClientRect();
+      return {
+        text: characters.map(({ char }) => char).join(''),
+        cut: characters.some(({ visible }) => !visible),
+        endShown: characters.slice(-4).every(({ visible }) => visible),
+        clearOfPlace: element.getBoundingClientRect().right <= place.left + 0.5
+      };
+    });
+    expect(shown.text, 'the title holds the whole ID').toBe(id);
+    expect(shown.cut, `${id} is cut at the narrowest pane`).toBe(true);
+    expect(shown.endShown, `${id} shows its last four characters whole`).toBe(true);
+    expect(shown.clearOfPlace, `${id} does not run under its place`).toBe(true);
+    await title.hover();
+    await expect(page.locator('.ui-tooltip'), `the pointer on ${id} shows it whole`).toHaveText(id);
+    await page.mouse.move(0, 0);
+  }
+});
