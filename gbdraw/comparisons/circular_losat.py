@@ -7,7 +7,8 @@ The Circular planners call :func:`resolve_circular_conservation_losat` once the
 records are loaded. Each comparison genome (all records of its files, each
 file whole in the listed order: the query) is searched against the subject database: every record of the
 subject-side source files, whole (:func:`ring_subject_sources`, Owner D-25), as
-the Web searches it. Records that are not drawn, a single presentation and a
+the Web searches it; each such search is one genome search
+(:class:`GenomeSearchJob`), which needs no ring option. Records that are not drawn, a single presentation and a
 crop do not change it, and the raw cache keys equal the Web's. A ring search
 passes the search space of its genome pair, the reference genome and the
 ring's (:func:`ring_search_spaces`, PD-OI-018 revision 6), so its E-values do
@@ -26,12 +27,12 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import logging
 import re
-from typing import Any, Callable, Hashable, Iterable, Mapping, Sequence
+from typing import Any, Callable, Hashable, Iterable, Literal, Mapping, Sequence, TypedDict
 
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.conservation import ConservationSearchResult
-from gbdraw.api.options import CircularDiagramOptions, LosatSearchOptions
+from gbdraw.api.options import CircularDiagramOptions, LosatRuntimeOptions, LosatSearchOptions
 from gbdraw.api.requests import FastaInputSource, GenBankInputSource, GffFastaInputSource, RecordInputSource
 from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.comparisons.losat_jobs import (
@@ -44,6 +45,7 @@ from gbdraw.comparisons.losat_jobs import (
 )
 from gbdraw.comparisons.losat_runtime import (
     LOSAT_PROGRAMS,
+    LosatInputFiles,
     LosatRawCache,
     LosatRuntimeRecord,
     LosatSearchArgs,
@@ -359,8 +361,7 @@ def ring_rows_in_search_frame(
     return "".join(rows)
 
 
-def _ring_gencodes(options: CircularDiagramOptions, count: int) -> list[int]:
-    gencodes = tuple(options.conservation_losat_gencodes or ())
+def _ring_gencodes(gencodes: Sequence[int], count: int) -> list[int]:
     if not gencodes:
         return [_DEFAULT_GENCODE] * count
     if len(gencodes) == 1:
@@ -393,6 +394,198 @@ def _ring_search_spaces(
     return tuple(None for _space in scales.spaces)
 
 
+# One genome search: a comparison genome against the subject database. A similarity ring is one; the job needs no
+# ring option, so any caller that wants a genome's rows in the drawn records' search frame runs it. Planning one
+# job (:func:`genome_search_job`) and reading its rows (:func:`genome_search_rows`) need no runtime, so a caller may
+# run the search itself between them (the Web's page); :func:`plan_genome_searches` plans the jobs for the native
+# runtime and :func:`run_genome_search` runs one with it.
+
+
+@dataclass(frozen=True)
+class GenomeSearchDatabase:
+    """The subject database of genome searches: the records of the subject-side source files, whole
+    (:func:`ring_subject_records`), and their LOSAT FASTA (:func:`ring_subject_fasta`), one value every job of a
+    request shares, so the subject file is written and hashed once."""
+
+    records: tuple[SeqRecord, ...]
+    fasta: LosatFasta
+
+
+def genome_search_database(subject_sources: Sequence[RingSubjectSource]) -> GenomeSearchDatabase:
+    """The subject database of ``subject_sources`` (:func:`ring_subject_sources`, Owner D-25)."""
+
+    records = ring_subject_records(subject_sources)
+    return GenomeSearchDatabase(records, ring_subject_fasta(records))
+
+
+@dataclass(frozen=True)
+class GenomeSearchJob:
+    """One LOSATN / TLOSATX search of one comparison genome (the query) against the subject database: the search
+    options, the same in the raw-cache form, its raw-cache key and the name of its raw TSV. A frozen value."""
+
+    program: str
+    args: LosatSearchArgs
+    cache_args: tuple[str, ...]
+    query: LosatFasta
+    database: GenomeSearchDatabase
+    raw_key: str
+    filename: str
+
+
+def genome_search_job(
+    program: str, query: LosatFasta, *, name: str, database: GenomeSearchDatabase, args: LosatSearchArgs
+) -> GenomeSearchJob:
+    """The search of ``program`` (``losatn`` or ``tlosatx``) of the genome whose query FASTA is ``query``
+    (:func:`comparison_query_fasta`) and whose first file is named ``name``, against ``database``, with ``args``.
+    The raw key is the Web's for the same sequences (flow ``circular-conservation``)."""
+
+    spec = LOSAT_PROGRAMS[program]
+    cache_args = tuple(losat_cache_args(spec, args))
+    raw_key = nucleotide_losat_cache_key(
+        program=spec.search,
+        args=cache_args,
+        query_hash=query.digest(),
+        subject_hash=database.fasta.digest(),
+        flow=CIRCULAR_CONSERVATION_FLOW,
+    )
+    # The raw TSV is named after the genome's first file.
+    return GenomeSearchJob(program, args, cache_args, query, database, raw_key, ring_losat_filename(name, program))
+
+
+class GenomeSearchEntry(TypedDict):
+    """The raw-cache entry of one genome search, as the Session keeps it (before its display fields)."""
+
+    schema: int
+    kind: Literal["raw-losat"]
+    identityKind: Literal["nucleotide"]
+    key: str
+    text: str
+    program: str
+    flow: str
+    outfmt: str
+    args: list[str]
+    queryCanonicalHash: str
+    subjectCanonicalHash: str
+
+
+@dataclass(frozen=True)
+class GenomeSearchRows:
+    """What one genome search gives: its rows as the rows of the drawn records, in their search frame
+    (:func:`ring_rows_in_search_frame`), and its raw-cache entry, which keeps the rows as the search wrote them."""
+
+    rows: str
+    entry: GenomeSearchEntry
+
+
+def genome_search_rows(job: GenomeSearchJob, text: str, *, drawn_records: Sequence[SeqRecord]) -> GenomeSearchRows:
+    """The rows and the raw-cache entry of ``job`` from ``text``, the outfmt 6 text its search wrote; a row whose
+    query or subject is no record of the job is refused (``LOSAT_RUNTIME`` / ``OUTPUT``)."""
+
+    spec = LOSAT_PROGRAMS[job.program]
+    text = _validated_rows(text, query_ids=job.query.ids, subject_ids=job.database.fasta.ids)
+    entry: GenomeSearchEntry = {
+        "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
+        "kind": "raw-losat",
+        "identityKind": "nucleotide",
+        "key": job.raw_key,
+        "text": text,
+        "program": spec.search,
+        "flow": CIRCULAR_CONSERVATION_FLOW,
+        "outfmt": LOSAT_OUTFMT,
+        "args": list(job.cache_args),
+        "queryCanonicalHash": job.query.digest(),
+        "subjectCanonicalHash": job.database.fasta.digest(),
+    }
+    rows = ring_rows_in_search_frame(text, drawn_records=drawn_records, subject_records=job.database.records)
+    return GenomeSearchRows(rows, entry)
+
+
+def plan_genome_searches(
+    search: LosatSearchOptions,
+    comparisons: Sequence[ComparisonGenome],
+    *,
+    subject_sources: Sequence[RingSubjectSource],
+    query_gencodes: Sequence[int] = (),
+) -> tuple[GenomeSearchJob, ...]:
+    """One job per comparison genome, in order, against the subject database of ``subject_sources``, for the native
+    runtime of ``search`` (``losatn`` or ``tlosatx``): it checks that the runtime takes the ``losatn`` task and,
+    when a pair has a genome scale, ``-searchsp`` (:func:`ring_search_spaces`). ``query_gencodes`` are the
+    ``tlosatx`` query tables: none (table 1), one for every genome, or one per genome; the database's table is the
+    first of ``search.record_gencodes`` (default 1)."""
+
+    query_fastas = [
+        comparison_query_fasta(comparison, ordinal=index) for index, comparison in enumerate(comparisons, start=1)
+    ]
+    runtime = search.runtime
+    if search.program == "losatn" and search.losatn_task != "megablast":
+        require_losat_task_support(
+            str(search.losatn_task),
+            losat_bin=runtime.losat_executable,
+            ncbi_blast_bin=runtime.ncbi_blast_executable,
+        )
+    # The subject database: the whole subject-side source files (D-25).
+    database = genome_search_database(subject_sources)
+    reference_gencodes = tuple(search.record_gencodes)
+    reference_gencode = (
+        reference_gencodes[0]
+        if reference_gencodes and reference_gencodes[0] is not None
+        else _DEFAULT_GENCODE
+    )
+    ring_gencodes = _ring_gencodes(query_gencodes, len(comparisons))
+    searchsp = _ring_search_spaces(search, subject_sources, comparisons)
+
+    def search_args(index: int) -> LosatSearchArgs:
+        if search.program == "losatn":
+            return LosatSearchArgs(task=search.losatn_task, searchsp=searchsp[index])
+        # The Web ring flow always passes both tables (default 1).
+        return LosatSearchArgs(
+            query_gencode=ring_gencodes[index], db_gencode=reference_gencode, searchsp=searchsp[index]
+        )
+
+    return tuple(
+        genome_search_job(search.program, query_fastas[index], name=comparison.name, database=database,
+                          args=search_args(index))
+        for index, comparison in enumerate(comparisons)
+    )
+
+
+def run_genome_search(
+    job: GenomeSearchJob,
+    *,
+    runtime: LosatRuntimeOptions,
+    cache: LosatRawCache,
+    inputs: LosatInputFiles,
+    drawn_records: Sequence[SeqRecord],
+    progress: str,
+) -> GenomeSearchRows:
+    """Run ``job`` with the native ``runtime``, unless ``cache`` holds its raw key, and give its rows
+    (:func:`genome_search_rows`). A search that runs logs ``progress`` and stores its entry in ``cache``, shown
+    under the job's TSV name. ``inputs`` are the input files of the caller's run of searches
+    (:func:`losat_input_files`)."""
+
+    cached = cache.cached_entry(job.raw_key)
+    if cached is not None:
+        return genome_search_rows(job, str(cached["text"]), drawn_records=drawn_records)
+    logger.info("%s", progress)
+    runtime_records: list[LosatRuntimeRecord] = []
+    text = run_losat_search(
+        LOSAT_PROGRAMS[job.program],
+        job.query,
+        job.database.fasta,
+        options=job.args,
+        losat_bin=runtime.losat_executable,
+        ncbi_blast_bin=runtime.ncbi_blast_executable,
+        threads=runtime.threads,
+        runtime_callback=runtime_records.append,
+        inputs=inputs,
+    )
+    found = genome_search_rows(job, text, drawn_records=drawn_records)
+    cache.store_search_entry(
+        job.raw_key, dict(found.entry), runtime=runtime_records[0] if runtime_records else None, filename=job.filename
+    )
+    return found
+
+
 def resolve_circular_conservation_losat(
     options: CircularDiagramOptions,
     *,
@@ -407,112 +600,30 @@ def resolve_circular_conservation_losat(
     draws, whose search frame the ring rows are in
     (:func:`ring_rows_in_search_frame`); ``load_sequences`` returns the
     comparison genomes in ring order (the request's memoized reader result).
+    Each ring is one genome search (:func:`plan_genome_searches`).
     """
 
     search = options.losat_search
     if search is None:
         return options, ()
-    spec = LOSAT_PROGRAMS[search.program]
-    runtime = search.runtime
     comparison_files = tuple(load_sequences())
-    query_fastas = [
-        comparison_query_fasta(comparison, ordinal=index)
-        for index, comparison in enumerate(comparison_files, start=1)
-    ]
-    if search.program == "losatn" and search.losatn_task != "megablast":
-        require_losat_task_support(
-            str(search.losatn_task),
-            losat_bin=runtime.losat_executable,
-            ncbi_blast_bin=runtime.ncbi_blast_executable,
-        )
-
-    # The subject database: the whole subject-side source files (D-25).
-    subject_records = ring_subject_records(subject_sources)
-    subject_fasta = ring_subject_fasta(subject_records)
-    subject_hash = subject_fasta.digest()
-    subject_ids = subject_fasta.ids
-    reference_gencodes = tuple(search.record_gencodes)
-    reference_gencode = (
-        reference_gencodes[0]
-        if reference_gencodes and reference_gencodes[0] is not None
-        else _DEFAULT_GENCODE
+    jobs = plan_genome_searches(
+        search, comparison_files, subject_sources=subject_sources,
+        query_gencodes=tuple(options.conservation_losat_gencodes or ()),
     )
-    ring_gencodes = _ring_gencodes(options, len(comparison_files))
-    searchsp = _ring_search_spaces(search, subject_sources, comparison_files)
-
-    def search_args(index: int) -> LosatSearchArgs:
-        if search.program == "losatn":
-            return LosatSearchArgs(task=search.losatn_task, searchsp=searchsp[index])
-        # The Web ring flow always passes both tables (default 1).
-        return LosatSearchArgs(
-            query_gencode=ring_gencodes[index], db_gencode=reference_gencode, searchsp=searchsp[index]
-        )
-
     cache = LosatRawCache()
     results: list[ConservationSearchResult] = []
     with losat_input_files() as inputs:
-        for index, comparison in enumerate(comparison_files):
-            query_fasta = query_fastas[index]
-            query_hash = query_fasta.digest()
-            args = search_args(index)
-            cache_args = losat_cache_args(spec, args)
-            key = nucleotide_losat_cache_key(
-                program=spec.search,
-                args=cache_args,
-                query_hash=query_hash,
-                subject_hash=subject_hash,
-                flow=CIRCULAR_CONSERVATION_FLOW,
+        for index, (job, comparison) in enumerate(zip(jobs, comparison_files)):
+            found = run_genome_search(
+                job, runtime=search.runtime, cache=cache, inputs=inputs, drawn_records=drawn_records,
+                progress=(
+                    f"{search.program.upper()} ring {index + 1}/{len(comparison_files)} "
+                    f"({', '.join(file.name for file in comparison.files)} against "
+                    f"{len(job.database.fasta.ids)} record(s) of the reference file(s))."
+                ),
             )
-            # The raw TSV is named after the genome's first file.
-            filename = ring_losat_filename(comparison.name, search.program)
-            cached = cache.cached_entry(key)
-            if cached is not None:
-                text = str(cached["text"])
-            else:
-                logger.info(
-                    "%s ring %d/%d (%s against %d record(s) of the reference file(s)).",
-                    search.program.upper(), index + 1, len(comparison_files),
-                    ", ".join(file.name for file in comparison.files), len(subject_ids),
-                )
-                runtime_records: list[LosatRuntimeRecord] = []
-                text = _validated_rows(
-                    run_losat_search(
-                        spec,
-                        query_fasta,
-                        subject_fasta,
-                        options=args,
-                        losat_bin=runtime.losat_executable,
-                        ncbi_blast_bin=runtime.ncbi_blast_executable,
-                        threads=runtime.threads,
-                        runtime_callback=runtime_records.append,
-                        inputs=inputs,
-                    ),
-                    query_ids=query_fasta.ids,
-                    subject_ids=subject_ids,
-                )
-                entry: dict[str, object] = {
-                    "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
-                    "kind": "raw-losat",
-                    "identityKind": "nucleotide",
-                    "key": key,
-                    "text": text,
-                    "program": spec.search,
-                    "flow": CIRCULAR_CONSERVATION_FLOW,
-                    "outfmt": LOSAT_OUTFMT,
-                    "args": list(cache_args),
-                    "queryCanonicalHash": query_hash,
-                    "subjectCanonicalHash": subject_hash,
-                }
-                cache.store_search_entry(
-                    key,
-                    entry,
-                    runtime=runtime_records[0] if runtime_records else None,
-                    filename=filename,
-                )
-            results.append(ConservationSearchResult(
-                name=filename,
-                text=ring_rows_in_search_frame(text, drawn_records=drawn_records, subject_records=subject_records),
-            ))
+            results.append(ConservationSearchResult(name=job.filename, text=found.rows))
 
     labels = (
         tuple(options.conservation_labels)
@@ -533,6 +644,15 @@ def resolve_circular_conservation_losat(
 __all__ = [
     "CIRCULAR_CONSERVATION_FLOW",
     "comparison_query_fasta",
+    "genome_search_database",
+    "genome_search_job",
+    "genome_search_rows",
+    "GenomeSearchDatabase",
+    "GenomeSearchEntry",
+    "GenomeSearchJob",
+    "GenomeSearchRows",
+    "plan_genome_searches",
+    "run_genome_search",
     "resolve_circular_conservation_losat",
     "ring_losat_filename",
     "ring_rows_in_search_frame",

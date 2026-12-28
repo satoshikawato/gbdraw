@@ -760,6 +760,53 @@ def test_ring_database_is_the_whole_reference_file(
 
 
 @pytest.mark.circular
+def test_genome_search_gives_framed_rows_and_one_entry_without_a_ring(tmp_path: Path) -> None:
+    """One comparison genome searched against the drawn source file with no ring option gives the rows of the drawn
+    record, in its search frame, and one raw-cache entry with the ring's key, the job the record order runs too."""
+
+    from gbdraw.api.options import LosatRuntimeOptions
+    from gbdraw.api.requests import FastaInputSource
+    from gbdraw.comparisons.circular_losat import plan_genome_searches, ring_subject_sources, run_genome_search
+    from gbdraw.comparisons.losat_jobs import nucleotide_losat_cache_key, sha256_text
+    from gbdraw.comparisons.losat_runtime import LosatRawCache, losat_input_files
+    from gbdraw.io.comparison_sequences import comparison_genome, read_comparison_sequence_file
+    from gbdraw.io.genome import read_sequence_file_records
+
+    losat_bin, log = _fake_losat(tmp_path)
+    subject = tmp_path / "drawn.fasta"
+    subject.write_text(">CHR1\n" + "ACGT" * 150 + "\n>CHR2\n" + "TTGCA" * 120 + "\n", encoding="ascii")
+    query = tmp_path / "reference.fasta"
+    query.write_text(">REF1\n" + "ACGTT" * 120 + "\n", encoding="ascii")
+    source = FastaInputSource(fasta_path=str(subject))
+    records = tuple(read_sequence_file_records(str(subject), "fasta"))
+    runtime = LosatRuntimeOptions(losat_executable=losat_bin)
+
+    (job,) = plan_genome_searches(
+        LosatSearchOptions(program="losatn", runtime=runtime),
+        [comparison_genome([read_comparison_sequence_file(query)])],
+        subject_sources=ring_subject_sources([source], file_records=lambda _source: records, file_names={}),
+    )
+    cache = LosatRawCache()
+    with losat_input_files() as inputs:
+        found = run_genome_search(
+            job, runtime=runtime, cache=cache, inputs=inputs, drawn_records=[records[1]], progress="search"
+        )
+
+    assert len(_searches(log)) == 1
+    # CHR1 is not drawn: only the row on CHR2 is the drawn record's.
+    assert found.rows == "REF1\tCHR2\t95.000\t300\t1\t0\t101\t400\t201\t500\t1e-30\t401\n"
+    (entry,) = cache.session_entries()
+    assert {key: value for key, value in entry.items() if key not in {"runtime", "filename", "display"}} == found.entry
+    assert entry["text"].count("\n") == 2
+    assert entry["filename"] == "reference.circular_conservation.losatn.tsv"
+    assert entry["key"] == nucleotide_losat_cache_key(
+        program="blastn", args=("--task", "megablast"),
+        query_hash=sha256_text(job.query.text()), subject_hash=sha256_text(job.database.fasta.text()),
+        flow="circular-conservation",
+    )
+
+
+@pytest.mark.circular
 def test_ring_database_reads_the_reference_file_once(
     tmp_path: Path, captured_ring_searches: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
