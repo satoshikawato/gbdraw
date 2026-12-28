@@ -2009,11 +2009,11 @@ const repairSavedHighlightStrokes = (svg, site, perRecord) => {
  */
 const recordHighlightedPythonStrokes = (svg, site, perRecord) => {
   /** @param {Element} element */
-  const highlightRecords = (element) => SAVED_HIGHLIGHT_NAMES.filter((name) => (
+  const highlightBases = (element) => SAVED_HIGHLIGHT_NAMES.filter((name) => (
     sameAttributeValue(name, element.getAttribute(resultBaseAttribute(name)), SAVED_HIGHLIGHT_VALUES[name])
   ));
   const strokeRecords = SAVED_HIGHLIGHT_NAMES.map((name) => `[${resultBaseAttribute(name)}]`).join(', ');
-  if (![...svg.querySelectorAll(strokeRecords)].some((element) => highlightRecords(element).length > 0)) return false;
+  if (![...svg.querySelectorAll(strokeRecords)].some((element) => highlightBases(element).length > 0)) return false;
   const index = createLazyMutationIndex(svg, site);
   const edited = [...index.features()].filter(([, parts]) => parts.some((element) => (
     SAVED_HIGHLIGHT_NAMES.some((name) => element.hasAttribute(resultBaseAttribute(name)))
@@ -2023,7 +2023,7 @@ const recordHighlightedPythonStrokes = (svg, site, perRecord) => {
   edited.forEach(([, parts]) => strokeKinds(parts, perRecord).forEach(([element, kind]) => {
     const drawn = pythonStrokeOf(element, kind, drawnStrokes);
     if (!drawn) return;
-    for (const name of highlightRecords(element)) {
+    for (const name of highlightBases(element)) {
       const python = name === 'stroke' ? drawn.color : drawn.width;
       if (sameAttributeValue(name, python, SAVED_HIGHLIGHT_VALUES[name])) continue;
       if (sameAttributeValue(name, element.getAttribute(name), python)) element.removeAttribute(resultBaseAttribute(name));
