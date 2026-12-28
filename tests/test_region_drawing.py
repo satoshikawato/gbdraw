@@ -2102,6 +2102,11 @@ def test_same_file_contents_reads_sizes_first_and_hashes_only_files_of_equal_siz
     assert hashed == []
     assert contents.same([str(first)], [str(third)])
     assert hashed == [str(first), str(third)]
+    # One file under two spellings, or through a link, is the same without a read.
+    (tmp_path / "link.gbk").symlink_to(second)
+    hashed.clear()
+    assert contents.same([str(second), str(second)], [str(tmp_path / "." / "b.gbk"), str(tmp_path / "link.gbk")])
+    assert hashed == []
     # One fingerprint for files on disk and for bytes held in memory, however they are chunked.
     assert SourceFileContents.fingerprint((b"LOCUS ", b"one\n")) == digests([str(first)])[0]
 

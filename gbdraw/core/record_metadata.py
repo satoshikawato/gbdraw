@@ -59,6 +59,11 @@ class RecordOrigin(NamedTuple):
     source_file_length: int | None = None
     # The ID of every record of the source, in source order: the records a depth file given for it may name.
     source_record_ids: tuple[str, ...] = ()
+    # What the record was read from, when the planner turned, cut or fitted what it was given: the content of that
+    # record as given (the first plan's, for a record planned from a planned record). ``None``: the record is the
+    # record it was read from. The planner states it (``ResolvedRecordProvenance.read_from``), so no reader infers it
+    # from the coordinate map (``gbdraw.api.requests.windows_of_one_record``).
+    read_from: RecordContent | None = None
 
     # A copy of a record keeps its origin itself: the origin holds only values that cannot change, so a drawing that
     # copies k records of an N-record file copies no list of N IDs (OV-4327 review r3).
@@ -166,18 +171,28 @@ class RecordContent:
         return self.same_as(RecordContent(record, features=self._text is not None))
 
     def same_as(self, other: RecordContent) -> bool:
-        """Whether ``other`` is this content: the same held sequence, names and text, else the same digest."""
+        """Whether ``other`` is this content: the same held sequence, names and text, else the same digest. Other
+        names, or another text when both have one, give another digest: no sequence is read for them."""
 
+        if self._names() != other._names() or (
+            self._text is not None and other._text is not None and self._text != other._text
+        ):
+            return False
         if (self._seq is not None and other._seq is not None and self._seq._data is other._seq._data
                 and self._text == other._text and self._id == other._id and self._name == other._name
                 and self._description == other._description):
             return True
         return self.digest == other.digest
 
+    def _names(self) -> str:
+        """The record's ID, name and description, as the digest reads them."""
+
+        return f"{self._id}\0{self._name}\0{self._description}\0"
+
     def _names_text(self) -> hashlib.blake2b:
         """The digest the text starts from: the record's ID, name and description."""
 
-        return hashlib.blake2b(f"{self._id}\0{self._name}\0{self._description}\0".encode(), digest_size=16)
+        return hashlib.blake2b(self._names().encode(), digest_size=16)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, RecordContent) and self.same_as(other)

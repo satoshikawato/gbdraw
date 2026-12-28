@@ -1916,6 +1916,128 @@ def test_units_beside_their_own_record_drawn_reversed_stay_its_units_when_saved(
     assert stated_diagnostic(caught.value)["code"] == "INPUT_INVALID"
 
 
+def _read_from_files(tmp_path: Path) -> SeqRecord:
+    """``a.gb`` holding ``src``; ``two.gb`` holding ``src`` and ``other``; a copy and a link of ``a.gb``."""
+
+    record = _record("src", "linear")
+    SeqIO.write([record], tmp_path / "a.gb", "genbank")
+    SeqIO.write([record, _record("other", "linear", seed=9)], tmp_path / "two.gb", "genbank")
+    (tmp_path / "copy.gb").write_bytes((tmp_path / "a.gb").read_bytes())
+    (tmp_path / "link.gb").symlink_to(tmp_path / "a.gb")
+    return record
+
+
+def _past_its_end() -> SeqRecord:
+    record = _record("src", "linear")
+    length = len(record.seq)
+    record.features.append(SeqFeature(FeatureLocation(length - 100, length + 500, 1), type="CDS"))
+    return record
+
+
+def _turned_twice() -> SeqRecord:
+    from gbdraw.io.record_select import reverse_complemented_records
+
+    return reverse_complemented_records((_record("src", "linear"),))[0]
+
+
+_SELECT = {"two#1": RecordSelector(raw="#1", record_id=None, record_index=0),
+           "two#2": RecordSelector(raw="#2", record_id=None, record_index=1),
+           "two:other": RecordSelector(raw="other", record_id="other", record_index=None)}
+
+
+@pytest.mark.parametrize(
+    "own,units,reverse,rows",
+    [
+        ("turned-twice", "own", True, 1),
+        ("crop", "own", False, 1),
+        ("past-end", "own", False, 1),
+        ("two#2", "two#1", False, 2),
+        ("two:other", "two#1", False, 2),
+        ("two#1", "two#1", False, 1),
+        ("relpath", "file", False, 1),
+        ("copy", "file", False, 1),
+        ("link", "file", False, 1),
+        ("file", "loaded", False, 1),
+        ("two#1", "file", False, 1),
+        ("file", "two#1", False, 1),
+        ("two#2", "loaded", False, 2),
+        ("loaded", "two#2", False, 2),
+    ],
+)
+def test_units_beside_their_own_record_read_what_it_was_read_from(
+    own: str, units: str, reverse: bool, rows: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Units given back under ``w`` beside record ``w`` stay its windows, in one row, when they were read from the
+    record it was read from, and draw a record of their own otherwise: the planner states on the held origin what it
+    read a record from (turned twice, cropped, fitted past its end), a file is one file by its bytes (a relative path,
+    a copy, a link) and its record index, and a record of one file and the same record of another or in memory are one
+    record. The request and the request its planning projects read the same keys, and the Session is refused with a
+    code or replays the live figure."""
+
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    _read_from_files(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    in_memory = {"turned-twice": _turned_twice, "past-end": _past_its_end,
+                 "crop": lambda: apply_region_specs([_record("src", "linear")], parse_region_specs(["src:5001-40000"]))[0]}
+    sources = {
+        **{name: (lambda make=make: InMemoryRecordSource(make())) for name, make in in_memory.items()},
+        "file": lambda: GenBankInputSource(str(tmp_path / "a.gb")),
+        "loaded": lambda: InMemoryRecordSource(SeqIO.read(tmp_path / "a.gb", "genbank")),
+        "relpath": lambda: GenBankInputSource("a.gb"), "copy": lambda: GenBankInputSource(str(tmp_path / "copy.gb")),
+        "link": lambda: GenBankInputSource(str(tmp_path / "link.gb")),
+        **{name: (lambda: GenBankInputSource(str(tmp_path / "two.gb"))) for name in _SELECT},
+    }
+    own_source = sources[own]()
+    planning = _two_windows(own_source if units == "own" else sources[units](), tmp_path, "src:20001-30000")
+    planning = replace(planning, records=(replace(planning.records[0], selector=_SELECT.get(units)),))
+    cut = [record_input.source.record for record_input in resolve_request(planning).records]
+    record = RecordInput(
+        own_source, record_key="w", selector=_SELECT.get(own), presentation=RecordPresentation(reverse_complement=reverse)
+    )
+    given = tuple(RecordInput(InMemoryRecordSource(copy.deepcopy(unit)), record_key=f"u{index}") for index, unit in enumerate(cut))
+    request = LinearDiagramRequest(
+        records=(record, *given), options=LinearDiagramOptions(config_overrides=_TRACKS),
+        layout=LinearMultiRecordOptions(), output=_output(tmp_path),
+    )
+    assert drawn_record_identities(resolve_request(request).records) == drawn_record_identities(request.records)
+    render_request(request)
+    live = (tmp_path / "live.svg").read_text()
+    slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
+    assert len({re.findall(r"translate\([^,]*,([^)]*)\)", slot)[-1] for slot in slots}) == rows
+    try:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    except SessionConversionError as refused:
+        assert stated_diagnostic(refused)["code"] == "INPUT_INVALID"
+        return
+    replay_dir = tmp_path / "replay"
+    replay_dir.mkdir()
+    with materialize_session(load_session_document(tmp_path / "saved.gbdraw"), output_directory=replay_dir) as materialized:
+        render_session(materialized)
+    assert _without_record_keys(next(replay_dir.glob("*.svg")).read_text()) == _without_record_keys(live)
+
+
+def test_records_of_other_names_or_features_compare_without_reading_a_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two records read from differ by their names or features before any base is read: comparing what they were
+    read from hashes no sequence (a genome beside units of another costs no read); the same record still compares
+    by its digest."""
+
+    from gbdraw.core.record_metadata import RecordContent
+
+    hashed: list[object] = []
+    hash_sequence = RecordContent._hash
+    monkeypatch.setattr(RecordContent, "_hash", lambda self, seq: (hashed.append(seq), hash_sequence(self, seq))[1])
+    first, renamed, other_features = _record("src", "linear"), _record("other", "linear"), _record("src", "linear")
+    other_features.features[0].qualifiers["product"] = ["y"]
+    assert not RecordContent(first).same_as(RecordContent(renamed))
+    assert not RecordContent(first).same_as(RecordContent(other_features))
+    assert hashed == []
+    assert RecordContent(first).same_as(RecordContent(_record("src", "linear")))  # equal bases, read
+    assert len(hashed) == 2
+
+
 def test_a_colour_file_naming_a_key_two_records_answered_to_is_refused_with_a_code(tmp_path: Path) -> None:
     """A colour table file whose row names a feature instance of a key that units of two genomes answered to is
     refused with a code once the file is read, as the same rows given inline are when the request is built: the key

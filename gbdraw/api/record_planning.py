@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import logging
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -58,7 +57,7 @@ from gbdraw.io.cli_tables import (
 from gbdraw.io.comparisons import read_comparison_resource
 from gbdraw.io.filenames import given_file_name
 from gbdraw.io.genome import (
-    feature_types_left_out, filter_features_by_type, has_record_sequence, load_fasta, load_gbks, parse_gff_fasta,
+    feature_types_left_out, filter_features_by_type, has_record_sequence,
     require_record_sequence,
 )
 from gbdraw.io.record_fit import FeatureOutsideRecord, FittedRecord, SourceFits
@@ -137,7 +136,11 @@ from .requests import (
     RecordInputSource,
     RecordPresentation,
     RenderOutputRequest,
+    read_file_records,
+    RecordLoaders,
+    selected_record_indexes,
     source_details as _source_details,
+    SourceFileContents,
     windows_of_one_record,
 )
 
@@ -147,17 +150,6 @@ logger = logging.getLogger(__name__)
 # span (``WINDOW_SPAN_ANNOTATION``) and read only here.
 _WINDOW_RECORD_LENGTH_ANNOTATION = "gbdraw_window_record_length"
 
-GenBankLoader = Callable[..., list[SeqRecord]]
-GffFastaLoader = Callable[..., list[SeqRecord]]
-FastaLoader = Callable[..., list[SeqRecord]]
-
-
-class RecordLoaders(NamedTuple):
-    """The readers a record source is parsed with, one per kind of file."""
-
-    genbank: GenBankLoader = load_gbks
-    gff_fasta: GffFastaLoader = parse_gff_fasta
-    fasta: FastaLoader = load_fasta
 
 # The diagram a plan fits its records to (``resolve_record_inputs``); ``"none"`` reads them for their caller to hold.
 RecordFit: TypeAlias = Literal["circular", "linear", "none"]
@@ -344,6 +336,8 @@ class ResolvedRecordProvenance:
     window: ResolvedWindow | None = field(default=None, kw_only=True)
     # The record whose window an earlier plan drew this record as, when this plan draws it whole (``RecordOrigin``).
     origin_window_of: str | None = field(default=None, kw_only=True)
+    # The content of the record this one was read from, when a plan turned, cut or fitted it (``RecordOrigin``).
+    read_from: RecordContent | None = field(default=None, kw_only=True, repr=False, compare=False)
     # The record's place among the resolved records before its windows expand: labels and subtitles apply by it.
     # ``None`` reads as ``resolved_index`` (``place``).
     record_position: int | None = field(default=None, kw_only=True)
@@ -403,6 +397,7 @@ class ResolvedRecordProvenance:
             window_of=window_of,
             source_file_length=self.source_file_length,
             source_record_ids=self.source_record_ids,
+            read_from=self.read_from,
         )
 
     @property
@@ -1695,58 +1690,6 @@ def _source_key(source: RecordInputSource) -> tuple[object, ...]:
     return (kind, *paths)
 
 
-class SourceFileContents:
-    """The content of record source files, compared across drawings: the one owner of "these records read the same
-    file" (a paste's duplicates, the Similarity alignment's source fingerprints).
-
-    Each drawing of a Session stages its own copy of a file, so a file is the
-    same by its bytes, not its path. A size is read first; a file is read once,
-    in chunks, and only when its SHA-256 is asked for.
-    """
-
-    def __init__(self) -> None:
-        self._sizes: dict[str, int] = {}
-        self._digests: dict[str, str] = {}
-
-    @staticmethod
-    def files(source: RecordInputSource) -> tuple[RecordSourceKind, tuple[str, ...]]:
-        """The kind of a record source and the paths of its files (none for a record held in memory)."""
-        return _source_details(source)
-
-    def sizes(self, paths: Sequence[str]) -> tuple[int, ...]:
-        for path in paths:
-            if path not in self._sizes:
-                self._sizes[path] = Path(path).stat().st_size
-        return tuple(self._sizes[path] for path in paths)
-
-    @staticmethod
-    def fingerprint(chunks: Iterable[bytes]) -> str:
-        """The content identity of one source file, given as its bytes in one or more chunks: their SHA-256.
-
-        The one owner of this value for files on disk (:meth:`digests`) and for
-        the bytes a Session holds (an alignment reset receipt's binding).
-        """
-        hasher = hashlib.sha256()
-        for chunk in chunks:
-            hasher.update(chunk)
-        return hasher.hexdigest()
-
-    def digests(self, paths: Sequence[str]) -> tuple[str, ...]:
-        for path in paths:
-            if path not in self._digests:
-                with open(path, "rb") as handle:
-                    self._digests[path] = self.fingerprint(iter(lambda: handle.read(1 << 20), b""))
-        return tuple(self._digests[path] for path in paths)
-
-    def same(self, first: Sequence[str], second: Sequence[str]) -> bool:
-        """Whether two lists of files hold the same bytes, file by file: sizes first, then digests."""
-        return (
-            len(first) == len(second)
-            and self.sizes(first) == self.sizes(second)
-            and self.digests(first) == self.digests(second)
-        )
-
-
 def _file_source(kind: RecordSourceKind, paths: Sequence[str]) -> RecordInputSource:
     """The file source :func:`_source_details` reads as ``kind`` and ``paths``: a record held from a file plan
     (``held_record_origin``) names the file it was read from this way."""
@@ -1773,26 +1716,15 @@ def _load_source_records(
 ) -> ParsedRecordInputs:
     def load() -> ParsedRecordInputs:
         gff_catalogs: list[SourceFeatureCatalog] = []
-        if isinstance(source, GenBankInputSource):
-            records = loaders.genbank([str(source.path)])
-        elif isinstance(source, FastaInputSource):
-            records = loaders.fasta([str(source.fasta_path)])
-        elif isinstance(source, GffFastaInputSource):
-            # One parse serves every type filter: ``resolve_record_inputs`` applies it in memory.
-            records = loaders.gff_fasta(
-                str(source.gff_path),
-                str(source.fasta_path),
-                source_feature_catalogs=gff_catalogs,
-            )
-        elif isinstance(source, InMemoryRecordSource):
+        if not isinstance(source, InMemoryRecordSource):
+            records = read_file_records(source, loaders, gff_catalogs)
+        else:
             # The caller keeps its record: a plan must not change with it. Its copy is gbdraw's: it carries the IDs
             # of the caller's catalog into every crop of it.
             record = copy.deepcopy(source.record)
             if source.source_features is not None:
                 source.source_features.stamp_copy(record)
             records = [in_draw_order(record)]
-        else:  # pragma: no cover - RecordInput validates this union.
-            raise ValidationError("Unsupported record input source.")
         if not records:
             raise ValidationError("A record input source resolved to no records.")
         catalogs = (
@@ -1867,63 +1799,6 @@ def _prepared_source_cache_spec(
     return ("parsed-source-v1", kind, *identities), frozenset(
         identity for identity in identities if identity is not None
     )
-
-
-def _selected_source_indexes(
-    records: Sequence[SeqRecord],
-    selector: RecordSelector | None,
-) -> list[int]:
-    if selector is None:
-        return list(range(len(records)))
-    if selector.record_index is not None:
-        index = selector.record_index
-        if index < 0 or index >= len(records):
-            raise ValidationError(
-                f"Record selector {selector.label()} is out of range "
-                f"(loaded {len(records)} record(s))."
-            )
-        return [index]
-    record_id = selector.record_id or ""
-    matches = [
-        index for index, record in enumerate(records) if record.id == record_id
-    ]
-    if not matches:
-        raise ValidationError(
-            f"Record selector '{record_id}' did not match any record ID."
-        )
-    if len(matches) > 1:
-        raise ValidationError(
-            f"Record selector '{record_id}' matched multiple records. "
-            "Use #index to disambiguate."
-        )
-    return matches
-
-
-def _cardinality_indexes(
-    indexes: Sequence[int],
-    *,
-    cardinality: RecordCardinality,
-    input_index: int,
-) -> tuple[int, ...]:
-    selected = tuple(indexes)
-    if cardinality is RecordCardinality.EXACTLY_ONE:
-        if len(selected) != 1:
-            raise ValidationError(
-                f"RecordInput #{input_index + 1} requires exactly one record; "
-                f"resolved {len(selected)}. Add a selector, use "
-                "RecordCardinality.FIRST, or explicitly use RecordCardinality.ALL. "
-                "For per-record CLI settings, use --records_table."
-            )
-        return selected
-    if not selected:
-        raise ValidationError(
-            f"RecordInput #{input_index + 1} resolved no records."
-        )
-    if cardinality is RecordCardinality.FIRST:
-        return selected[:1]
-    if cardinality is RecordCardinality.ALL:
-        return selected
-    raise ValidationError("Unsupported record cardinality.")
 
 
 def _apply_record_key(record: SeqRecord, *, record_key: str) -> None:
@@ -2135,6 +2010,8 @@ def _expand_record_windows(
                     diagnostic={"code": "INPUT_INVALID"},
                 )
             record_length = len(units[0].seq)
+            if item.provenance.read_from is None:  # the plan cuts the record (``RecordOrigin.read_from``)
+                item.provenance = replace(item.provenance, read_from=RecordContent(units[0]))
             windows = tuple(
                 _window_as_cut(RecordWindow.from_region(spec), record_length, str(units[0].id)) for spec in specs
             )
@@ -2188,14 +2065,17 @@ def reverse_resolved_records(
     """
 
     records = list(collection.records)
+    provenance = list(collection.provenance)
     turned = sorted(indexes)
     # One call, so the records turned are logged in one line (OV-4409).
     for index, record in zip(turned, reverse_records([records[index] for index in turned], True, log=logger), strict=True):
+        if provenance[index].read_from is None:  # the plan turns the record (``RecordOrigin.read_from``)
+            provenance[index] = replace(provenance[index], read_from=RecordContent(records[index]))
         records[index] = record
-        _apply_provenance_annotations(records[index], collection.provenance[index])
+        _apply_provenance_annotations(records[index], provenance[index])
         # A reversed crop keeps the digest of its reverse complement as cut (``reversed_window_source``).
-        _keep_record_origin(records[index], collection.provenance[index], cut_content(records[index]))
-    return ResolvedRecordCollection(tuple(records), collection.provenance)
+        _keep_record_origin(records[index], provenance[index], cut_content(records[index]))
+    return ResolvedRecordCollection(tuple(records), tuple(provenance))
 
 
 def _keep_record_origin(
@@ -2370,6 +2250,14 @@ def _proven_content(record: SeqRecord, origin: RecordOrigin | None) -> RecordCon
     return origin.content if as_given else None
 
 
+def _read_from(record: SeqRecord, origin: RecordOrigin | None, *, changed: bool) -> RecordContent | None:
+    """What a planned record was read from (``RecordOrigin.read_from``): what its held origin says, else, when the plan
+    turns, cuts or fits ``record`` (``changed``), the record as given, ``record``; else ``None``: it is that record."""
+
+    inherited = origin.read_from if origin is not None else None
+    return inherited if inherited is not None or not changed else RecordContent(record)
+
+
 def _pending_records(
     inputs: Sequence[RecordInput],
     *,
@@ -2400,11 +2288,7 @@ def _pending_records(
             parsed = cache[key] = _load_source_records(record_input.source, loaders=loaders)
         if key not in id_counts and not held:
             id_counts[key] = Counter(str(record.id) for record in parsed.records)
-        selections.append((key, parsed, _cardinality_indexes(
-            _selected_source_indexes(parsed.records, record_input.selector),
-            cardinality=record_input.cardinality,
-            input_index=input_index,
-        )))
+        selections.append((key, parsed, selected_record_indexes(parsed.records, record_input, input_index)))
     # Every input's count of records is known: a placed File card takes a column per record (OV-3072).
     places = numbered_places([
         InputPlace.of(record_input, len(source_indexes)) for record_input, (*_, source_indexes) in zip(inputs, selections)
@@ -2416,7 +2300,10 @@ def _pending_records(
         held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
         for record_input in inputs
     ]
-    windows_of = windows_of_one_record(inputs, origins).window_of
+    windows_of = windows_of_one_record(inputs, origins, lambda position: (
+        (index := selections[position][2][0], selections[position][1].records[index])
+        if len(selections[position][2]) == 1 else None
+    )).window_of
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
         raw_records = parsed.records
         file_length = None if held else sum(_uncropped_length(record) for record in raw_records)
@@ -2442,6 +2329,12 @@ def _pending_records(
                     source_record, gff_types, source_indexes=_feature_source_index_map(source_record.features),
                 )
             loaded_record = source_record
+            # The record as given, before any change of the planner's (``RecordOrigin.read_from``): a record held in
+            # memory as its caller holds it, a record of a file as read (``FileRecordReader``).
+            as_given = (
+                record_input.source.record if isinstance(record_input.source, InMemoryRecordSource)
+                else raw_records[source_record_index]
+            )
             fitted = FittedRecord(source_record, ()) if held else fit_as_drawn(
                 source_record, circle_diagram=fit == "circular", is_circular=record_input.display.is_circular,
                 source_kind=source_kind, source_fits=source_fits,
@@ -2485,6 +2378,10 @@ def _pending_records(
                 source_features=parsed.source_features[source_record_index],
                 feature_types_left_out_at_load=types_left_out,
                 features_outside_record=fitted.outside,
+                read_from=_read_from(as_given, origin, changed=not held and (
+                    source_record is not loaded_record or bool(input_windows)
+                    or record_input.presentation.reverse_complement
+                )),
             )
             planned += 1
             yield _PlannedRecord(

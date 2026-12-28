@@ -6,10 +6,13 @@ They intentionally do not parse session documents or expose CLI argument names.
 
 from __future__ import annotations
 
+import hashlib
+import os
 from contextlib import contextmanager
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import partial
 from enum import Enum
 from pathlib import Path, PureWindowsPath
 from typing import Iterator, Literal, Mapping, NamedTuple, Sequence, TypeAlias, cast
@@ -18,12 +21,13 @@ from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
 from gbdraw.core.record_metadata import RecordContent, RecordOrigin, RecordSourceKind, held_record_origin, held_window_origin
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import GbdrawError, ValidationError
 from gbdraw.features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern
 from gbdraw.features.selector_values import fold_qualifier_key
 from gbdraw.features.source import SourceFeatureCatalog
+from gbdraw.io.genome import load_fasta, load_gbks, parse_gff_fasta
 from gbdraw.io.record_select import RecordSelector
-from gbdraw.io.regions import RecordWindow, RegionSpec, record_turned_from
+from gbdraw.io.regions import RecordWindow, RegionSpec
 from gbdraw.layout.similarity_alignment import (
     SimilarityAlignmentPlan,
     SimilarityAlignmentReference,
@@ -756,8 +760,7 @@ class UnitRecords(NamedTuple):
 class _CutSource(NamedTuple):
     """One record that units of one key were cut from, and the positions of those units."""
 
-    record: SeqRecord | None  # the record cut from; ``None`` for a record of the request read from files
-    paths: tuple[str, ...]  # the files of a record of the request read from files
+    record: SeqRecord | None  # the record cut from; ``None`` for the record of the request drawn under the key
     units: list[int]
     # The position of the record of the request drawn under the key, when the units may be its windows (OV-4924).
     own: int | None
@@ -776,37 +779,254 @@ def source_details(source: RecordInputSource) -> tuple[RecordSourceKind, tuple[s
     raise ValidationError("Unsupported record input source.")
 
 
-def _records_read_from(record_input: RecordInput, origin: RecordOrigin | None) -> Iterator[SeqRecord] | tuple[str, ...]:
-    """What the record of ``record_input`` was read from, as units cut from the same record name it: the files of a
-    record read from files, else the whole records whose bases it draws, in the order they are asked. A record the
-    planner read and that is unchanged since (``origin``, its held origin, or read here) answers as the planner read
-    it: its origin's files; for a window cut from a record held in memory the record it was cut from
-    (``WindowSource``); for a whole record the planner turned, the record itself and then the record it was turned
-    from (``record_turned_from``, asked only when the first does not answer), so a request and the request its
-    planning projects (whose records are such cuts and turns) read the same answer. An edited record is a record of
-    its own: its own content."""
+GenBankLoader = Callable[..., list[SeqRecord]]
+GffFastaLoader = Callable[..., list[SeqRecord]]
+FastaLoader = Callable[..., list[SeqRecord]]
+
+
+class RecordLoaders(NamedTuple):
+    """The readers a record source is parsed with, one per kind of file."""
+
+    genbank: GenBankLoader = load_gbks
+    gff_fasta: GffFastaLoader = parse_gff_fasta
+    fasta: FastaLoader = load_fasta
+
+
+def read_file_records(
+    source: RecordInputSource, loaders: RecordLoaders, gff_catalogs: list[SourceFeatureCatalog] | None = None
+) -> list[SeqRecord]:
+    """The records of a record source read from files, as ``loaders`` parse them: the one reading of a file input
+    (the planner's, and a request's that must know what a file input draws before it is planned)."""
+
+    if isinstance(source, GenBankInputSource):
+        return loaders.genbank([str(source.path)])
+    if isinstance(source, FastaInputSource):
+        return loaders.fasta([str(source.fasta_path)])
+    if isinstance(source, GffFastaInputSource):
+        # One parse serves every type filter: the planner applies it in memory.
+        return loaders.gff_fasta(
+            str(source.gff_path), str(source.fasta_path),
+            source_feature_catalogs=[] if gff_catalogs is None else gff_catalogs,
+        )
+    raise ValidationError("Unsupported record input source.")
+
+
+def _selected_source_indexes(
+    records: Sequence[SeqRecord],
+    selector: RecordSelector | None,
+) -> list[int]:
+    if selector is None:
+        return list(range(len(records)))
+    if selector.record_index is not None:
+        index = selector.record_index
+        if index < 0 or index >= len(records):
+            raise ValidationError(
+                f"Record selector {selector.label()} is out of range "
+                f"(loaded {len(records)} record(s))."
+            )
+        return [index]
+    record_id = selector.record_id or ""
+    matches = [
+        index for index, record in enumerate(records) if record.id == record_id
+    ]
+    if not matches:
+        raise ValidationError(
+            f"Record selector '{record_id}' did not match any record ID."
+        )
+    if len(matches) > 1:
+        raise ValidationError(
+            f"Record selector '{record_id}' matched multiple records. "
+            "Use #index to disambiguate."
+        )
+    return matches
+
+
+def _cardinality_indexes(
+    indexes: Sequence[int],
+    *,
+    cardinality: RecordCardinality,
+    input_index: int,
+) -> tuple[int, ...]:
+    selected = tuple(indexes)
+    if cardinality is RecordCardinality.EXACTLY_ONE:
+        if len(selected) != 1:
+            raise ValidationError(
+                f"RecordInput #{input_index + 1} requires exactly one record; "
+                f"resolved {len(selected)}. Add a selector, use "
+                "RecordCardinality.FIRST, or explicitly use RecordCardinality.ALL. "
+                "For per-record CLI settings, use --records_table."
+            )
+        return selected
+    if not selected:
+        raise ValidationError(
+            f"RecordInput #{input_index + 1} resolved no records."
+        )
+    if cardinality is RecordCardinality.FIRST:
+        return selected[:1]
+    if cardinality is RecordCardinality.ALL:
+        return selected
+    raise ValidationError("Unsupported record cardinality.")
+
+
+def selected_record_indexes(records: Sequence[SeqRecord], record_input: RecordInput, input_index: int) -> tuple[int, ...]:
+    """The indexes of the records of its source that ``record_input`` (request position ``input_index``) draws: its
+    selector's, then its cardinality's (the one owner, for the planner and a request that reads a file input)."""
+
+    return _cardinality_indexes(
+        _selected_source_indexes(records, record_input.selector),
+        cardinality=record_input.cardinality,
+        input_index=input_index,
+    )
+
+
+class SourceFileContents:
+    """The content of record source files, compared across drawings: the one owner of "these records read the same
+    file" (a paste's duplicates, the Similarity alignment's source fingerprints).
+
+    Each drawing of a Session stages its own copy of a file, so a file is the
+    same by its bytes, not its path. A size is read first; a file is read once,
+    in chunks, and only when its SHA-256 is asked for.
+    """
+
+    def __init__(self) -> None:
+        self._sizes: dict[str, int] = {}
+        self._digests: dict[str, str] = {}
+
+    @staticmethod
+    def files(source: RecordInputSource) -> tuple[RecordSourceKind, tuple[str, ...]]:
+        """The kind of a record source and the paths of its files (none for a record held in memory)."""
+        return source_details(source)
+
+    def sizes(self, paths: Sequence[str]) -> tuple[int, ...]:
+        for path in paths:
+            if path not in self._sizes:
+                self._sizes[path] = Path(path).stat().st_size
+        return tuple(self._sizes[path] for path in paths)
+
+    @staticmethod
+    def fingerprint(chunks: Iterable[bytes]) -> str:
+        """The content identity of one source file, given as its bytes in one or more chunks: their SHA-256.
+
+        The one owner of this value for files on disk (:meth:`digests`) and for
+        the bytes a Session holds (an alignment reset receipt's binding).
+        """
+        hasher = hashlib.sha256()
+        for chunk in chunks:
+            hasher.update(chunk)
+        return hasher.hexdigest()
+
+    def digests(self, paths: Sequence[str]) -> tuple[str, ...]:
+        for path in paths:
+            if path not in self._digests:
+                with open(path, "rb") as handle:
+                    self._digests[path] = self.fingerprint(iter(lambda: handle.read(1 << 20), b""))
+        return tuple(self._digests[path] for path in paths)
+
+    def same(self, first: Sequence[str], second: Sequence[str]) -> bool:
+        """Whether two lists of files hold the same bytes, file by file: one file (two spellings of a path, a link)
+        without a read, else sizes first, then digests."""
+        return len(first) == len(second) and all(
+            path == other or os.path.samefile(path, other)
+            or (self.sizes((path,)) == self.sizes((other,)) and self.digests((path,)) == self.digests((other,)))
+            for path, other in zip(first, second)
+        )
+
+
+# The record a file input at a request position draws, with its index in its files, as the planner reads it
+# (``read_file_records``, ``selected_record_indexes``); ``None`` where the input draws several records or its files
+# cannot be read.
+FileRecordReader: TypeAlias = Callable[[int], "tuple[int, SeqRecord] | None"]
+
+
+class ReadFrom(NamedTuple):
+    """What one record was read from, as the record drawn under a key and the units given under it compare it
+    (:func:`windows_of_one_record`, OV-4924): its source files and its record in them, and the record as read."""
+
+    # The files of a record read from files: one file by its bytes (``SourceFileContents``), not its path spelling.
+    files: tuple[str, ...]
+    # The record's index in ``files``, and the record as read (``RecordOrigin.read_from``); ``None``: read by ``read``.
+    record_index: int | None
+    content: RecordContent | None
+    # The reading of a file input's record (index, content), asked only when an answer needs it; ``None``: no file input.
+    read: Callable[[], tuple[int, RecordContent] | None] | None = None
+
+    def _index(self) -> int | None:
+        found = self.read() if self.record_index is None and self.read is not None else None
+        return self.record_index if found is None else found[0]
+
+    def _content(self) -> RecordContent | None:
+        found = self.read() if self.content is None and self.read is not None else None
+        return self.content if found is None else found[1]
+
+    def same_as(self, other: ReadFrom, files: SourceFileContents) -> bool:
+        """Whether the two were read from one record: of one file (by its bytes), the same record index in it; else
+        the same record as read. A record of a file input that cannot be read as one record is taken as the one: its
+        planning refuses it or draws it under keys of its own."""
+
+        if self.files and other.files:
+            try:
+                same_files = self.files == other.files or files.same(self.files, other.files)
+            except OSError:  # a file gone since its record was read: its record as read answers
+                same_files = False
+            if same_files:
+                first, second = self._index(), other._index()
+                return first is None or second is None or first == second
+        content, other_content = self._content(), other._content()
+        return content is None or other_content is None or content.same_as(other_content)
+
+
+def _request_file_record(records: Sequence[RecordInput]) -> FileRecordReader:
+    """The record each file input of a request draws, read as its planner reads it (``read_file_records`` with the
+    default loaders, ``selected_record_indexes``), for a request that compares one before it is planned."""
+
+    def read(position: int) -> tuple[int, SeqRecord] | None:
+        record_input = records[position]
+        try:
+            parsed = read_file_records(record_input.source, RecordLoaders())
+            indexes = selected_record_indexes(parsed, record_input, position)
+        except (OSError, ValueError, GbdrawError):  # its planning refuses it with the reader's error
+            return None
+        return (indexes[0], parsed[indexes[0]]) if len(indexes) == 1 else None
+
+    return read
+
+
+def _records_read_from(
+    record_input: RecordInput,
+    content: Callable[[SeqRecord], RecordContent],
+    read: Callable[[], tuple[int, RecordContent] | None],
+) -> ReadFrom:
+    """What the record of ``record_input`` was read from: for a record read from files, its files and its record in
+    them (its selector's index, else ``read``, the planner's reading of it); for a record held in memory, what its
+    held origin says the planner read it from (``RecordOrigin.read_from``, the one owner: the planner states what it
+    turned, cut or fitted) or, without one, the record itself as it is. A request and the request its planning
+    projects (whose records are such cuts and turns) read the same answer."""
 
     source = record_input.source
     if not isinstance(source, InMemoryRecordSource):
-        return source_details(source)[1]
-    held = origin if origin is not None else held_record_origin(source.record)
-    if held is not None and held.source_paths:
-        return held.source_paths
-    return _whole_records_read_from(source.record, planned=held is not None)
+        selector = record_input.selector
+        return ReadFrom(source_details(source)[1], selector.record_index if selector is not None else None, None, read)
+    origin = held_record_origin(source.record)
+    return _units_read_from(origin, source.record, content) if origin is not None else ReadFrom(
+        (), None, content(source.record)
+    )
 
 
-def _whole_records_read_from(record: SeqRecord, *, planned: bool) -> Iterator[SeqRecord]:
-    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
-    if planned and isinstance(stored, WindowSource):
-        yield stored.record
-        return
-    yield record
-    turned_from = record_turned_from(record) if planned else None
-    if turned_from is not None:
-        yield turned_from
+def _units_read_from(origin: RecordOrigin, record: SeqRecord, content: Callable[[SeqRecord], RecordContent]) -> ReadFrom:
+    """What a record held in memory, or units cut from ``record``, were read from, as the held origin says."""
+
+    return ReadFrom(
+        origin.source_paths,
+        origin.source_record_index if origin.source_paths else None,
+        origin.read_from or content(record),
+    )
 
 
-def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[RecordOrigin | None]) -> UnitRecords:
+def windows_of_one_record(
+    records: Sequence[RecordInput],
+    origins: Sequence[RecordOrigin | None],
+    file_record: FileRecordReader | None = None,
+) -> UnitRecords:
     """The key of the record each of ``records`` is a window of, as its held origin (``origins``) names it (D-01),
     or ``None``: a record of its own; and the keys units of different records answered to.
 
@@ -814,9 +1034,10 @@ def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[Reco
     windows of one record when they were cut from one record, the same object or the same content
     (``RecordContent.same_as``, read once per record cut from, and only where a key's units were cut from several
     objects). A record of the request drawn under that key (its own ``record_key``) is one more record they may be
-    cut from (OV-4924): the units cut from it (what it was read from, :func:`_records_read_from`: its object or
-    content, the record a window of it was cut from or a whole record of it was turned from, or for a record read
-    from files, units read from the same files) stay its windows. A key whose units were cut from several records
+    cut from (OV-4924): the units read from what it was read from stay its windows (:class:`ReadFrom`: one file by
+    its bytes and the record's index in it, else the record as read, as the planner states it on the held origin;
+    ``file_record`` is the planner's reading of a file input's record; a request not yet planned reads it as the
+    planner does, only where the answer needs it, so a request and its planning give one answer). A key whose units were cut from several records
     no longer names one record: the units cut from each other record are drawn and saved as a record of their own,
     under the key of the first of them (``given_record_key``, in request order), the windows of one record still
     drawn as one, and a unit alone in its record still a window of it (a record of one window, as a region is);
@@ -851,24 +1072,34 @@ def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[Reco
         sources = cut_from.setdefault(key, [])
         found = matching(sources, stored.record)
         if found is None:
-            sources.append(_CutSource(stored.record, (), [position], None))
+            sources.append(_CutSource(stored.record, [position], None))
         else:
             found.units.append(position)
     # A record drawn under a key that units name (OV-4924): the units cut from it stay its windows. The key is the
     # one it is drawn under (``given_record_key``), so a record given without one is read as the writer reads it.
+    files = SourceFileContents()
+    reader = file_record or _request_file_record(records)
+    read: dict[int, tuple[int, RecordContent] | None] = {}
+
+    def file_read(position: int) -> tuple[int, RecordContent] | None:
+        if position not in read:  # read once, and held as its content: the record read is not kept
+            found = reader(position)
+            read[position] = None if found is None else (found[0], RecordContent(found[1]))
+        return read[position]
+
     for position, (record_input, answer) in enumerate(zip(records, answers, strict=True)):
         key = given_record_key(record_input, position)
         if key not in cut_from or (answer is not None and not record_input.windows):
             continue
         sources = cut_from[key]
-        read_from = _records_read_from(record_input, origins[position])
-        if not isinstance(read_from, tuple):
-            found = next((item for record in read_from if (item := matching(sources, record)) is not None), None)
-            own = [found] if found is not None else []
-        else:
-            own = [item for item in sources if cast(RecordOrigin, origins[item.units[0]]).source_paths == read_from]
+        read_from = _records_read_from(record_input, content, partial(file_read, position))
+        own = [
+            item for item in sources if item.record is not None and read_from.same_as(
+                _units_read_from(cast(RecordOrigin, origins[item.units[0]]), item.record, content), files
+            )
+        ]
         units = sorted(unit for item in own for unit in item.units)
-        sources[:] = [_CutSource(None, (), units, position), *(item for item in sources if all(item is not mine for mine in own))]
+        sources[:] = [_CutSource(None, units, position), *(item for item in sources if all(item is not mine for mine in own))]
     # Each unit of a key cut from several records: the key of the first unit of its record, its own when it is the
     # only one or not known to be cut from one of them (a record of one window, as a region is: the Session writes
     # it so, D-09); the units of the record drawn under the key keep it.
