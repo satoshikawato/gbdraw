@@ -347,8 +347,7 @@ def _web_display_circular(is_circular):
 
 def extract_first_fasta(path, fmt, region_spec=None, record_selector=None, reverse_flag=None, is_circular=None):
     """Extract the first record as FASTA for LOSAT input; is_circular is the record's display option."""
-    from Bio import SeqIO
-    from io import StringIO
+    from gbdraw.comparisons.losat_fasta import losat_fasta
     from gbdraw.io.record_select import parse_record_selector, select_record
     from gbdraw.io.regions import crop_then_reverse_records, parse_region_specs
     try:
@@ -375,9 +374,8 @@ def extract_first_fasta(path, fmt, region_spec=None, record_selector=None, rever
             is_circular=_web_display_circular(is_circular), source_kind=fmt_map[fmt],
         )[0]
         record = [unit for units in cropped for unit in units][0]
-        handle = StringIO()
-        SeqIO.write(record, handle, "fasta")
-        return json.dumps({"fasta": handle.getvalue(), "record_id": record.id, "record_length": len(record.seq)})
+        # The one writer of a record's LOSAT FASTA, so the page's hash is the CLI's raw cache key (OV-4903).
+        return json.dumps({"fasta": losat_fasta(record.id, record.seq).text(), "record_id": record.id, "record_length": len(record.seq)})
     except StopIteration:
         return json.dumps({'error': serialize_web_error(ValueError('No records found'), operation='extractFirstFasta', stage="helper")})
     except Exception as error:
