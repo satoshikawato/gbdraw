@@ -955,6 +955,7 @@ const compilePlanBundle = ({
   // caption written in several colors is the key of none of its rows
   // (OV-643). A rule draws a row in each fill it draws (OV-3803).
   const { ruleRowKeys, legacyRuleCaption, generatedNames } = ruleRowKeysOf(ruleRowContexts);
+  const ruleRowNames = operationsByResult.map((_, resultIndex) => generatedNames(resultIndex));
 
   runStage('legend', () => {
     /** @param {NormalizedLegendEntry} entry */
@@ -982,7 +983,7 @@ const compilePlanBundle = ({
     const dormantNames = new Set(dormantEntries);
     addLegendRenames(operationsByResult, legendRows.nameEdits, {
       mayBeMissing: (entry) => dormantNames.has(entry) || sourceReplaced || unrequestedDepth.has(entry.originalCaption),
-      legacyRuleCaption, featureRowsIn, generatedNames
+      legacyRuleCaption, featureRowsIn, generatedNames: (resultIndex) => ruleRowNames[resultIndex]
     });
     currentEntries.forEach((entry) => {
       if (
@@ -1135,10 +1136,14 @@ const compilePlanBundle = ({
     stages: [...stagesRun],
     domains: livePreview ? [...shownDomains] : null
   });
-  const frozenOperations = Object.freeze(operationsByResult.map(freezeOperations));
-  const kind = frozenOperations.some((operations) => operationCount(operations) > 0)
+  // Each Result's edits, with the names the next Generate writes its rule rows with (`ruleRowNames`), by which the
+  // executor lands every edit keyed by a name in every pass, whichever stages ran (OV-4943). They are no edit.
+  const kind = operationsByResult.some((operations) => operationCount(operations) > 0)
     ? 'MUTATING'
     : 'EMPTY';
+  const frozenOperations = Object.freeze(operationsByResult.map((operations, resultIndex) => Object.freeze({
+    ...freezeOperations(operations), ruleRowNames: ruleRowNames[resultIndex]
+  })));
   return {
     plan: Object.freeze({ kind, operationsByResult: frozenOperations }),
     normalizedFeatureColorOverrides

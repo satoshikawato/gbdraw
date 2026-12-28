@@ -202,8 +202,12 @@ const text = (value) => String(value ?? '').trim();
  * > & {
  *   featureStrokes: readonly FeatureStrokeEdit[], legendStrokes: readonly LegendStrokeOperation[],
  *   legendOrder: readonly LegendOrderOperation[],
- *   callerTransforms: readonly SvgResultTransform[]
+ *   callerTransforms: readonly SvgResultTransform[],
+ *   ruleRowNames: ReadonlyMap<PythonLegendKey, LegendRowName>
  * }} SvgMutationOperations
+ * `ruleRowNames`: the names the next Generate writes the Result's rule rows with where Python drew them
+ * (specific-color-rules.js `generatedRuleRowNames`, D-117), which the compile gives in every pass; no edit. Every edit
+ * keyed by a name lands on the rows by them (`landedLegendEdits`, OV-4943).
  */
 
 /**
@@ -890,7 +894,8 @@ const freezeEmptyOperations = () => Object.freeze({
   legendDeletes: Object.freeze([]),
   legendAdds: Object.freeze([]),
   legendOrder: Object.freeze([]),
-  callerTransforms: Object.freeze([])
+  callerTransforms: Object.freeze([]),
+  ruleRowNames: new Map()
 });
 
 /**
@@ -1283,9 +1288,8 @@ const applyFeatureOperations = (index, operations) => {
 // Each edit of one kind (the renames, the fills, the strokes, the deletes, the keys of one order) on each key it
 // lands on in the Result (`legendEditRows`, V-OD26, D-73, D-76, D-77): its own row's, the rows of its name, or its
 // type's "other" row's; a key that reads no row stays on itself (OV-63). A stroke lands on no row the drawing's
-// deletes hide (`deletedKeys`, OV-293, OV-4670). `written`: the names the next Generate writes rows with where they
-// are not Python's (the pass's renames that keep the key, `keptKeyNames`), by which every kind reads the rows
-// (D-117).
+// deletes hide (`deletedKeys`, OV-293, OV-4670). `written`: the names the next Generate writes the rule rows with
+// (the operations' `ruleRowNames`), by which every kind reads the rows in every pass (D-117, OV-4943).
 /**
  * @template T
  * @param {LazyMutationIndex} index @param {readonly T[]} edits
@@ -1301,23 +1305,13 @@ const landedLegendEdits = (index, edits, keyOf, landed, written, deletedKeys = [
   return edits.flatMap((edit, at) => rows[at].map((key) => landed(edit, key)));
 };
 
-// The names of a pass's renames that keep the row's key (`keepsKey`: a rule
-// row's caption, D-106), by the row's key: the names the next Generate writes
-// those rows with. A rename keyed by a name reads a rule row by its caption, as
-// Generate lands it, not by the name Python wrote under an earlier caption, so
-// the rule's own name is the one drawn (OV-4940); every other kind of edit
-// reads the rows by them too (OV-4943).
-/** @param {SvgMutationOperations['legendRenames']} renames @returns {Map<PythonLegendKey, LegendRowName>} */
-const keptKeyNames = (renames) => new Map(renames.filter(({ keepsKey }) => keepsKey)
-  .map(({ from, to }) => [/** @type {PythonLegendKey} */ (from), /** @type {LegendRowName} */ (to)]));
-
 // The renames and the deletes of one pass. Returns whether a row's key or
 // display changed.
 /**
  * @param {LazyMutationIndex} index
  * @param {Pick<SvgMutationOperations, 'legendRenames' | 'legendDeletes'>} operations
  * @param {((caption: string) => boolean) | undefined} mayBeAbsent
- * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} written The pass's `keptKeyNames`.
+ * @param {ReadonlyMap<PythonLegendKey, LegendRowName>} written The operations' `ruleRowNames`.
  */
 const applyLegendRowEdits = (index, operations, mayBeAbsent, written) => {
   let changed = false;
@@ -1354,7 +1348,7 @@ const applyLegendRowEdits = (index, operations, mayBeAbsent, written) => {
 // Returns whether a Legend row was added, renamed, hidden, or moved.
 /**
  * @param {LazyMutationIndex} index
- * @param {Pick<SvgMutationOperations, 'legendFills' | 'legendStrokes' | 'legendRenames' | 'legendDeletes' | 'legendAdds' | 'legendOrder'>} operations
+ * @param {Pick<SvgMutationOperations, 'legendFills' | 'legendStrokes' | 'legendRenames' | 'legendDeletes' | 'legendAdds' | 'legendOrder' | 'ruleRowNames'>} operations
  * @param {{ displayed?: boolean, mayBeAbsent?: (caption: string) => boolean }} [options]
  */
 const applyLegendOperations = (index, operations, {
@@ -1362,8 +1356,10 @@ const applyLegendOperations = (index, operations, {
 } = {}) => {
   /** @param {SvgMutationOperations['legendFills'][number] | LegendStrokeOperation} operation A fill, a stroke, or the like: each names its row by `caption`. */
   const requireRow = (operation) => requireLegendEntries(index, operation.caption, operation, mayBeAbsent);
-  // The names the next Generate writes rows with, by which every edit of this pass lands (OV-4943).
-  const written = keptKeyNames(operations.legendRenames);
+  // The names the next Generate writes the rule rows with, by which every edit of this pass lands (OV-4943). A rename
+  // keyed by a name reads a rule row by its caption, as Generate lands it, not by the name Python wrote under an
+  // earlier caption (OV-4940).
+  const written = operations.ruleRowNames;
   let changed = false;
   // Python never draws a row the Legend editor added, so the row is added first and
   // a fill or stroke on it then finds it like a generated row (OV-86). An added row
@@ -1594,7 +1590,8 @@ export const reconcileMountedResult = (svg, operations, { resultIndex = 0, domai
       legendRenames: operations.legendRenames.map(allowMissing),
       legendDeletes: operations.legendDeletes.map(allowMissing),
       legendAdds: operations.legendAdds,
-      legendOrder: operations.legendOrder
+      legendOrder: operations.legendOrder,
+      ruleRowNames: operations.ruleRowNames
     }, { displayed: true });
     legendChanged = restoreLegendStructure(index, operations, domains) || legendChanged;
   }

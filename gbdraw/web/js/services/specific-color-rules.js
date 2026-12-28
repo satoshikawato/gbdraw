@@ -1244,7 +1244,8 @@ export const captionedRuleRows = (context) => {
 // (`captionedRuleRows`) that Python drew in the Result, by its key, with its rule's caption, which Python wrote
 // under the rules of the Result's last Generate as another name where the caption changed since. The live figure
 // shows them (the compile's renames that keep the key) and every live landing of an edit's key reads the rows by
-// them (feature-visibility.js `nextGenerateLegendRows`, the executor's `keptKeyNames`), as Generate lands the edit.
+// them (feature-visibility.js `nextGenerateLegendRows`, the `ruleRowNames` of the compile's operations, which the
+// executor reads in every pass), as Generate lands the edit.
 /**
  * @param {LegendRowContext} context
  * @param {readonly { key: PythonLegendKey, name: string }[]} [rows] `captionedRuleRows(context)`, where the reader

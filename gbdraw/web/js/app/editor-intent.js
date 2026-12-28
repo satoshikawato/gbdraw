@@ -616,7 +616,7 @@ export const createDisplayedResultProjection = ({
     }
     const shown = operations;
     const hasOperations = shown !== null
-      && domains.some((domain) => shown[/** @type {keyof SvgMutationOperations} */ (domain)].length > 0);
+      && domains.some((domain) => shown[/** @type {Exclude<keyof SvgMutationOperations, 'ruleRowNames'>} */ (domain)].length > 0);
     // A Result that shows a Legend structure edit no operation keeps returns
     // to Python's rows (the reconcile's reverse).
     const projects = colors || visibility || strokes || hasOperations || legendStructureEdited(context.root);

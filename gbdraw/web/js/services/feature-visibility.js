@@ -975,8 +975,8 @@ const NO_LEGEND_KEYS = new Set();
 // Python's rows of a mounted Result (one parse, `parsePythonLegendRows`) by the names the next Generate writes them with
 // (`generatedRuleRowNames`, D-117): a rule row Python wrote under an earlier caption of its rule by the caption. Every
 // live landing of a Legend edit's key reads a Result's rows here, the compile's (`displayedLegendRowContext`) and the
-// Legend tab's, as Generate lands the edit; the executor reads the same names from the compile's renames that keep
-// the key. A Result without a rule row reads no feature.
+// Legend tab's, as Generate lands the edit; the executor reads the same names from the compile's operations
+// (`ruleRowNames`). A Result without a rule row reads no feature.
 /**
  * @param {SVGSVGElement | null | undefined} svg
  * @param {Omit<LegendRowContext, 'pythonRows'>} table The drawing's table over the Result's drawn state.
