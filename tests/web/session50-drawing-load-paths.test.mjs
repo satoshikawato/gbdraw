@@ -1009,3 +1009,44 @@ test('a Session 51 Load drops and lists the Result set of the drawing it opens w
   assert.deepEqual(state.drawingTabs.value.map((tab) => tab.id), session.drawings.map((entry) => entry.id));
   assert.equal(state.activeDrawing().id, 'circular');
 });
+
+// RV10g F1 (OV-4872): Python lands each `--legend_rows` edit in every Result of a batch, each Result alone, so a Load
+// keeps the edits of rows only another Result draws, and the next request sends them as the CLI did: (a) the shown
+// Result draws no feature Legend (a record without features) and another Result draws the named rows; (b) a hide keyed
+// by the numbered name Python drew in Result 2 ("X (2)") while Result 3 draws the same row alone as "X" (the request
+// lands it per Result, not on one map of every Result's rows); (c) an order of rows only Result 2 draws. Each case:
+// records, rules, `--legend_rows`, and the expected state, request leaves and the rows [key, name] each Result shows.
+for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
+  ['batch_first_empty_gc', [[], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')], [['X', 'Y'], ['other proteins', 'Rest']], {
+    rules: ['CDS ^A$ #ff0000 Y'], deleted: [], dormant: [['other proteins', 'Rest']],
+    leaves: { 'objects.legends.row_names': [['other proteins', 'Rest']] },
+    shown: [[], [[ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'Rest']]] }],
+  ['batch_second_numbered_hidden', [[['CDS', 'C'], ['CDS', 'D']], [['CDS', 'A'], ['CDS', 'B'], ['CDS', 'D']], [['CDS', 'B'], ['CDS', 'D']]],
+    [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [['X (2)', '', 'true']], {
+      rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #00aa00 X'], deleted: [['X (2)', 'X (2)']], dormant: [],
+      leaves: { 'objects.legends.hidden_rows': ['X (2)'] },
+      shown: [[['CDS', 'CDS']], [[ruleRowOf('CDS', '^A$'), 'X'], OTHER_PROTEINS], [[ruleRowOf('CDS', '^B$'), 'X'], OTHER_PROTEINS]] }],
+  ['batch_second_order', [[['CDS', 'C'], ['tRNA', 't']], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')],
+    [['other proteins', '', '', '1'], [ruleRowOf('CDS', '^A$'), '', '', '2']], {
+      rules: ['CDS ^A$ #ff0000 X'], deleted: [], dormant: [],
+      leaves: { 'objects.legends.row_order': ['other proteins', ruleRowOf('CDS', '^A$'), 'CDS', 'tRNA'] },
+      shown: [[['CDS', 'CDS'], ['tRNA', 'tRNA']], [OTHER_PROTEINS, [ruleRowOf('CDS', '^A$'), 'X']]] }]
+])) {
+  test(`a CLI Session's Legend edits that Python landed in each Result of a batch alone stay at Load and in the request (${name})`, async () => {
+    const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+    const session = await loadCliRuleRowNames(`gbdraw-batch-each-result-${name}-`, records, rules, rows);
+    await withTreeSerializer(async () => load(session));
+    const drawing = state.activeDrawing();
+    const { rules: loaded, deleted, dormant, leaves } = ruleRowNameState(drawing);
+    const shownRows = async () => (await displayedLegendRows(state, drawing, { withShown: true })).shown
+      .filter(([, , , , , shown]) => shown).map(([key, shownName]) => [key, shownName]);
+    const shown = [];
+    for (let at = 0; at < records.length; at += 1) {
+      state.selectedResultIndex.value = at;
+      shown.push(await shownRows());
+    }
+    state.selectedResultIndex.value = 0;
+    assert.deepEqual({ rules: loaded, deleted, dormant, leaves, shown }, expected);
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), expected.leaves, 'the request after a switch back to Result 1 sends the same leaves');
+  });
+}
