@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 from contextlib import contextmanager
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -1008,10 +1008,10 @@ class SourceFileContents:
         )
 
 
-# The record a file input at a request position draws, with its index in its files, as the planner reads it
-# (``read_file_records``, ``selected_record_indexes``); ``None`` where the input draws several records or its files
-# cannot be read.
-FileRecordReader: TypeAlias = Callable[[int], "tuple[int, SeqRecord] | None"]
+# The records a file input at a request position draws, each with its index in its files, in drawing order, as the
+# planner reads them (``read_file_records``, ``selected_record_indexes``): several for a File card that draws them
+# under its members' keys (``expanded_record_key``); ``None`` where its files cannot be read.
+FileRecordReader: TypeAlias = Callable[[int], "tuple[tuple[int, SeqRecord], ...] | None"]
 
 
 class ReadFrom(NamedTuple):
@@ -1052,40 +1052,61 @@ class ReadFrom(NamedTuple):
 
 
 def _request_file_record(records: Sequence[RecordInput]) -> FileRecordReader:
-    """The record each file input of a request draws, read as its planner reads it (``read_file_records`` with the
-    default loaders, ``selected_record_indexes``), for a request that compares one before it is planned."""
+    """The records each file input of a request draws, read as its planner reads them (``read_file_records`` with
+    the default loaders, ``selected_record_indexes``), for a request that compares one before it is planned."""
 
-    def read(position: int) -> tuple[int, SeqRecord] | None:
+    def read(position: int) -> tuple[tuple[int, SeqRecord], ...] | None:
         record_input = records[position]
         try:
             parsed = read_file_records(record_input.source, RecordLoaders())
             indexes = selected_record_indexes(parsed, record_input, position)
         except (OSError, ValueError, GbdrawError):  # its planning refuses it with the reader's error
             return None
-        return (indexes[0], parsed[indexes[0]]) if len(indexes) == 1 else None
+        return tuple((index, parsed[index]) for index in indexes)
 
     return read
 
 
 def _records_read_from(
     record_input: RecordInput,
+    position: int,
+    keys: Collection[str],
     content: Callable[[SeqRecord], RecordContent],
-    read: Callable[[], tuple[int, RecordContent] | None],
-) -> ReadFrom:
-    """What the record of ``record_input`` was read from: for a record read from files, its files and its record in
-    them (its selector's index, else ``read``, the planner's reading of it); for a record held in memory, what its
-    held origin says the planner read it from (``RecordOrigin.read_from``, the one owner: the planner states what it
-    turned, cut or fitted) or, without one, the record itself as it is. A request and the request its planning
-    projects (whose records are such cuts and turns) read the same answer."""
+    read: Callable[[], tuple[tuple[int, RecordContent], ...] | None],
+) -> list[tuple[str, ReadFrom]]:
+    """Each record ``record_input`` (request position ``position``) draws under one of ``keys``, as drawn: its key
+    and what it was read from. For a record read from files, its files and its record in them (its selector's index,
+    else ``read``, the planner's reading of the input's records); a File card that draws several records draws each
+    under its member's key (``expanded_record_key``) with its own index in the card's files, and none under the
+    card's key. For a record held in memory, what its held origin says the planner read it from
+    (``RecordOrigin.read_from``, the one owner: the planner states what it turned, cut or fitted) or, without one,
+    the record itself as it is. A request and the request its planning projects (whose records are such cuts and
+    turns, and a card's members one input each) read the same answer."""
 
+    key = given_record_key(record_input, position)
     source = record_input.source
     if not isinstance(source, InMemoryRecordSource):
+        files = source_details(source)[1]
+        if any(_expands(member, key) for member in keys) and (drawn := read()) is not None and len(drawn) > 1:
+            return [
+                (member, ReadFrom(files, index, found)) for index, found in drawn
+                if (member := expanded_record_key(key, index + 1)) in keys
+            ]
+        if key not in keys:
+            return []
         selector = record_input.selector
-        return ReadFrom(source_details(source)[1], selector.record_index if selector is not None else None, None, read)
+
+        def one() -> tuple[int, RecordContent] | None:
+            drawn = read()
+            return drawn[0] if drawn is not None and len(drawn) == 1 else None
+
+        return [(key, ReadFrom(files, selector.record_index if selector is not None else None, None, one))]
+    if key not in keys:
+        return []
     origin = held_record_origin(source.record)
-    return _units_read_from(origin, source.record, content) if origin is not None else ReadFrom(
+    return [(key, _units_read_from(origin, source.record, content) if origin is not None else ReadFrom(
         (), None, content(source.record)
-    )
+    ))]
 
 
 def _units_read_from(origin: RecordOrigin, record: SeqRecord, content: Callable[[SeqRecord], RecordContent]) -> ReadFrom:
@@ -1163,27 +1184,29 @@ def windows_of_one_record(
     # one it is drawn under (``given_record_key``), so a record given without one is read as the writer reads it.
     files = SourceFileContents()
     reader = file_record or _request_file_record(records)
-    read: dict[int, tuple[int, RecordContent] | None] = {}
+    read: dict[int, tuple[tuple[int, RecordContent], ...] | None] = {}
 
-    def file_read(position: int) -> tuple[int, RecordContent] | None:
-        if position not in read:  # read once, and held as its content: the record read is not kept
+    def file_read(position: int) -> tuple[tuple[int, RecordContent], ...] | None:
+        if position not in read:  # read once, and held as their content: the records read are not kept
             found = reader(position)
-            read[position] = None if found is None else (found[0], RecordContent(found[1]))
+            read[position] = None if found is None else tuple((index, RecordContent(record)) for index, record in found)
         return read[position]
 
     for position, (record_input, answer) in enumerate(zip(records, answers, strict=True)):
-        key = given_record_key(record_input, position)
-        if key not in cut_from or (answer is not None and not record_input.windows):
+        if answer is not None and not record_input.windows:
             continue
-        sources = cut_from[key]
-        read_from = _records_read_from(record_input, content, partial(file_read, position))
-        own = [
-            item for item in sources if item.record is not None and read_from.same_as(
-                _units_read_from(cast(RecordOrigin, origins[item.units[0]]), item.record, content), files
-            )
-        ]
-        units = sorted(unit for item in own for unit in item.units)
-        sources[:] = [_CutSource(None, units, position), *(item for item in sources if all(item is not mine for mine in own))]
+        drawn = _records_read_from(record_input, position, cut_from, content, partial(file_read, position))
+        for key, read_from in drawn:
+            sources = cut_from[key]
+            own = [
+                item for item in sources if item.record is not None and read_from.same_as(
+                    _units_read_from(cast(RecordOrigin, origins[item.units[0]]), item.record, content), files
+                )
+            ]
+            units = sorted(unit for item in own for unit in item.units)
+            sources[:] = [
+                _CutSource(None, units, position), *(item for item in sources if all(item is not mine for mine in own))
+            ]
     # Each unit of a key cut from several records: the key of the first unit of its record, its own when it is the
     # only one or not known to be cut from one of them (a record of one window, as a region is: the Session writes
     # it so, D-09); the units of the record drawn under the key keep it. A record of units apart takes a fresh key

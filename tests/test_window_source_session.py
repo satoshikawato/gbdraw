@@ -2101,6 +2101,98 @@ def test_units_beside_their_own_record_read_what_it_was_read_from(
     assert _without_record_keys(next(replay_dir.glob("*.svg")).read_text()) == _without_record_keys(live)
 
 
+def _card_request(tmp_path: Path, key: str | None, units_of: str, units_first: bool) -> LinearDiagramRequest:
+    """``p.gb`` (``P1``, ``P2``) and ``q.gb`` (``Q1``, ``Q2``); two windows cut from ``P1`` of a File card of ``p.gb``
+    under ``key`` (its member ``<key>:1``), given back beside a File card of ``q.gb`` (``units_of="other"``) or of
+    ``p.gb`` (``"same"``) under ``key``, after it or before it."""
+
+    from gbdraw.api.requests import RecordCardinality
+
+    for name, ids in (("p", ("P1", "P2")), ("q", ("Q1", "Q2"))):
+        SeqIO.write([_record(record_id, "linear", seed=seed) for seed, record_id in enumerate(ids, start=ord(name))],
+                    tmp_path / f"{name}.gb", "genbank")
+
+    def card(name: str) -> RecordInput:
+        return RecordInput(GenBankInputSource(str(tmp_path / f"{name}.gb")), record_key=key,
+                           cardinality=RecordCardinality.ALL)
+
+    cut = LinearDiagramRequest(
+        records=(card("p"),), record_options=RecordCollectionOptions(regions=tuple(parse_region_specs(
+            ["P1:2001-15000", "P1:30001-45000"]
+        ))), options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(),
+        output=_output(tmp_path),
+    )
+    units = tuple(RecordInput(InMemoryRecordSource(copy.deepcopy(record_input.source.record)))
+                  for record_input in resolve_request(cut).records[:2])
+    drawn = card("q" if units_of == "other" else "p")
+    return LinearDiagramRequest(
+        records=(*units, drawn) if units_first else (drawn, *units),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), layout=LinearMultiRecordOptions(),
+        output=_output(tmp_path),
+    )
+
+
+@pytest.mark.parametrize("units_first", [False, True], ids=["card-first", "units-first"])
+@pytest.mark.parametrize("key", [None, "w"], ids=["default-keys", "key-w"])
+@pytest.mark.parametrize("units_of", ["other", "same"])
+def test_units_beside_a_file_card_compare_with_its_records_as_drawn(
+    units_of: str, key: str | None, units_first: bool, tmp_path: Path
+) -> None:
+    """Windows cut from the first record of a File card, given back beside a File card under the same key: the card
+    draws each record under its member's key with its own record of its files, so the windows stay windows of that
+    record only when they were cut from it, and units cut from another file's record are drawn as a record of their
+    own (OV-4924), not in the row of the card's first record. Default keys name the card by its place, so units
+    given before it name another record. The plan and the request it projects key the records alike, and the
+    Session is refused with a code or replays the live figure."""
+
+    from gbdraw.api.request_render import resolve_request_records
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    rows = 2 if units_of == "same" and (key is not None or not units_first) else 3
+    request = _card_request(tmp_path, key, units_of, units_first)
+    planned = [item.translation_key for item in resolve_request_records(request).provenance]
+    assert planned == list(drawn_record_identities(resolve_request(request).records, linear=True))
+    render_request(request)
+    live = (tmp_path / "live.svg").read_text()
+    slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
+    assert len({re.findall(r"translate\([^,]*,([^)]*)\)", slot)[-1] for slot in slots}) == rows
+    try:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    except SessionConversionError as refused:
+        assert stated_diagnostic(refused)["code"] == "INPUT_INVALID"
+        return
+    replay_dir = tmp_path / "replay"
+    replay_dir.mkdir()
+    with materialize_session(load_session_document(tmp_path / "saved.gbdraw"), output_directory=replay_dir) as materialized:
+        render_session(materialized)
+    assert _without_record_keys(next(replay_dir.glob("*.svg")).read_text()) == _without_record_keys(live)
+
+
+def test_a_save_whose_plan_groups_records_otherwise_than_its_projection_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one check of "a plan and the request it projects group the records alike": a planner that keyed the units
+    beside a File card before the card expanded (its records read as one, as before OV-4924 held for cards) draws
+    them in the row of the card's first record, while the request it projects draws them apart; the Session writer
+    refuses the save with a code rather than write a Session that replays another figure."""
+
+    import gbdraw.api.record_planning as record_planning
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    request = _card_request(tmp_path, None, "other", False)
+    unread = record_planning.windows_of_one_record
+    monkeypatch.setattr(record_planning, "windows_of_one_record",
+                        lambda records, origins, _reader, *, linear: unread(records, origins, lambda _position: None,
+                                                                            linear=linear))
+    with pytest.raises(SessionConversionError, match="drawn under the keys") as refused:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(refused.value)["code"] == "INPUT_INVALID"
+    assert not (tmp_path / "saved.gbdraw").exists()
+
+
 def test_records_of_other_names_or_features_compare_without_reading_a_base(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two records read from differ by their names or features before any base is read: comparing what they were
     read from hashes no sequence (a genome beside units of another costs no read); the same record still compares

@@ -2315,9 +2315,8 @@ def _pending_records(
         held_record_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
         for record_input in inputs
     ]
-    windows_of = windows_of_one_record(inputs, origins, lambda position: (
-        (index := selections[position][2][0], selections[position][1].records[index])
-        if len(selections[position][2]) == 1 else None
+    windows_of = windows_of_one_record(inputs, origins, lambda position: tuple(
+        (index, selections[position][1].records[index]) for index in selections[position][2]
     ), linear=fit != "circular").window_of
     for input_index, (record_input, (key, parsed, source_indexes), place) in enumerate(zip(inputs, selections, places)):
         raw_records = parsed.records

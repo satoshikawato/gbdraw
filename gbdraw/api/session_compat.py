@@ -87,6 +87,7 @@ from .request_render import (
     _build_request_plan_diagram,
     _request_losatp_job_specs,
     plan_request,
+    refuse_regrouped_records,
     refuse_unplaceable_linear_comparisons,
     render_prepared_request,
     resolved_plan_request,
@@ -1948,6 +1949,8 @@ def resolve_session_write_request(request: DiagramRequest) -> DiagramRequest:
     if isinstance(plan, LinearRequestPlan):
         # A request the render refuses by its comparisons' rows is refused before anything is written (OV-4922).
         refuse_unplaceable_linear_comparisons(plan)
+        # A plan whose projection would replay its records in other rows is refused before anything is written.
+        refuse_regrouped_records(plan)
     resolved = resolved_plan_request(plan)
     if not isinstance(resolved, LinearDiagramRequest) or not any(
         comparison.drawn_feature_ids for comparison in resolved.options.linear_comparisons or ()

@@ -104,6 +104,7 @@ from gbdraw.comparisons.losat_jobs import (
     losatp_job_specs,
     source_file_name,
 )
+from gbdraw.core.record_metadata import held_window_origin
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.overrides import (
     FeatureIdentityNotice,
@@ -287,6 +288,7 @@ from .requests import (
     RecordPresentation,
     RenderOutputRequest,
     default_record_translations,
+    drawn_identities_of,
     drawn_record_identities,
     drawn_record_keys_held,
     hold_planned_record_keys,
@@ -2632,6 +2634,40 @@ def refuse_unplaceable_linear_comparisons(plan: LinearRequestPlan) -> None:
     given = options.protein_comparisons
     proteins = ProteinComparisonFrames(ordered=tuple(given)) if given else None
     _search_frame_comparisons(options, plan.records, plan.layout, proteins)
+
+
+def refuse_regrouped_records(plan: LinearRequestPlan) -> None:
+    """Refuse ``plan`` when it groups its records (by ``translation_key``: the windows of one record draw in one row,
+    D-50) otherwise than the request it projects (``plan.request``) reads them alone (``drawn_identities_of``, not the
+    planner's keys the planning held for it), as a replay of that request reads them: the live figure draws the
+    plan's groups and a Session of the projection the other's. The one check that the plan and its projection answer
+    alike; a Session writer runs it on the plan it writes from. Read only where a projected record is a unit still a
+    window of a record (``held_window_origin``), the one record whose key a plan reads from more than the record
+    itself (``windows_of_one_record``)."""
+
+    records = plan.request.records
+    origins = [
+        held_window_origin(record_input.source.record) if isinstance(record_input.source, InMemoryRecordSource) else None
+        for record_input in records
+    ]
+    if all(origin is None for origin in origins):
+        return
+    planned = [item.translation_key for item in plan.provenance]
+    projected = list(drawn_identities_of(records, origins, linear=True))
+    if _key_groups(planned) != _key_groups(projected):
+        raise ValidationError(
+            "The Session cannot hold this drawing: its replay would draw another figure. Its records are drawn "
+            f"under the keys {planned}, which the records it writes read as {projected}.",
+            diagnostic={"code": "INPUT_INVALID", "field": "records"},
+        )
+
+
+def _key_groups(keys: Sequence[str | None]) -> tuple[int, ...]:
+    """By position, the first position whose record ``keys`` name with the same key (its own for ``None``): two key
+    lists group their records alike when these are equal, whatever the keys are named."""
+
+    first: dict[str, int] = {}
+    return tuple(position if key is None else first.setdefault(key, position) for position, key in enumerate(keys))
 
 
 def _search_frame_comparisons(
