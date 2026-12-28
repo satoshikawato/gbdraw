@@ -50,13 +50,38 @@ export const resolveGbdrawWheelUrl = (baseUrl = getDefaultBaseUrl()) =>
  * (workers/pyodide-snapshot.js keepPyodideSnapshot): one Cache Storage entry,
  * so storage never holds two (the write deletes the cache first) and two tabs
  * that keep one at once leave one whole entry. Its header names the key of
- * the snapshot in its body.
+ * the snapshot in its body. `channel` is the BroadcastChannel on which the
+ * Worker announces the key it wrote (announceKeptPyodideSnapshot).
  */
 export const KEPT_PYODIDE_SNAPSHOT = Object.freeze({
   cache: 'gbdraw-pyodide-snapshot',
   request: new URL('../workers/gbdraw-pyodide-snapshot.bin', import.meta.url).href,
-  keyHeader: 'x-gbdraw-snapshot-key'
+  keyHeader: 'x-gbdraw-snapshot-key',
+  channel: 'gbdraw-pyodide-snapshot-kept'
 });
+
+/**
+ * What a diagram Worker posts on KEPT_PYODIDE_SNAPSHOT.channel once its write
+ * of the kept snapshot has resolved.
+ * @typedef {object} KeptSnapshotAnnouncement
+ * @property {string} key The key of the snapshot it wrote.
+ */
+
+/**
+ * Tells the other pages of this origin that the kept snapshot now has `key`,
+ * so a page whose idle-time check found none, or another key, before this
+ * write gives its first Worker this answer instead (checkKeptPyodideSnapshotWhenIdle).
+ * Without BroadcastChannel nothing is announced.
+ * @param {string} key
+ */
+export const announceKeptPyodideSnapshot = (key) => {
+  if (typeof globalThis.BroadcastChannel !== 'function') return;
+  const channel = new BroadcastChannel(KEPT_PYODIDE_SNAPSHOT.channel);
+  /** @type {KeptSnapshotAnnouncement} */
+  const announcement = { key };
+  channel.postMessage(announcement);
+  channel.close();
+};
 
 /**
  * What this browser keeps where KEPT_PYODIDE_SNAPSHOT lives, from the entry's
@@ -73,10 +98,31 @@ export const findKeptPyodideSnapshot = async () => {
 };
 
 // The check of the kept snapshot that the page's first diagram Worker takes
-// (checkKeptPyodideSnapshotWhenIdle), and whether a Worker has taken one.
+// (checkKeptPyodideSnapshotWhenIdle), whether a Worker has taken one, and the
+// channel that replaces that check's answer with a key another page's Worker
+// wrote, open until a Worker takes it.
 /** @type {Promise<KeptSnapshotPresence> | null} */
 let idleKeptSnapshotCheck = null;
 let keptSnapshotCheckTaken = false;
+/** @type {BroadcastChannel | null} */
+let keptSnapshotAnnouncements = null;
+
+/**
+ * Listens on KEPT_PYODIDE_SNAPSHOT.channel: an announced key becomes the
+ * answer the first Worker takes, in place of a check that has not started,
+ * is still running or has answered. Without BroadcastChannel the check's own
+ * answer stays.
+ */
+const listenForKeptSnapshotAnnouncements = () => {
+  if (typeof globalThis.BroadcastChannel !== 'function') return;
+  const channel = new BroadcastChannel(KEPT_PYODIDE_SNAPSHOT.channel);
+  // Another sender's message on the channel name, of another shape, changes nothing.
+  /** @param {MessageEvent<KeptSnapshotAnnouncement | null>} event */
+  channel.onmessage = ({ data }) => {
+    if (typeof data?.key === 'string') idleKeptSnapshotCheck = Promise.resolve({ found: 'present', key: data.key });
+  };
+  keptSnapshotAnnouncements = channel;
+};
 
 /**
  * Starts, in idle time once the page has loaded, the check of the kept
@@ -84,11 +130,15 @@ let keptSnapshotCheckTaken = false;
  * takes, so that Worker need not wait for Cache Storage to open: a first call
  * took seconds in Firefox, and the Worker's boot cannot start before it. The
  * page starts that Worker only at its first use (a chosen file, a loaded
- * Session, a Generate). Nothing is checked when a test server serves the
- * snapshot, or once a Worker has taken a check.
+ * Session, a Generate). A snapshot another page of this origin keeps while
+ * no Worker has taken the check replaces its answer, from the time this is
+ * called (listenForKeptSnapshotAnnouncements). Nothing is checked when a test
+ * server serves the snapshot, or once a Worker has taken a check. The app
+ * calls it once, when it mounts.
  */
 export const checkKeptPyodideSnapshotWhenIdle = () => {
   if (PYODIDE_SNAPSHOT_URL) return;
+  listenForKeptSnapshotAnnouncements();
   const check = () => {
     if (!keptSnapshotCheckTaken) idleKeptSnapshotCheck ??= findKeptPyodideSnapshot();
   };
@@ -115,6 +165,8 @@ export const pyodideSnapshotSourceFor = async (snapshotUrl, baseUrl, snapshotAll
   const check = idleKeptSnapshotCheck ?? findKeptPyodideSnapshot();
   idleKeptSnapshotCheck = null;
   keptSnapshotCheckTaken = true;
+  keptSnapshotAnnouncements?.close();
+  keptSnapshotAnnouncements = null;
   return { kind: 'kept', presence: await check };
 };
 

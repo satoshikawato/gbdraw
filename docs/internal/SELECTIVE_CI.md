@@ -625,9 +625,15 @@ address, with the key in its `x-gbdraw-snapshot-key` header. The page looks
 for it in idle time after load (`findKeptPyodideSnapshot` in
 `gbdraw/web/js/services/pyodide-assets.js`: the headers only) and its first
 Worker's init carries what it found (absent, present with that key, or Cache
-Storage unavailable); a later Worker's init looks again. The Worker reads the
-entry only when that key is its own, so a boot that makes one never waits for
-Cache Storage, whose first call took seconds in Firefox. With no entry, the
+Storage unavailable); a later Worker's init looks again. A Worker that has
+written the entry announces its key on the `gbdraw-pyodide-snapshot-kept`
+BroadcastChannel, and a page whose first Worker has not taken the look yet
+gives it that key instead of the look's answer, so a tab that looked before
+another tab kept the entry restores it (without BroadcastChannel, the look's
+answer stays). The Worker reads the entry only when that key is its own, so a
+boot that makes one makes no Cache Storage call of its own (the first took
+seconds in Firefox); a boot waits for the page's look only when it starts
+before the look has ended, and a later Worker's boot waits for a new one. With no entry, the
 first boot is cold, captures the state after the helpers and before the first
 request, and writes the entry once the reply of its first run that drew a
 figure has been posted (the first figure is returned; a helper's reply, a run

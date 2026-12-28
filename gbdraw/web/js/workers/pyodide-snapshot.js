@@ -33,7 +33,7 @@
 import { sha256Hex } from '../services/byte-utils.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { PYODIDE_RUNTIME_WHEELS } from '../config.js';
-import { KEPT_PYODIDE_SNAPSHOT } from '../services/pyodide-assets.js';
+import { KEPT_PYODIDE_SNAPSHOT, announceKeptPyodideSnapshot } from '../services/pyodide-assets.js';
 
 /**
  * The version of the recipe and of the snapshot files. It is part of the
@@ -822,11 +822,13 @@ const writeKeptSnapshot = async (body, key) => {
  * Keeps `snapshot` (capturePyodideSnapshot) as this browser's one kept
  * snapshot: the old entry is deleted, the room is checked from the byte
  * lengths, and only then is the body made, as a stream of the header and the
- * parts themselves (streamOfChunks), so neither this thread nor the browser
- * holds a second whole copy; the write holds only the stream and the key, and
- * each part is garbage once the stream has handed it out and the caller has
- * dropped it. A refused or failed write leaves no entry and shows nothing; the
- * returned promise never rejects.
+ * parts themselves (streamOfChunks), so this thread makes no second whole
+ * copy; the write holds only the stream and the key, and each part is garbage
+ * once the stream has handed it out and the caller has dropped it. Once the
+ * write has resolved, the key is announced to the origin's other pages
+ * (announceKeptPyodideSnapshot), whose first Worker may then restore it. A
+ * refused or failed write leaves no entry, announces nothing and shows
+ * nothing; the returned promise never rejects.
  * @param {PyodideSnapshotParts} snapshot
  * @returns {Promise<void>}
  */
@@ -843,7 +845,8 @@ export const keepPyodideSnapshot = (snapshot) => {
     [PYODIDE_SNAPSHOT_FORMAT, memory.length, files.length, stateBytes.length]
       .forEach((value, word) => words.setUint32(word * 4, value, true));
     // Both are views of plain ArrayBuffers (makeMemorySnapshot, packFiles).
-    return writeKeptSnapshot(streamOfChunks([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]), key);
+    return writeKeptSnapshot(streamOfChunks([header, .../** @type {Uint8Array<ArrayBuffer>[]} */ ([memory, files]), stateBytes]), key)
+      .then(() => announceKeptPyodideSnapshot(key));
   };
   return clearRoomForKeptSnapshot(size).then(buildAndWrite).catch(forgetKeptPyodideSnapshot);
 };

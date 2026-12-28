@@ -385,9 +385,11 @@ test('a kept snapshot of another key is left unread, the boot makes a new one, a
 
 // The page has looked where the kept snapshot lives before it starts the
 // Worker (services/pyodide-assets.js findKeptPyodideSnapshot), in idle time
-// after load: the Worker reads Cache Storage only for an entry with its key,
-// so a boot that makes a snapshot does not wait for Cache Storage, whose first
-// call took seconds in Firefox, and one the page found unavailable makes none.
+// after load: the Worker reads the entry only when that key is its own, so a
+// boot that makes a snapshot makes no Cache Storage call of its own, whose
+// first one took seconds in Firefox. A boot waits for the page's look only
+// when it starts before the look has ended, and a later Worker's boot waits
+// for a new one. One the page found unavailable makes none.
 test('the Worker reads Cache Storage only when the page found an entry with its key', async () => {
   const key = await keyFor();
   const storage = fakeCacheStorage();
@@ -407,6 +409,66 @@ test('the Worker reads Cache Storage only when the page found an entry with its 
     assert.deepEqual([present.keepKey, storage.matches.length], [null, 1]);
     assert.deepEqual([...present.restore.memory], [...(await partsFor()).memory]);
   });
+});
+
+// Two tabs of one origin: tab B looked in idle time and found nothing, or a
+// key other than its own, and then tab A's Worker kept a snapshot. A's Worker
+// announces the key it wrote once its write resolved, and B's first Worker
+// takes that answer in place of its own look's, also when that look is still
+// running: it restores the snapshot A kept, or, for another version's key,
+// makes one again as before.
+let tab = 0;
+test('a page gives its first Worker the key another page kept after its idle-time look', async () => {
+  const key = await keyFor();
+  const base = 'https://example.test/gbdraw/web/';
+  const delivered = async () => { for (let i = 0; i < 200; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
+  // Tab B's page: looks in idle time; `heldLook` holds the answer its look found until the test releases it.
+  const tabLooks = async (storage, heldLook = false) => {
+    const page = await import(`../../gbdraw/web/js/services/pyodide-assets.js?tab=${tab += 1}`);
+    const match = storage.match;
+    let answer = () => {};
+    if (heldLook) {
+      storage.match = (...args) => {
+        const found = match(...args);
+        return new Promise((resolve) => { answer = () => resolve(found); });
+      };
+    }
+    page.checkKeptPyodideSnapshotWhenIdle();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { page, answer: () => { storage.match = match; answer(); } };
+  };
+  const firstInit = async (page) => (await page.buildPyodideAssetManifest(true, base)).pyodideSnapshotSource;
+  const open = async (source) => (await withServedFiles(KEY_INPUTS, () => openPyodideSnapshot(source, SIDECAR, PYTHON_HELPERS))).value;
+  globalThis.document = { readyState: 'complete' };
+  try {
+    const storage = fakeCacheStorage();
+    await withCacheStorage(storage, async () => {
+      const { page } = await tabLooks(storage);
+      assert.deepEqual(storage.matches.length, 1);
+      await keepPyodideSnapshot(await partsFor());
+      await delivered();
+      const source = await firstInit(page);
+      assert.deepEqual(source, { kind: 'kept', presence: { found: 'present', key } });
+      const opened = await open(source);
+      assert.deepEqual([opened.keepKey, storage.matches.length], [null, 2]);
+      assert.deepEqual([...opened.restore.memory], [...(await partsFor()).memory]);
+    });
+
+    const older = fakeCacheStorage();
+    await withCacheStorage(older, async () => {
+      const { page, answer } = await tabLooks(older, true);
+      await keepPyodideSnapshot(await partsFor({ key: 'older version' }));
+      await delivered();
+      answer();
+      await delivered();
+      const source = await firstInit(page);
+      assert.deepEqual(source, { kind: 'kept', presence: { found: 'present', key: 'older version' } });
+      const opened = await open(source);
+      assert.deepEqual([opened.restore, opened.keepKey, older.reads], [null, key, []]);
+    });
+  } finally {
+    delete globalThis.document;
+  }
 });
 
 test('a truncated, corrupt or other-format kept snapshot is deleted and the boot makes a new one', async () => {

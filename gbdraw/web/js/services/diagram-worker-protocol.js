@@ -32,8 +32,9 @@
  * What the page found where this browser keeps the snapshot
  * (services/pyodide-assets.js findKeptPyodideSnapshot) before it started the
  * Worker: no entry, an entry with the key its header names (null without that
- * header; its body is not read), or Cache Storage that refused to be read (a
- * private window, for example), where nothing can be kept.
+ * header; its body is not read) or that another page's Worker announced it
+ * wrote (announceKeptPyodideSnapshot), or Cache Storage that refused to be
+ * read (a private window, for example), where nothing can be kept.
  * @typedef {{ found: 'absent' } | { found: 'present', key: string | null } | { found: 'unavailable' }} KeptSnapshotPresence
  */
 
