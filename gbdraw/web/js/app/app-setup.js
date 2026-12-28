@@ -3213,15 +3213,28 @@ export const createAppSetup = () => {
     title, label: t('Session title'), value: normalizeSessionTitle(sessionTitle.value), actionLabel
   });
 
+  // The title is part of the History snapshot: naming the Session, in the
+  // Rename or the Save dialog, is its own project step (PD-OI-090).
+  // `runUndoable` returns what the step's function returns (nothing here) or
+  // the History's refusal when a Session operation holds it.
+  /**
+   * @param {string} title
+   * @returns {Promise<import('../state.js').SessionBusy | undefined>}
+   */
+  const nameSession = async (title) => /** @type {import('../state.js').SessionBusy | undefined} */ (
+    await history.runUndoable(
+      msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) }
+    )
+  );
+
   const editSessionTitle = async () => {
     const busy = sessionOperationAvailability();
     if (busy) return busy;
     const input = await askSessionTitle({ title: t('Rename Session'), actionLabel: t('Rename') });
     if (input === null) return;
-    // The title is part of the History snapshot: a rename is its own step.
     const title = normalizeSessionTitle(input);
     if (title === normalizeSessionTitle(sessionTitle.value)) return;
-    return history.runUndoable(msg('Rename Session'), () => { sessionTitle.value = title; }, { detail: () => ({ value: title }) });
+    return nameSession(title);
   };
 
   const saveSessionWithTitle = () => exportSession(null, {
@@ -3244,7 +3257,9 @@ export const createAppSetup = () => {
           return null;
         }
         title = normalizeSessionTitle(input);
-        sessionTitle.value = title;
+        // A step the History refuses (a Load began while the dialog was open)
+        // names nothing, so Save saves nothing, as Rename then renames nothing.
+        return (await nameSession(title)) ?? title;
       }
       return title;
     },

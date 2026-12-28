@@ -19,7 +19,7 @@ from gbdraw.api import render_request
 from gbdraw.api.assembly_inputs import LinearAssemblyInputs
 from gbdraw.api.config import apply_config_overrides
 from gbdraw.api.diagram import assemble_linear_diagram_from_records
-from gbdraw.api.options import LinearMultiRecordOptions
+from gbdraw.api.options import LinearMultiRecordOptions, LinearRecordTranslation
 from gbdraw.api.record_planning import resolve_record_inputs
 from gbdraw.api.requests import (
     GenBankInputSource,
@@ -756,3 +756,218 @@ def test_a_row_of_windows_has_one_lower_edge_for_the_row_below(tmp_path: Path) -
     under_shallow = _axis_gap_under_row_of_windows(tmp_path / "shallow", shallow_first=True)
     under_deep = _axis_gap_under_row_of_windows(tmp_path / "deep", shallow_first=False)
     assert under_shallow == pytest.approx(under_deep, abs=1e-6)
+
+
+def _long_record(record_id: str, length: int = 100_000) -> SeqRecord:
+    record = SeqRecord(Seq("ACGT" * (length // 4)), id=record_id, name=record_id)
+    record.annotations.update({"molecule_type": "DNA", "topology": "linear"})
+    record.features = [
+        SeqFeature(FeatureLocation(start, start + 1_000, strand=1), type="CDS", qualifiers={"locus_tag": [f"t{start}"]})
+        for start in range(1_000, length - 1_000, 7_000)
+    ]
+    return record
+
+
+# Each row: (record ID, record label, windows); a row of one record shows its windows, a row of two records each with
+# one window shows the second record's label in its list line when it differs from the row name.
+_HEADING_ROWS: dict[str, tuple[tuple[str, str | None, tuple[RecordWindow, ...]], ...]] = {
+    # The list is the widest text and stands at the axis height, next to a dashed axis (OV-4923).
+    "dash, list only": (("src", None, (RecordWindow(50_001, 60_000), RecordWindow(70_001, 80_000))),),
+    # Base 1 of a linear record: a bar at the first window's left edge; a reverse-complemented window.
+    "bar, name and reverse": (
+        ("LIN", "<i>Linear</i> one", (RecordWindow(1, 20_000), RecordWindow(50_001, 60_000, True))),
+    ),
+    # Two records, each with its label: the second line carries its record label with the separator.
+    "record labels in the list": (
+        ("REC_A", "Alpha", (RecordWindow(30_001, 40_000),)),
+        ("REC_B", "Beta replicon with a longer label", (RecordWindow(60_001, 70_000, True),)),
+    ),
+    # A row name wider than its list.
+    "name wider than the list": (
+        ("NAME", "A row name that is much wider than the list of its windows", (
+            RecordWindow(20_001, 30_000), RecordWindow(40_001, 50_000),
+        )),
+    ),
+}
+
+
+def _row_heading_figure(tmp_path: Path, case: str, overrides: dict[str, int | bool]) -> str:
+    # A record with one window takes its column from its presentation, one with several from its windows.
+    records = tuple(
+        RecordInput(
+            InMemoryRecordSource(_long_record(record_id)),
+            windows=windows if len(windows) == 1 else tuple(
+                replace(window, column=column) for column, window in enumerate(windows, 1)
+            ),
+            record_key=record_id.lower(),
+            presentation=RecordPresentation(
+                label=label, grid_row=1, grid_column=position if len(windows) == 1 else None
+            ),
+        )
+        for position, (record_id, label, windows) in enumerate(_HEADING_ROWS[case], 1)
+    )
+    request = LinearDiagramRequest(records=records, layout=LinearMultiRecordOptions())
+    rendered = render_request(
+        replace(
+            request,
+            options=replace(request.options, config_overrides=overrides),
+            output=replace(request.output, output_directory=tmp_path),
+        )
+    )
+    [svg] = [path for path in rendered.output_paths if path.suffix == ".svg"]
+    return svg.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"canvas.linear.default_cds_height.short": 80},
+        # Taller features draw longer edge marks.
+        {"canvas.linear.default_cds_height.short": 120},
+        {"canvas.linear.keep_definition_left_aligned": True},
+    ],
+    ids=["default", "long marks", "left-aligned definitions"],
+)
+@pytest.mark.parametrize("case", list(_HEADING_ROWS))
+def test_a_windowed_row_heading_keeps_the_definition_gap_from_the_first_window_edge_mark(
+    tmp_path: Path, case: str, overrides: dict[str, int | bool]
+) -> None:
+    """OV-4923: the row heading (its name and every list line) ends the definition gap before the mark at the first
+    window's left edge, a bar or a dashed axis, whatever the list's width, the marks' size or the definitions'
+    alignment. A dashed axis is read over its whole length, the room it claims beside the window."""
+
+    from tests.utils.svg_figure import read_figure
+
+    root = ET.fromstring(_row_heading_figure(tmp_path, case, overrides))
+    [marks] = [g for g in root.iter(f"{SVG}g") if g.get("data-gbdraw-role") == "row-window-marks"]
+    edges = [element for element in marks if element.get("data-gbdraw-row-mark") in ("bar", "dash")]
+    assert edges
+    for number, element in enumerate(edges):
+        element.attrib.pop("stroke-dasharray", None)
+        element.set("id", f"row-edge-{number}")
+    figure = read_figure(ET.tostring(root, encoding="unicode"))
+    # A butt-capped horizontal dash ends where its line ends; a bar (or a capped line) spreads half its stroke past it.
+    edge_paints = [paint for paint in figure.paints if paint.key.startswith("row-edge-")]
+    assert len(edge_paints) == len(edges)
+    edge_left = min(
+        min(xs) - (0.5 * paint.stroke_px if paint.linecap != "butt" or len(set(xs)) == 1 else 0.0)
+        for paint in edge_paints
+        for xs in ([round(point[0], 6) for outline in paint.outlines for point in outline],)
+    )
+    heading = [
+        text for text in figure.texts_of("definition") if text.text.strip() and text.key.startswith("definition:")
+    ]
+    assert len(heading) >= 2
+    heading_right = max(point[0] for text in heading for part in text.parts for point in part)
+    gap = apply_config_overrides(None, {}).canvas.linear.definition_gap
+    assert heading_right + gap <= edge_left + 1e-6, (case, heading_right, edge_left)
+
+
+_LEFT_ALIGNED = {"canvas.linear.keep_definition_left_aligned": True}
+_ALIGN_CENTER = {"canvas.linear.align_center": True}
+_GC_AXIS = {
+    "canvas.show_gc": True,
+    "objects.gc_content.show_axis": True,
+    "objects.gc_content.show_ticks": True,
+    "objects.gc_content.mode": "percent",
+}
+_TWO_WINDOWS = (RecordWindow(50_001, 60_000), RecordWindow(70_001, 80_000))
+# A whole record in the first row and a windowed row below it, which Align to Center moves right.
+_WHOLE_THEN_WINDOWED = (("WHOLE", "Whole record", (), 1, 1), ("SRC", "Windowed row", _TWO_WINDOWS, 2, None))
+# Each case: rows (record ID, label, windows, grid row, grid column), config overrides, record translations.
+_COLUMN_CASES: dict[
+    str,
+    tuple[
+        tuple[tuple[str, str, tuple[RecordWindow, ...], int, int | None], ...],
+        dict[str, object],
+        tuple[LinearRecordTranslation, ...],
+    ],
+] = {
+    # The leftmost row has no window: the column keeps its gap from that row's axis, not from the windowed row's
+    # marks further right.
+    "whole row leftmost": (_WHOLE_THEN_WINDOWED, _ALIGN_CENTER, ()),
+    # The GC axis labels reach further left than the window's marks: the larger room counts, once.
+    "axis labels wider than the marks": ((("SRC", "GC axis", _TWO_WINDOWS, 1, None),), _GC_AXIS, ()),
+    # Taller features: the windowed row's marks reach further than the axis labels, which the whole row keeps.
+    "marks wider in the windowed row": (
+        _WHOLE_THEN_WINDOWED,
+        {
+            **_ALIGN_CENTER,
+            **_GC_AXIS,
+            "canvas.linear.default_cds_height.short": 200,
+            "canvas.linear.default_cds_height.long": 200,
+        },
+        (),
+    ),
+    # A later window of the row moved left past the first window's bar: its dashed mark counts too.
+    "later window moved past the first": (
+        (
+            ("BAR", "Bar first", (RecordWindow(1, 20_000),), 1, 1),
+            ("DASH", "Dash second", (RecordWindow(50_001, 60_000),), 1, 2),
+        ),
+        {"canvas.linear.default_cds_height.short": 160},
+        (LinearRecordTranslation(record_key="bar"), LinearRecordTranslation(record_key="dash", x=-1700.0, y=0.0)),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_COLUMN_CASES))
+def test_a_left_aligned_definition_column_keeps_the_definition_gap_from_the_nearest_sequence(
+    tmp_path: Path, case: str
+) -> None:
+    """OV-4923: a left-aligned definition column ends the definition gap before whatever a record draws nearest to
+    it left of its axis start: its axis, its scalar axis labels, or a window's edge marks. Each record keeps its own
+    room; a record further right does not push the column away from the nearest one."""
+
+    from tests.utils.svg_figure import read_figure
+
+    rows, overrides, translations = _COLUMN_CASES[case]
+    records = tuple(
+        RecordInput(
+            InMemoryRecordSource(_long_record(record_id)),
+            windows=windows if len(windows) < 2 else tuple(
+                replace(window, column=column) for column, window in enumerate(windows, 1)
+            ),
+            record_key=record_id.lower(),
+            presentation=RecordPresentation(label=label, grid_row=grid_row, grid_column=grid_column),
+        )
+        for record_id, label, windows, grid_row, grid_column in rows
+    )
+    request = LinearDiagramRequest(records=records, layout=LinearMultiRecordOptions(record_translations=translations))
+    rendered = render_request(
+        replace(
+            request,
+            options=replace(request.options, config_overrides={**_LEFT_ALIGNED, **overrides}),
+            output=replace(request.output, output_directory=tmp_path),
+        )
+    )
+    [svg] = [path for path in rendered.output_paths if path.suffix == ".svg"]
+    root = ET.fromstring(svg.read_text(encoding="utf-8"))
+    # The column holds each row's heading; a record's own caption stands over its sequence.
+    for parent in list(root.iter()):
+        for child in list(parent):
+            if child.get("data-gbdraw-definition-part") == "main":
+                parent.remove(child)
+    for element in root.iter():
+        element.attrib.pop("stroke-dasharray", None)
+    figure = read_figure(ET.tostring(root, encoding="unicode"))
+    heading_right = max(
+        point[0] for text in figure.texts_of("definition") if text.text.strip() for part in text.parts for point in part
+    )
+    # What the records draw: their axis and feature tracks, the axis labels of a track, a window's edge marks. A
+    # butt-capped horizontal line ends where it ends; other strokes spread half their width past their outline.
+    drawn_left = [
+        min(xs) - (0.5 * paint.stroke_px if paint.linecap != "butt" or len(set(xs)) == 1 else 0.0)
+        for paint in figure.paints
+        if paint.kind in ("track", "feature", "tick-mark") or paint.key.startswith("linear_row_window_marks")
+        for xs in ([round(point[0], 6) for outline in paint.outlines for point in outline],)
+    ]
+    drawn_left += [
+        min(point[0] for part in text.parts for point in part)
+        for text in figure.texts
+        if text.text.strip() and text.kind != "definition" and text.slot_id is not None
+    ]
+    nearest = min(x for x in drawn_left if x > heading_right)
+    gap = apply_config_overrides(None, {}).canvas.linear.definition_gap
+    # The tolerance covers only the difference between a text's ink and the room its metrics claim.
+    assert nearest - heading_right == pytest.approx(gap, abs=2.5), (case, heading_right, nearest)

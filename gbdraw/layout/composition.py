@@ -269,11 +269,16 @@ class CompositionRequest:
 
 @dataclass(frozen=True, slots=True)
 class CompositionPlacement:
-    """Final automatic translation and bounds for one composition item."""
+    """Final automatic translation and bounds for one composition item.
+
+    ``local_bounds`` are the item's own bounds, kept exactly as the request
+    gave them; ``final_bounds`` are the same box after ``translation``.
+    """
 
     role: str
     translation: tuple[float, float]
     final_bounds: Aabb
+    local_bounds: Aabb
 
     def __post_init__(self) -> None:
         if not isinstance(self.role, str) or not self.role.strip():
@@ -285,6 +290,8 @@ class CompositionPlacement:
             raise ValueError("composition translation must be finite")
         if not isinstance(self.final_bounds, Aabb):
             raise TypeError("composition final_bounds must be an Aabb")
+        if not isinstance(self.local_bounds, Aabb):
+            raise TypeError("composition local_bounds must be an Aabb")
         object.__setattr__(self, "translation", translation)
 
     @property
@@ -300,8 +307,11 @@ class CompositionPlacement:
 class CompositionPlan:
     """Resolved final canvas and automatic item placements.
 
-    ``primary_local_bounds`` is the request's primary bounds, kept exactly as
-    given; ``primary_bounds`` is the same box after the automatic translation.
+    ``primary_bounds`` is the primary placement's ``final_bounds``; the
+    request's own primary box is that placement's ``local_bounds``.
+    ``overlay_obstacle_local_bounds`` are the request's overlay obstacles, kept
+    exactly as given, and ``overlay_obstacles`` the same boxes, in the same
+    order, after the primary's automatic translation.
     ``content_bounds`` is the padded content: the canvas itself unless a
     requested canvas side is larger, in which case it is centred in the canvas.
     ``requested_width_px`` and ``requested_height_px`` are the request's, so the
@@ -311,11 +321,11 @@ class CompositionPlan:
     canvas_bounds: Aabb
     view_box: tuple[float, float, float, float]
     primary_bounds: Aabb
-    primary_local_bounds: Aabb
     placements: tuple[CompositionPlacement, ...]
     spacing: CompositionSpacing
     content_bounds: Aabb
     overlay_obstacles: tuple[Aabb, ...] = ()
+    overlay_obstacle_local_bounds: tuple[Aabb, ...] = ()
     overlay_conflict_indices: tuple[int, ...] = ()
     overlay_resolution: OverlayResolution | None = None
     requested_width_px: float | None = None
@@ -326,8 +336,6 @@ class CompositionPlan:
             raise TypeError("canvas_bounds must be an Aabb")
         if not isinstance(self.primary_bounds, Aabb):
             raise TypeError("primary_bounds must be an Aabb")
-        if not isinstance(self.primary_local_bounds, Aabb):
-            raise TypeError("primary_local_bounds must be an Aabb")
         if not isinstance(self.content_bounds, Aabb):
             raise TypeError("content_bounds must be an Aabb")
         view_box = tuple(float(value) for value in self.view_box)
@@ -336,9 +344,13 @@ class CompositionPlan:
         object.__setattr__(self, "view_box", view_box)
         object.__setattr__(self, "placements", tuple(self.placements))
         obstacles = tuple(self.overlay_obstacles)
-        if any(not isinstance(obstacle, Aabb) for obstacle in obstacles):
+        local_obstacles = tuple(self.overlay_obstacle_local_bounds)
+        if any(not isinstance(obstacle, Aabb) for obstacle in (*obstacles, *local_obstacles)):
             raise TypeError("overlay_obstacles must be Aabb instances")
+        if len(local_obstacles) != len(obstacles):
+            raise ValueError("overlay_obstacle_local_bounds must hold one box per overlay obstacle")
         object.__setattr__(self, "overlay_obstacles", obstacles)
+        object.__setattr__(self, "overlay_obstacle_local_bounds", local_obstacles)
         object.__setattr__(
             self,
             "overlay_conflict_indices",
@@ -783,6 +795,7 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
             role=placement.item.role,
             translation=(placement.dx + outer_dx, placement.dy + outer_dy),
             final_bounds=placement.bounds.translated(outer_dx, outer_dy),
+            local_bounds=placement.item.local_bounds,
         )
         for placement in working
     )
@@ -792,7 +805,6 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
         canvas_bounds=canvas_bounds,
         view_box=(0.0, 0.0, canvas_bounds.width, canvas_bounds.height),
         primary_bounds=primary_placement.final_bounds,
-        primary_local_bounds=request.primary.local_bounds,
         placements=placements,
         spacing=request.spacing,
         content_bounds=padded_union.translated(outer_dx, outer_dy),
@@ -800,6 +812,7 @@ def plan_composition(request: CompositionRequest) -> CompositionPlan:
             obstacle.translated(outer_dx, outer_dy)
             for obstacle in request.overlay_obstacles
         ),
+        overlay_obstacle_local_bounds=request.overlay_obstacles,
         overlay_conflict_indices=overlay_conflict_indices,
         overlay_resolution=overlay_resolution,
         requested_width_px=request.requested_width_px,

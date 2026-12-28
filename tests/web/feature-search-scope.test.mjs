@@ -314,29 +314,32 @@ test('Interactive SVG member location text equals the app member text', () => {
   }
 });
 
-// OV-1015: the Similarity group member rows (feature popup table, Similarity
-// drawer) and the member popup show one location text, read with the shared
-// reader. The drawer groups digits (en-US); the table does not.
+// OV-1015, OV-4895: the Similarity group member rows (feature popup table,
+// Similarity drawer) and the member popup show one location text, read with the
+// shared reader: the GenBank location form, whose digits are never grouped, as
+// the Interactive SVG viewer writes a member's location.
 test('Similarity group member rows read their location with the shared reader', () => {
   const { locationRangeText } = featureUtils;
-  for (const [start, plain, grouped] of [
-    [10, '11..20', '11..20'],
-    [null, '20', '20'],
-    [1.5, '2..20', '2..20'],
-    ['0x10', '0x10..20', '0x10..20'],
-    [100, '101..20', '101..20'],
-    [1233, '1234..20', '1,234..20']
+  for (const [start, text] of [
+    [10, '11..20'],
+    [null, '20'],
+    [1.5, '2..20'],
+    ['0x10', '0x10..20'],
+    [100, '101..20'],
+    [1233, '1234..20']
   ]) {
-    assert.equal(locationRangeText({ start, end: 20 }), plain, JSON.stringify(start));
-    assert.equal(locationRangeText({ start, end: 20 }, true), grouped, JSON.stringify(start));
+    assert.equal(locationRangeText({ start, end: 20 }), text, JSON.stringify(start));
   }
-  assert.equal(locationRangeText({ start: 9999, end: 20000 }, true), '10,000..20,000');
+  assert.equal(locationRangeText({ start: 29240, end: 33308 }), '29241..33308');
   assert.equal(locationRangeText({ start: null, end: undefined }), '');
   assert.equal(locationRangeText(null), '');
+  // One form, one path: the reader takes no grouping switch.
+  assert.equal(locationRangeText({ start: 29240, end: 33308 }, true), '29241..33308');
   const html = readFileSync(new URL('../../gbdraw/web/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /Number\(member\.(start|end)\)/);
-  assert.equal(html.match(/\{\{ orthogroupMemberRangeText\(member\) \}\}/g)?.length, 1);
-  assert.equal(html.match(/\{\{ orthogroupMemberRangeText\(member, true\) \}\}/g)?.length, 1);
+  // The feature popup's member table and the Similarity drawer write the same text.
+  assert.equal(html.match(/\{\{ orthogroupMemberRangeText\(member\) \}\}/g)?.length, 2);
+  assert.doesNotMatch(html, /orthogroupMemberRangeText\(member, /);
 });
 
 // OV-211: the active match names its record, in the app and the Interactive SVG.

@@ -151,7 +151,7 @@ from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
 from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
-from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
+from gbdraw.layout.record_transform import detected_topology, past_end_reading, unset_record_transform
 from gbdraw.layout.record_units import left_off_circle, record_units, units_longest_first
 from gbdraw.linear_comparison import auto_orient_reversed_records, search_frame_linear_comparisons
 from gbdraw.mode_profiles import ComparisonThresholds
@@ -1640,12 +1640,11 @@ def _normalize_request_records(
     gff_type_key = None if gff_types is None else tuple(sorted(gff_types))
     input_keys = tuple(_record_input_preparation_key(item) for item in request.records)
     collection_key = _record_collection_preparation_key(request)
-    # Whether each record reads a feature part past its end over its origin decides whether that part fits, by the
-    # rule record planning fits by (``reads_over_origin``); a record read alike in both modes keeps its hit across a
-    # mode switch.
+    # How each record reads a feature part past its end decides whether that part fits, by the rule record planning
+    # fits by (``past_end_reading``); a record read alike in both modes keeps its hit across a mode switch.
     circle_key = tuple(
         tuple(
-            reads_over_origin(circle_diagram, item.display.is_circular, record, _source_details(item.source)[0])
+            past_end_reading(circle_diagram, item.display.is_circular, record, _source_details(item.source)[0])
             for record in load_render_source_records(item.source).records
         )
         for item in request.records
