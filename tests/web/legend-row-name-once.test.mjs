@@ -67,15 +67,19 @@ const sharedRules = () => ['#112233', '#445566', '#778899'].map((color) => ({ fe
 const SHARED = sharedRules().map((rule) => ruleRowId(rule));
 const cds = (id) => ({ type: 'CDS', svg_id: id, fill_color: '#84b9ec', qualifiers: {} });
 
+// A rule for every type of the type color value draws a row per drawn type, so its rows' keys need the features
+// (`ruleFillsOf`): the names of one Legend state read them once.
 test('the Legend tab names every row of one Legend state from one reading of it, render after render', () => {
-  const owner = legendOwner({ rules: sharedRules(), svg: svgOf([row('CDS', '#84b9ec', 0)]), features: [cds('f1'), cds('f2')] });
-  const keys = [...SHARED, 'Deleted', 'CDS'];
+  const every = { feat: '*', qual: 'gene', val: 'x', color: 'palette', cap: 'Every' };
+  const owner = legendOwner({ rules: [...sharedRules(), every], svg: svgOf([row('CDS', '#84b9ec', 0)]), features: [cds('f1'), cds('f2')] });
+  const keys = [...SHARED, ruleRowId(every, 'CDS'), 'Deleted', 'CDS'];
+  const names = ['Shared', 'Shared', 'Shared', 'Every', 'Deleted', 'CDS'];
   const before = owner.scans();
   for (let render = 0; render < 4; render += 1) {
-    assert.deepEqual(keys.map(owner.actions.legendRowName), ['Shared', 'Shared', 'Shared', 'Deleted', 'CDS']);
-    assert.deepEqual(keys.map(owner.actions.shownLegendName), ['Shared', 'Shared', 'Shared', 'Deleted', 'CDS']);
+    assert.deepEqual(keys.map(owner.actions.legendRowName), names);
+    assert.deepEqual(keys.map(owner.actions.shownLegendName), names);
   }
-  assert.equal(owner.scans() - before, 1, 'four renders of five rows read the features once');
+  assert.equal(owner.scans() - before, 1, 'four renders of six rows read the features once');
 });
 
 // A renamed rule keeps its row; a removed rule's row names no rule; a rule

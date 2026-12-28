@@ -381,7 +381,8 @@ test('without a catalog the leaves read the shown Result\'s features with that R
 });
 
 // A request whose rules have no caption reads no Result's catalog features: the leaves admit the catalog only
-// when a rule row's key needs them.
+// when a rule row's key needs them (a captioned rule for every type of the type color value draws a row per drawn
+// type, `typedRowFills`), and an uncaptioned rule of that kind admits none.
 test('the request\'s leaves admit no catalog without a captioned rule', () => {
   // An admission reads the catalog's schema first (`admitFeatureCatalog`).
   let admissions = 0;
@@ -392,9 +393,12 @@ test('the request\'s leaves admit no catalog without a captioned rule', () => {
   const state = batchState(ref(catalog), 0, { originalLegendOrder: ref(['CDS']) });
   assert.deepEqual(requestLegendEditLeaves(state, drawing), { 'objects.legends.row_names': [['CDS', 'Genes']] });
   assert.equal(admissions, 0, 'no admission without a captioned rule');
-  drawing.manualSpecificRules[0].cap = 'Red';
+  drawing.manualSpecificRules[0] = { feat: '*', qual: 'product', val: '.', color: 'palette', cap: '' };
   requestLegendEditLeaves(state, drawing);
-  assert.ok(admissions > 0, 'a captioned rule admits the catalog');
+  assert.equal(admissions, 0, 'no admission for an uncaptioned rule for every type of the type color value');
+  drawing.manualSpecificRules[0].cap = 'Every';
+  requestLegendEditLeaves(state, drawing);
+  assert.ok(admissions > 0, 'a captioned rule whose rows need the drawn types admits the catalog');
 });
 
 // Load reads the leaves of a stored request once (`readLegendEditLeaves`): a Web request's overrides, else a CLI or

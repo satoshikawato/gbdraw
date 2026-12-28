@@ -32,7 +32,7 @@ import { createDeclinedPaintDisplay, createDepartedResultIntent, createDisplayed
 import { createMountedLegendBinding, createMountedResultReadiness } from './mounted-result-binder.js';
 import { createResultPaintRecord, editorPaintState, visibilityPaintState } from './result-paint-record.js';
 import {
-  createShownLegendRowContext, displayedLegendRowContext, requestFeatureVisibilityRules
+  displayedLegendRowContext, requestFeatureVisibilityRules
 } from '../services/feature-visibility.js';
 import { legendEntryKey } from '../services/drawing/paint.js';
 import { DEFAULT_LINEAR_OUTPUT_PREFIX } from '../utils/download-names.js';
@@ -188,7 +188,7 @@ import { COLLINEAR_COLOR_MODE_TEXT } from '../services/pairwise-match-popup.js';
 import { createFeatureSelection } from './feature-selection.js';
 import { createPreviewFeatureSearch } from './feature-search/preview-actions.js';
 import { createSvgStyles } from './svg-styles.js';
-import { createLegendManager } from './legend.js';
+import { createLegendManager, createShownLegendRowContext } from './legend.js';
 import { createPaletteLoader } from './palettes.js';
 import { afterPaint, createRunAnalysis } from './run-analysis.js';
 import { createSimilarityAlignmentActions, featureNameParts } from './similarity-alignment.js';
