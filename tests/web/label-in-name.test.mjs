@@ -653,7 +653,7 @@ test('every track slot field caption is, or holds, the <label for> of the field 
   for (const area of areas) assert.ok(descendants(area).some((node) => captions.includes(node)), `the Track slots area at line ${lineOf(area.at)} holds captions`);
   const unlinked = captions.filter((caption) => {
     const field = fieldOfCellCaption(caption, /** @type {HtmlNode} */ (cellOf(caption)));
-    return field === undefined || !forLabelsOf(field).some((label) => label === caption || descendants(caption).includes(label));
+    return field === undefined || !forLabelsOf(field).some((label) => (label === caption || descendants(caption).includes(label)) && showsText(label) && !shownApart(label, field));
   }).map((caption) => `line ${lineOf(caption.at)}: ${labelCaptions(caption).join(' ') || caption.tag}`);
   assert.deepEqual(unlinked, []);
 });

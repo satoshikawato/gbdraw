@@ -605,7 +605,7 @@ test('a track slot row caption focuses its own row field when two rows share a r
     await page.evaluate(async (diagramMode) => {
       const app = window.__GBDRAW_APP__;
       const geometry = (manual) => (diagramMode === 'circular'
-        ? { width: null, radius: null, inner_gap_px: manual ? 2 : null, outer_gap_px: manual ? 3 : null }
+        ? { width: manual ? { value: '20', unit: 'px' } : null, radius: manual ? { value: '0.5', unit: 'factor' } : null, inner_gap_px: manual ? 2 : null, outer_gap_px: manual ? 3 : null }
         : { height: manual ? '30' : '', spacing: manual ? '4' : '' });
       const pair = (id, renderer, params) => [false, true].map((manual) => ({ id, renderer, enabled: true, params, ...geometry(manual),
         ...(renderer === 'annotations' ? { side: 'overlay', z: -1 } : {}) }));
