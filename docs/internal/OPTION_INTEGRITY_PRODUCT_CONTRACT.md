@@ -11599,6 +11599,130 @@ The narrowing rests on the receipt's Choice and on the Owner's answer
 which chose A. The Revision #2366 entry of `PD-OI-2366` quotes the question and
 its option. The receipt above keeps its text and its SHA-256.
 
+### PD-OI-2366: Add several input files, and the files of a dropped folder, in Linear and Circular
+
+- Concern key: `input.add-files-and-folders`
+- Scenario revision: `1`
+- Supersedes: none. It narrows terms of `PD-OI-094`, as its Choice says; the
+  Revision #2366 entry of that record records this. That record's receipt keeps its text
+  and its SHA-256. Item 2 of the scenario revision `3` outcome of
+  `PD-OI-018` (one input file is one File, a file of several records
+  included) stays, as the receipt's Must preserve says; every term of
+  `PD-OI-018` stays.
+- Status: `ACCEPTED`
+- Selected outcome: `B / ADD-FILES-ZONE-FOLDER-DROP`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2366 entry below. The receipt below
+  reproduces the approved text byte for byte, with the date of the approval
+  in its Decision date, and the JSON below reproduces all nine fields of it
+  without translation or additional terms. The runtime that implements it
+  merged before this record, in pull request #2312; this record supplies no
+  runtime acceptance evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`.
+
+```text
+PRODUCT_DECISION
+Concern: input.add-files-and-folders（Linear でも Circular と同じ「ファイルを追加」の場所から複数の入力ファイルを一度に加え、フォルダーを落とすとその中のファイルを加えること）
+Scenario revision: 1
+Choice: B / ADD-FILES-ZONE-FOLDER-DROP
+  - Linear の Input Genomes に、Circular と同じ「ファイルを追加」の場所（選んだ入力の種類により Add GenBank/DDBJ files、Add GFF3 and FASTA files、Add FASTA files）を File の一覧の下に置く。1 回の選択または 1 回のドロップで複数のファイルを加えられ、1 ファイルが 1 つの File になる。GFF3 + FASTA は Circular と同じく、拡張子を除いたファイル名（大文字と小文字は区別しない）が同じ GFF3 と FASTA を 1 つの File にし、相手のないファイルはもう一方が空の File になる。
+  - 加えた File は一覧の最後に、選んだ順（ドロップではドロップの順）に並ぶ。一覧が何も入っていない File 1 だけのときは、最初のファイルの File がその File 1 の場所に入り、空の File 1 は残らない。ほかの File は変わらない。ファイルの読み込みが済んだ File は見出しの 1 行にたたんで示し、ファイルの足りない File は開いて示す。
+  - Add sequence と Remove（最後の File を取り除く）の行はなくなる。各 File の見出しに Circular と同じ取り除くボタンを置く。何も入っていない File はすぐに取り除き、それ以外は今の確認（Empty this slot と Remove file）を出す。File が 1 つだけのときは、何も入っていなければボタンを出さず、入っていれば確認の Remove file は使えず、Empty this slot で空にする（今と同じ）。
+  - フォルダーを「ファイルを追加」の場所に落とすと、そのフォルダーのすぐ下のファイルのうち、選んだ入力の種類のファイル（GenBank/DDBJ：.gb .gbk .gbff .genbank .ddbj .embl .emb、GFF3 + FASTA：.gff .gff3 と FASTA のもの、FASTA：.fa .fas .fasta .fna .ffn。どれも .gz 付きを含み、大文字と小文字は区別しない）を、ファイル管理ソフトと同じ名前順（数字は数として比べる）で加える。サブフォルダーの中は読まない。
+  - フォルダーの中で加えなかったもの（サブフォルダーとほかの種類のファイル）は、その場所の下に 1 行で数を知らせる（例「Skipped 3 items: only GenBank/DDBJ files at the top level of a folder are added.」）。. で始まる隠しファイル（.DS_Store など）は数えない。加えるファイルが 1 つもないとき、フォルダーを読めないときも、その行で知らせる。フォルダーの中で読めなかったファイル（その場所の種類のもの）は、加えなかったものとは別に「1 file could not be read.」のように数を知らせる。行は次の選択かドロップで消える。
+  - ファイルとフォルダーを一緒に落とすと、落とした順に、フォルダーの位置にその中のファイルが入る。じかに落としたファイルは今と同じく種類で選り分けず、読めないファイルはその File の読み込みエラーとして示す。
+  - フォルダーのドロップは Circular の「ファイルを追加」の場所でも同じ（同じ部品）。場所の下の説明は「Choose several, or drop files or a folder here.」になる。フォルダーを選ぶボタンは加えない。
+  - 「ファイルを追加」の場所の「Files in this Session」は、両方の mode で、一覧に File があるときも、この Session の選んだ種類のファイルをすべて示し、選んだファイルは新しい File として加わる。
+  - 「Files in this Session」から選んで加えた File は、ほかの File が同じファイルを読んでいても、それ自身の File になり、ほかの File にまとまらない。File の中のファイル選択や Replace in all drawings でファイルを置き換えたときも、2 つの File が 1 つになったり File が消えたりしない。
+  - フォルダーを読み終えたときに、落とした図（drawing）ではなく同じ mode のほかの図を表示していると、そのフォルダーのファイルは加えず、その場所の下の 1 行で「Nothing was added: the drop was on another drawing.」と知らせる。読み終える前に Load Session で Session が入れ替わったときや、同じ ID の新しい図ができたときも、落とした図とは別の図なので何も加えない。読み終える前にほかの図を表示してから落とした図に戻ったときは、落とした図に加える。mode を切り替えたときも何も加えない。
+  - GFF3 and FASTA の場所と、GFF3 + FASTA の File の FASTA 欄のファイルを選ぶ画面は、種類の絞り込みにタンパク質の FASTA（.faa）を含めない（FASTA の場所と同じ）。各 File の欄の絞り込みは、その場所と同じ表から作る。じかに選んだり落としたりした .faa は今と同じく通り、フォルダーの中の .faa は加えない。
+  - たたんだ File の見出しにファイル名が入りきらないときは、名前の真ん中を … で省き、末尾（番号と拡張子）を残す（例 B…0708.gbk）。見出しの File の番号とファイル名の数字は同じ幅の字で示すので、数字だけが違う名前は同じところで省かれる。Circular も同じ。
+  - たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。Circular も同じ。
+  - 1 回の選択、ドロップ、Session のファイルの選択は、1 回の Undo で戻る 1 つの操作。
+  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
+Rationale: gbdraw.app の利用者から、フォルダーごと読み込みたいという声があった。Linear は今、Add sequence で空の File を作ってから 1 ファイルずつ選ぶので、10 ファイルなら 20 回の操作がいる。Circular はすでに複数の選択とドロップで File を作る。同じ部品と規則を両方の mode で使えば、操作がそろい、加える仕組みも 1 つになる。フォルダーの中身は、ブラウザーのフォルダー選択の確認画面を出さずに、ドロップだけで加える。
+Must preserve: GFF3 + FASTA の組み方と読み込みエラーの示し方、Circular の加え方（circular-multi-file の規則）。1 つのファイルが 1 つの File で、複数の record を持つファイルも 1 つの File であること（PD-OI-018 scenario revision 3 の 2）。Empty this slot。File の並べ替え。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。Save Session と Load で File の一覧が同じであること。今の Session の図が変わらないこと。
+May retire: Linear の Add sequence と Remove（最後の File を取り除く）の行。
+Accepted residual risk: サブフォルダーの中のファイルは加わらない（そのフォルダーを落とし直す）。フォルダーのドロップは、ブラウザーがフォルダーの中身を渡す仕組み（webkitGetAsEntry）に頼り、それがないブラウザーではフォルダーは読めない File になる。ファイルの多いフォルダーからは、その数だけ File ができる（上限は設けない）。CI の Playwright は Chromium だけで動き、フォルダーのドロップのテストはフォルダーの中身（webkitGetAsEntry が渡すもの）を作りものにして確かめている。同じテストは手元の Firefox でも通った。実際のフォルダーを OS から落とす操作は、どのブラウザーでも自動では確かめていない。Safari は確かめていない。
+Owner: satoshikawato
+Decision date: 2026-12-28
+```
+
+```json
+{
+  "concern": "input.add-files-and-folders（Linear でも Circular と同じ「ファイルを追加」の場所から複数の入力ファイルを一度に加え、フォルダーを落とすとその中のファイルを加えること）",
+  "scenarioRevision": 1,
+  "choice": "B / ADD-FILES-ZONE-FOLDER-DROP\n  - Linear の Input Genomes に、Circular と同じ「ファイルを追加」の場所（選んだ入力の種類により Add GenBank/DDBJ files、Add GFF3 and FASTA files、Add FASTA files）を File の一覧の下に置く。1 回の選択または 1 回のドロップで複数のファイルを加えられ、1 ファイルが 1 つの File になる。GFF3 + FASTA は Circular と同じく、拡張子を除いたファイル名（大文字と小文字は区別しない）が同じ GFF3 と FASTA を 1 つの File にし、相手のないファイルはもう一方が空の File になる。\n  - 加えた File は一覧の最後に、選んだ順（ドロップではドロップの順）に並ぶ。一覧が何も入っていない File 1 だけのときは、最初のファイルの File がその File 1 の場所に入り、空の File 1 は残らない。ほかの File は変わらない。ファイルの読み込みが済んだ File は見出しの 1 行にたたんで示し、ファイルの足りない File は開いて示す。\n  - Add sequence と Remove（最後の File を取り除く）の行はなくなる。各 File の見出しに Circular と同じ取り除くボタンを置く。何も入っていない File はすぐに取り除き、それ以外は今の確認（Empty this slot と Remove file）を出す。File が 1 つだけのときは、何も入っていなければボタンを出さず、入っていれば確認の Remove file は使えず、Empty this slot で空にする（今と同じ）。\n  - フォルダーを「ファイルを追加」の場所に落とすと、そのフォルダーのすぐ下のファイルのうち、選んだ入力の種類のファイル（GenBank/DDBJ：.gb .gbk .gbff .genbank .ddbj .embl .emb、GFF3 + FASTA：.gff .gff3 と FASTA のもの、FASTA：.fa .fas .fasta .fna .ffn。どれも .gz 付きを含み、大文字と小文字は区別しない）を、ファイル管理ソフトと同じ名前順（数字は数として比べる）で加える。サブフォルダーの中は読まない。\n  - フォルダーの中で加えなかったもの（サブフォルダーとほかの種類のファイル）は、その場所の下に 1 行で数を知らせる（例「Skipped 3 items: only GenBank/DDBJ files at the top level of a folder are added.」）。. で始まる隠しファイル（.DS_Store など）は数えない。加えるファイルが 1 つもないとき、フォルダーを読めないときも、その行で知らせる。フォルダーの中で読めなかったファイル（その場所の種類のもの）は、加えなかったものとは別に「1 file could not be read.」のように数を知らせる。行は次の選択かドロップで消える。\n  - ファイルとフォルダーを一緒に落とすと、落とした順に、フォルダーの位置にその中のファイルが入る。じかに落としたファイルは今と同じく種類で選り分けず、読めないファイルはその File の読み込みエラーとして示す。\n  - フォルダーのドロップは Circular の「ファイルを追加」の場所でも同じ（同じ部品）。場所の下の説明は「Choose several, or drop files or a folder here.」になる。フォルダーを選ぶボタンは加えない。\n  - 「ファイルを追加」の場所の「Files in this Session」は、両方の mode で、一覧に File があるときも、この Session の選んだ種類のファイルをすべて示し、選んだファイルは新しい File として加わる。\n  - 「Files in this Session」から選んで加えた File は、ほかの File が同じファイルを読んでいても、それ自身の File になり、ほかの File にまとまらない。File の中のファイル選択や Replace in all drawings でファイルを置き換えたときも、2 つの File が 1 つになったり File が消えたりしない。\n  - フォルダーを読み終えたときに、落とした図（drawing）ではなく同じ mode のほかの図を表示していると、そのフォルダーのファイルは加えず、その場所の下の 1 行で「Nothing was added: the drop was on another drawing.」と知らせる。読み終える前に Load Session で Session が入れ替わったときや、同じ ID の新しい図ができたときも、落とした図とは別の図なので何も加えない。読み終える前にほかの図を表示してから落とした図に戻ったときは、落とした図に加える。mode を切り替えたときも何も加えない。\n  - GFF3 and FASTA の場所と、GFF3 + FASTA の File の FASTA 欄のファイルを選ぶ画面は、種類の絞り込みにタンパク質の FASTA（.faa）を含めない（FASTA の場所と同じ）。各 File の欄の絞り込みは、その場所と同じ表から作る。じかに選んだり落としたりした .faa は今と同じく通り、フォルダーの中の .faa は加えない。\n  - たたんだ File の見出しにファイル名が入りきらないときは、名前の真ん中を … で省き、末尾（番号と拡張子）を残す（例 B…0708.gbk）。見出しの File の番号とファイル名の数字は同じ幅の字で示すので、数字だけが違う名前は同じところで省かれる。Circular も同じ。\n  - たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。Circular も同じ。\n  - 1 回の選択、ドロップ、Session のファイルの選択は、1 回の Undo で戻る 1 つの操作。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
+  "rationale": "gbdraw.app の利用者から、フォルダーごと読み込みたいという声があった。Linear は今、Add sequence で空の File を作ってから 1 ファイルずつ選ぶので、10 ファイルなら 20 回の操作がいる。Circular はすでに複数の選択とドロップで File を作る。同じ部品と規則を両方の mode で使えば、操作がそろい、加える仕組みも 1 つになる。フォルダーの中身は、ブラウザーのフォルダー選択の確認画面を出さずに、ドロップだけで加える。",
+  "mustPreserve": "GFF3 + FASTA の組み方と読み込みエラーの示し方、Circular の加え方（circular-multi-file の規則）。1 つのファイルが 1 つの File で、複数の record を持つファイルも 1 つの File であること（PD-OI-018 scenario revision 3 の 2）。Empty this slot。File の並べ替え。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。Save Session と Load で File の一覧が同じであること。今の Session の図が変わらないこと。",
+  "mayRetire": "Linear の Add sequence と Remove（最後の File を取り除く）の行。",
+  "acceptedResidualRisk": "サブフォルダーの中のファイルは加わらない（そのフォルダーを落とし直す）。フォルダーのドロップは、ブラウザーがフォルダーの中身を渡す仕組み（webkitGetAsEntry）に頼り、それがないブラウザーではフォルダーは読めない File になる。ファイルの多いフォルダーからは、その数だけ File ができる（上限は設けない）。CI の Playwright は Chromium だけで動き、フォルダーのドロップのテストはフォルダーの中身（webkitGetAsEntry が渡すもの）を作りものにして確かめている。同じテストは手元の Firefox でも通った。実際のフォルダーを OS から落とす操作は、どのブラウザーでも自動では確かめていない。Safari は確かめていない。",
+  "owner": "satoshikawato",
+  "decisionDate": "2026-12-28"
+}
+```
+
+#### Revision #2366
+
+`PD-OI-2366` is added (`B / ADD-FILES-ZONE-FOLDER-DROP`, concern
+`input.add-files-and-folders`). It comes from three replies of the Product
+Decision Owner `satoshikawato`:
+
+- Choice (`2026-12-24`). The Claude Code session `f527e927` of the campaign
+  `user-report-session-load-20261215`, after a gbdraw.app user asked to read
+  a whole folder, asked on a decision page
+  「F3：Linear に複数ファイルをまとめて追加する／フォルダを取り込む」 with the situation
+  「利用者は「フォルダごと読み込みたい」と書いていました。今の Linear は「Add sequence」で 1 ファイルずつカードを足す方式です。Circular はすでに「Add GenBank/DDBJ files」欄で複数ファイルを一度に選ぶ・ドロップすることができ、1 ファイルごとに File カードができます。」
+  and four options: A
+  「Linear にも Circular と同じ「まとめて追加」欄。複数ファイルを一度に選ぶ（フォルダを開いて Ctrl+A でも可）かドロップすると、1 ファイル 1 枚の File カードになる。GFF3 + FASTA は Circular と同じくファイル名で組にする。Add sequence / Remove の行はこの欄に置き換わり、各カードに Circular と同じごみ箱ボタンが付く。」,
+  B
+  「A に加えて、フォルダをドロップすると中の対象ファイル（選んだ入力形式のもの）を名前順に追加。新しいボタンは足さず、案内文だけ変わる。部品は共通なので Circular でも同じようにできる。」,
+  C 「B に加えて「Choose folder」ボタン。」 and D 「今のまま（変更なし）。」 It
+  recommended B:
+  「推奨は B です。利用者の頼み（フォルダごと）にエクスプローラーからのドロップで応え、ボタンも確認画面も増やさず、Linear と Circular を同じ部品 1 つにそろえられます。」
+  The session's report asked the same question on the board with the sentence
+  「Q（F3）: Linear にファイルをまとめて追加する方法を、次のどれにしますか。」, with options A to D, B recommended, and the same answer
+  template. The Owner answered 「推奨通り」 from the session board (00:55 JST, board
+  record `1ef5765d-c137-42b7-8e11-e9d3116221aa`) to the page's answer
+  template 「F3=B」, which chose B and did not approve a receipt text.
+- Receipt (`2026-12-28`). The session `16f9b31c` of the campaign
+  `linear-add-files-20261224` showed the complete text of the receipt above,
+  with `Decision date: <approval date>`, on a page with Before and After
+  images of the change, which asked
+  「下の receipt の全文を承認いただいたら、その文面のとおりに Product Contract の記録を別の PR で加える。答え方は「receipt 承認」、または直したい行。」
+  The session's report linked the page and asked the same question on the board
+  with the sentence 「Q1（前回の報告と同じ質問です）：Linear のファイル追加についての receipt を承認してください。」.
+  The Owner answered 「receipt 承認」 from the session board (13:42 JST, board
+  record `b3662a58-405b-4bba-822f-f26c974abf27`), which approved it; its
+  Decision date is the date of that answer.
+- The receipt's SHA-256 is `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`. It
+  narrows terms of `PD-OI-094`, as the Revision #2366 entry of that record
+  says. No other record is amended or retired: `PD-OI-018` and the records the
+  receipt cites (`PD-OI-104`) keep their terms. What the receipt's May retire
+  names, the Linear Add sequence and Remove row, is a control, not a record,
+  and the receipt does not name `PD-OI-094`; the narrowing rests on the
+  receipt's Choice and on the Owner's answer to the question of the third
+  reply, which approved it.
+- Narrowing (`2026-12-28`). The session `16f9b31c` of the campaign
+  `linear-add-files-20261224` asked on the session board (14:40 JST, in its
+  report)
+  「Q2. PD-OI-094 (2026-10-13) and today's receipt conflict. Which do you want?」
+  and recommended option A:
+  「A (recommended): write into the Contract that today's record narrows PD-OI-094, so dev stays as it is now. Added Files fold once their file has loaded, and the header has Remove and can wrap to two lines. PD-OI-094 keeps its other terms: a File still waiting for a file stays open, picking a file from a card's own file picker does not fold it, and fold state is not saved in the Session or in Undo.」
+  Option B, not chosen, restored `PD-OI-094` in the product. The Owner answered
+  「推奨通り」 from the session board (14:47 JST, board record
+  `db90e5ad-2f61-40c0-bbe0-f244b71852cf`), which chose A and approved that
+  this record narrows the three terms of `PD-OI-094` and that dev keeps its
+  behavior.
+- This change is an authority-only Product Contract change: this pull request
+  adds this record and the Revision #2366 entry of `PD-OI-094` and changes no
+  runtime. The runtime and tests that
+  implement the receipt merged into dev in pull request #2312 on
+  `2026-12-28`, before this record, while the receipt waited for the
+  Owner's approval of its full text.
+
 ### PD-OI-095: One naming rule for Legend rows that share a name
 
 - Concern key: `legend.row-name-multiplicity`
@@ -17161,130 +17285,6 @@ Owner `satoshikawato`:
   merges apart from other guard and authority files. The runtime and tests
   that implement it follow in later pull requests that cite `PD-OI-2356`; until
   they merge, the Web still behaves as the narrowed terms said.
-
-### PD-OI-2366: Add several input files, and the files of a dropped folder, in Linear and Circular
-
-- Concern key: `input.add-files-and-folders`
-- Scenario revision: `1`
-- Supersedes: none. It narrows terms of `PD-OI-094`, as its Choice says; the
-  Revision #2366 entry of that record records this. That record's receipt keeps its text
-  and its SHA-256. Item 2 of the scenario revision `3` outcome of
-  `PD-OI-018` (one input file is one File, a file of several records
-  included) stays, as the receipt's Must preserve says; every term of
-  `PD-OI-018` stays.
-- Status: `ACCEPTED`
-- Selected outcome: `B / ADD-FILES-ZONE-FOLDER-DROP`
-- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
-  and its nine-field JSON representation below.
-- Decision source: its Revision #2366 entry below. The receipt below
-  reproduces the approved text byte for byte, with the date of the approval
-  in its Decision date, and the JSON below reproduces all nine fields of it
-  without translation or additional terms. The runtime that implements it
-  merged before this record, in pull request #2312; this record supplies no
-  runtime acceptance evidence.
-- Receipt SHA-256 (UTF-8, excluding the final newline):
-  `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`.
-
-```text
-PRODUCT_DECISION
-Concern: input.add-files-and-folders（Linear でも Circular と同じ「ファイルを追加」の場所から複数の入力ファイルを一度に加え、フォルダーを落とすとその中のファイルを加えること）
-Scenario revision: 1
-Choice: B / ADD-FILES-ZONE-FOLDER-DROP
-  - Linear の Input Genomes に、Circular と同じ「ファイルを追加」の場所（選んだ入力の種類により Add GenBank/DDBJ files、Add GFF3 and FASTA files、Add FASTA files）を File の一覧の下に置く。1 回の選択または 1 回のドロップで複数のファイルを加えられ、1 ファイルが 1 つの File になる。GFF3 + FASTA は Circular と同じく、拡張子を除いたファイル名（大文字と小文字は区別しない）が同じ GFF3 と FASTA を 1 つの File にし、相手のないファイルはもう一方が空の File になる。
-  - 加えた File は一覧の最後に、選んだ順（ドロップではドロップの順）に並ぶ。一覧が何も入っていない File 1 だけのときは、最初のファイルの File がその File 1 の場所に入り、空の File 1 は残らない。ほかの File は変わらない。ファイルの読み込みが済んだ File は見出しの 1 行にたたんで示し、ファイルの足りない File は開いて示す。
-  - Add sequence と Remove（最後の File を取り除く）の行はなくなる。各 File の見出しに Circular と同じ取り除くボタンを置く。何も入っていない File はすぐに取り除き、それ以外は今の確認（Empty this slot と Remove file）を出す。File が 1 つだけのときは、何も入っていなければボタンを出さず、入っていれば確認の Remove file は使えず、Empty this slot で空にする（今と同じ）。
-  - フォルダーを「ファイルを追加」の場所に落とすと、そのフォルダーのすぐ下のファイルのうち、選んだ入力の種類のファイル（GenBank/DDBJ：.gb .gbk .gbff .genbank .ddbj .embl .emb、GFF3 + FASTA：.gff .gff3 と FASTA のもの、FASTA：.fa .fas .fasta .fna .ffn。どれも .gz 付きを含み、大文字と小文字は区別しない）を、ファイル管理ソフトと同じ名前順（数字は数として比べる）で加える。サブフォルダーの中は読まない。
-  - フォルダーの中で加えなかったもの（サブフォルダーとほかの種類のファイル）は、その場所の下に 1 行で数を知らせる（例「Skipped 3 items: only GenBank/DDBJ files at the top level of a folder are added.」）。. で始まる隠しファイル（.DS_Store など）は数えない。加えるファイルが 1 つもないとき、フォルダーを読めないときも、その行で知らせる。フォルダーの中で読めなかったファイル（その場所の種類のもの）は、加えなかったものとは別に「1 file could not be read.」のように数を知らせる。行は次の選択かドロップで消える。
-  - ファイルとフォルダーを一緒に落とすと、落とした順に、フォルダーの位置にその中のファイルが入る。じかに落としたファイルは今と同じく種類で選り分けず、読めないファイルはその File の読み込みエラーとして示す。
-  - フォルダーのドロップは Circular の「ファイルを追加」の場所でも同じ（同じ部品）。場所の下の説明は「Choose several, or drop files or a folder here.」になる。フォルダーを選ぶボタンは加えない。
-  - 「ファイルを追加」の場所の「Files in this Session」は、両方の mode で、一覧に File があるときも、この Session の選んだ種類のファイルをすべて示し、選んだファイルは新しい File として加わる。
-  - 「Files in this Session」から選んで加えた File は、ほかの File が同じファイルを読んでいても、それ自身の File になり、ほかの File にまとまらない。File の中のファイル選択や Replace in all drawings でファイルを置き換えたときも、2 つの File が 1 つになったり File が消えたりしない。
-  - フォルダーを読み終えたときに、落とした図（drawing）ではなく同じ mode のほかの図を表示していると、そのフォルダーのファイルは加えず、その場所の下の 1 行で「Nothing was added: the drop was on another drawing.」と知らせる。読み終える前に Load Session で Session が入れ替わったときや、同じ ID の新しい図ができたときも、落とした図とは別の図なので何も加えない。読み終える前にほかの図を表示してから落とした図に戻ったときは、落とした図に加える。mode を切り替えたときも何も加えない。
-  - GFF3 and FASTA の場所と、GFF3 + FASTA の File の FASTA 欄のファイルを選ぶ画面は、種類の絞り込みにタンパク質の FASTA（.faa）を含めない（FASTA の場所と同じ）。各 File の欄の絞り込みは、その場所と同じ表から作る。じかに選んだり落としたりした .faa は今と同じく通り、フォルダーの中の .faa は加えない。
-  - たたんだ File の見出しにファイル名が入りきらないときは、名前の真ん中を … で省き、末尾（番号と拡張子）を残す（例 B…0708.gbk）。見出しの File の番号とファイル名の数字は同じ幅の字で示すので、数字だけが違う名前は同じところで省かれる。Circular も同じ。
-  - たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。Circular も同じ。
-  - 1 回の選択、ドロップ、Session のファイルの選択は、1 回の Undo で戻る 1 つの操作。
-  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。
-Rationale: gbdraw.app の利用者から、フォルダーごと読み込みたいという声があった。Linear は今、Add sequence で空の File を作ってから 1 ファイルずつ選ぶので、10 ファイルなら 20 回の操作がいる。Circular はすでに複数の選択とドロップで File を作る。同じ部品と規則を両方の mode で使えば、操作がそろい、加える仕組みも 1 つになる。フォルダーの中身は、ブラウザーのフォルダー選択の確認画面を出さずに、ドロップだけで加える。
-Must preserve: GFF3 + FASTA の組み方と読み込みエラーの示し方、Circular の加え方（circular-multi-file の規則）。1 つのファイルが 1 つの File で、複数の record を持つファイルも 1 つの File であること（PD-OI-018 scenario revision 3 の 2）。Empty this slot。File の並べ替え。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。Save Session と Load で File の一覧が同じであること。今の Session の図が変わらないこと。
-May retire: Linear の Add sequence と Remove（最後の File を取り除く）の行。
-Accepted residual risk: サブフォルダーの中のファイルは加わらない（そのフォルダーを落とし直す）。フォルダーのドロップは、ブラウザーがフォルダーの中身を渡す仕組み（webkitGetAsEntry）に頼り、それがないブラウザーではフォルダーは読めない File になる。ファイルの多いフォルダーからは、その数だけ File ができる（上限は設けない）。CI の Playwright は Chromium だけで動き、フォルダーのドロップのテストはフォルダーの中身（webkitGetAsEntry が渡すもの）を作りものにして確かめている。同じテストは手元の Firefox でも通った。実際のフォルダーを OS から落とす操作は、どのブラウザーでも自動では確かめていない。Safari は確かめていない。
-Owner: satoshikawato
-Decision date: 2026-12-28
-```
-
-```json
-{
-  "concern": "input.add-files-and-folders（Linear でも Circular と同じ「ファイルを追加」の場所から複数の入力ファイルを一度に加え、フォルダーを落とすとその中のファイルを加えること）",
-  "scenarioRevision": 1,
-  "choice": "B / ADD-FILES-ZONE-FOLDER-DROP\n  - Linear の Input Genomes に、Circular と同じ「ファイルを追加」の場所（選んだ入力の種類により Add GenBank/DDBJ files、Add GFF3 and FASTA files、Add FASTA files）を File の一覧の下に置く。1 回の選択または 1 回のドロップで複数のファイルを加えられ、1 ファイルが 1 つの File になる。GFF3 + FASTA は Circular と同じく、拡張子を除いたファイル名（大文字と小文字は区別しない）が同じ GFF3 と FASTA を 1 つの File にし、相手のないファイルはもう一方が空の File になる。\n  - 加えた File は一覧の最後に、選んだ順（ドロップではドロップの順）に並ぶ。一覧が何も入っていない File 1 だけのときは、最初のファイルの File がその File 1 の場所に入り、空の File 1 は残らない。ほかの File は変わらない。ファイルの読み込みが済んだ File は見出しの 1 行にたたんで示し、ファイルの足りない File は開いて示す。\n  - Add sequence と Remove（最後の File を取り除く）の行はなくなる。各 File の見出しに Circular と同じ取り除くボタンを置く。何も入っていない File はすぐに取り除き、それ以外は今の確認（Empty this slot と Remove file）を出す。File が 1 つだけのときは、何も入っていなければボタンを出さず、入っていれば確認の Remove file は使えず、Empty this slot で空にする（今と同じ）。\n  - フォルダーを「ファイルを追加」の場所に落とすと、そのフォルダーのすぐ下のファイルのうち、選んだ入力の種類のファイル（GenBank/DDBJ：.gb .gbk .gbff .genbank .ddbj .embl .emb、GFF3 + FASTA：.gff .gff3 と FASTA のもの、FASTA：.fa .fas .fasta .fna .ffn。どれも .gz 付きを含み、大文字と小文字は区別しない）を、ファイル管理ソフトと同じ名前順（数字は数として比べる）で加える。サブフォルダーの中は読まない。\n  - フォルダーの中で加えなかったもの（サブフォルダーとほかの種類のファイル）は、その場所の下に 1 行で数を知らせる（例「Skipped 3 items: only GenBank/DDBJ files at the top level of a folder are added.」）。. で始まる隠しファイル（.DS_Store など）は数えない。加えるファイルが 1 つもないとき、フォルダーを読めないときも、その行で知らせる。フォルダーの中で読めなかったファイル（その場所の種類のもの）は、加えなかったものとは別に「1 file could not be read.」のように数を知らせる。行は次の選択かドロップで消える。\n  - ファイルとフォルダーを一緒に落とすと、落とした順に、フォルダーの位置にその中のファイルが入る。じかに落としたファイルは今と同じく種類で選り分けず、読めないファイルはその File の読み込みエラーとして示す。\n  - フォルダーのドロップは Circular の「ファイルを追加」の場所でも同じ（同じ部品）。場所の下の説明は「Choose several, or drop files or a folder here.」になる。フォルダーを選ぶボタンは加えない。\n  - 「ファイルを追加」の場所の「Files in this Session」は、両方の mode で、一覧に File があるときも、この Session の選んだ種類のファイルをすべて示し、選んだファイルは新しい File として加わる。\n  - 「Files in this Session」から選んで加えた File は、ほかの File が同じファイルを読んでいても、それ自身の File になり、ほかの File にまとまらない。File の中のファイル選択や Replace in all drawings でファイルを置き換えたときも、2 つの File が 1 つになったり File が消えたりしない。\n  - フォルダーを読み終えたときに、落とした図（drawing）ではなく同じ mode のほかの図を表示していると、そのフォルダーのファイルは加えず、その場所の下の 1 行で「Nothing was added: the drop was on another drawing.」と知らせる。読み終える前に Load Session で Session が入れ替わったときや、同じ ID の新しい図ができたときも、落とした図とは別の図なので何も加えない。読み終える前にほかの図を表示してから落とした図に戻ったときは、落とした図に加える。mode を切り替えたときも何も加えない。\n  - GFF3 and FASTA の場所と、GFF3 + FASTA の File の FASTA 欄のファイルを選ぶ画面は、種類の絞り込みにタンパク質の FASTA（.faa）を含めない（FASTA の場所と同じ）。各 File の欄の絞り込みは、その場所と同じ表から作る。じかに選んだり落としたりした .faa は今と同じく通り、フォルダーの中の .faa は加えない。\n  - たたんだ File の見出しにファイル名が入りきらないときは、名前の真ん中を … で省き、末尾（番号と拡張子）を残す（例 B…0708.gbk）。見出しの File の番号とファイル名の数字は同じ幅の字で示すので、数字だけが違う名前は同じところで省かれる。Circular も同じ。\n  - たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。Circular も同じ。\n  - 1 回の選択、ドロップ、Session のファイルの選択は、1 回の Undo で戻る 1 つの操作。\n  - 新しい英語の語と文は英語で加え、ほかの言語へは翻訳の一括作業で訳す。",
-  "rationale": "gbdraw.app の利用者から、フォルダーごと読み込みたいという声があった。Linear は今、Add sequence で空の File を作ってから 1 ファイルずつ選ぶので、10 ファイルなら 20 回の操作がいる。Circular はすでに複数の選択とドロップで File を作る。同じ部品と規則を両方の mode で使えば、操作がそろい、加える仕組みも 1 つになる。フォルダーの中身は、ブラウザーのフォルダー選択の確認画面を出さずに、ドロップだけで加える。",
-  "mustPreserve": "GFF3 + FASTA の組み方と読み込みエラーの示し方、Circular の加え方（circular-multi-file の規則）。1 つのファイルが 1 つの File で、複数の record を持つファイルも 1 つの File であること（PD-OI-018 scenario revision 3 の 2）。Empty this slot。File の並べ替え。ほかの行が届く行を取り除く前の確認（PD-OI-104 scenario revision 6、7）。Save Session と Load で File の一覧が同じであること。今の Session の図が変わらないこと。",
-  "mayRetire": "Linear の Add sequence と Remove（最後の File を取り除く）の行。",
-  "acceptedResidualRisk": "サブフォルダーの中のファイルは加わらない（そのフォルダーを落とし直す）。フォルダーのドロップは、ブラウザーがフォルダーの中身を渡す仕組み（webkitGetAsEntry）に頼り、それがないブラウザーではフォルダーは読めない File になる。ファイルの多いフォルダーからは、その数だけ File ができる（上限は設けない）。CI の Playwright は Chromium だけで動き、フォルダーのドロップのテストはフォルダーの中身（webkitGetAsEntry が渡すもの）を作りものにして確かめている。同じテストは手元の Firefox でも通った。実際のフォルダーを OS から落とす操作は、どのブラウザーでも自動では確かめていない。Safari は確かめていない。",
-  "owner": "satoshikawato",
-  "decisionDate": "2026-12-28"
-}
-```
-
-#### Revision #2366
-
-`PD-OI-2366` is added (`B / ADD-FILES-ZONE-FOLDER-DROP`, concern
-`input.add-files-and-folders`). It comes from three replies of the Product
-Decision Owner `satoshikawato`:
-
-- Choice (`2026-12-24`). The Claude Code session `f527e927` of the campaign
-  `user-report-session-load-20261215`, after a gbdraw.app user asked to read
-  a whole folder, asked on a decision page
-  「F3：Linear に複数ファイルをまとめて追加する／フォルダを取り込む」 with the situation
-  「利用者は「フォルダごと読み込みたい」と書いていました。今の Linear は「Add sequence」で 1 ファイルずつカードを足す方式です。Circular はすでに「Add GenBank/DDBJ files」欄で複数ファイルを一度に選ぶ・ドロップすることができ、1 ファイルごとに File カードができます。」
-  and four options: A
-  「Linear にも Circular と同じ「まとめて追加」欄。複数ファイルを一度に選ぶ（フォルダを開いて Ctrl+A でも可）かドロップすると、1 ファイル 1 枚の File カードになる。GFF3 + FASTA は Circular と同じくファイル名で組にする。Add sequence / Remove の行はこの欄に置き換わり、各カードに Circular と同じごみ箱ボタンが付く。」,
-  B
-  「A に加えて、フォルダをドロップすると中の対象ファイル（選んだ入力形式のもの）を名前順に追加。新しいボタンは足さず、案内文だけ変わる。部品は共通なので Circular でも同じようにできる。」,
-  C 「B に加えて「Choose folder」ボタン。」 and D 「今のまま（変更なし）。」 It
-  recommended B:
-  「推奨は B です。利用者の頼み（フォルダごと）にエクスプローラーからのドロップで応え、ボタンも確認画面も増やさず、Linear と Circular を同じ部品 1 つにそろえられます。」
-  The session's report asked the same question on the board with the sentence
-  「Q（F3）: Linear にファイルをまとめて追加する方法を、次のどれにしますか。」, with options A to D, B recommended, and the same answer
-  template. The Owner answered 「推奨通り」 from the session board (00:55 JST, board
-  record `1ef5765d-c137-42b7-8e11-e9d3116221aa`) to the page's answer
-  template 「F3=B」, which chose B and did not approve a receipt text.
-- Receipt (`2026-12-28`). The session `16f9b31c` of the campaign
-  `linear-add-files-20261224` showed the complete text of the receipt above,
-  with `Decision date: <approval date>`, on a page with Before and After
-  images of the change, which asked
-  「下の receipt の全文を承認いただいたら、その文面のとおりに Product Contract の記録を別の PR で加える。答え方は「receipt 承認」、または直したい行。」
-  The session's report linked the page and asked the same question on the board
-  with the sentence 「Q1（前回の報告と同じ質問です）：Linear のファイル追加についての receipt を承認してください。」.
-  The Owner answered 「receipt 承認」 from the session board (13:42 JST, board
-  record `b3662a58-405b-4bba-822f-f26c974abf27`), which approved it; its
-  Decision date is the date of that answer.
-- The receipt's SHA-256 is `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`. It
-  narrows terms of `PD-OI-094`, as the Revision #2366 entry of that record
-  says. No other record is amended or retired: `PD-OI-018` and the records the
-  receipt cites (`PD-OI-104`) keep their terms. What the receipt's May retire
-  names, the Linear Add sequence and Remove row, is a control, not a record,
-  and the receipt does not name `PD-OI-094`; the narrowing rests on the
-  receipt's Choice and on the Owner's answer to the question of the third
-  reply, which approved it.
-- Narrowing (`2026-12-28`). The session `16f9b31c` of the campaign
-  `linear-add-files-20261224` asked on the session board (14:40 JST, in its
-  report)
-  「Q2. PD-OI-094 (2026-10-13) and today's receipt conflict. Which do you want?」
-  and recommended option A:
-  「A (recommended): write into the Contract that today's record narrows PD-OI-094, so dev stays as it is now. Added Files fold once their file has loaded, and the header has Remove and can wrap to two lines. PD-OI-094 keeps its other terms: a File still waiting for a file stays open, picking a file from a card's own file picker does not fold it, and fold state is not saved in the Session or in Undo.」
-  Option B, not chosen, restored `PD-OI-094` in the product. The Owner answered
-  「推奨通り」 from the session board (14:47 JST, board record
-  `db90e5ad-2f61-40c0-bbe0-f244b71852cf`), which chose A and approved that
-  this record narrows the three terms of `PD-OI-094` and that dev keeps its
-  behavior.
-- This change is an authority-only Product Contract change: this pull request
-  adds this record and the Revision #2366 entry of `PD-OI-094` and changes no
-  runtime. The runtime and tests that
-  implement the receipt merged into dev in pull request #2312 on
-  `2026-12-28`, before this record, while the receipt waited for the
-  Owner's approval of its full text.
 
 ## Acceptance contract catalog
 

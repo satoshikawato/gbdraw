@@ -687,6 +687,8 @@ under "Cited ids without a record".
 
 - [PD-OI-094](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-094-linear-file-cards-fold-to-one-line): Linear File cards fold to one line. ACCEPTED, concern `web.linear.file-card-fold`, scenario revision 1.
 
+- [PD-OI-2366](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2366-add-several-input-files-and-the-files-of-a-dropped-folder-in-linear-and-circular): Add several input files, and the files of a dropped folder, in Linear and Circular. ACCEPTED, concern `input.add-files-and-folders`, scenario revision 1.
+
 - [PD-OI-095](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-095-one-naming-rule-for-legend-rows-that-share-a-name): One naming rule for Legend rows that share a name. ACCEPTED, concern `legend.row-name-multiplicity`, scenario revision 1.
   - `tests/fixtures/legend_generated_rows.json`
   - `tests/fixtures/legend_names.json`
@@ -1030,8 +1032,6 @@ under "Cited ids without a record".
 - [PD-OI-2292](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2292-the-web-replans-a-legend-with-the-boxes-python-placed-it-with): The Web replans a Legend with the boxes Python placed it with. ACCEPTED, concern `web.composition-replan-exact-boxes`, scenario revision 1.
 
 - [PD-OI-2356](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2356-prepare-the-inputs-for-generate-when-a-file-is-chosen-and-when-a-session-loads): Prepare the inputs for Generate when a file is chosen and when a Session loads. ACCEPTED, concern `web.input-preparation.at-choice`, scenario revision 1.
-
-- [PD-OI-2366](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2366-add-several-input-files-and-the-files-of-a-dropped-folder-in-linear-and-circular): Add several input files, and the files of a dropped folder, in Linear and Circular. ACCEPTED, concern `input.add-files-and-folders`, scenario revision 1.
 
 ### Cited ids without a record
 
