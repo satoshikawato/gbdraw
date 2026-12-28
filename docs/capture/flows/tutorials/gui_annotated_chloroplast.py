@@ -482,8 +482,22 @@ def _show_input_type_row(page: Page) -> None:
     radios.evaluate("(radio) => radio.scrollIntoView({ block: 'center' })")
     box = radios.bounding_box()
     assert box is not None
-    if box["y"] < 160 or box["y"] + box["height"] > 780:
-        raise AssertionError(f"The input type row is cut at the panel edge: {box}")
+    panel = radios.evaluate(
+        """(radio) => {
+            let owner = radio.parentElement;
+            while (owner && !/(auto|scroll)/.test(getComputedStyle(owner).overflowY)) {
+                owner = owner.parentElement;
+            }
+            if (!owner) return null;
+            const rect = owner.getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+        }"""
+    )
+    assert panel is not None, "The input type row has no scroll container"
+    if box["y"] < panel["top"] or box["y"] + box["height"] > panel["bottom"]:
+        raise AssertionError(
+            f"The input type row is cut at the panel edge: {box} in {panel}"
+        )
 
 
 def capture_gui_annotated_chloroplast(

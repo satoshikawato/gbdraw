@@ -785,7 +785,7 @@ def capture_bgc_losatp(
         )
         expect(losat_mode_group).to_be_in_viewport()
         # With no drawing yet the header can still show the busy note of the edit just made.
-        expect(page.get_by_text("Applying an edit")).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+        expect(page.locator("[data-session-busy-reason]")).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
         screenshot_bytes[name] = capture_screenshot(
             page, output_paths[name]
         )
