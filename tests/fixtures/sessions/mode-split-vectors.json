@@ -6028,7 +6028,10 @@
           "value": [],
           "projected": false
         }
-      ]
+      ],
+      "loadResolved": {
+        "/modes/linear/config/linearRecordLayout/rows": [{ "uid": "runtime-identity-1", "row": 1 }]
+      }
     },
     {
       "name": "F3 two-mode-thresholds.v42: five-field profile, flat title, edited inactive Circular thresholds (§4.7)",
@@ -8230,6 +8233,9 @@
             "linearTypographyLinked": true
           }
         }
+      },
+      "loadResolved": {
+        "/modes/linear/config/linearRecordLayout/rows": [{ "uid": "runtime-identity-1", "row": 1 }]
       }
     },
     {
@@ -9053,7 +9059,15 @@
           "value": "1e-2",
           "projected": false
         }
-      ]
+      ],
+      "loadResolved": {
+        "/modes/linear/config/linearRecordLayout/rows": [{ "uid": "runtime-identity-1", "row": 1 }],
+        "/modes/linear/config/adv/linear_track_slots": [
+          { "id": "features", "renderer": "features", "enabled": true, "side": "overlay", "height": "", "spacing": "", "z": 0, "params": {} },
+          { "id": "gc_content", "renderer": "dinucleotide_content", "enabled": true, "side": "below", "height": "", "spacing": "", "z": 0, "params": { "nt": "GC" } },
+          { "id": "gc_skew", "renderer": "dinucleotide_skew", "enabled": true, "side": "below", "height": "", "spacing": "", "z": 0, "params": { "nt": "GC" } }
+        ]
+      }
     },
     {
       "name": "OV-135 config-less v44 (CLI or Python API shape): the request's annotation sets become the draft, the certain hash= target moves, and the slices hold only annotationSets and the copied canvasPadding",
@@ -10073,6 +10087,14 @@
             }
           }
         }
+      },
+      "loadResolved": {
+        "/modes/linear/config/linearRecordLayout/rows": [{ "uid": "runtime-identity-1", "row": 1 }],
+        "/modes/linear/config/adv/linear_track_slots": [
+          { "id": "features", "renderer": "features", "enabled": true, "side": "overlay", "height": "", "spacing": "", "z": 0, "params": {} },
+          { "id": "gc_content", "renderer": "dinucleotide_content", "enabled": true, "side": "below", "height": "", "spacing": "", "z": 0, "params": { "nt": "GC" } },
+          { "id": "gc_skew", "renderer": "dinucleotide_skew", "enabled": true, "side": "below", "height": "", "spacing": "", "z": 0, "params": { "nt": "GC" } }
+        ]
       }
     },
     {
@@ -10096,7 +10118,13 @@
       "expectAbsent": [
         "/modes/linear/editorState",
         "/modes/linear/features/featureColorOverrides"
-      ]
+      ],
+      "loadResolved": {
+        "/modes/linear/config/linearRecordLayout/rows": [{ "uid": "runtime-identity-1", "row": 1 }],
+        "/modes/linear/config/adv/linear_track_slots": [
+          { "id": "features", "renderer": "features", "enabled": true, "side": "overlay", "height": "", "spacing": "", "z": 0, "params": {} }
+        ]
+      }
     }
   ]
 }

@@ -414,6 +414,19 @@ test('a Session 44 lists the replaced axis index of its drawn mode once (OV-4851
   assert.equal(listed.length, 1, JSON.stringify(listed));
 });
 
+test('a Session 51 whose undrawn Linear drawing stores no File card lists the LOSAT results of its Circular drawing (OV-4854)', async () => {
+  // Python's Session 51 of a Circular Session 40 with three LOSAT rings (a CLI re-save writes the same drawings): the
+  // Linear drawing holds no request, so it loads as saved. No File card was left out, so the results stay listed.
+  const { document } = await pythonUpgrade(fixture('synthetic_conservation'));
+  const linear = document.drawings.find(({ mode }) => mode === 'linear');
+  assert.equal(linear.renderRequest ?? null, null);
+  assert.deepEqual(linear.webFiles.bindings.linearSeqs ?? [], []);
+  const loaded = await load(document);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(state.losatCacheInfo.value.map(({ filename }) => filename),
+    ['b', 'c', 'd'].map((name) => `comparison-${name}.circular_conservation.losatn.tsv`));
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).

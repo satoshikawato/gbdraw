@@ -5767,7 +5767,8 @@ const applyFiles = (filesData, {
     }));
     const normalized = normalizeLinearSeqList(loadedLinearSeqs);
     const collapsed = resolveRecordInputs ? collapseEmptyLinearSeqList(loadedLinearSeqs) : loadedLinearSeqs;
-    const collapsedLinearSeqs = collapsed.length !== normalized.length;
+    // Only a Load that resolves the record inputs leaves a card out; a list stored empty reads as one empty card.
+    const collapsedLinearSeqs = resolveRecordInputs && collapsed.length !== normalized.length;
     reconcileRows(collapsed);
     /** @type {readonly LoadedComparisonFileRow[]} */
     const comparisonRows = Array.isArray(read.linearComparisons) ? read.linearComparisons : [];
