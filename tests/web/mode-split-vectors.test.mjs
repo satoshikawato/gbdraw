@@ -11,6 +11,9 @@
 // as a Load of that Session 49 does; tests/test_mode_split_vectors.py checks
 // Python's split against the whole case. `loadDefaults` lists the values Load
 // fills for the pointers the split leaves absent, checked on Load's drawings.
+// `loadResolved` lists the values Load resolves by the file's own version, which a
+// Load of that Session 51 installs as saved: they are checked on Load's drawings,
+// and the two Loads are compared on every other value.
 import { acceptNodeFeatureRecoveryRow, installSessionImportWorker } from './helpers/session-import-node.mjs';
 import { pythonDraftSplit, pythonLegacySessionUpgrader, validateWebConfigOverrides } from './helpers/python-evaluator.mjs';
 import assert from 'node:assert/strict';
@@ -286,6 +289,16 @@ for (const vector of VECTORS.cases) {
       // the runtime identities are renamed as the round-trip test renames them.
       /** @param {unknown} value */
       const renamed = (value) => renameRuntimeIdentities(canonical(value));
+      // `loadResolved`: a drawing without a request of a Session 27-44 that is not settings only gets its record rows
+      // and track stack resolved, as in 0.14.5 (OV-4775); the same drawing in a Session 51 loads as saved, by its own
+      // request (OV-4854). A listed value that both Loads give is an error: the comparison below checks it.
+      for (const [pointer, value] of Object.entries(vector.loadResolved || {})) {
+        const loaded = renamed(resolve({ modes }, pointer));
+        if (loaded !== canonical(value)) mismatches.push(`${pointer}: expected ${canonical(value)}, got ${loaded}`);
+        if (loaded === renamed(resolve({ modes: direct }, pointer))) mismatches.push(`${pointer}: a Load of Python's Session gives it too`);
+        remove({ modes }, pointer);
+        remove({ modes: direct }, pointer);
+      }
       for (const mode of Object.keys(modes)) {
         if (renamed(modes[mode]) !== renamed(direct[mode])) mismatches.push(`/modes/${mode}: differs from a Load of Python's Session 49`);
       }

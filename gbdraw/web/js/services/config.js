@@ -2890,6 +2890,9 @@ const drawingProjectionInputOf = (view, {
  * @property {LayoutPreferences | null} layoutPreferences The layout its request sets (`requestLayoutPreferences`),
  *   which a drawing whose draft has no layout takes at Load (OV-2493); null: the drawing holds no request.
  * @property {boolean} circularRequest Whether `files` are the projection of the drawing's Circular request.
+ * @property {boolean | null} settingsOnly Whether Load restores the drawing's settings only (no record inputs, track
+ *   stacks or Depth fit): in a file of the drawings layout its own request decides (OV-4854); null: the file is older
+ *   and holds one request, which the opened drawing holds, so its answer decides.
  */
 /**
  * @param {Session51} document
@@ -2906,12 +2909,13 @@ const storedDrawingInputsOf = (document, drawing, sessionResourceTable, sourceFa
   const ui = /** @type {UnvalidatedFields<'cInputType' | 'lInputType'>} */ (view.ui);
   const storedInputType = ui?.[mode === 'linear' ? 'lInputType' : 'cInputType'];
   const request = /** @type {UnvalidatedFields<'mode'>} */ (view.renderRequest);
+  const settingsOnly = versionHoldsDrawings(sourceFacts.version) ? projectsWithoutRequest(view, sourceFacts.version) : null;
   if (!isPlainObject(request)) {
     const files = projectSettingsOnlySession(/** @type {SettingsOnlyProjectionInput} */ (view), sessionResourceTable).files;
     return {
       files, comparisonClassification: null, inputType: drawingInputTypeOf(storedInputType, null),
       restoredConfig: null, requestOverrides: null, requestFeatureEdits: null, cliOptions: cliOptionsOf(view.cliOptions),
-      layoutPreferences: null, circularRequest: false
+      layoutPreferences: null, circularRequest: false, settingsOnly
     };
   }
   const comparisonClassification = classifyImportedComparisonIntent(/** @type {Parameters<typeof classifyImportedComparisonIntent>[0]} */ ({
@@ -2947,9 +2951,20 @@ const storedDrawingInputsOf = (document, drawing, sessionResourceTable, sourceFa
     requestFeatureEdits: { semanticFeatureState: projection.semanticFeatureState },
     cliOptions: cliOptionsOf(view.cliOptions),
     layoutPreferences: projection.layoutPreferences,
-    circularRequest: mode === 'circular'
+    circularRequest: mode === 'circular',
+    settingsOnly
   };
 };
+
+/**
+ * Whether Load restores a drawing's settings only, by drawing ID: another Session 51 drawing's own answer
+ * (`storedDrawingInputsOf`, OV-4854), else the opened drawing's (`opened`), which decides for a drawing without one.
+ * @param {ReadonlyMap<DrawingId, StoredDrawingInputs>} storedDrawingInputs
+ * @param {boolean} opened
+ * @param {DrawingId} drawingId
+ * @returns {boolean}
+ */
+const drawingSettingsOnly = (storedDrawingInputs, opened, drawingId) => storedDrawingInputs.get(drawingId)?.settingsOnly ?? opened;
 
 /**
  * The one-drawing view (`drawingViewOf`) of the drawing a Session 51 opens
@@ -3206,12 +3221,18 @@ const readCommittedRequestProjection = (read, sessionData, repairs) => {
     : data.config;
   if (currentSession) recordSessionLifecycleEvent('canonical-request-projection-start');
   // The settings-only decision of the request read is passed on explicitly (C-OD07).
-  // A Session 51 drawing without a request projects as a settings-only
-  // Session does; the document itself is no settings-only Session.
-  const settingsOnly = requestRead.settingsOnly || projectsWithoutRequest(data, sourceSessionVersion);
+  // A drawing without a request projects as a settings-only Session does: a
+  // Session 51 drawing, or one of Python's Session 51 of a Session 27-30.
+  const requestLess = requestRead.settingsOnly || projectsWithoutRequest(data, sourceSessionVersion);
+  // Whether the opened drawing loads settings only (no record inputs, track
+  // stacks or Depth fit) is asked with the file's version, which its source
+  // facts name (OV-4775); another Session 51 drawing's answer is its own
+  // (`storedDrawingInputsOf`).
+  const settingsOnly = requestRead.settingsOnly
+    || projectsWithoutRequest(data, upgrade ? upgrade.sourceFacts.version : sourceSessionVersion);
   // Kept for the Load stage that projects a Session 39's draft again (OV-1181).
   /** @type {Parameters<typeof projectCanonicalSessionRequest>[0] | null} */
-  const canonicalProjectionInput = !settingsOnly && sourceSessionVersion >= CANONICAL_SESSION_MIN_VERSION
+  const canonicalProjectionInput = !requestLess && sourceSessionVersion >= CANONICAL_SESSION_MIN_VERSION
     ? drawingProjectionInputOf(data, {
         sourceSessionVersion,
         drawingsBand,
@@ -3226,14 +3247,14 @@ const readCommittedRequestProjection = (read, sessionData, repairs) => {
       })
     : null;
   /** @type {SessionRequestProjection | null} */
-  const canonicalProjection = settingsOnly
+  const canonicalProjection = requestLess
     // The cast: Load read the shown mode (`readSettingsOnlyMode`, K19) and Session authority the Web
     // inventory; no step after replaces `ui.mode`.
     ? projectSettingsOnlySession(/** @type {SettingsOnlyProjectionInput} */ (data), currentResourceTable)
     : canonicalProjectionInput && projectCanonicalSessionRequest(canonicalProjectionInput);
   return {
     upgrade, data, storedRequest, comparisonClassification, modeScopedSession, hasStoredDraft, runtimeStoredConfig,
-    settingsOnly, canonicalProjectionInput, canonicalProjection
+    requestLess, settingsOnly, canonicalProjectionInput, canonicalProjection
   };
 };
 
@@ -3308,7 +3329,7 @@ const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSe
   } = read;
   const {
     upgrade, data, storedRequest, comparisonClassification, modeScopedSession, hasStoredDraft, runtimeStoredConfig,
-    settingsOnly, canonicalProjectionInput, canonicalProjection
+    requestLess, settingsOnly, canonicalProjectionInput, canonicalProjection
   } = readCommittedRequestProjection(read, sessionData, repairs);
   // The preflight reads a Session 46-50: a Session 27-44 arrives as
   // Python's Session 51 (its own file was read before the conversion, and a
@@ -3320,7 +3341,7 @@ const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSe
   // mode's draft is its slice over its request's projection.
   // `readSessionDocument` read each slice's keys and kinds; the reader table reads its settings.
   recordSessionLifecycleEvent('current-draft-validation-start');
-  let restoredConfig = canonicalProjection && !settingsOnly
+  let restoredConfig = canonicalProjection && !requestLess
     ? overlayModeSliceConfig(canonicalProjection, runtimeStoredConfig, {
       ui: data.ui, request: storedRequest, resources: data.resources, resourceTexts: read.resourceTexts
     })
@@ -3378,6 +3399,7 @@ const preflightSessionImport = async (stored, sessionData, repairs, uncomposedSe
     setCatalogs,
     comparisonClassification,
     unmanagedConfigValidation,
+    requestLess,
     settingsOnly,
     upgrade,
     // Each other Session 51 drawing's inputs, by drawing ID.
@@ -5745,7 +5767,8 @@ const applyFiles = (filesData, {
     }));
     const normalized = normalizeLinearSeqList(loadedLinearSeqs);
     const collapsed = resolveRecordInputs ? collapseEmptyLinearSeqList(loadedLinearSeqs) : loadedLinearSeqs;
-    const collapsedLinearSeqs = collapsed.length !== normalized.length;
+    // Only a Load that resolves the record inputs leaves a card out; a list stored empty reads as one empty card.
+    const collapsedLinearSeqs = resolveRecordInputs && collapsed.length !== normalized.length;
     reconcileRows(collapsed);
     /** @type {readonly LoadedComparisonFileRow[]} */
     const comparisonRows = Array.isArray(read.linearComparisons) ? read.linearComparisons : [];
@@ -8481,7 +8504,7 @@ const importSessionDocument = async (e, options = {}) => {
       const committedRead = isPlainObject(storedDraft) && fileDocument.version >= CANONICAL_SESSION_MIN_VERSION
         && fileDocument.version < CURRENT_AUTHORITY_SESSION_MIN_VERSION
         ? readCommittedRequestProjection(withRequestRingBindings(fileParts), fileRead.value, []) : null;
-      const requestProjection = committedRead?.canonicalProjection && !committedRead.settingsOnly
+      const requestProjection = committedRead?.canonicalProjection && !committedRead.requestLess
         ? committedRead.canonicalProjection : null;
       if (requestProjection) fileRepairs.push(...(requestProjection.legacyTableRepairs || []));
       const draft = requestProjection && committedRead
@@ -8631,6 +8654,7 @@ const importSessionDocument = async (e, options = {}) => {
       setCatalogs,
       comparisonClassification,
       unmanagedConfigValidation,
+      requestLess,
       settingsOnly,
       upgrade,
       storedDrawingInputs,
@@ -8712,7 +8736,7 @@ const importSessionDocument = async (e, options = {}) => {
     // draft, split below once its edits are migrated.
     // A Session 46 committed mode with a Result: its slice over its request's
     // projection (`restoredConfig`); any other slice over its mode's defaults.
-    const committedSliceProjected = canonicalSession && !settingsOnly && Boolean(restoredConfig);
+    const committedSliceProjected = canonicalSession && !requestLess && Boolean(restoredConfig);
     /**
      * The restored settings of a drawing Load projects, by drawing ID: the
      * committed set's (`restoredConfig`) and each other Session 51 drawing
@@ -8730,7 +8754,7 @@ const importSessionDocument = async (e, options = {}) => {
      * @returns {RequestFeatureEdits | null}
      */
     const requestFeatureEditsOf = (drawingId) => (drawingId === committedSetDrawingId
-      ? (projectionResult && !settingsOnly ? projectionResult.renderState : null)
+      ? (projectionResult && !requestLess ? projectionResult.renderState : null)
       : storedDrawingInputs.get(drawingId)?.requestFeatureEdits ?? null);
     /**
      * A drawing's per-feature edits as Load installs them: its draft part's,
@@ -8828,7 +8852,7 @@ const importSessionDocument = async (e, options = {}) => {
     // Each mode's input type (OV-594): the stored one, else its request's
     // (which wins without a row over a stored value of no type), else GenBank.
     // (A settings-only Session's projection holds its own `ui` type.)
-    const requestInputField = !settingsOnly && canonicalProjection?.inputType
+    const requestInputField = !requestLess && canonicalProjection?.inputType
       ? (canonicalProjection.mode === 'linear' ? 'lInputType' : 'cInputType') : null;
     /** @param {'cInputType' | 'lInputType'} field */
     const requestInputTypeWins = (field) => field === requestInputField && readSessionInputType(ui[field]).lost;
@@ -8842,7 +8866,7 @@ const importSessionDocument = async (e, options = {}) => {
     // converted them (D-15-139); its Session 51's are read with none.
     /** @type {LoadRepair[]} */
     const fileRows = legacyRead ? [] : repairs;
-    /** How this Load's files are read (`loadFiles`). @type {LoadFilesReading} */
+    /** How this Load's files are read (`loadFiles`): the opened drawing's record inputs as its answer says. @type {LoadFilesReading} */
     const fileReading = { adoptCanonicalPayloads: currentSchemaSession, resolveRecordInputs: !settingsOnly, repairs: fileRows, legacyRecordPositions: !versionHoldsDrawings(fileDocument.version) };
     recordSessionLifecycleEvent('session-candidate-files-start');
     // The files the Load projects: a Session 51's opened drawing's, else the
@@ -8850,16 +8874,16 @@ const importSessionDocument = async (e, options = {}) => {
     // mode's part (`installLiveFileState`).
     const filesDrawingId = projectedDrawingId ?? linearPartDrawingId;
     const projectedFiles = loadFiles(canonicalSession ? projectionResult.restoredFiles : data.files,
-      filesDrawingId === null ? null : draftConfigOf(filesDrawingId), inputTypes.cInputType, filesAt, { ...fileReading, circularRequest: canonicalSession && !settingsOnly && committedMode === 'circular' });
+      filesDrawingId === null ? null : draftConfigOf(filesDrawingId), inputTypes.cInputType, filesAt, { ...fileReading, circularRequest: canonicalSession && !requestLess && committedMode === 'circular' });
     /**
-     * Every other Session 51 drawing's own files, by drawing ID (B2d-3a-2);
-     * a drawing the document lacks has none (D-15-105 (5)).
+     * Every other Session 51 drawing's own files, by drawing ID (B2d-3a-2), its record inputs as its own answer says
+     * (OV-4854); a drawing the document lacks has none (D-15-105 (5)).
      * @type {Map<DrawingId, ReturnType<typeof loadFiles>>}
      */
     const storedFiles = new Map((upgraded && projectedDrawingId !== null ? upgraded.drawings : []).flatMap((entry, index) => {
       const inputs = storedDrawingInputs.get(/** @type {DrawingId} */ (entry.id));
       return inputs ? [[/** @type {DrawingId} */ (entry.id), loadFiles(inputs.files, draftConfigOf(/** @type {DrawingId} */ (entry.id)),
-        inputs.inputType, `${drawingSetPath(index)}webFiles.bindings`, { ...fileReading, circularRequest: inputs.circularRequest })]] : [];
+        inputs.inputType, `${drawingSetPath(index)}webFiles.bindings`, { ...fileReading, resolveRecordInputs: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, /** @type {DrawingId} */ (entry.id)), circularRequest: inputs.circularRequest })]] : [];
     }));
     const noFiles = projectedDrawingId === null ? projectedFiles : loadFiles(null, null, 'gb', filesAt, fileReading);
     /** @param {DrawingId} drawingId @returns {ReturnType<typeof loadFiles>} The drawing's files, by its ID. */
@@ -9153,25 +9177,23 @@ const importSessionDocument = async (e, options = {}) => {
         id, mode, part: draftPartOf(id), config: sliceDraftConfigOf(id), legendRekeys: legendRekeysOf(id), resultUi: resultUiOf(id),
         listedOrderEdited: savedEditsOf.get(id)?.listedOrderEdited ?? false, files: filesOf(id),
         storedConservationBlasts: canonicalSession ? null : /** @type {UnvalidatedFields<'c_conservation_blasts'>} */ (data.files)?.c_conservation_blasts,
-        resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
+        resolveTrackPlacements: legacyRead === null && !isStoredSlice(id),
         validatedConfig: unmanagedConfigValidation ? restoredConfig : null,
         sourceSessionVersion, sliceVersion: storedDocument.version, converted: legacyRead !== null
       }, repairs);
       installedSettings.set(id, settings);
       drafts.set(id, draft);
     }
-    // What each drawing's Depth fit drops (B45): it runs on the restored files.
-    if (!settingsOnly) {
-      plan.drawings.forEach(({ id, mode }) => repairs.push(...depthFitRepairs(mode,
-        /** @type {SettingsContainers} */ (installedSettings.get(id)), draftPartOf(id).slice.config?.adv, {
-        at: `${pathIn(draftPartOf(id).at, 'config')}.adv`,
-        resolveTrackPlacements: !isStoredSlice(id),
-        // `applyFiles` restored the bound Circular Depth slots (by record, or one row).
-        circularFiles: /** @type {DepthFileSlots | DepthFileSlots[]} */ (/** @type {{ c_depth?: unknown }} */ (filesOf(id).target.files).c_depth),
-        // A loaded row's Depth value is the deserialized file list, read as its slots.
-        linearRows: filesOf(id).linearSeqs.map((seq) => depthFileSlotsFromValue(/** @type {DepthFileSlots} */ (seq.depth)))
-      })));
-    }
+    // What each drawing's Depth fit drops (B45): it runs on the restored files, unless the drawing loads settings only.
+    plan.drawings.filter(({ id }) => !drawingSettingsOnly(storedDrawingInputs, settingsOnly, id)).forEach(({ id, mode }) => repairs.push(...depthFitRepairs(mode,
+      /** @type {SettingsContainers} */ (installedSettings.get(id)), draftPartOf(id).slice.config?.adv, {
+      at: `${pathIn(draftPartOf(id).at, 'config')}.adv`,
+      resolveTrackPlacements: !isStoredSlice(id),
+      // `applyFiles` restored the bound Circular Depth slots (by record, or one row).
+      circularFiles: /** @type {DepthFileSlots | DepthFileSlots[]} */ (/** @type {{ c_depth?: unknown }} */ (filesOf(id).target.files).c_depth),
+      // A loaded row's Depth value is the deserialized file list, read as its slots.
+      linearRows: filesOf(id).linearSeqs.map((seq) => depthFileSlotsFromValue(/** @type {DepthFileSlots} */ (seq.depth)))
+    })));
     // The app settings Load reads from `ui` (B36, B43), and a drawing's
     // pending palette, which Instant Preview drops (B44): the drafts apply in
     // SLICE_MODES order, each over the Instant Preview the one before left.
@@ -9408,7 +9430,10 @@ const importSessionDocument = async (e, options = {}) => {
         // A drawing that holds a request takes its request's per-feature edits
         // where its draft has none (OV-220), opened or not (OV-1786).
         draft: withRecoveredPaint(id, loadedFeatureEditsOf(id), draftOf(id)),
-        resolveTrackPlacements: !settingsOnly && !isStoredSlice(id),
+        // Unless the drawing loads settings only, its stacks are resolved when it holds its request's projection or comes
+        // from a Session 27-44, whose one draft has no stored slice (as 0.14.5; its pre-read listed the rows); a stored
+        // Session 46-51 slice installs as saved (R11).
+        resolveTrackPlacements: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, id) && (legacyRead !== null || !isStoredSlice(id)),
         applyCanvasPadding: id !== plan.activeDrawingId,
         requestLayout: requestLayoutOf(id)
       }));
@@ -9452,7 +9477,7 @@ const importSessionDocument = async (e, options = {}) => {
       comparisonClassification: projectedDrawingId === null || drawing.id === projectedDrawingId
         ? comparisonClassification : storedDrawingInputs.get(drawing.id)?.comparisonClassification ?? null,
       importedComparisonResolution: draftConfigOf(drawing.id)?.importedComparisonResolution,
-      fitDepth: !settingsOnly
+      fitDepth: !drawingSettingsOnly(storedDrawingInputs, settingsOnly, drawing.id)
     }));
     // The Linear drawing the Files card list folds: the shown one, else a
     // Session 27-50's Linear part's (a Session 51's first Linear drawing);

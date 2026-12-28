@@ -244,6 +244,189 @@ test('a Linear Session 30 Load keeps its fills and Legend entries on the drawing
     [...rules.map(([caption, color]) => [caption, color]), ['other proteins', '#dddddd']]);
 });
 
+test('a Linear Session 30 Load leaves its empty File card out and gives the other its row, as 0.14.5 did (OV-4775)', async () => {
+  // Python's Session 51 of a Session 27-30 holds no request; the file is no settings-only Session, so Load resolves its
+  // record inputs: the empty card is left out and the kept card has its row.
+  const session = fixture('BGC0000708-BGC0000713.v30');
+  const [card] = session.files.linearSeqs;
+  const empty = { ...card, uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null, blast: null };
+  const loaded = await load({ ...session, results: [], files: { ...session.files, linearSeqs: [card, empty] } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const linear = state.drawingList().find((drawing) => drawing.mode === 'linear');
+  assert.deepEqual(linear.linearSeqs.map((sequence) => sequence.uid), [card.uid]);
+  assert.deepEqual(linear.linearRecordRows.map((row) => row.uid), [card.uid]);
+
+  // Its Session 51 with the Linear drawing's request left out (a drawing without a Result may hold none) loads that
+  // drawing settings only, so an empty card it stores stays.
+  const saved = await exportSession('cards', { askChoice: async () => 'download' });
+  assert.equal(saved.status, 'saved', JSON.stringify(saved.error));
+  const written = await readSavedSession(saved.blob);
+  const linearDrawing = written.drawings.find((drawing) => drawing.mode === 'linear');
+  assert.deepEqual(linearDrawing.results, []);
+  linearDrawing.renderRequest = null;
+  const { linearSeqs } = linearDrawing.webFiles.bindings;
+  linearSeqs.push({ ...linearSeqs[0], uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null });
+  assert.equal((await load(written)).status, 'ok');
+  assert.deepEqual(state.drawingList().find((drawing) => drawing.mode === 'linear').linearSeqs.map((sequence) => sequence.uid),
+    [card.uid, 'linear-seq-empty']);
+});
+
+test('a settings-only Session 42 still loads settings only: its empty File cards stay as stored (OV-4775)', async () => {
+  const session = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  const [empty] = session.webFiles.bindings.linearSeqs;
+  const cards = [empty, { ...empty, uid: 'linear-seq-empty' }];
+  const loaded = await load({ ...session, webFiles: { bindings: { ...session.webFiles.bindings, linearSeqs: cards } } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(state.drawingList().find((drawing) => drawing.mode === 'linear').linearSeqs.map((sequence) => sequence.uid),
+    cards.map((card) => card.uid));
+});
+
+test('a settings-only Session 42 installs its placed Circular track stack as stored: unset slot sides stay unset (OV-4775)', async () => {
+  // A settings-only Load does not fit its Depth tracks (fitDepth), and the file's version decides it, not that of Python's
+  // Session 51 of it: a placed stack (track slots on) with unset sides keeps them unset, where the Depth fit places it
+  // about its features row.
+  const session = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  const adv = { ...session.config.adv, circular_track_slots_enabled: true };
+  assert.deepEqual(adv.circular_track_slots.map((slot) => slot.side), [null, null, null, null]);
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const circular = state.drawingList().find((drawing) => drawing.mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots_enabled, true);
+  assert.deepEqual(circular.adv.circular_track_slots, adv.circular_track_slots);
+});
+
+test('Load fits a Session 30\'s Depth rows, as 0.14.5 did, and leaves a settings-only Session 42\'s as stored (OV-4775)', async () => {
+  // A manual Circular Depth row that names no Depth series (one series, no file): the Depth fit turns it off and lists it.
+  const row = { id: 'depth_manual', renderer: 'depth', enabled: true, side: 'inside', z: 0, params: { track_index: 4 } };
+  const settingsOnly = JSON.parse(gunzipSync(readFileSync(new URL('../fixtures/sessions/settings-only.v42.json.gz', import.meta.url))));
+  for (const [session, enabled, listed] of [[{ ...fixture('BGC0000708-BGC0000713.v30'), results: [] }, false, ['depth_manual']], [settingsOnly, true, []]]) {
+    const adv = { ...session.config.adv, circular_track_slots: [...session.config.adv.circular_track_slots, row] };
+    const loaded = await load({ ...session, config: { ...session.config, adv } });
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const circular = state.drawingList().find((drawing) => drawing.mode === 'circular');
+    assert.equal(circular.adv.circular_track_slots.find(({ id }) => id === row.id).enabled, enabled, `Session ${session.version}`);
+    assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'depth-row-disabled').map(({ label }) => label), listed, `Session ${session.version}`);
+  }
+});
+
+test('each Session 51 drawing loads settings only by its own request, whichever drawing opens (OV-4854)', async () => {
+  // A Linear drawing that holds a request, with a filled and an empty File card, beside a Circular drawing that holds
+  // none: Load resolves the Linear drawing's record inputs (the empty card is left out) whichever drawing was shown.
+  const session = fixture('BGC0000708-BGC0000713.v30');
+  const [card] = session.files.linearSeqs;
+  assert.equal((await load({ ...session, results: [], files: { ...session.files, linearSeqs: [card] } })).status, 'ok');
+  const saved = await exportSession('cards', { askChoice: async () => 'download' });
+  assert.equal(saved.status, 'saved', JSON.stringify(saved.error));
+  const written = await readSavedSession(saved.blob);
+  assert.deepEqual(written.drawings.map(({ mode, renderRequest }) => [mode, renderRequest !== null]), [['linear', true], ['circular', false]]);
+  for (const active of ['linear', 'circular']) {
+    const copy = structuredClone(written);
+    copy.ui.activeDrawingId = copy.drawings.find(({ mode }) => mode === active).id;
+    const { linearSeqs } = copy.drawings.find(({ mode }) => mode === 'linear').webFiles.bindings;
+    linearSeqs.push({ ...linearSeqs[0], uid: 'linear-seq-empty', gb: null, gff: null, fasta: null, depth: null });
+    assert.equal((await load(copy)).status, 'ok');
+    const linear = state.drawingList().find(({ mode }) => mode === 'linear');
+    assert.deepEqual(linear.linearSeqs.map(({ uid }) => uid), [card.uid], `${active} shown`);
+    assert.deepEqual(linear.linearRecordRows.map(({ uid }) => uid), [card.uid], `${active} shown`);
+  }
+  // With the Linear drawing shown, the Circular drawing, which holds no request, still loads settings only: its Depth
+  // rows are not fitted, so a manual Depth row that names no Depth series stays on and is not listed.
+  const row = { id: 'depth_manual', renderer: 'depth', enabled: true, side: 'inside', z: 0, params: { track_index: 4 } };
+  const copy = structuredClone(written);
+  copy.ui.activeDrawingId = copy.drawings.find(({ mode }) => mode === 'linear').id;
+  const { adv } = copy.drawings.find(({ mode }) => mode === 'circular').config;
+  adv.circular_track_slots = [...adv.circular_track_slots, row];
+  const loaded = await load(copy);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const circular = state.drawingList().find(({ mode }) => mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots.find(({ id }) => id === row.id).enabled, true);
+  assert.deepEqual(loaded.repairs.filter(({ code }) => code === 'depth-row-disabled'), []);
+});
+
+test('a Session 51 drawing beside a shown drawing whose request cannot be read loads by its own request (OV-4854)', async () => {
+  // The shown Circular drawing loads settings only; the Linear drawing beside it, which holds its own request, loads its
+  // record row and its track stack as when the Circular request is read.
+  const document = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  document.ui.activeDrawingId = document.drawings.find(({ mode }) => mode === 'circular').id;
+  const linearOf = async (copy) => {
+    const loaded = await load(copy);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    const linear = state.drawingList().find(({ mode }) => mode === 'linear');
+    return { rows: linear.linearRecordRows.map(({ uid, row }) => [uid, row]), slots: structuredClone(linear.adv.linear_track_slots) };
+  };
+  const read = await linearOf(structuredClone(document));
+  assert.equal(read.rows.length, 1);
+  const unreadable = structuredClone(document);
+  unreadable.drawings.find(({ mode }) => mode === 'circular').renderRequest = { schema: 'x' };
+  assert.deepEqual(await linearOf(unreadable), read);
+});
+
+test('a Session 30 whose Circular axis index lies outside its stack installs the index its Load lists, as 0.14.5 did', async () => {
+  const session = { ...fixture('BGC0000708-BGC0000713.v30'), results: [] };
+  const adv = { ...session.config.adv, circular_track_slots_axis_index: 99 };
+  assert.equal(adv.circular_track_slots.length, 4);
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const listed = loaded.repairs.filter(({ path }) => path.endsWith('circular_track_slots_axis_index'));
+  assert.equal(listed.length, 1, JSON.stringify(loaded.repairs));
+  const circular = state.drawingList().find(({ mode }) => mode === 'circular');
+  assert.equal(circular.adv.circular_track_slots_axis_index, 4, JSON.stringify(listed));
+});
+
+test('a Session 51 drawing beside a shown drawing whose request cannot be read installs and lists its axis index by its own request (OV-4854)', async () => {
+  // The other direction: the shown Linear drawing loads settings only. The Circular drawing's stored axis index lies outside its stack.
+  const document = await readSavedSession(new Blob([readFileSync(new URL('../fixtures/sessions/drawings-circular-linear.v51.gbdraw', import.meta.url))]));
+  document.ui.activeDrawingId = document.drawings.find(({ mode }) => mode === 'linear').id;
+  document.drawings.find(({ mode }) => mode === 'circular').config.adv.circular_track_slots_axis_index = 99;
+  const circularOf = async (copy) => {
+    const loaded = await load(copy);
+    assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+    return { axis: state.drawingList().find(({ mode }) => mode === 'circular').adv.circular_track_slots_axis_index,
+      listed: loaded.repairs.filter(({ path }) => path.endsWith('circular_track_slots_axis_index')).map(({ stored, used }) => [stored, used]) };
+  };
+  const read = await circularOf(structuredClone(document));
+  assert.deepEqual(read, { axis: 0, listed: [['99', '0']] });
+  const unreadable = structuredClone(document);
+  unreadable.drawings.find(({ mode }) => mode === 'linear').renderRequest = { schema: 'x' };
+  assert.deepEqual(await circularOf(unreadable), read);
+});
+
+test('a Session 44 that holds a request resolves its other drawing too, as 0.14.5 did: the file is not settings only', async () => {
+  const session = fixture('selected-feature-annotations.v44');
+  const other = session.renderRequest.mode === 'linear' ? 'circular' : 'linear';
+  const field = `${other}_track_slots_axis_index`;
+  const adv = { ...session.config.adv, [field]: 99 };
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const drawing = state.drawingList().find(({ mode }) => mode === other);
+  assert.equal(drawing.adv[field], adv[`${other}_track_slots`].length);
+  assert.deepEqual(loaded.repairs.filter(({ path }) => path.endsWith(field)).map(({ stored, used }) => [stored, used]), [['99', String(drawing.adv[field])]]);
+});
+
+test('a Session 44 lists the replaced axis index of its drawn mode once (OV-4851)', async () => {
+  // Load's pre-read of the file lists it; the read of Python's document must not list it a second time.
+  const session = fixture('selected-feature-annotations.v44');
+  const field = `${session.renderRequest.mode}_track_slots_axis_index`;
+  const adv = { ...session.config.adv, [field]: 99 };
+  const loaded = await load({ ...session, config: { ...session.config, adv } });
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  const listed = loaded.repairs.filter(({ path }) => path.endsWith(field));
+  assert.equal(listed.length, 1, JSON.stringify(listed));
+});
+
+test('a Session 51 whose undrawn Linear drawing stores no File card lists the LOSAT results of its Circular drawing (OV-4854)', async () => {
+  // Python's Session 51 of a Circular Session 40 with three LOSAT rings (a CLI re-save writes the same drawings): the
+  // Linear drawing holds no request, so it loads as saved. No File card was left out, so the results stay listed.
+  const { document } = await pythonUpgrade(fixture('synthetic_conservation'));
+  const linear = document.drawings.find(({ mode }) => mode === 'linear');
+  assert.equal(linear.renderRequest ?? null, null);
+  assert.deepEqual(linear.webFiles.bindings.linearSeqs ?? [], []);
+  const loaded = await load(document);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(state.losatCacheInfo.value.map(({ filename }) => filename),
+    ['b', 'c', 'd'].map((name) => `comparison-${name}.circular_conservation.losatn.tsv`));
+});
+
 test('a request-less Session 30 shows its alignment target and saves a file Python reads (OV-2006, OV-2047)', async () => {
   // The stored figure is left out: a figure without a catalog is not saved
   // before a Generate (D-25).
