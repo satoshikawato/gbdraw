@@ -48,8 +48,11 @@ test('the choice prompt resolves to the chosen action, and a new question cancel
   const first = ask({ title: 'Reset all settings?', actions: [{ id: 'reset', label: 'Reset all settings', tone: 'danger' }], cancelLabel: 'Keep settings' });
   assert.equal(prompt.show, true);
   assert.equal(prompt.cancelLabel, 'Keep settings');
+  const firstId = prompt.id;
   const second = ask({ title: 'Add this color rule?', actions: [{ id: 'add', label: 'Add rule' }] });
   assert.equal(await first, 'cancel');
+  // OV-4503: each question has its own id, which keys the dialog, so the new one mounts as a newly opened dialog.
+  assert.notEqual(prompt.id, firstId);
   assert.deepEqual(prompt.actions, [{ tone: 'secondary', id: 'add', label: 'Add rule' }]);
   assert.equal(prompt.cancelLabel, 'Cancel');
   resolve('add');
