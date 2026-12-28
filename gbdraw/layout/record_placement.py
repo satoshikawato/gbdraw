@@ -77,20 +77,25 @@ def parse_record_row_position(value: str) -> tuple[str, int]:
 
     raw = str(value or "").strip()
     if not raw:
-        raise ValidationError("multi_record_position does not allow empty entries.")
+        raise ValidationError(
+            "multi_record_position does not allow empty entries.", diagnostic={"code": "INPUT_INVALID"}
+        )
     if "@" not in raw:
         raise ValidationError(
-            f"multi_record_position entry '{raw}' must be in '<selector>@<row>' format."
+            f"multi_record_position entry '{raw}' must be in '<selector>@<row>' format.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     selector, row_text = (part.strip() for part in raw.rsplit("@", 1))
     if not selector:
         raise ValidationError(
-            f"multi_record_position entry '{raw}' must include a selector before '@'."
+            f"multi_record_position entry '{raw}' must include a selector before '@'.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     row = record_row_number(row_text)
     if row is None:
         raise ValidationError(
-            f"multi_record_position entry '{raw}' must use a positive integer row."
+            f"multi_record_position entry '{raw}' must use a positive integer row.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     if selector.startswith("#"):
         _record_index_selector(selector)
@@ -120,7 +125,7 @@ def _record_index_selector(selector: str) -> RecordSelector:
     try:
         parsed = parse_record_selector(selector)
     except ValueError as exc:
-        raise ValidationError(str(exc)) from exc
+        raise ValidationError(str(exc), diagnostic={"code": "INPUT_INVALID"}) from exc
     # ``parse_record_selector`` refuses or reads every text that starts with ``#``.
     assert parsed is not None and parsed.record_index is not None
     return parsed
@@ -134,7 +139,8 @@ def _resolve_record_selector_index(records: Sequence[SeqRecord], selector: str) 
             return record_index
         raise ValidationError(
             f"multi_record_position selector '{selector}' is out of range for "
-            f"{record_count} loaded record(s)."
+            f"{record_count} loaded record(s).",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     matches = [
         index
@@ -143,11 +149,13 @@ def _resolve_record_selector_index(records: Sequence[SeqRecord], selector: str) 
     ]
     if not matches:
         raise ValidationError(
-            f"multi_record_position selector '{selector}' did not match any record ID."
+            f"multi_record_position selector '{selector}' did not match any record ID.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     if len(matches) > 1:
         raise ValidationError(
-            f"multi_record_position selector '{selector}' matched multiple records. Use #index to disambiguate."
+            f"multi_record_position selector '{selector}' matched multiple records. Use #index to disambiguate.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     return matches[0]
 
@@ -166,7 +174,8 @@ def resolve_record_row_positions(
         return indices, indices
     if _compatibility == "linear" and len(positions) != record_count:
         raise ValidationError(
-            f"multi_record_position must provide exactly {record_count} entry(ies)."
+            f"multi_record_position must provide exactly {record_count} entry(ies).",
+            diagnostic={"code": "INPUT_INVALID"},
         )
 
     resolved: list[tuple[int, int, int]] = []
@@ -176,7 +185,8 @@ def resolve_record_row_positions(
         record_index = _resolve_record_selector_index(records, selector)
         if record_index in seen:
             raise ValidationError(
-                f"multi_record_position selector '{selector}' was specified more than once."
+                f"multi_record_position selector '{selector}' was specified more than once.",
+                diagnostic={"code": "INPUT_INVALID"},
             )
         seen.add(record_index)
         resolved.append((row, token_index, record_index))
@@ -185,14 +195,17 @@ def resolve_record_row_positions(
         if _compatibility == "circular":
             raise ValidationError(
                 "multi_record_position must include each loaded record exactly once "
-                f"(expected {record_count}, got {len(seen)} unique selector(s))."
+                f"(expected {record_count}, got {len(seen)} unique selector(s)).",
+                diagnostic={"code": "INPUT_INVALID"},
             )
         raise ValidationError(
-            "multi_record_position must include each loaded record exactly once."
+            "multi_record_position must include each loaded record exactly once.",
+            diagnostic={"code": "INPUT_INVALID"},
         )
     if _compatibility == "circular" and len(positions) != record_count:
         raise ValidationError(
-            f"multi_record_position must provide exactly {record_count} entry(ies)."
+            f"multi_record_position must provide exactly {record_count} entry(ies).",
+            diagnostic={"code": "INPUT_INVALID"},
         )
 
     row_map = {

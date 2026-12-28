@@ -59,7 +59,8 @@ from gbdraw.analysis.collinearity import (
 )
 from gbdraw.analysis.collinearity_units import _COLLINEARITY_UNIT_MODES, COLLINEARITY_UNIT_MODE_SPELLINGS
 from gbdraw.analysis.conservation import default_conservation_label
-from gbdraw.analysis.depth_tracks import depth_track_inputs
+from gbdraw.analysis.depth import depth_df
+from gbdraw.analysis.depth_tracks import DepthTrackSpec, depth_track_cells, depth_track_inputs
 from gbdraw.analysis.feature_density import (
     FEATURE_DENSITY_TRACK_FIELD_ATTRIBUTES,
     FEATURE_DENSITY_TRACK_FIELDS,
@@ -233,6 +234,8 @@ from .api.requests import (
     drawn_identities_of,
 )
 from .api.diagram import linear_sample_windows, linear_shown_tracks
+from .analysis.skew import skew_df
+from .legend.sources import DinucleotideSeries, drawn_dinucleotide_series
 from .features.colors import build_specific_color_rules
 from .features.ids import feature_instances
 from .tracks.linear import parse_linear_track_slots
@@ -916,7 +919,7 @@ def _encode_canonical_request(
             else LinearRecordRows(tuple((position,) for position in range(len(request.records))), by_positions=False)
         ),
         named=_unit_keyed_records(request.options),
-        sampled=cache(partial(_topology_sample_windows, request)),
+        sampled=cache(partial(_topology_samples, request)),
     )
     _refuse_moved_units(request, written)
     payload = {
@@ -1427,7 +1430,7 @@ def _encode_records(
     identities: Sequence[str | None],
     rows: LinearRecordRows | None,
     named: frozenset[str],
-    sampled: Callable[[], SampleWindows],
+    sampled: Callable[[], TopologySamples | None],
 ) -> tuple[list[dict[str, Any]], tuple[tuple[int, bool], ...], WrittenKeys, tuple[int, ...]]:
     """Encode records; the in-memory records of one source file share a resource.
 
@@ -1464,8 +1467,8 @@ def _encode_records(
     record) are written as that record with one window each only where the
     replay draws what the plan draws (``_written_unit_groups``, by the plan's
     ``rows``, positions in drawing order, the record keys ``named`` by
-    edits bound to a unit's own key, and the windows its samples are ``sampled``
-    with); else each is a record of its own.
+    edits bound to a unit's own key, and what its samples show, ``sampled``);
+    else each is a record of its own.
     ``origins`` are the records' held origins, ``identities`` the key of the
     record each draws (``drawn_record_identities``), read once by the caller.
     """
@@ -1720,7 +1723,7 @@ def _written_units(
     origins: Mapping[int, RecordOrigin],
     file_units: Mapping[int, object],
     crops: Mapping[int, tuple[SeqRecord, RecordInput]],
-    sampled: Callable[[], SampleWindows],
+    sampled: Callable[[], TopologySamples | None],
 ) -> tuple[dict[int, tuple[int, ...]], dict[int, str], set[int]]:
     """The given-back units of ``_encode_records`` written as one record with windows (``_written_unit_groups``), by
     the position of the first; the key each record of units is written with, by its first unit's position; and the
@@ -1796,13 +1799,52 @@ def _unit_fields(record: RecordInput) -> tuple[object, ...]:
     )
 
 
-# The (window, step) of each track a Linear drawing samples its records with by their topology, or None where the
-# writer cannot tell them without reading a record's file (``_topology_sample_windows``).
-SampleWindows = tuple[tuple[int, int], ...] | None
+@dataclass(frozen=True)
+class TopologySamples:
+    """What the tracks of a Linear drawing that sample its records by their topology show (``_topology_samples``):
+    the (window, step) of its GC content and skew tracks and the series they draw (``drawn_dinucleotide_series``),
+    None when it shows neither; the (window, step) of its Depth tracks, None when it shows none, and each record's
+    Depth series (``depth_track_cells``, in request order), None where the writer cannot read them without reading a
+    record's file."""
+
+    gc: tuple[int, int] | None
+    series: tuple[DinucleotideSeries, ...]
+    depth: tuple[int, int] | None
+    depth_specs: Sequence[Sequence[DepthTrackSpec]] | None
+
+    def kept(self, record: SeqRecord, position: int, topology: bool, circular: bool) -> bool:
+        """Whether ``record`` (at ``position`` in the request) drawn ``circular`` shows each sample as drawn in its
+        own ``topology``: each window reads the same bases (``sliding_windows``), else the values the shown tracks
+        draw are the same (``skew_df``, ``depth_df``), as where a window past a record's end reads bases of one kind
+        only, or no Depth row."""
+
+        def same_bases(window: int, step: int) -> bool:
+            return _same_samples(sliding_windows(record, window, step, circular=topology),
+                                 sliding_windows(record, window, step, circular=circular))
+
+        if self.gc is not None and not same_bases(*self.gc):
+            window, step = self.gc
+            frames = {
+                nt: [skew_df(record, window, step, nt, circular=drawn) for drawn in (topology, circular)]
+                for nt in dict.fromkeys(nt for _kind, nt in self.series)
+            }
+            for kind, nt in self.series:
+                before, after = frames[nt]
+                if not before[f"{nt} {kind}"].equals(after[f"{nt} {kind}"]):
+                    return False
+        if self.depth is None or same_bases(*self.depth):
+            return True
+        window, step = self.depth
+        return self.depth_specs is not None and all(
+            depth_df(record, spec.table, window, step, circular=topology, agg=spec.agg).equals(
+                depth_df(record, spec.table, window, step, circular=circular, agg=spec.agg)
+            )
+            for spec in self.depth_specs[position]
+        )
 
 
-def _topology_sample_windows(request: DiagramRequest) -> SampleWindows:
-    """The (window, step) of each track of ``request`` whose samples read past a record's end as its topology says
+def _topology_samples(request: DiagramRequest) -> TopologySamples | None:
+    """What the tracks of ``request`` whose samples read past a record's end as its topology says show
     (``sliding_windows``: a circular record's windows wrap round its origin, a linear one's stop): the GC content
     and skew tracks and the Depth tracks, each where the drawing shows it, at the windows the drawing samples with
     (``linear_shown_tracks``, ``linear_sample_windows``). A Depth slot counts as shown even where the drawing leaves
@@ -1813,42 +1855,54 @@ def _topology_sample_windows(request: DiagramRequest) -> SampleWindows:
     file."""
 
     if not isinstance(request, LinearDiagramRequest):
-        return ()
+        return TopologySamples(None, (), None, None)
     options = request.options
     cfg = apply_config_overrides(options.config, options.config_overrides)
     slots = options.tracks.linear_track_slots if options.tracks is not None else None
+    parsed = None if slots is None else parse_linear_track_slots(list(slots))
     shown = linear_shown_tracks(
-        cfg, None if slots is None else parse_linear_track_slots(list(slots)),
-        has_depth_input=canonical_depth_tracks(options, record_count=len(request.records)) is not None,
+        cfg, parsed, has_depth_input=canonical_depth_tracks(options, record_count=len(request.records)) is not None,
     )
     if not (shown.gc or shown.skew or shown.depth):
-        return ()
-    lengths = [
-        len(record.source.record.seq) for record in request.records
+        return TopologySamples(None, (), None, None)
+    held = [
+        record.source.record for record in request.records
         if isinstance(record.source, InMemoryRecordSource) and not record.windows and record.selector is None
         and record.cardinality is RecordCardinality.EXACTLY_ONE
     ]
-    if (options.window is None or options.step is None) and len(lengths) != len(request.records):
+    whole = len(held) == len(request.records)
+    if (options.window is None or options.step is None) and not whole:
         return None
     gc, depth = linear_sample_windows(
-        cfg, lengths, options.window, options.step,
+        cfg, [len(record.seq) for record in held], options.window, options.step,
         depth_window=options.depth_window, depth_step=options.depth_step,
     )
-    return (*([gc] if shown.gc or shown.skew else []), *([depth] if shown.depth else []))
+    cells = (
+        depth_track_cells(held, options, depth_track_heights=options.depth_track_heights)
+        if shown.depth and whole else None
+    )
+    return TopologySamples(
+        gc if shown.gc or shown.skew else None,
+        drawn_dinucleotide_series(parsed, show_gc=shown.gc, show_skew=shown.skew, dinucleotide=options.dinucleotide),
+        depth if shown.depth else None,
+        None if cells is None else cells.specs,
+    )
 
 
 def _unit_topologies_kept(
-    first: RecordInput, units: Sequence[RecordInput], orders: Sequence[int], sampled: Callable[[], SampleWindows]
+    first: RecordInput, units: Sequence[RecordInput], positions: Sequence[int], orders: Sequence[int],
+    sampled: Callable[[], TopologySamples | None],
 ) -> bool:
-    """Whether ``units`` (in drawing order, at ``orders`` in their row), written as one record drawn in the topology
-    of ``first`` (the unit whose display options the record is written with, ``_record_of_units``), draw what they
-    draw side by side. Where a unit's topology changes, each thing the topology changes is read from its owner:
+    """Whether ``units`` (in drawing order, at ``positions`` in the request and ``orders`` in their row), written as
+    one record drawn in the topology of ``first`` (the unit whose display options the record is written with,
+    ``_record_of_units``), draw what they draw side by side. Where a unit's topology changes, each thing the topology
+    changes is read from its owner:
 
     - the mark at each window edge, a bar at the first or last base of a linear record, and the length left out
       between two windows next to each other (``plan_row_windows``);
     - a window across the origin, which only a record drawn circular has (``unset_record_transform``);
-    - the windows of its GC content, skew and Depth samples (``sliding_windows``, at ``sampled``): a circular
-      record's wrap round its origin, a linear one's stop at its ends."""
+    - the GC content, skew and Depth samples (at ``sampled``, ``TopologySamples.kept``): a circular record's
+      windows wrap round its origin, a linear one's stop at its ends."""
 
     held = [cast(InMemoryRecordSource, unit.source).record for unit in units]
     live = [
@@ -1874,13 +1928,10 @@ def _unit_topologies_kept(
 
     if marks(live) != marks(written):
         return False
-    changed = [(record, before.is_circular) for record, before in zip(held, live) if before.is_circular != circular]
-    windows = sampled()
-    return windows is not None and all(
-        _same_samples(sliding_windows(record, window, step, circular=topology),
-                      sliding_windows(record, window, step, circular=circular))
-        for record, topology in changed
-        for window, step in windows
+    samples = sampled()
+    return samples is not None and all(
+        samples.kept(record, position, before.is_circular, circular)
+        for record, position, before in zip(held, positions, live) if before.is_circular != circular
     )
 
 
@@ -1931,7 +1982,7 @@ def _written_unit_groups(
     rows: LinearRecordRows | None,
     sources: Mapping[int, tuple[str, object]],
     named: frozenset[str],
-    sampled: Callable[[], SampleWindows],
+    sampled: Callable[[], TopologySamples | None],
 ) -> list[tuple[int, ...]]:
     """The given-back units (``sources``: each one's file record or the record it was cut from) written as one record
     with windows, the positions of each (D-01).
@@ -1940,7 +1991,7 @@ def _written_unit_groups(
     positions place a record's units together, in rows only the loaded records resolve). Units of one record
     (``identities``) in a row are written as that record when it keeps all they draw: they draw one source, differ
     only in what a row of windows does not draw apart (``_unit_fields``, ``_unit_labels_kept``,
-    ``_unit_topologies_kept`` with the windows their samples are ``sampled`` with), no edit is bound to their own
+    ``_unit_topologies_kept`` with what their samples show, ``sampled``), no edit is bound to their own
     keys (``named``), and the replay draws each row in the plan's order
     (``_in_drawing_order``). Records are counted by their first unit, so a record given between units of one record
     keeps its record index; the unit indexes that move are checked by ``_refuse_moved_units``. Two copies of a
@@ -1979,7 +2030,8 @@ def _written_unit_groups(
                  not given or len({_unit_fields(records[position]) for position in positions}) == 1
                  and _unit_labels_kept(records, None if rows is None else row, positions)
                  and _unit_topologies_kept(
-                     records[positions[0]], [records[position] for _order, position in members], orders, sampled
+                     records[positions[0]], [records[position] for _order, position in members],
+                     [position for _order, position in members], orders, sampled,
                  )),
                 ("edits name their own keys", not named.intersection(
                     given_record_key(records[position], position) for position in positions

@@ -307,6 +307,28 @@ def test_a_no_selector_word_is_refused_when_several_records_are_drawn(word: str,
             )
 
 
+@pytest.mark.parametrize(
+    "positions",
+    [("zz@1", "other@2"), ("#5@1", "#1@2"), ("real@1",), ("real@1", "real@2"), ("#1@1", "#1@2"), ("real@x", "other@1")],
+    ids=("no-record", "out-of-range", "too-few", "twice-by-id", "twice-by-index", "bad-row"),
+)
+def test_row_positions_that_name_no_record_of_the_request_are_refused_with_a_code(positions: tuple[str, ...]) -> None:
+    """Row positions that name no record of the request, name one twice, or leave one out are refused with the
+    code of an input the request cannot draw, so the Web words the refusal (OV-4928)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+
+    real, other = _named_records("real", "other")
+    request = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(real), record_key="real"),
+                 RecordInput(InMemoryRecordSource(other), record_key="other")),
+        layout=LinearMultiRecordOptions(multi_record_positions=positions),
+    )
+    with pytest.raises(ValidationError) as refused:
+        build_request_diagram(request)
+    assert (stated_diagnostic(refused.value) or {}).get("code") == "INPUT_INVALID"
+
+
 def test_adjacent_row_pairs_exclude_same_row_records() -> None:
     assert record_pairs_between_adjacent_rows((0, 0, 1, 1)) == (
         (0, 2),

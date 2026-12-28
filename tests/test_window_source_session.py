@@ -1650,13 +1650,13 @@ def _topologies(
     )
 
 
-def _depth_of_src(tmp_path: Path):
-    """A Depth track with rows of every 50th base of ``src``."""
+def _depth_of_src(tmp_path: Path, bases: range = range(1, 60_001, 50)):
+    """A Depth track with rows of ``bases`` of ``src`` (every 50th base)."""
 
     from gbdraw.api.options import DepthTrackInput
 
     path = tmp_path / "depth.tsv"
-    path.write_text("".join(f"src\t{base}\t{base % 97 + 1}\n" for base in range(1, 60_001, 50)))
+    path.write_text("".join(f"src\t{base}\t{base % 97 + 1}\n" for base in bases))
     return DepthTrackInput(source=str(path))
 
 
@@ -2242,15 +2242,14 @@ def test_an_instance_colour_row_reads_no_record_content_again_in_a_planning(
     assert counts[1] == counts[0]
 
 
-def test_pasting_a_window_under_a_key_the_drawing_has_is_refused_with_a_code(tmp_path: Path) -> None:
+def test_pasting_a_window_under_a_key_the_drawing_has_draws_it_under_a_fresh_key(tmp_path: Path) -> None:
     """A window of ``w`` given back under the key ``w`` and pasted whole into an aligned drawing whose record ``w`` is
-    another genome is refused with a code: the pasted record draws under ``w`` (the record it is a window of), and
-    the key would name two records (OV-4838). Given back under another key, the pasted whole unit gets a window of
-    its own and draws under its own key (``_record_input``), so nothing is refused."""
+    another genome draws beside it under a fresh key, as on the base: the pasted whole unit gets a window of its own
+    (``_record_input``), and the target keeps ``w`` and its translation (F9). Given back under another key, it draws
+    under that key."""
 
     from gbdraw.api.region_drawing import RegionSelection, paste_region_request
     from gbdraw.api.requests import drawn_record_identities
-    from gbdraw.exceptions import stated_diagnostic
 
     unit = _unit_planned_apart(_record("src", "linear"), 0, tmp_path)
     source = replace(_units_request([unit], tmp_path), records=(RecordInput(InMemoryRecordSource(unit), record_key="w"),))
@@ -2259,9 +2258,10 @@ def test_pasting_a_window_under_a_key_the_drawing_has_is_refused_with_a_code(tmp
         options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
         layout=_translations(w=30.0),
     )
-    with pytest.raises(ValidationError, match="already has") as caught:
-        paste_region_request(source, [RegionSelection("w", 5001, 15000)], target)
-    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+    pasted = paste_region_request(source, [RegionSelection("w", 5001, 15000)], target).request
+    assert drawn_record_identities(pasted.records) == ("w", "w-2")
+    assert pasted.records[0].source == target.records[0].source
+    assert [(moved.record_key, moved.x) for moved in pasted.layout.record_translations or ()] == [("w", 30.0), ("w-2", 0.0)]
     other_key = _units_request([unit], tmp_path)
     pasted = paste_region_request(other_key, [RegionSelection("a", 5001, 15000)], target).request
     assert drawn_record_identities(pasted.records, linear=True) == ("w", "a")
@@ -2335,6 +2335,18 @@ _WRITTEN_UNITS = {
         d, "circular", _AT_ENDS, (None, False), config_overrides=_NO_TRACKS, depth_tracks=(_depth_of_src(d),),
         depth_window=1000,
     ), "refuse"),
+    # Samples past a record's end that show the same values in either topology (F12): GC content of windows that read
+    # G and C only there, and Depth of a table without rows near the ends; their skew differs.
+    "topology-differs-at-ends-gc-content-of-gc-flanks": (lambda d: _topologies(
+        d, "circular", _AT_ENDS, (None, False), config_overrides={"canvas.show_gc": True, "canvas.show_skew": False}
+    ), "replay"),
+    "topology-differs-at-ends-skew-of-gc-flanks": (lambda d: _topologies(
+        d, "circular", _AT_ENDS, (None, False), config_overrides={"canvas.show_gc": False, "canvas.show_skew": True}
+    ), "refuse"),
+    "topology-differs-at-ends-depth-rows-mid-record": (lambda d: _topologies(
+        d, "circular", _AT_ENDS, (None, False), config_overrides=_NO_TRACKS,
+        depth_tracks=(_depth_of_src(d, range(20_001, 40_001, 50)),), depth_window=1000,
+    ), "replay"),
     "topology-differs-edge-at-first-base": (lambda d: _topologies(
         d, "linear", ((40001, 52000), (1, 10000)), (None, True), config_overrides=_NO_TRACKS
     ), "refuse"),

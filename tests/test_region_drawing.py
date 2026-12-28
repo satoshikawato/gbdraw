@@ -2548,14 +2548,16 @@ def _feature_groups(svg: str) -> list[tuple[str | None, str, int, int]]:
     return groups
 
 
+@pytest.mark.parametrize("unit_key", ["a", "w"])
 @pytest.mark.parametrize("edits", ["edits", "records"])
 @pytest.mark.parametrize("own_color", [None, "#00ff00"])
 def test_a_pasted_whole_unit_draws_under_its_own_key_beside_the_record_it_is_a_window_of(
-    edits: str, own_color: str | None, tmp_path: Path
+    unit_key: str, edits: str, own_color: str | None, tmp_path: Path
 ) -> None:
     """A unit given back whole while it is still a window of record ``w`` draws under ``w``'s key in its source.
     Pasted whole into a drawing of ``w`` itself, it draws under the key the paste gives it, in a row of its own: its
-    color comes with it by that key, and ``w``'s own feature keeps its color, none or the target's own row."""
+    color comes with it by that key, and ``w``'s own feature keeps its color, none or the target's own row. So it
+    does when the unit was given back under ``w``, its record's own key, too (DL-114 (7))."""
 
     from pandas import DataFrame
 
@@ -2573,18 +2575,78 @@ def test_a_pasted_whole_unit_draws_under_its_own_key_beside_the_record_it_is_a_w
             columns=["feature_type", "qualifier_key", "value", "color", "caption"],
         ))
 
-    source = _unit_request(tmp_path, [_held(unit, "a")], colors=colors("#ff00ff"))
+    source = _unit_request(tmp_path, [_held(unit, unit_key)], colors=colors("#ff00ff"))
     target = _unit_request(
         tmp_path, [_held(_sixty_kb_record(), "w")], **({} if own_color is None else {"colors": colors(own_color)})
     )
     render_request(target)
     [(_key, _row, _magenta, green)] = _feature_groups((tmp_path / "live.svg").read_text())
-    pasted = paste_region_request(source, [RegionSelection("a", 5001, 15000)], target, edits=edits).request
-    render_request(pasted)
+    pasted = paste_region_request(source, [RegionSelection(unit_key, 5001, 15000)], target, edits=edits)
+    render_request(pasted.request)
     [(w_key, w_row, w_magenta, w_green), (a_key, a_row, a_magenta, a_green)] = _feature_groups(
         (tmp_path / "live.svg").read_text()
     )
-    assert (w_key, a_key) == ("w", "a")
+    assert (w_key, a_key) == ("w", *pasted.pasted_record_keys)
+    assert a_key != "w"
     assert w_row != a_row
     assert (w_magenta, w_green) == (0, green)
     assert (a_magenta, a_green) == ((1, 0) if edits == "edits" else (0, 0))
+
+
+@pytest.mark.parametrize("edits", ["edits", "records"])
+def test_a_whole_unit_pasted_beside_another_planning_s_unit_of_its_record_is_refused_at_save_with_a_code(
+    edits: str, tmp_path: Path
+) -> None:
+    """A unit of ``w`` given back under ``w`` and pasted whole into a drawing that holds a unit of another planning
+    of ``w`` under ``a`` draws under ``w`` with a window of its own, beside ``a`` in their row. No Session form
+    replays the two as drawn (the base wrote one that drew another figure), so the save is refused with a code
+    (DL-114 (7))."""
+
+    import copy
+
+    from gbdraw.api import InMemoryRecordSource, resolve_request, save_session_document
+    from gbdraw.api.region_drawing import paste_region_request
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    planned = resolve_request(_unit_request(tmp_path, [RecordInput(
+        InMemoryRecordSource(_sixty_kb_record()), record_key="w",
+        windows=(RecordWindow(5001, 15000), RecordWindow(40001, 52000)),
+    )]))
+    other = copy.deepcopy(planned.records[1].source.record)  # type: ignore[union-attr]
+    source = _unit_request(tmp_path, [_held(_given_back_unit(tmp_path), "w")])
+    pasted = paste_region_request(
+        source, [RegionSelection("w", 5001, 15000)], _unit_request(tmp_path, [_held(other, "a")]), edits=edits
+    ).request
+    assert [record.record_key for record in pasted.records] == ["a", "w"]
+    render_request(pasted)
+    with pytest.raises(SessionConversionError, match="cannot hold this drawing") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", pasted)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+
+
+@pytest.mark.parametrize("batch", [False, True])
+def test_a_circular_drawing_that_took_a_whole_unit_takes_another_whole_record(batch: bool, tmp_path: Path) -> None:
+    """A whole unit pasted into a Circular drawing draws its one window, all of its bases, under its own key: the
+    drawing still draws whole records, so a second paste of a whole record goes in too (DL-114 (7))."""
+
+    from gbdraw.api import CircularBatchRequest, RenderOutputRequest
+    from gbdraw.api.region_drawing import paste_region_request
+
+    unit = _given_back_unit(tmp_path)
+    host = _held(_sixty_kb_record("host"), "h")
+    target: CircularDiagramRequest | CircularBatchRequest = (
+        CircularBatchRequest(records=(host,), outputs=(
+            RenderOutputRequest(output_prefix="c0", output_directory=tmp_path, overwrite=True),
+        ))
+        if batch else CircularDiagramRequest(records=(host,))
+    )
+    first = paste_region_request(_unit_request(tmp_path, [_held(unit, "a")]), [RegionSelection("a", 5001, 15000)], target)
+    third = _unit_request(tmp_path, [_held(_sixty_kb_record("third"), "z")])
+    second = paste_region_request(third, [RegionSelection("z", 1, 60000)], first.request)
+    assert [record.record_key for record in second.request.records] == ["h", "a", "z"]
+    # A window that draws less of its record is a range: the drawing takes nothing more.
+    ranged = CircularDiagramRequest(records=(replace(host, windows=(RecordWindow(1, 59999),)),))
+    with pytest.raises(CopyRefused) as refused:
+        paste_region_request(third, [RegionSelection("z", 1, 60000)], ranged)
+    assert refused.value.reason == "CIRCULAR_RANGE_TARGET"

@@ -848,6 +848,17 @@ def _selected_span(selection: RegionChoice, item: ResolvedRecordProvenance, leng
     )
 
 
+def _draws_range(item: ResolvedRecordProvenance) -> bool:
+    """Whether a record of a drawing draws part of its record: a crop or a window, but not the one window of all the
+    bases of a whole unit pasted under its own key (``_record_input``), which draws the whole record."""
+
+    window = item.window
+    if window is not None and window.count == 1 and window.record_length is not None:
+        span = window.span
+        return (span.start, span.end) != (1, window.record_length)
+    return window is not None or item.region is not None
+
+
 def _record_input(
     source: DiagramRequest,
     region: SourceRegion,
@@ -873,9 +884,10 @@ def _record_input(
         reverse = window_drawn_reverse(
             bool(item.region and item.region.reverse_complement), item.presentation.reverse_complement
         )
-    # The windows of one record share its row in source order (D-01; the planner places them). A whole record that
-    # draws under another record's key gets its one window to draw under its own (``drawn_record_identities``).
-    whole = region.whole and not (own_key and item.translation_key != item.record_identity_key)
+    # The windows of one record share its row in source order (D-01; the planner places them). A unit given back
+    # whole while it is still a window of a record (``origin_window_of``) draws under that record's key, whichever key
+    # it was given back under, so it gets its one window to draw under its own (``drawn_record_identities``).
+    whole = region.whole and not (own_key and item.origin_window_of is not None)
     windows = () if whole else tuple(RecordWindow(start, end, reverse) for start, end in region.spans)
     return RecordInput(
         source=source.records[item.input_index].source,
@@ -1358,7 +1370,7 @@ def paste_region_request(
     target_collection = resolve_request_records(target)
     left_out: tuple[LeftOut, ...] = ()
     if target_mode == "circular":
-        if any(item.window is not None or item.region is not None for item in target_collection.provenance):
+        if any(_draws_range(item) for item in target_collection.provenance):
             raise CopyRefused("CIRCULAR_RANGE_TARGET")
         if not any(region.whole for region in selected):
             raise CopyRefused("CIRCULAR_WHOLE_RECORDS")
