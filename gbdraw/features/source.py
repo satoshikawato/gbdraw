@@ -180,7 +180,8 @@ def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceF
     (``_settle_source_location``).
     """
     # The drawing reads ``record.features`` itself, not the walk that meets each object once: an object listed twice
-    # there would be drawn twice under one ID. Every record, read from a file or given in memory, is captured here.
+    # there would be drawn twice under one ID. A record read from a file, or given to ``draw_circular``,
+    # ``draw_linear`` or a typed request, is captured here before it is drawn.
     features = record.features
     if len({id(feature) for feature in features}) != len(features):
         raise ValidationError(

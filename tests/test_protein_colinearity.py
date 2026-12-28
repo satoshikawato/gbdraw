@@ -5546,3 +5546,25 @@ def test_a_within_record_fit_equals_the_fit_of_its_non_self_hits() -> None:
     assert set(with_self["record_pair_normalization_source"]) == {"fit"}
     assert set(alone["record_pair_normalization_source"]) == {"fit"}
     assert with_self["normalized_score"].tolist() == alone["normalized_score"].tolist()
+
+
+def test_a_cds_shared_by_two_transcripts_of_a_nested_record_gives_one_protein() -> None:
+    # A CDS object under two transcripts of an in-memory nested record is one source feature (OV-4799): protein
+    # extraction walks the feature tree with the one walk, which meets it once, so it gives one protein, not two.
+    def feature(kind: str, start: int, end: int, feature_id: str, parents: list[str] | None = None) -> SeqFeature:
+        qualifiers = {"ID": [feature_id], **({"Parent": parents} if parents else {})}
+        made = SeqFeature(FeatureLocation(start, end, 1), type=kind, id=feature_id, qualifiers=qualifiers)
+        made.sub_features = []
+        return made
+
+    gene = feature("gene", 99, 1400, "g1")
+    first = feature("mRNA", 99, 1400, "t1", ["g1"])
+    second = feature("mRNA", 99, 1400, "t2", ["g1"])
+    cds = feature("CDS", 99, 399, "c1", ["t1", "t2"])
+    gene.sub_features = [first, second]
+    first.sub_features = [cds]
+    second.sub_features = [cds]
+    record = SeqRecord(Seq("GCA" * 1000), id="r1", name="r1", features=[gene], annotations={"molecule_type": "DNA"})
+
+    proteins = extract_cds_proteins([record]).proteins_by_record[0]
+    assert [(protein.feature_index, protein.start, protein.end) for protein in proteins] == [(2, 99, 399)]

@@ -465,22 +465,29 @@ def _normalize_gff3_feature_list(
     parent join into a new feature, never into their first row, so the other parent reads its rows as the file wrote
     them; the same rows under two parents are one feature, shared by both (``joined``, by the rows' identities), and
     a feature's children are normalized once (OV-4868).
+
+    ``joined`` is None at the record's top level. BCBio-GFF lists there the only row of an absent parent (a parent
+    with two or more rows becomes an ``inferred_parent``), so a top-level row that names a parent is a feature of
+    its own, never joined with another row of its ID (OV-4932): the rows of one ID listed for two absent isoforms
+    read as with the isoforms present.
     """
+    top_level = joined is None
     if joined is None:
         joined = {}
     grouped_features: list[list[SeqFeature]] = []
-    group_indexes: dict[tuple[str, str], int] = {}
+    group_indexes: dict[tuple[str, str, int | None], int] = {}
 
     # BCBio-GFF lists a row once per absent parent at the top level, and twice under a parent named twice: each row
     # is read once per level, never joined with itself.
-    for feature in dict(zip(map(id, features), features)).values():
+    for feature in features if len(features) == 1 else dict(zip(map(id, features), features)).values():
         feature_id = _gff3_feature_id(feature)
         location = getattr(feature, "location", None)
         if feature_id is None or location is None:
             grouped_features.append([feature])
             continue
 
-        key = (str(feature.type), feature_id)
+        alone = id(feature) if top_level and feature.qualifiers.get("Parent") else None
+        key = (str(feature.type), feature_id, alone)
         group_index = group_indexes.get(key)
         if group_index is None:
             group_indexes[key] = len(grouped_features)

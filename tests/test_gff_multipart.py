@@ -401,3 +401,42 @@ def test_a_record_listing_one_feature_object_twice_is_refused_in_both_modes(tmp_
         draw(bcbio_record)
 
     assert draw(_in_memory_record(lambda f, g: [f, g, copy.copy(f)])) is not None
+
+
+_ISOFORM_CDS_ROW = "ctg1\tsrc\tCDS\t{start}\t{end}\t.\t+\t0\tID=c1;Parent={parents}"
+_ISOFORM_ROW = "ctg1\tsrc\tmRNA\t101\t900\t.\t+\t.\tID={transcript}"
+
+
+@pytest.mark.parametrize(
+    ("present", "cds_rows"),
+    [
+        pytest.param(
+            ("t1", "t2"), ((101, 400, "t1"), (101, 400, "t2")), id="one-row-per-isoform-both-absent",
+        ),
+        pytest.param(
+            ("t1", "t2", "t3"),
+            ((101, 200, "t1"), (301, 400, "t1,t2"), (501, 600, "t1,t3")),
+            id="rows-of-two-absent-isoforms-beside-a-present-one",
+        ),
+    ],
+)
+def test_gff3_rows_of_one_id_under_different_absent_parents_are_not_joined(
+    tmp_path: Path, present: tuple[str, ...], cds_rows: tuple[tuple[int, int, str], ...]
+) -> None:
+    # OV-4932: BCBio-GFF lists the only row of an absent parent at the top level. Rows of one ID listed there for
+    # different absent parents belong to different features: a file cut to its CDS rows reads as the whole file
+    # does, each parent with its own feature and each part once, never ``join(101..400,101..400)``.
+    cds = tuple(_ISOFORM_CDS_ROW.format(start=start, end=end, parents=parents) for start, end, parents in cds_rows)
+    whole_gff, whole_fasta = _write_gff3(
+        tmp_path, "whole", tuple(_ISOFORM_ROW.format(transcript=transcript) for transcript in present) + cds
+    )
+    whole = load_gff_fasta([whole_gff], [whole_fasta], selected_features_set={"CDS"})
+    kept = tuple(_ISOFORM_ROW.format(transcript=transcript) for transcript in present if transcript == "t1")
+    cut_gff, cut_fasta = _write_gff3(tmp_path, "cut", (kept if len(present) == 3 else ()) + cds)
+    cut = load_gff_fasta([cut_gff], [cut_fasta], selected_features_set={"CDS"})
+
+    def read(records) -> list[tuple[str, list[tuple[int, int, int]]]]:
+        return sorted((feature.id, _parts(feature)) for feature in records[0].features)
+
+    assert read(cut) == read(whole)
+    assert all(len(set(parts)) == len(parts) for _, parts in read(cut))
