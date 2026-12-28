@@ -132,7 +132,7 @@
     },
     {
       "title": "Add the second assembly",
-      "body": "Click Add sequence, upload the GCF_000354175.2 GBFF as File 2, and fill in the names for all its records the same way.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the GCF_000354175.2 GBFF; it becomes File 2. Fill in the names for all its records the same way.",
       "table": {
         "columns": [
           "File",
@@ -168,8 +168,8 @@
           "dataDependent": true,
           "media": {
             "src": "./media/vibrio-harveyi-group-collinear/manual-03-01-file2-defaults.webp",
-            "alt": "File 2 card with the GCF_000354175.2 GBFF, two records, and names for all records set to Vibrio alginolyticus and NBRC 15630, above the Add sequence button.",
-            "caption": "Add sequence opens File 2; upload the NBRC 15630 GBFF and fill in the names for all its records."
+            "alt": "File 2 card with the GCF_000354175.2 GBFF, two records, and names for all records set to Vibrio alginolyticus and NBRC 15630, above the Add GenBank/DDBJ files zone.",
+            "caption": "The Add GenBank/DDBJ files zone adds File 2 from the NBRC 15630 GBFF; fill in the names for all its records."
           },
           "capture": {
             "source": "webapp",
@@ -182,7 +182,7 @@
             "actions": [
               {
                 "type": "evaluate",
-                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Organism / strain for file 2']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); const add = document.querySelector(\"button[aria-label='Add sequence']\"); if (!add) throw new Error('Add sequence button not found.'); add.setAttribute('data-capture-vibrio-add', 'true'); card.scrollIntoView({ block: 'center' });"
+                "script": "const app = window.__GBDRAW_APP__; app.sidebarWidth = 480; const input = document.querySelector(\"input[aria-label='Organism / strain for file 2']\"); const card = input?.closest('[data-linear-source-card]'); if (!card) throw new Error('File card not found.'); card.setAttribute('data-capture-vibrio-file', 'true'); const add = document.querySelector('[data-linear-file-add]'); if (!add) throw new Error('Add files zone not found.'); add.setAttribute('data-capture-vibrio-add', 'true'); card.scrollIntoView({ block: 'center' });"
               },
               {
                 "type": "wait",

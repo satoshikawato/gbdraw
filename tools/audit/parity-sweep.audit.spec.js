@@ -149,7 +149,7 @@ test('Linear GUI Generate vs. Source recipe sweep', async ({ page }) => {
   const examples = join(A.REPO_ROOT, 'examples');
   page.on('dialog', (d) => d.dismiss());
   // A new Session holds one Circular drawing; the Linear one is made, and its records and the
-  // BLAST table attached, as a user does: through the drawing bar, the Add sequence button and
+  // BLAST table attached, as a user does: through the drawing bar, the Add files zone and
   // the file inputs. The
   // table goes in through the pair's file input, which registers it in the Session's file
   // store; a plan edge written by hand holds a bare File the plan does not accept.
@@ -158,8 +158,8 @@ test('Linear GUI Generate vs. Source recipe sweep', async ({ page }) => {
     await A.helpers().openApp(page);
     await showDrawing(page, { kind: 'linear' });
     await page.getByTestId('linear-genbank-1').setInputFiles(join(examples, 'MjeNMV.gb'));
-    await page.getByRole('button', { name: 'Add sequence', exact: true }).click();
-    await page.getByTestId('linear-genbank-2').setInputFiles(join(examples, 'MelaMJNV.gb'));
+    await require(join(A.REPO_ROOT, 'tests/web/helpers/linear-inputs.cjs')).linearFileAdd(page)
+      .setInputFiles(join(examples, 'MelaMJNV.gb'));
     await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.map((seq) => seq.gb?.name)))
       .toEqual(['MjeNMV.gb', 'MelaMJNV.gb']);
     await page.getByRole('button', { name: 'Upload BLAST TSV for all adjacent pairs', exact: true }).click();

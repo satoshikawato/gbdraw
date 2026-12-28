@@ -6,6 +6,7 @@ const { openApp, reveal } = require('./helpers/app-lifecycle.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { ringSessionUpload } = require('./helpers/ring-session.cjs');
+const { addBlankLinearFiles, linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 const seed = resolve('gbdraw/web/gallery/sessions/HmmtDNA_basic_circular.gbdraw');
 const conservationSession = ringSessionUpload();
@@ -159,11 +160,16 @@ test('Linear File removal choices are atomic, undoable, and preserve one slot', 
     app.linearSeqs[0].region_record_id = 'A1';
     app.linearSeqs[0].definition = 'First one';
     app.linearSeqs[0].depth = bound([new File(['1\t10\n'], 'first.tsv')]);
-    app.addLinearSeq();
+    window.__SETUP_FILES__ = { bound, first, last };
+  });
+  // Two more Files, then their rows are set like rows the Add files zone would have filled.
+  await addBlankLinearFiles(page, 2);
+  await page.evaluate(() => {
+    const app = window.__GBDRAW_APP__;
+    const { bound, first, last } = window.__SETUP_FILES__;
     app.linearSeqs[1].gb = bound(first);
     app.linearSeqs[1].region_record_id = 'A2';
     app.linearSeqs[1].definition = 'First two';
-    app.addLinearSeq();
     app.linearSeqs[2].gb = bound(last);
     app.linearSeqs[2].region_record_id = 'B1';
   });
@@ -179,7 +185,7 @@ test('Linear File removal choices are atomic, undoable, and preserve one slot', 
     dialog: { ...window.__GBDRAW_APP__.linearSourceRemovalDialog },
     target: window.__GBDRAW_APP__.linearSourceRemovalTarget?.uid || null
   }))).toEqual({
-    dialog: { open: true, sourceUid: expect.any(String), origin: 'card' },
+    dialog: { open: true, sourceUid: expect.any(String) },
     target: expect.any(String)
   });
   await expect(dialog).toBeVisible();
@@ -234,14 +240,15 @@ test('Linear File removal choices are atomic, undoable, and preserve one slot', 
   await expectHistory(page, baseline + 1, 0, 'Clear Linear File');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
 
-  const globalRemove = page.getByRole('button', { name: 'Remove last sequence', exact: true });
-  await globalRemove.click();
+  // The last File's header Remove (File 2): it holds last.gbk, so it asks first.
+  const lastRemove = page.locator('[data-linear-record-list]').getByRole('button', { name: 'Remove File 2', exact: true });
+  await lastRemove.click();
   const globalDialog = page.getByRole('dialog', { name: /^Remove .*\?$/ });
   await expect(globalDialog).toBeVisible();
   await expect(globalDialog).toContainText('last.gbk');
   await globalDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(await page.evaluate(() => window.__GBDRAW_HISTORY__.getUndoCount())).toBe(baseline);
-  await globalRemove.click();
+  await lastRemove.click();
   await globalDialog.getByRole('button', { name: 'Remove file', exact: true }).click();
   await expect(sources).toHaveCount(1);
   await expect(sources.first().getByRole('button', { name: 'Choose GenBank / DDBJ File', exact: true })).toBeFocused();
@@ -249,21 +256,26 @@ test('Linear File removal choices are atomic, undoable, and preserve one slot', 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(sources).toHaveCount(2);
 
-  await page.getByRole('group', { name: 'Linear File actions' })
-    .getByRole('button', { name: 'Add sequence', exact: true }).click();
+  // One pick in the Add files zone adds a File card in one step (it replaced Add sequence and a separate upload).
+  await linearFileAdd(page).setInputFiles([{
+    name: 'added.gbk',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(`LOCUS       ADDED 40 bp DNA\nACCESSION   ADDED\nORIGIN\n        1 ${'a'.repeat(40)}\n//\n`)
+  }]);
   await expect(sources).toHaveCount(3);
-  // The input adapter commits a button's step after its click handlers settle
-  // (`app/history-inputs.js`), a few milliseconds after the new card renders:
-  // wait for Add sequence's one step before counting from it (OV-1664).
+  // The input adapter commits a step after its handlers settle (`app/history-inputs.js`), a few
+  // milliseconds after the new card renders: wait for the pick's one step before counting from it (OV-1664).
   await expect.poll(() => page.evaluate(() => [
     window.__GBDRAW_HISTORY__.getUndoCount(),
     window.__GBDRAW_HISTORY__.getRedoCount()
   ])).toEqual([baseline + 1, 0]);
-  const beforeBlankRemoval = baseline + 1;
-  await globalRemove.click();
+  const beforeAddedRemoval = baseline + 1;
+  await page.locator('[data-linear-record-list]').getByRole('button', { name: 'Remove File 3', exact: true }).click();
+  await expect(globalDialog).toContainText('added.gbk');
+  await globalDialog.getByRole('button', { name: 'Remove file', exact: true }).click();
   await expect(globalDialog).toHaveCount(0);
   await expect(sources).toHaveCount(2);
-  await expectHistory(page, beforeBlankRemoval + 1, 0, 'Delete Linear File');
+  await expectHistory(page, beforeAddedRemoval + 1, 0, 'Delete Linear File');
   expect(await page.locator('[data-linear-record-list]').evaluate(
     (element) => element.scrollWidth <= element.clientWidth + 1
   )).toBe(true);
