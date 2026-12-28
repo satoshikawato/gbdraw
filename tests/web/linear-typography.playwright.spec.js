@@ -5,9 +5,16 @@ const { CURRENT_SESSION_VERSION, evaluateWithRetainedPromise, openApp, expectSes
 const { showDrawing, showPhonePane } = require('./helpers/drawing-bar.cjs');
 const { savedDrawing } = require('./helpers/saved-session.cjs');
 const { readSessionFile } = require('./helpers/session-file.cjs');
+const { linearFileAdd } = require('./helpers/linear-inputs.cjs');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
 const genbankPath = join(repoRoot, 'tests/test_inputs/HmmtDNA.gbk');
+// N copies of the HmmtDNA GenBank file as one pick in the Linear Add files zone: N File cards (the blank File 1 is the first).
+const pickGenBankFiles = (page, count) => linearFileAdd(page).setInputFiles(Array.from({ length: count }, (_, index) => ({
+  name: `HmmtDNA-${index + 1}.gbk`,
+  mimeType: 'text/plain',
+  buffer: readFileSync(genbankPath)
+})));
 const sessionInputSelector = 'input[accept*=".gbdraw"]';
 
 const runDiagram = async (page) => evaluateWithRetainedPromise(page, async () => {
@@ -110,10 +117,7 @@ test('Linear Accession and Length resolve independent Auto modes from rendered r
   test.setTimeout(300000);
   await openApp(page);
   await showDrawing(page, { kind: 'linear' });
-  await page.getByRole('group', { name: 'Linear File actions' })
-    .getByRole('button', { name: 'Add sequence', exact: true }).click();
-  await page.getByTestId('linear-genbank-1').setInputFiles(genbankPath);
-  await page.getByTestId('linear-genbank-2').setInputFiles(genbankPath);
+  await pickGenBankFiles(page, 2);
   await expect(page.locator('[data-linear-source-card]')).toHaveCount(2);
 
   const titles = page.getByLabel('Titles and Record Labels', { exact: true });
@@ -272,13 +276,7 @@ test('Auto disclosure names draft fields and navigates without changing Result o
   await expect(accession).toHaveValue('auto');
   await expect(length).toHaveValue('auto');
 
-  await page.getByRole('group', { name: 'Linear File actions' })
-    .getByRole('button', { name: 'Add sequence', exact: true }).click();
-  await page.getByRole('group', { name: 'Linear File actions' })
-    .getByRole('button', { name: 'Add sequence', exact: true }).click();
-  for (const index of [1, 2, 3]) {
-    await page.getByTestId(`linear-genbank-${index}`).setInputFiles(genbankPath);
-  }
+  await pickGenBankFiles(page, 3);
   await page.getByLabel('Advanced comparison and layout', { exact: true }).click();
   const enabled = page.getByLabel('Arrange in rows', { exact: true });
   await enabled.check();

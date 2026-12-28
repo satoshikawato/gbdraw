@@ -1,6 +1,7 @@
 // @ts-check
 // The edits of a Linear drawing's Files and record cards: the one transition
-// of its record rows (`applyLinearSeqMutation`), Add File, the removal and
+// of its record rows (`applyLinearSeqMutation`), Add File, the Files of one
+// pick or drop of files (`addLinearSourceFiles`), the removal and
 // clearing of a File with its dialog and focus, a File's source file
 // replacement, moving a File, and a record card's selector, crop, definition,
 // and subtitle. The composition root passes the state, the shown-drawing
@@ -8,9 +9,10 @@
 // and stable reorder, the Depth stack's source change and loss, the record
 // discovery, and the comparison plan's replacement and invalidation as ports.
 // The File cards are in app/linear-file-cards.js.
-import { createLinearSeq, normalizeLinearSeqList, replaceLinearSeqs } from '../services/drawing/inputs.js';
+import { createLinearSeq, normalizeLinearSeqList, replaceLinearSeqs, sessionSlotOf } from '../services/drawing/inputs.js';
 import { padDepthFileSlots } from '../services/depth-track-state.js';
-import { inputSourceFiles } from '../services/input-types.js';
+import { isInputFileRef } from '../services/history-files.js';
+import { inputSourceFiles, inputTypeSlots, pickedFileCards } from '../services/input-types.js';
 import { reconcileLinearComparisonPlan, setWindowLosatFilenames } from '../services/linear-comparisons.js';
 import { windowLosatFilenamesOf } from '../services/linear-comparison-retained.js';
 import { windowLosatFilenamesAfterRemoval } from '../services/linear-units.js';
@@ -20,11 +22,11 @@ import {
   groupLinearSourceRecords,
   inferredDefinitionForRecord,
   isPristineLinearSource,
-  linearSourceHasPrimaryInput,
   moveLinearSourceGroup,
   planLinearSourceRemoval
 } from '../services/linear-sources.js';
 import { linearSeqRecordKey, pruneRecordsOff, wholeRecordCardWindows } from '../services/record-draw-selection.js';
+import { newLinearFileCardFile } from '../services/session-resource-backing.js';
 import { msg, t } from '../utils/i18n.js';
 import { linearDepthLogicalWidth, linearDepthSources } from './depth-tracks.js';
 import { askTrackSourceRemoval } from './track-slot-edits.js';
@@ -84,7 +86,6 @@ const { computed, nextTick } = window.Vue;
 /**
  * @typedef {object} LinearSourceEditsPorts
  * @property {SessionOperationAvailability} sessionOperationAvailability
- * @property {ShownAction} shownAction
  * @property {<T>(drawing: DrawingState, change: () => T) => T} retireLegendStylesOfUnnamedCaptions
  *   Runs `change` and retires the Legend styles of the captions it leaves unnamed.
  * @property {(drawing: DrawingState, mutate: () => unknown) => unknown} changeLinearDepthSources
@@ -108,12 +109,12 @@ const { computed, nextTick } = window.Vue;
  */
 
 /**
- * The one transition of a Linear drawing's record rows, Add File, and the
- * removal of a File.
+ * The one transition of a Linear drawing's record rows and the removal of a
+ * File.
  * @param {LinearSourceEditsPorts} ports
  */
 export const createLinearSourceEdits = ({
-  sessionOperationAvailability, shownAction, retireLegendStylesOfUnnamedCaptions, changeLinearDepthSources,
+  sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions, changeLinearDepthSources,
   linearDepthSourceLoss, changeRecordSources, askingStackPorts, pendingDiscoveryOf, replaceLinearComparisonPlan,
   invalidateLinearComparisonArtifacts, linearReorderNotice, retainAlignmentForStableReorder, clearAlignmentForMutation,
   rebindAnnotationRecords, discoverDrawingRecords
@@ -176,9 +177,6 @@ export const createLinearSourceEdits = ({
     void discoverDrawingRecords(drawing);
   };
 
-  const addLinearSeq = () => shownAction('linear', (drawing) => {
-    return applyLinearSeqMutation(drawing, [...drawing.linearSeqs, createLinearSeq()]);
-  });
   /**
    * Deletes a Linear File, or clears it to one blank File (`clear`), inside
    * the caller's History step: the removal dialog and Remove File (D-06).
@@ -207,13 +205,13 @@ export const createLinearSourceEdits = ({
     label,
     apply
   });
-  return { applyLinearSeqMutation, addLinearSeq, removeLinearSource, askLinearFileRemoval };
+  return { applyLinearSeqMutation, removeLinearSource, askLinearFileRemoval };
 };
 
 /**
  * @typedef {object} LinearSourceRemovalDialogPorts
  * @property {{ readonly value: LinearSourceGroup[] }} linearSourceGroups The Files of the shown Linear drawing.
- * @property {{ open: boolean, sourceUid: string, origin: string }} linearSourceRemovalDialog
+ * @property {{ open: boolean, sourceUid: string }} linearSourceRemovalDialog
  * @property {{ value: ReturnFocusTarget | null }} linearSourceRemovalReturnFocus
  * @property {SessionOperationAvailability} sessionOperationAvailability
  * @property {ShownDrawingOfMode} shownDrawingOfMode
@@ -240,7 +238,6 @@ export const createLinearSourceRemovalDialog = ({
   const closeLinearSourceRemovalDialog = ({ restoreFocus = true } = {}) => {
     linearSourceRemovalDialog.open = false;
     linearSourceRemovalDialog.sourceUid = '';
-    linearSourceRemovalDialog.origin = '';
     if (restoreFocus) void restoreLinearSourceRemovalFocus();
     else linearSourceRemovalReturnFocus.value = null;
   };
@@ -252,29 +249,30 @@ export const createLinearSourceRemovalDialog = ({
     const targetIndex = Math.max(0, Math.min(Number(sourceIndex) || 0, cards.length - 1));
     const target = /** @type {HTMLElement | null} */ (cards[targetIndex]?.querySelector(
       '[data-linear-source-fold]:not([open]) > summary, .upload-zone[tabindex="0"]'
-    ) || document.querySelector('[data-linear-file-add]'));
+    ) || document.querySelector('[data-linear-file-add] .upload-zone[tabindex="0"]'));
     if (typeof target?.focus === 'function') target.focus();
   };
-  /** @param {LinearSourceGroup} source @param {string} origin @param {EventTarget | null} [returnFocus] */
-  const openLinearSourceRemovalDialog = (source, origin, returnFocus = null) => {
+  /** @param {LinearSourceGroup} source @param {EventTarget | null} [returnFocus] */
+  const openLinearSourceRemovalDialog = (source, returnFocus = null) => {
     if (!source?.uid) return false;
     linearSourceRemovalDialog.sourceUid = source.uid;
-    linearSourceRemovalDialog.origin = origin;
     linearSourceRemovalDialog.open = true;
     linearSourceRemovalReturnFocus.value = returnFocus;
     return true;
   };
   const cancelLinearSourceRemoval = () => closeLinearSourceRemovalDialog();
-  /** @param {'clear' | 'delete'} intent */
-  const applyLinearSourceRemoval = async (intent) => {
+  /**
+   * @param {'clear' | 'delete'} intent
+   * @param {string} [sourceUid] The File's uid: the dialog's File, or a blank File removed without it.
+   */
+  const applyLinearSourceRemoval = async (intent, sourceUid = linearSourceRemovalDialog.sourceUid) => {
     const sessionBusy = sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
     const drawing = shownDrawingOfMode('linear');
     if (!drawing) return false;
-    if (linearSourceRemovalDialog.origin === 'global' && intent !== 'delete') return false;
     const plan = planLinearSourceRemoval({
       sequences: drawing.linearSeqs,
-      sourceUid: linearSourceRemovalDialog.sourceUid,
+      sourceUid,
       intent
     });
     if (!plan.allowed) {
@@ -299,27 +297,20 @@ export const createLinearSourceRemovalDialog = ({
     await focusLinearSourceAfterRemoval(plan.sourceIndex);
     return operation;
   };
-  /** @param {LinearSourceGroup} source @param {EventTarget | null} [returnFocus] */
+  /**
+   * A File card's Remove (its header's, or a slot uploader's): a blank File
+   * goes at once, in one History step, unless it is the only File (it has no
+   * Remove then); any other File opens the dialog (Empty this slot, and Remove
+   * file unless it is the only File).
+   * @param {LinearSourceGroup} source @param {EventTarget | null} [returnFocus]
+   */
   const requestLinearSourceRemoval = (source, returnFocus = null) => {
     const sessionBusy = sessionOperationAvailability();
     if (sessionBusy) return sessionBusy;
-    if (!source || !linearSourceHasPrimaryInput(source)) return false;
-    return openLinearSourceRemovalDialog(source, 'card', returnFocus);
+    if (!isPristineLinearSource(source)) return openLinearSourceRemovalDialog(source, returnFocus);
+    return linearSourceGroups.value.length > 1 && applyLinearSourceRemoval('delete', source.uid);
   };
-  /** @param {{ currentTarget?: EventTarget | null } | null} [event] */
-  const removeLastLinearSeq = (event = null) => {
-    const sessionBusy = sessionOperationAvailability();
-    if (sessionBusy) return sessionBusy;
-    const source = linearSourceGroups.value.at(-1);
-    if (!source || linearSourceGroups.value.length <= 1) return false;
-    if (isPristineLinearSource(source)) {
-      linearSourceRemovalDialog.sourceUid = source.uid;
-      linearSourceRemovalDialog.origin = 'global';
-      return applyLinearSourceRemoval('delete');
-    }
-    return openLinearSourceRemovalDialog(source, 'global', event?.currentTarget || null);
-  };
-  return { cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval, removeLastLinearSeq };
+  return { cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval };
 };
 
 // CI-03: the per-record presentation a Linear source file carries. Replacing
@@ -329,9 +320,27 @@ const RETIRED_LINEAR_RECORD_PRESENTATION = Object.freeze({ region_record_id: '',
 const RETIRED_LINEAR_RECORD_REFERENCE = Object.freeze({ region_record_id: '' });
 
 /**
+ * The file a new File of `seqs` binds for a chosen file: the file itself, or
+ * for a Session file the list already reads, a new file of its bytes
+ * (`newLinearFileCardFile`), since the rows of one file are one File card
+ * (`groupLinearSourceRecords`) and the chosen file is a new File (OV-4587).
+ * @param {WebState['inputFiles']} inputFiles
+ * @param {readonly LinearSeq[]} seqs The list's rows.
+ * @returns {(file: InputFileCandidate | InputFileRef) => InputFileRef | null}
+ */
+const newFileOfList = (inputFiles, seqs) => {
+  const read = new Set(seqs.flatMap((seq) => [seq.gb, seq.gff, seq.fasta].flatMap((ref) => (ref ? [ref.sourceId] : []))));
+  return (file) => {
+    const held = isInputFileRef(file) && read.has(file.sourceId) ? inputFiles.fileOf(file) : null;
+    return inputFiles.registerFile(held ? newLinearFileCardFile(held) : file);
+  };
+};
+
+/**
  * @typedef {object} LinearSourceFileReplacementPorts
  * @property {WebState} state
  * @property {ShownAction} shownAction
+ * @property {RunUndoable} runUndoable
  * @property {(drawing: DrawingState) => { expansions: Map<string, boolean>, uploads: Set<string> }} pendingDiscoveryOf
  *   The record discoveries a drawing's rows wait for.
  * @property {ApplyLinearSeqMutation} applyLinearSeqMutation
@@ -346,7 +355,7 @@ const RETIRED_LINEAR_RECORD_REFERENCE = Object.freeze({ region_record_id: '' });
  * @param {LinearSourceFileReplacementPorts} ports
  */
 export const createLinearSourceFileReplacement = ({
-  state, shownAction, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
+  state, shownAction, runUndoable, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
 }) => {
   /**
    * A Linear record row's source file (upload, replace, Remove), found by the
@@ -360,13 +369,15 @@ export const createLinearSourceFileReplacement = ({
   const replaceLinearSourceFile = (drawing, rowUid, field, value) => {
     const seq = drawing.linearSeqs.find((entry) => entry.uid === rowUid);
     if (!seq) return;
-    const nextValue = state.inputFiles.registerFile(value);
-    if (seq[field] === nextValue) return;
     // `groupLinearSourceRecords` puts every record card of the drawing in a group, and `seq` is one of them.
     const group = /** @type {LinearSourceGroup} */ (groupLinearSourceRecords(drawing.linearSeqs).find((entry) => (
       entry.records.some(({ sequence }) => sequence.uid === seq.uid)
     )));
     const members = new Set(group.records.map(({ sequence }) => sequence.uid));
+    // The chosen file is this card's: a file another File reads is bound as a new file of its bytes, so the two
+    // Files stay two cards (D-15).
+    const nextValue = newFileOfList(state.inputFiles, drawing.linearSeqs.filter((entry) => !members.has(entry.uid)))(value);
+    if (seq[field] === nextValue) return;
     const replacement = createLinearSeq({
       ...group.sequence,
       [field]: nextValue,
@@ -402,7 +413,36 @@ export const createLinearSourceFileReplacement = ({
     if (!['gb', 'gff', 'fasta'].includes(field)) return;
     replaceLinearSourceFile(drawing, drawing.linearSeqs[idx].uid, field, value);
   });
-  return { replaceLinearSourceFile, setLinearSeqPrimaryFile };
+  /**
+   * New Files at the end of the shown drawing's list from the files of one
+   * pick, drop or Session-file choice, in their order, as the drawing's input
+   * type makes cards of them (`pickedFileCards`: one per file; GFF3 + FASTA
+   * pairs by file-name stem; a file of this Session goes to the slot of the
+   * kind it is bound as, `sessionSlotOf`, and is a File of its own,
+   * `newFileOfList`): one History step for every file. When the list is only
+   * the blank File 1, the new Files take its place. Each new File waits for
+   * its records, as an upload into a File does.
+   * @param {readonly (InputFileCandidate | InputFileRef)[]} files
+   */
+  const addLinearSourceFiles = (files) => shownAction('linear', (drawing) => (files.length === 0 ? undefined
+    : runUndoable(msg('Add File'), () => {
+      const inputType = drawing.inputType.value;
+      const fileOf = newFileOfList(state.inputFiles, drawing.linearSeqs);
+      const added = pickedFileCards(inputType, files, sessionSlotOf(state, inputTypeSlots(inputType))).map((slots) => createLinearSeq(
+        Object.fromEntries(Object.entries(slots).map(([slot, file]) => [slot, fileOf(file)]))
+      ));
+      const groups = groupLinearSourceRecords(drawing.linearSeqs);
+      const kept = groups.length === 1 && isPristineLinearSource(groups[0]) ? [] : drawing.linearSeqs;
+      const busy = applyLinearSeqMutation(drawing, [...kept, ...added]);
+      if (busy) return busy;
+      const pending = pendingDiscoveryOf(drawing);
+      for (const { uid } of added) {
+        pending.expansions.set(uid, true);
+        pending.uploads.add(uid);
+      }
+      return undefined;
+    })));
+  return { replaceLinearSourceFile, setLinearSeqPrimaryFile, addLinearSourceFiles };
 };
 
 /**

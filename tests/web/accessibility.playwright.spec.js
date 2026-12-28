@@ -13,6 +13,7 @@ const { openApp, reveal } = require('./helpers/app-lifecycle.cjs');
 const { seeds, load, popup } = require('./helpers/mode-transition.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 
 const genbank = readFileSync(join(__dirname, '../test_inputs/HmmtDNA.gbk'), 'utf8');
 const depthTsv = ['reference_name\tposition\tdepth', 'NC_012920.1\t1\t10', 'NC_012920.1\t8000\t20', ''].join('\n');
@@ -238,7 +239,7 @@ test('linear File card header lines keep their names folded and open', async ({ 
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   await loadMode(page, 'linear');
-  await page.evaluate(() => window.__GBDRAW_APP__.addLinearSeq());
+  await addBlankLinearFiles(page, 1);
   const folds = page.locator('[data-linear-source-fold]');
   const names = () => folds.locator(':scope > summary')
     .evaluateAll((headers) => headers.map((header) => header.getAttribute('aria-label')));

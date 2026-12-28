@@ -158,3 +158,28 @@ test('a file control with several files names the first two and how many more as
     await setUiLocale(SOURCE_LOCALE);
   }
 });
+
+// The line a folder drop leaves under its zone names what it could not read and what it skipped, one sentence each,
+// joined as the UI language joins sentences (`joinSentences`): a space in English, none in Japanese.
+test('the line of a folder drop joins its sentences as the UI language does', async () => {
+  const { dropNoteText } = await import('../../gbdraw/web/js/components.js');
+  const { SOURCE_LOCALE, setUiLocale } = await import('../../gbdraw/web/js/utils/i18n.js');
+  const found = { unreadFolders: 1, unreadFiles: 2, skipped: 3, emptyFolders: 0 };
+  assert.equal(dropNoteText(found, 'GenBank/DDBJ files'),
+    'The dropped folder could not be read. 2 files could not be read. '
+    + 'Skipped 3 items: only GenBank/DDBJ files at the top level of a folder are added.');
+  assert.equal(dropNoteText({ unreadFolders: 0, unreadFiles: 0, skipped: 0, emptyFolders: 1 }, 'GenBank/DDBJ files'),
+    'No GenBank/DDBJ files at the top level of the dropped folder.');
+  assert.equal(dropNoteText({ unreadFolders: 0, unreadFiles: 0, skipped: 0, emptyFolders: 0 }, 'GenBank/DDBJ files'), '');
+  try {
+    await setUiLocale('ja', async () => ({ default: {
+      'The dropped folder could not be read.': 'ドロップしたフォルダーを読めませんでした。',
+      '{count} files could not be read.': '{count} 件のファイルを読めませんでした。',
+      'Skipped {count} items: only {name} at the top level of a folder are added.': '{count} 件をスキップしました。'
+    } }));
+    assert.equal(dropNoteText(found, 'GenBank/DDBJ files'),
+      'ドロップしたフォルダーを読めませんでした。2 件のファイルを読めませんでした。3 件をスキップしました。');
+  } finally {
+    await setUiLocale(SOURCE_LOCALE);
+  }
+});

@@ -50,7 +50,7 @@ import {
   createLinearComparisonGapEdits, createLinearComparisonModes, createLinearComparisonPairEdits,
   createLinearComparisonPlanWriter
 } from './linear-comparison-edits.js';
-import { createLinearFileCards } from './linear-file-cards.js';
+import { createLinearAddFiles, createLinearFileCards } from './linear-file-cards.js';
 import { createCircularFileCards } from './circular-file-cards.js';
 import { createInputTypeEdits, createInputUploads } from './input-edits.js';
 import {
@@ -877,8 +877,8 @@ export const createAppSetup = () => {
 
   const {
     linearSourceGroups, linearSourceRemovalDialog, linearSourceRemovalReturnFocus, linearSourceRemovalTarget,
-    linearSourceRemovalCanDelete, linearSourceFileName, linearCardFileLine, shownInputComplete, linearCardHoldsInput,
-    isLinearSourceFolded, syncLinearSourceFold, linearSourceRemovalTargetName
+    linearSourceRemovalCanDelete, linearSourceRemovable, linearSourceFileName, linearCardLineParts, shownInputComplete,
+    linearCardHoldsInput, isLinearSourceFolded, syncLinearSourceFold, linearSourceRemovalTargetName
   } = createLinearFileCards({ shownDrawingOfMode, shownLinearSeqs, linearFoldedSources });
   const {
     linearComparisonTimeline, linearComparisonPairForEdgeKey, linearComparisonRecordLabel, linearComparisonRecordName
@@ -3401,8 +3401,8 @@ export const createAppSetup = () => {
   } = createCircularRecordOrder({ shownAction, shownDrawingOfMode });
 
   // The Linear File edits: created once the alignment owner and the comparison plan writer exist.
-  const { applyLinearSeqMutation, addLinearSeq, removeLinearSource, askLinearFileRemoval } = createLinearSourceEdits({
-    sessionOperationAvailability, shownAction, retireLegendStylesOfUnnamedCaptions,
+  const { applyLinearSeqMutation, removeLinearSource, askLinearFileRemoval } = createLinearSourceEdits({
+    sessionOperationAvailability, retireLegendStylesOfUnnamedCaptions,
     changeLinearDepthSources: linearTrackSlotEditor.changeLinearDepthSources,
     linearDepthSourceLoss: linearTrackSlotEditor.linearDepthSourceLoss,
     changeRecordSources, askingStackPorts, pendingDiscoveryOf, replaceLinearComparisonPlan,
@@ -3429,14 +3429,15 @@ export const createAppSetup = () => {
     storePaletteInstantPreview: resultsManager.setPaletteInstantPreview
   });
   const {
-    cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval, removeLastLinearSeq
+    cancelLinearSourceRemoval, applyLinearSourceRemoval, requestLinearSourceRemoval
   } = createLinearSourceRemovalDialog({
     linearSourceGroups, linearSourceRemovalDialog, linearSourceRemovalReturnFocus, sessionOperationAvailability,
     shownDrawingOfMode, runUndoable: history.runUndoable, removeLinearSource, askLinearFileRemoval
   });
-  const { replaceLinearSourceFile, setLinearSeqPrimaryFile } = createLinearSourceFileReplacement({
-    state, shownAction, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
+  const { replaceLinearSourceFile, setLinearSeqPrimaryFile, addLinearSourceFiles } = createLinearSourceFileReplacement({
+    state, shownAction, runUndoable: history.runUndoable, pendingDiscoveryOf, applyLinearSeqMutation, askLinearFileRemoval, sourceReplacementRetiresPresentation
   });
+  const linearFileCards = createLinearAddFiles({ shownDrawingOfMode, linearSourceGroups, linearFoldedSources, addLinearSourceFiles });
   const { applyInputReplacementToDrawings, askScope } = createInputReplacementPorts({
     state, replaceCircularSourceFile, replaceCircularDepthFile, replaceCircularConservationBlasts, replaceLinearSourceFile,
     setLinearDepthFiles, swapLinearComparisonFile, barTabs: drawingBar.tabs, askChoice
@@ -3859,7 +3860,7 @@ export const createAppSetup = () => {
     files: drawingMember('files'),
     circularRecordList: drawingMember('circularRecordList'),
     linearSourceGroups,
-    linearCardFileLine,
+    linearCardLineParts,
     linearCardHoldsInput,
     isLinearSourceFolded,
     syncLinearSourceFold,
@@ -3911,8 +3912,9 @@ export const createAppSetup = () => {
     addLinearComparisonBatch,
     linearRecordRowFor: shownLinearRecordRowFor,
     linearReorderNotice,
-    addLinearSeq,
-    removeLastLinearSeq,
+    addLinearSourceFiles,
+    linearFileCards,
+    linearSourceRemovable,
     requestLinearSourceRemoval,
     applyLinearSourceRemoval,
     cancelLinearSourceRemoval,

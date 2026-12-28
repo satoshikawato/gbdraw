@@ -52,11 +52,10 @@ In the drawing bar, choose the **Linear** tab to make the Linear drawing. On it,
 **No comparison** is pressed in the **Comparison** command group. Under **Input
 Genomes**, keep **GenBank** selected.
 
-1. In the first **GenBank / DDBJ File** control, choose `NC_001416.gb`.
-2. Select **Add sequence** below the File list.
-3. In the second **GenBank / DDBJ File** control, choose `NC_042057.1.gb`.
+1. In the **Add GenBank/DDBJ files** zone below the File list, choose both
+   `NC_001416.gb` and `NC_042057.1.gb` in one pick.
 
-Keep Lambda first and DE3 second. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
+Each file becomes a File card, so Lambda is first and DE3 second. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
 
 ![Two complete GenBank records selected for a Linear diagram](../images/t-gui-03/01-input-ready.png)
 

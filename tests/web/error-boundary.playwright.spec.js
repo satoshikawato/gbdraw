@@ -606,11 +606,8 @@ for (const engine of ['serial', 'threaded']) test(`a LOSAT run that exits with a
   await page.evaluate(async ({ texts, engine }) => {
     const app = window.__GBDRAW_APP__;
     app.setLinearInputType('gb');
-    for (const [index, text] of texts.entries()) {
-      if (index > 0) app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(index, 'gb', new File([text], `r${index}.gb`, { type: 'text/plain', lastModified: 1 }));
-      await app.refreshLinearRecordSelectors();
-    }
+    await app.addLinearSourceFiles(texts.map((text, index) => new File([text], `r${index}.gb`, { type: 'text/plain', lastModified: 1 })));
+    await app.refreshLinearRecordSelectors();
     app.losatExecution.executionMode = engine;
     await app.setLinearComparisonGlobalAction('losat');
     app.setLinearComparisonLosatMode('blastn');

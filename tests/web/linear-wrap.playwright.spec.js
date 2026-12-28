@@ -35,8 +35,7 @@ const openLinear = async (page, files) => {
   await showDrawing(page, { kind: 'linear' });
   await page.evaluate(async (inputs) => {
     const app = window.__GBDRAW_APP__;
-    while (app.linearSeqs.length < inputs.length) app.addLinearSeq();
-    inputs.forEach(({ name, text }, index) => app.setLinearSeqPrimaryFile(index, 'gb', new File([text], name, { type: 'text/plain' })));
+    await app.addLinearSourceFiles(inputs.map(({ name, text }) => new File([text], name, { type: 'text/plain' })));
     await window.Vue.nextTick();
   }, files.map((file) => ({ name: path.basename(file), text: readFileSync(file, 'utf8') })));
   await settle(page);

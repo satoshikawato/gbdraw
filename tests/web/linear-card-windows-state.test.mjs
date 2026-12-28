@@ -72,7 +72,7 @@ const recordEditsOfApp = () => {
   });
   const through = (_drawing, change) => change();
   const { applyLinearSeqMutation } = createLinearSourceEdits({
-    sessionOperationAvailability: () => null, shownAction: () => undefined, retireLegendStylesOfUnnamedCaptions: through,
+    sessionOperationAvailability: () => null, retireLegendStylesOfUnnamedCaptions: through,
     changeLinearDepthSources: through, linearDepthSourceLoss: () => { throw new Error('no Depth source changes'); },
     changeRecordSources: through, askingStackPorts: () => { throw new Error('no question asked'); },
     pendingDiscoveryOf: () => ({ expansions: new Map(), uploads: new Set() }), replaceLinearComparisonPlan: () => {},

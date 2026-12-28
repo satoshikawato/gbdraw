@@ -5,6 +5,7 @@ const { CURRENT_REQUEST_SCHEMA, CURRENT_SESSION_VERSION, NEWEST_READ_SESSION_VER
 const { capture, assertCoherent, settle } = require('./helpers/visual-state.cjs');
 const path = require('node:path');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
+const { addBlankLinearFiles } = require('./helpers/linear-inputs.cjs');
 const { savedDrawing, shownSavedDrawing } = require('./helpers/saved-session.cjs');
 const { circularFileInput } = require('./helpers/circular-inputs.cjs');
 const { readSessionFile, readSessionFileEntries, readSessionFileJson, sessionFileBytesOf } = require('./helpers/session-file.cjs');
@@ -368,7 +369,8 @@ test('both modes\' settings and auxiliary file bytes survive settings-only Save 
   await (await reveal(page.locator('#linear-show-labels'))).selectOption('all');
   await page.evaluate(() => { window.__GBDRAW_APP__.adv.axis_stroke_color = '#2468ac'; });
   // Empty input rows can carry auxiliary depth files and retain their identity.
-  await page.getByRole('button', { name: 'Add sequence', exact: true }).first().click();
+  await addBlankLinearFiles(page, 2);
+  await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.linearSeqs.length)).toBe(2);
   await page.evaluate(async () => {
     const bound = (await import('./js/services/drawing/inputs.js')).registerInputFileTree.bind(null, (await import('./js/state.js')).state.inputFiles);
     window.__GBDRAW_APP__.linearSeqs[1].depth = bound(new File(['chr1\t1\t10\n'], 'depth.tsv', { lastModified: 123 }));

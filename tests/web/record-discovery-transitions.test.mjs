@@ -17,7 +17,7 @@ globalThis.window = {
   },
   DOMPurify: { sanitize: (value) => value }
 };
-globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null };
+globalThis.document = { createElement: () => ({ click: () => {} }), querySelector: () => null, querySelectorAll: () => [] };
 installSvgDom();
 globalThis.File = File;
 
@@ -108,9 +108,13 @@ test('a discovery with nothing to read leaves the idle record of a new drawing',
 
 test('a Linear card upload, add, and input type change discover the Linear drawing', async () => {
   app.selectDrawing('linear');
-  app.addLinearSeq();
+  await app.addLinearSourceFiles([genbank('l3.gb', ['L3', 20])]);
+  await settle();
   const added = linear.linearSeqs[linear.linearSeqs.length - 1];
-  assert.equal(app.linearRecordOptions(added)[0].value, '', 'an empty card has no records');
+  assert.ok(app.linearRecordOptions(added).some((option) => option.value === 'L3'), 'the add read the new card\'s records');
+  await app.applyLinearSourceRemoval('clear', added.uid);
+  const emptied = linear.linearSeqs[linear.linearSeqs.length - 1];
+  assert.equal(app.linearRecordOptions(emptied)[0].value, '', 'an empty card has no records');
   app.setLinearSeqPrimaryFile(linear.linearSeqs.length - 1, 'gb', genbank('l2.gb', ['L2', 20]));
   await settle();
   const uploaded = linear.linearSeqs.find((seq) => app.linearRecordOptions(seq).some((option) => option.value === 'L2'));
