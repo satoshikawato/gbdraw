@@ -12,6 +12,8 @@ managed cache stay in ``gbdraw.losat_setup``.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 import copy
 from dataclasses import dataclass
 import logging
@@ -26,6 +28,7 @@ import tempfile
 from types import MappingProxyType
 from typing import Callable, Literal, Mapping, Sequence, TypedDict, cast
 
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_jobs import LosatOutfmt, losat_entry_filename
 from gbdraw.exceptions import ValidationError
 
@@ -702,18 +705,67 @@ def _run_losat_subprocess(
         ) from exc
 
 
+class LosatInputFiles:
+    """The FASTA input files of a run of searches, in one temporary folder.
+
+    A search's sides are written in binary, a span at a time: a file holds
+    exactly the bytes its digest (the raw-cache identity) hashed. A side the
+    previous search of the run also read keeps its file (the reference of every
+    ring, the record two adjacent pairs share), so consecutive searches format
+    it once; the files the search does not read are deleted, so the folder holds
+    one search's files, as a search on its own does. A side is the same
+    :class:`LosatFasta` value, which compares by identity: finding it again
+    reads no byte.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        self._folder = folder
+        self._written = 0
+        self._paths: dict[tuple[LosatFasta, str], Path] = {}
+
+    def search_paths(
+        self, query: LosatFasta, subject: LosatFasta, suffixes: tuple[str, str],
+    ) -> tuple[Path, Path]:
+        """The query and subject files of the next search, written now unless the previous search read them."""
+
+        sides = ((query, suffixes[0]), (subject, suffixes[1]))
+        for side in [side for side in self._paths if side not in sides]:
+            self._paths.pop(side).unlink()
+        for fasta, suffix in sides:
+            if (fasta, suffix) not in self._paths:
+                self._written += 1
+                path = self._folder / f"side{self._written}{suffix}"
+                with open(path, "wb") as handle:
+                    fasta.write(handle)
+                self._paths[(fasta, suffix)] = path
+        return self._paths[sides[0]], self._paths[sides[1]]
+
+
+@contextmanager
+def losat_input_files() -> Iterator[LosatInputFiles]:
+    """The input files of a run of searches; the folder is deleted when the run ends."""
+
+    with tempfile.TemporaryDirectory(prefix="gbdraw_losat_") as folder:
+        yield LosatInputFiles(Path(folder))
+
+
 def run_losat_search(
     program: str | LosatProgram,
-    query_fasta: str,
-    subject_fasta: str,
+    query_fasta: LosatFasta,
+    subject_fasta: LosatFasta,
     *,
     options: LosatSearchArgs = LosatSearchArgs(),
     losat_bin: str | None = None,
     ncbi_blast_bin: str | None = None,
     threads: int | None = None,
     runtime_callback: LosatRuntimeCallback | None = None,
+    inputs: LosatInputFiles | None = None,
 ) -> str:
     """Run one search and return its raw output text (``options.outfmt``).
+
+    ``inputs`` are the input files of the caller's run of searches
+    (:func:`losat_input_files`), which keeps a side's file for the next search
+    that reads it; without them the search writes its own.
 
     ``runtime_callback`` receives the runtime record after a successful search.
     """
@@ -721,14 +773,8 @@ def run_losat_search(
     spec = losat_program(program)
     runtime_record: LosatRuntimeRecord | None = None
     runtime = resolve_losat_runtime(spec, losat_bin=losat_bin, ncbi_blast_bin=ncbi_blast_bin)
-    with tempfile.TemporaryDirectory(prefix="gbdraw_losat_") as temp_dir:
-        temp_path = Path(temp_dir)
-        query_suffix, subject_suffix = spec.fasta_suffixes
-        query_path = temp_path / f"query{query_suffix}"
-        subject_path = temp_path / f"subject{subject_suffix}"
-        query_path.write_text(query_fasta, encoding="utf-8")
-        subject_path.write_text(subject_fasta, encoding="utf-8")
-
+    with nullcontext(inputs) if inputs is not None else losat_input_files() as files:
+        query_path, subject_path = files.search_paths(query_fasta, subject_fasta, spec.fasta_suffixes)
         command = build_losat_command(
             runtime,
             spec,
@@ -961,6 +1007,7 @@ __all__ = [
     "LOSAT_PROGRAMS",
     "LosatCacheWrite",
     "LosatCacheWriteKind",
+    "LosatInputFiles",
     "LosatMolecule",
     "LosatProgram",
     "LosatRawCache",
@@ -971,6 +1018,7 @@ __all__ = [
     "NCBI_BLAST_BIN_OPTION",
     "build_losat_command",
     "losat_cache_args",
+    "losat_input_files",
     "losat_program",
     "losat_runtime_record",
     "losat_search_flags",

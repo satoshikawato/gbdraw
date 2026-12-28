@@ -33,6 +33,7 @@ from gbdraw.api.prepared import (
 )
 from gbdraw.api.request_render import CurrentRequestArtifacts, build_request_diagram, plan_request
 from gbdraw.api.requests import GenBankInputSource, LinearDiagramRequest, RecordInput
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.features.overrides import FeatureOverride
 
 _PROTEINS = ("MKLV" * 10, "MATG" * 12, "MSRE" * 9)
@@ -84,13 +85,13 @@ def _request(mode: str, directory: Path) -> tuple[LinearDiagramRequest, dict]:
     return request, identities
 
 
-def _fake_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> object:
+def _fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> object:
     """Every query protein hits the subject protein at the same position (rank by header order)."""
 
     rows = [
         f"{query}\t{subject}\t{90 - rank}\t40\t0\t0\t1\t40\t1\t40\t1e-{20 + rank}\t{200 - rank}\n"
         for rank, (query, subject) in enumerate(
-            zip(parse_losat_fasta_ids(query_fasta), parse_losat_fasta_ids(subject_fasta))
+            zip(parse_losat_fasta_ids(query_fasta.text()), parse_losat_fasta_ids(subject_fasta.text()))
         )
     ]
     text = "".join(rows)

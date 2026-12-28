@@ -20,6 +20,7 @@ import pytest
 from gbdraw.api.requests import GenBankInputSource, LinearDiagramRequest, RecordCardinality, RecordInput
 from gbdraw.api import render_request
 from gbdraw.comparisons.locate import LocatePlan, LocateWindowChoice, choose_locate_windows, locate_file_counts
+from gbdraw.comparisons.losat_fasta import fasta_text
 from gbdraw.comparisons.losat_runtime import run_losat_search
 from gbdraw.session_request_codec import decode_canonical_request, encode_canonical_request
 from gbdraw.web_support.locate import LocateOptionsInput, LocateSearchInput, locate_web_json
@@ -94,7 +95,7 @@ def _search(paths: dict[str, Path], tmp_path: Path, targets: tuple[str, ...] = (
     reply = _call("plan", source, tmp_path, {
         "search": search,
         "outcomes": [
-            {"fileKey": job["fileKey"], "text": run_losat_search("tlosatn", job["queryFasta"], job["subjectFasta"], losat_bin=losat), "error": None}
+            {"fileKey": job["fileKey"], "text": run_losat_search("tlosatn", fasta_text(job["queryFasta"]), fasta_text(job["subjectFasta"]), losat_bin=losat), "error": None}
             for job in jobs["jobs"]
         ],
         "options": OPTIONS,

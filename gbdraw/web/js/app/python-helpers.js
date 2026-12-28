@@ -722,7 +722,7 @@ def extract_cds_protein_fasta(path, fmt, fasta_path=None, region_spec=None, reco
             for protein in proteins
         }
         return json.dumps({
-            "fasta": search_frame_protein_fasta(record, proteins),
+            "fasta": search_frame_protein_fasta(record, proteins).text(),
             "record_id": record.id,
             "record_length": len(record.seq),
             "protein_count": len(proteins),

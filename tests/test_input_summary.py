@@ -29,6 +29,7 @@ from gbdraw.api import (
     render_request,
 )
 from gbdraw.api.input_summary import InputSummary, input_summary_lines, input_warnings
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.io.comparisons import ComparisonRowTally
 from gbdraw.linear_comparison import ComparisonTableTally
 from gbdraw.io.genome import parse_gff_fasta, read_flat_file_records
@@ -1008,9 +1009,9 @@ def test_a_protein_comparison_of_listed_record_pairs_keeps_its_protein_wording(
     import gbdraw.analysis.protein_colinearity as protein_colinearity_module
     from tests.test_render_stage_protein_analysis import _fake_losatp, _request
 
-    def search(query_fasta: str, subject_fasta: str, **kwargs) -> object:
+    def search(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> object:
         # Record #3 (rec2) shares no protein with record #2: that pair finds nothing.
-        if "rec2_" in subject_fasta:
+        if "rec2_" in subject_fasta.text():
             kwargs["raw_output_callback"]("")
             kwargs["runtime_callback"]({"kind": "losat", "version": "test", "program": "blastp"})
             return protein_colinearity_module.parse_losatp_outfmt6("")

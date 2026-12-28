@@ -11,13 +11,15 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from gbdraw.api import CircularDiagramOptions, CircularDiagramRequest, LosatSearchOptions, RecordInput
 from gbdraw.api.request_render import plan_circular_request
 from gbdraw.api.requests import GenBankInputSource, RecordCardinality
-from gbdraw.comparisons.losat_jobs import LOSAT_SEARCH_SPACE_LIMIT, nucleotide_losat_cache_key, sha256_text
+from gbdraw.comparisons.losat_fasta import LosatFasta
+from gbdraw.comparisons.losat_jobs import LOSAT_SEARCH_SPACE_LIMIT, nucleotide_losat_cache_key
 
 pytestmark = pytest.mark.circular
 
@@ -110,7 +112,8 @@ def test_a_ring_of_two_files_passes_the_search_space_of_the_genome_pair(
     assert entry["args"] == ["--task", "megablast", "--searchsp", str(space)]
     assert entry["key"] == nucleotide_losat_cache_key(
         program="blastn", args=("--task", "megablast", "--searchsp", str(space)),
-        query_hash=sha256_text(str(search["query"])), subject_hash=sha256_text(str(search["subject"])),
+        query_hash=cast(LosatFasta, search["query"]).digest(),
+        subject_hash=cast(LosatFasta, search["subject"]).digest(),
         flow="circular-conservation",
     )
 
