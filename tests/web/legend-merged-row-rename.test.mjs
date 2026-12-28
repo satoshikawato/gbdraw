@@ -80,8 +80,11 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   const featureList = ref(fixture.features());
   if (clicked) clicked.feat = featureList.value.find((feature) => feature.svg_id === clicked.svg_id);
   const prepState = { svgResultIdentity: ref(null), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0),
+    sessionOperationAvailability: () => null,
     extractedFeatures: featureList, biologicalFeatures: featureList, manualSpecificRules: rules };
-  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings(prepState),
+  // The drawing members the preparation reads (`drawingInputReaders`), empty: this fixture's edits are in the rules.
+  const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state: withDrawings({
+    legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}, featureOverrides: {}, ...prepState }),
     evaluate: catalogRulesOver(() => featureList.value), synthesize: synthesisOver(() => featureList.value) });
   const palette = fixture.palette ?? { tRNA: '#e8b441', CDS: BLUE };
   const legendRows = () => ({ rules, originalLegendOrder: order, features: featureList.value, palette,
@@ -103,7 +106,7 @@ const editorOf = ({ clicked = null, rowNamed = () => null, realLookup = false, f
   const legendEntries = ref(entries.map((entry) => ({ featureIds: [], ...entry })));
   const state = Object.assign(withDrawings({
     results: ref([{ name: 'r.svg', content: 'unchanged' }]), adv: {}, selectedResultIndex: ref(0), appliedPaletteColors: ref(palette),
-    manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList, featureColorOverrides: {},
+    manualSpecificRules: rules, extractedFeatures: featureList, biologicalFeatures: featureList, featureColorOverrides: {}, featureOverrides: {},
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? svg : null) }), displayedResultMetadata: () => null,
     clickedFeature: ref(clicked), featureStyleScopeDialog, resetColorDialog: {}, legendRenameDialog,
     legendEntries, deletedLegendEntries: ref([]), dormantLegendEntries,

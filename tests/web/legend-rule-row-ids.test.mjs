@@ -178,7 +178,7 @@ test('a color edit in a rule\'s caption and color puts a feature of no rule in t
   const state = withDrawings({
     extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
-    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
   const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: regexRuleMatchesOver(features) });
@@ -236,7 +236,7 @@ test('OV-4521: a named color edit on a feature a captioned rule takes puts it in
   const state = withDrawings({
     extractedFeatures: ref(features), biologicalFeatures: ref(features), manualSpecificRules: rules,
     svgResultIdentity: ref('one'), legendEntries: ref([]), deletedLegendEntries: ref([]),
-    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {},
+    featureColorOverrides, legendColorOverrides: {}, legendStrokeOverrides: {}, featureStrokeOverrides: {}, featureOverrides: {},
     addedLegendCaptions: ref(new Set()), mode: ref('circular'), results: ref([]), selectedResultIndex: ref(0)
   });
   const preparation = createRulePreparation({ committedRequest: ownCommittedRequest(), state, evaluate: regexRuleMatchesOver(features) });
