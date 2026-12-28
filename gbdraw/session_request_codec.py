@@ -135,8 +135,10 @@ from gbdraw.io.regions import (
     RegionSpec,
     crop_record_to_region,
     five_prime_cut_of_feature,
+    record_turned_from,
     refuse_span_across_linear_origin,
     region_text,
+    source_file_transform,
 )
 from gbdraw.io.comparisons import comparison_table_text, read_comparison_table
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
@@ -145,12 +147,10 @@ from gbdraw.core.record_metadata import (
     RecordOrigin,
     held_record_origin,
     record_identity_key,
-    _drawn_source_span,
     _feature_source_index_map,
     _read_coord_map,
     _same_location,
     _source_feature_index,
-    _source_period,
 )
 from gbdraw.linear_comparison import (
     LinearComparison,
@@ -1213,48 +1213,6 @@ _SOURCE_FILE_CLASSES: Mapping[str, Callable[..., RecordInputSource]] = {
 }
 
 
-def _source_file_transform(record: Any) -> tuple[tuple[int, int] | None, bool] | None:
-    """The crop and orientation that redraw ``record`` from its source file record.
-
-    Each crop and reverse complement the planner applies moves the record's
-    coordinate map (the source base of display base 1 and its step), and a
-    crop marks the record; nothing else changes the bases it draws. Returns the
-    cropped source span (``None`` when uncropped) and whether the drawn record
-    is reverse-complemented, or ``None`` when the map is not a span of the
-    source record.
-    """
-
-    annotations = record.annotations
-    _base, step = _read_coord_map(record)
-    source_length = annotations.get("gbdraw_source_length", len(record))
-    first, last = _drawn_source_span(record)
-    if _source_period(record) is not None and annotations.get("gbdraw_region_applied"):
-        # A crop across the origin (D-28): its span starts after it ends.
-        return (first, last), step < 0
-    if not isinstance(source_length, int) or not 1 <= first <= last <= source_length:
-        return None
-    if annotations.get("gbdraw_region_applied"):
-        return (first, last), step < 0
-    if (first, last) != (1, source_length):
-        return None
-    return None, step < 0
-
-
-def _record_turned_from(record: SeqRecord) -> SeqRecord | None:
-    """The record as read that ``record``, a whole record drawn reverse-complemented, was turned from; else ``None``.
-
-    Such a record draws its source record whole and reversed (``_source_file_transform``, the owner a Session's
-    file records read their crop and Reverse from); turned back (``reverse_complemented_records``, which logs no
-    turn: the figure drew none) it is that record, its features in source order. A Session writes it as that record
-    with Reverse on (PD-OI-2242), as it writes a crop as the record it was cut from and its window. Turning back
-    copies the record, so it is asked only where a Session writes the record so (``_encode_records``).
-    """
-
-    if _source_file_transform(record) != (None, True):
-        return None
-    return reverse_complemented_records((record,))[0]
-
-
 def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     """The record a crop was cut from and the crop's window in it, when a Session can redraw the crop from them.
 
@@ -1273,12 +1231,12 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
         return None
     # A crop of a reverse-complemented whole record: the record it was turned from is the record as read, and the
     # crop's window (in those coordinates) crops and orients it again.
-    turned = _record_turned_from(source)
+    turned = record_turned_from(source)
     if turned is not None:
         source = turned
     elif (stored.base, stored.step) != (1, 1):
         return None
-    found = _source_file_transform(record)
+    found = source_file_transform(record)
     if found is None:
         return None
     span, reverse = found
@@ -1456,7 +1414,7 @@ def _source_file_transforms(
         and all(origin.source_kind == kind and origin.source_record_count == count for origin in origins)
     ):
         return None
-    found = [transform for record in records if (transform := _source_file_transform(record)) is not None]
+    found = [transform for record in records if (transform := source_file_transform(record)) is not None]
     return found if len(found) == len(records) else None
 
 
@@ -2432,7 +2390,7 @@ def _in_memory_crop(record: RecordInput) -> tuple[SeqRecord, RecordInput] | None
 
     if record.windows or not isinstance(record.source, InMemoryRecordSource):
         return None
-    turned = _record_turned_from(record.source.record)
+    turned = record_turned_from(record.source.record)
     if turned is not None:
         return turned, replace(
             record, presentation=replace(record.presentation, reverse_complement=not record.presentation.reverse_complement)

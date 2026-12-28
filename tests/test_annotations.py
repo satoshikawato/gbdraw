@@ -216,6 +216,25 @@ def test_record_id_must_be_unique_but_index_disambiguates() -> None:
     assert result.annotations[0].record_index == 1
 
 
+@pytest.mark.parametrize(
+    ("selector", "message"),
+    [
+        (None, "^Annotation target without a record selector is ambiguous for multiple records"),
+        ("same", "^Annotation record selector: Record selector 'same' matched multiple records"),
+        ("other", "^Annotation record selector: Record selector 'other' did not match any record ID"),
+        ("#3", r"^Annotation record selector: Record selector #3 is out of range \(2 record\(s\)\)"),
+    ],
+)
+def test_annotation_target_that_names_no_one_record_is_refused_with_its_code(selector: str | None, message: str) -> None:
+    # OV-4926: a target whose record selector names no drawn record, or several, is an annotation target the user
+    # edits; the refusal carries that code, so the Web words it and a Session save is refused with it.
+    records = [_record(record_id="same"), _record(record_id="same")]
+    target = CoordinateSpan(None if selector is None else parse_record_selector(selector), 1, 2)
+    with pytest.raises(ValidationError, match=message) as caught:
+        resolve_annotations((AnnotationSet("s", (RegionAnnotation("a", target),)),), records, mode="linear")
+    assert caught.value.diagnostic == {"code": "ANNOTATION_TARGET", "reason": "TARGET_RECORD"}
+
+
 def test_feature_target_uses_materialized_features_independent_of_visibility() -> None:
     record = _record()
     record.features = [

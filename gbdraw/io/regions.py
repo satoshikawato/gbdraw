@@ -18,6 +18,7 @@ from ..analysis.windows import WINDOW_SOURCE_ANNOTATION, keep_window_source
 from ..core.numeric import ASCII_NONNEGATIVE_INTEGER_PATTERN, parse_ascii_nonnegative_integer
 from ..core.record_metadata import (
     _copy_source_feature_identity,
+    _drawn_source_span,
     _feature_source_index_map,
     _read_coord_map,
     _source_period,
@@ -29,7 +30,7 @@ from ..core.sequence import FivePrimeCut
 from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
 from .filenames import given_file_name
-from .record_select import RecordSelector, record_index_number, reverse_records
+from .record_select import RecordSelector, record_index_number, reverse_complemented_records, reverse_records
 from .record_sequences import sequence_view, two_turns
 
 logger = logging.getLogger(__name__)
@@ -757,6 +758,49 @@ def crop_then_reverse_records(
     return oriented, frozenset(assignments)
 
 
+def source_file_transform(record: SeqRecord) -> tuple[tuple[int, int] | None, bool] | None:
+    """The crop and orientation that redraw ``record`` from its source file record.
+
+    Each crop and reverse complement the planner applies moves the record's
+    coordinate map (the source base of display base 1 and its step), and a
+    crop marks the record; nothing else changes the bases it draws. Returns the
+    cropped source span (``None`` when uncropped) and whether the drawn record
+    is reverse-complemented, or ``None`` when the map is not a span of the
+    source record.
+    """
+
+    annotations = record.annotations
+    _base, step = _read_coord_map(record)
+    source_length = annotations.get("gbdraw_source_length", len(record))
+    first, last = _drawn_source_span(record)
+    if _source_period(record) is not None and annotations.get("gbdraw_region_applied"):
+        # A crop across the origin (D-28): its span starts after it ends.
+        return (first, last), step < 0
+    if not isinstance(source_length, int) or not 1 <= first <= last <= source_length:
+        return None
+    if annotations.get("gbdraw_region_applied"):
+        return (first, last), step < 0
+    if (first, last) != (1, source_length):
+        return None
+    return None, step < 0
+
+
+def record_turned_from(record: SeqRecord) -> SeqRecord | None:
+    """The record as read that ``record``, a whole record drawn reverse-complemented, was turned from; else ``None``.
+
+    Such a record draws its source record whole and reversed (``source_file_transform``, the owner a Session's
+    file records read their crop and Reverse from); turned back (``reverse_complemented_records``, which logs no
+    turn: the figure drew none) it is that record, its features in source order. A Session writes it as that record
+    with Reverse on (PD-OI-2242), as it writes a crop as the record it was cut from and its window. Turning back
+    copies the record, so it is asked only where a Session writes the record so (``gbdraw.session_request_codec``)
+    and where units of the record's key ask whether they were cut from it (``gbdraw.api.requests``).
+    """
+
+    if source_file_transform(record) != (None, True):
+        return None
+    return reverse_complemented_records((record,))[0]
+
+
 __all__ = [
     "RecordWindow",
     "RegionSpec",
@@ -767,7 +811,9 @@ __all__ = [
     "crop_then_reverse_records",
     "parse_region_spec",
     "parse_region_specs",
+    "record_turned_from",
     "refuse_span_across_linear_origin",
     "region_text",
+    "source_file_transform",
     "window_drawn_reverse",
 ]

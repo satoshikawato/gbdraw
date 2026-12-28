@@ -19,7 +19,7 @@ from gbdraw.features.selector_values import (
     get_feature_type,
     matches_feature_selector,
 )
-from gbdraw.io.record_select import RecordSelector, drawn_record_units, select_record_units
+from gbdraw.io.record_select import RecordSelector, select_record_units
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import bind_record_transforms, records_as_drawn, spans_may_cross_origin
 
@@ -57,16 +57,19 @@ def _bind_record_key(records: Sequence[SeqRecord], record_key: str) -> tuple[int
 
 
 def _bind_record(records: Sequence[SeqRecord], selector: RecordSelector | None) -> tuple[int, ...]:
-    """The drawn units of the record ``selector`` names; ``#index`` counts records (``select_record_units``)."""
+    """The drawn units of the record ``selector`` names; ``#index`` counts records (``select_record_units``, the one
+    owner of which record a selector names). A target that names no one drawn record (none where several are drawn,
+    an ID that names none or several, an index out of range) is refused as an annotation target the user edits."""
 
-    if selector is None and len(drawn_record_units(records)) != 1:
-        raise ValidationError(
-            "Annotation target without a record selector is ambiguous for multiple records."
-        )
     try:
         return select_record_units(records, selector)
     except ValueError as exc:
-        raise ValidationError(f"Annotation record selector: {exc}") from exc
+        message = (
+            "Annotation target without a record selector is ambiguous for multiple records."
+            if selector is None
+            else f"Annotation record selector: {exc}"
+        )
+        raise ValidationError(message, diagnostic={"code": "ANNOTATION_TARGET", "reason": "TARGET_RECORD"}) from exc
 
 
 def merge_annotation_segments(

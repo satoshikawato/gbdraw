@@ -1747,6 +1747,14 @@ def _own_record_beside(units: list[SeqRecord], tmp_path: Path, seed: int = 9, **
     return replace(keyed, records=(own, *keyed.records))
 
 
+def _in_one_row(request: LinearDiagramRequest) -> LinearDiagramRequest:
+    """``request`` with every record placed in grid row 1."""
+
+    return replace(request, records=tuple(
+        replace(record, presentation=replace(record.presentation, grid_row=1)) for record in request.records
+    ))
+
+
 def _instance_colours(record_key: str, tmp_path: Path, file: bool = False) -> LinearDiagramOptions:
     """Options with a colour row for a feature instance of the record ``record_key``, in its exact pattern, given
     inline or as a colour table file."""
@@ -1780,6 +1788,10 @@ _ONE_KEY_UNITS = {
     # A record keyed w beside units of w cut from another genome: they are not its windows (OV-4924).
     "own-record-beside-two-windows-of-another": (lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d), 2, 1),
     "own-record-beside-a-window-of-another": (lambda d: _own_record_beside(_windows_of_genomes(d, (1,)), d), 2, 0),
+    # In one row the lone unit is a record of one window, as a region is, live as its Session redraws it.
+    "own-record-beside-a-window-of-another-in-one-row": (
+        lambda d: _in_one_row(_own_record_beside(_windows_of_genomes(d, (1,)), d)), 1, 0
+    ),
     # The same with no keys: the record given first draws under record-1, which the unit planned alone names.
     "keyless-record-beside-a-window-of-another": (
         lambda d: _given_without_keys([_record("src", "linear", seed=9), *_two_genomes_without_keys(d)[1:]], d), 2, 0
@@ -1808,9 +1820,11 @@ _ONE_KEY_REFUSED = {
     "edited-between-translated": (
         lambda d: _units_request(_edited_between(d), d, layout=_translations(w=30.0)), "unknown=['w']"
     ),
+    # Without keys each unit, alone in its genome, is a record of one window under the key its input is given
+    # with (record-1, record-2): a translation of record-1 alone misses the second.
     "two-genomes-without-keys-translated": (
         lambda d: _given_without_keys(_two_genomes_without_keys(d), d, layout=_translations(**{"record-1": 30.0})),
-        "stable record keys",
+        "missing=['record-2']",
     ),
     "two-windows-and-one-translated": (
         lambda d: _keyed_units(_windows_of_genomes(d, (0, 1), (1,)), d, layout=_translations(w=30.0)), "unknown=['w']"
@@ -1843,6 +1857,62 @@ def test_a_key_that_two_records_answered_to_is_refused_with_a_code_when_built(ca
     make, message = _ONE_KEY_REFUSED[case]
     with pytest.raises(ValidationError, match=re.escape(message)) as caught:
         make(tmp_path)
+    assert stated_diagnostic(caught.value)["code"] == "INPUT_INVALID"
+
+
+def _own_window_beside_its_units(tmp_path: Path, file: bool) -> LinearDiagramRequest:
+    """Record ``w`` drawn through one window of its own (20,001-40,000) beside its three planned windows given back,
+    keyed ``u1``, ``u2``, ``u3``, all read from memory or from one file."""
+
+    keyed = _keyed_units(_three_units(tmp_path, file), tmp_path)
+    source = GenBankInputSource(str(tmp_path / "three.gb")) if file else InMemoryRecordSource(_anchored_record())
+    own = RecordInput(source, windows=(RecordWindow(20001, 40000, False),), record_key="w")
+    return replace(keyed, records=(*keyed.records, own))
+
+
+@pytest.mark.parametrize("file", [False, True], ids=["memory", "file"])
+def test_units_beside_a_window_of_their_own_record_stay_its_units_when_saved(file: bool, tmp_path: Path) -> None:
+    """Units of ``w`` given back beside record ``w`` drawn through a window of its own: the request the planning
+    projects (where ``w`` is a window cut from the record) reads the units as the request does, windows of ``w``, so
+    the Session writer does not split them into records of their own and write a Session whose replay draws
+    another figure; the save is refused with a code, as a record drawn through windows of its own is no window of
+    that record."""
+
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    request = _own_window_beside_its_units(tmp_path, file)
+    projected = resolve_request(request)
+    assert drawn_record_identities(projected.records) == drawn_record_identities(request.records) == ("w",) * 4
+    render_request(request)
+    with pytest.raises(SessionConversionError, match="not a window cut from that record") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value)["code"] == "INPUT_INVALID"
+    assert not (tmp_path / "saved.gbdraw").exists()
+
+
+def test_units_beside_their_own_record_drawn_reversed_stay_its_units_when_saved(tmp_path: Path) -> None:
+    """Units of ``w`` given back beside record ``w`` drawn whole and reverse-complemented: the request the planning
+    projects holds ``w`` turned, whose bases are not those the units were cut from until turned back, so it reads the
+    record it was turned from and the units stay windows of ``w`` there as in the request; the Session writer does not
+    split them and write a Session whose replay draws another figure (the save is refused with a code, as a record
+    drawn whole is no window of that record)."""
+
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    keyed = _keyed_units(_three_units(tmp_path, False)[:2], tmp_path)
+    own = RecordInput(
+        InMemoryRecordSource(_anchored_record()), record_key="w", presentation=RecordPresentation(reverse_complement=True)
+    )
+    request = replace(keyed, records=(*keyed.records, own))
+    projected = resolve_request(request)
+    assert drawn_record_identities(projected.records) == drawn_record_identities(request.records) == ("w",) * 3
+    render_request(request)
+    with pytest.raises(SessionConversionError, match="not a window cut from that record") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
     assert stated_diagnostic(caught.value)["code"] == "INPUT_INVALID"
 
 

@@ -400,7 +400,7 @@ def test_a_saved_reference_order_logs_its_turns_once_and_turns_nothing_at_save(
     from gbdraw.circular import circular_main
 
     turned_back: list[str] = []
-    turned_from = session_request_codec._record_turned_from
+    turned_from = session_request_codec.record_turned_from
 
     def counted(record):
         turned = turned_from(record)
@@ -408,7 +408,7 @@ def test_a_saved_reference_order_logs_its_turns_once_and_turns_nothing_at_save(
             turned_back.append(str(record.id))
         return turned
 
-    monkeypatch.setattr(session_request_codec, "_record_turned_from", counted)
+    monkeypatch.setattr(session_request_codec, "record_turned_from", counted)
     contigs, reference, _hits = _inputs(tmp_path)
     hits = tmp_path / "both_reverse.tsv"
     hits.write_text(

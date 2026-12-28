@@ -17,13 +17,13 @@ from typing import Iterator, Literal, Mapping, NamedTuple, Sequence, TypeAlias, 
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
-from gbdraw.core.record_metadata import RecordContent, RecordOrigin, RecordSourceKind, held_window_origin
+from gbdraw.core.record_metadata import RecordContent, RecordOrigin, RecordSourceKind, held_record_origin, held_window_origin
 from gbdraw.exceptions import ValidationError
 from gbdraw.features.ids import FEATURE_INSTANCE_SEPARATOR, exact_value_pattern
 from gbdraw.features.selector_values import fold_qualifier_key
 from gbdraw.features.source import SourceFeatureCatalog
 from gbdraw.io.record_select import RecordSelector
-from gbdraw.io.regions import RecordWindow, RegionSpec
+from gbdraw.io.regions import RecordWindow, RegionSpec, record_turned_from
 from gbdraw.layout.similarity_alignment import (
     SimilarityAlignmentPlan,
     SimilarityAlignmentReference,
@@ -776,6 +776,36 @@ def source_details(source: RecordInputSource) -> tuple[RecordSourceKind, tuple[s
     raise ValidationError("Unsupported record input source.")
 
 
+def _records_read_from(record_input: RecordInput, origin: RecordOrigin | None) -> Iterator[SeqRecord] | tuple[str, ...]:
+    """What the record of ``record_input`` was read from, as units cut from the same record name it: the files of a
+    record read from files, else the whole records whose bases it draws, in the order they are asked. A record the
+    planner read and that is unchanged since (``origin``, its held origin, or read here) answers as the planner read
+    it: its origin's files; for a window cut from a record held in memory the record it was cut from
+    (``WindowSource``); for a whole record the planner turned, the record itself and then the record it was turned
+    from (``record_turned_from``, asked only when the first does not answer), so a request and the request its
+    planning projects (whose records are such cuts and turns) read the same answer. An edited record is a record of
+    its own: its own content."""
+
+    source = record_input.source
+    if not isinstance(source, InMemoryRecordSource):
+        return source_details(source)[1]
+    held = origin if origin is not None else held_record_origin(source.record)
+    if held is not None and held.source_paths:
+        return held.source_paths
+    return _whole_records_read_from(source.record, planned=held is not None)
+
+
+def _whole_records_read_from(record: SeqRecord, *, planned: bool) -> Iterator[SeqRecord]:
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    if planned and isinstance(stored, WindowSource):
+        yield stored.record
+        return
+    yield record
+    turned_from = record_turned_from(record) if planned else None
+    if turned_from is not None:
+        yield turned_from
+
+
 def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[RecordOrigin | None]) -> UnitRecords:
     """The key of the record each of ``records`` is a window of, as its held origin (``origins``) names it (D-01),
     or ``None``: a record of its own; and the keys units of different records answered to.
@@ -784,14 +814,16 @@ def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[Reco
     windows of one record when they were cut from one record, the same object or the same content
     (``RecordContent.same_as``, read once per record cut from, and only where a key's units were cut from several
     objects). A record of the request drawn under that key (its own ``record_key``) is one more record they may be
-    cut from (OV-4924): the units cut from it (its object or content; for a record read from files, units read from
-    the same files) stay its windows. A key whose units were cut from several records no longer names one record:
-    the units cut from each other record are drawn and saved as a record of their own, under the key of the first
-    of them (``given_record_key``, in request order), the windows of one record still drawn as one; the record drawn
-    under the key keeps it. Such a key is split (``UnitRecords.split_keys``): a record translation or Similarity
-    alignment plan that names it for the units is refused where the request's keys are checked, and a colour row
-    naming an instance of it at the request's build (``LinearDiagramRequest``). A record of units apart whose key is
-    drawn by another record is refused. An input with windows of its own is a record of its own and keeps its
+    cut from (OV-4924): the units cut from it (what it was read from, :func:`_records_read_from`: its object or
+    content, the record a window of it was cut from or a whole record of it was turned from, or for a record read
+    from files, units read from the same files) stay its windows. A key whose units were cut from several records
+    no longer names one record: the units cut from each other record are drawn and saved as a record of their own,
+    under the key of the first of them (``given_record_key``, in request order), the windows of one record still
+    drawn as one, and a unit alone in its record still a window of it (a record of one window, as a region is);
+    the record drawn under the key keeps it. Such a key is split (``UnitRecords.split_keys``): a record translation
+    or Similarity alignment plan that names it for the units is refused where the request's keys are checked, and a
+    colour row naming an instance of it at the request's build (``LinearDiagramRequest``). A record of units apart
+    whose key is drawn by another record is refused. An input with windows of its own is a record of its own and keeps its
     origin's answer, which its own windows replace."""
 
     answers = [None if origin is None else origin.window_of for origin in origins]
@@ -829,18 +861,18 @@ def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[Reco
         if key not in cut_from or (answer is not None and not record_input.windows):
             continue
         sources = cut_from[key]
-        source = record_input.source
-        if isinstance(source, InMemoryRecordSource):
-            found = matching(sources, source.record)
+        read_from = _records_read_from(record_input, origins[position])
+        if not isinstance(read_from, tuple):
+            found = next((item for record in read_from if (item := matching(sources, record)) is not None), None)
             own = [found] if found is not None else []
         else:
-            paths = source_details(source)[1]
-            own = [item for item in sources if cast(RecordOrigin, origins[item.units[0]]).source_paths == paths]
+            own = [item for item in sources if cast(RecordOrigin, origins[item.units[0]]).source_paths == read_from]
         units = sorted(unit for item in own for unit in item.units)
         sources[:] = [_CutSource(None, (), units, position), *(item for item in sources if all(item is not mine for mine in own))]
-    # Each unit of a key cut from several records: the key of the first unit of its record, or none when it is the
-    # only one, or not known to be cut from one of them; the units of the record drawn under the key keep it.
-    apart: dict[int, str | None] = {}
+    # Each unit of a key cut from several records: the key of the first unit of its record, its own when it is the
+    # only one or not known to be cut from one of them (a record of one window, as a region is: the Session writes
+    # it so, D-09); the units of the record drawn under the key keep it.
+    apart: dict[int, str] = {}
     groups: list[list[int]] = []
     split = frozenset(key for key, sources in cut_from.items() if len(sources) > 1)
     for key in split:
@@ -850,7 +882,7 @@ def windows_of_one_record(records: Sequence[RecordInput], origins: Sequence[Reco
             position for position, (record_input, answer) in enumerate(zip(records, answers, strict=True))
             if answer == key and not record_input.windows and position not in kept
         ]
-        apart.update(dict.fromkeys(loose))
+        apart.update((position, given_record_key(records[position], position)) for position in loose)
         groups.extend([position] for position in loose)
         for units in grouped:
             apart.update(dict.fromkeys(units, given_record_key(records[units[0]], units[0])))

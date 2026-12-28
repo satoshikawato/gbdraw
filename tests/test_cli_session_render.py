@@ -276,7 +276,7 @@ def _turned_back_at_save(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     from gbdraw import session_request_codec
 
     turned_back: list[str] = []
-    turned_from = session_request_codec._record_turned_from
+    turned_from = session_request_codec.record_turned_from
 
     def counted(record: SeqRecord) -> SeqRecord | None:
         turned = turned_from(record)
@@ -284,7 +284,7 @@ def _turned_back_at_save(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             turned_back.append(str(record.id))
         return turned
 
-    monkeypatch.setattr(session_request_codec, "_record_turned_from", counted)
+    monkeypatch.setattr(session_request_codec, "record_turned_from", counted)
     return turned_back
 
 

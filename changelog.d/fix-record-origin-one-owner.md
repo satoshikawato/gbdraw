@@ -84,3 +84,7 @@
   (`-b/--blast` files, or ordered protein comparison tables) when a Linear row
   holds more than one record now carries the diagnostic code
   `COMPARISON_INPUT`, so a program can tell it from other refusals.
+- Changed: The refusal of a region annotation whose target names no one drawn
+  record (no record selector while several records are drawn, or an ID or
+  number that names none or several) now carries the diagnostic code
+  `ANNOTATION_TARGET`, so the Web app shows it as an annotation target error.
