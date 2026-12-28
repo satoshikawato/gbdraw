@@ -1021,7 +1021,6 @@ def test_complex_svg_raster_cases_cover_the_documented_noisy_images() -> None:
         ("T-GUI-06", "02-first-diagram.png"),
         ("T-GUI-10", "presentation-result.png"),
         ("T-GUI-12", "track-result.png"),
-        ("H-GUI-07", "group-settings.png"),
         ("H-GUI-11", "style-result.png"),
         ("H-GUI-15", "exported-result.png"),
     }

@@ -38,6 +38,7 @@ from flows.web_capture import (
     open_linear_comparison_disclosure,
     open_linear_raw_filename,
     select_linear_losat_mode,
+    set_feature_search_visible,
     wait_for_app_shell,
 )
 
@@ -517,7 +518,7 @@ def _verify_direction_reset(page: Page) -> None:
         # Undo is one awaited History restore: the state fields and the Result switch together a few hundred ms
         # after the click (OV-4822), so wait for the whole snapshot instead of reading it at once.
         page.get_by_role("button", name="Undo", exact=True).click()
-        deadline = time.monotonic() + GENERATION_TIMEOUT_MS / 1000
+        deadline = time.monotonic() + 5
         while (current := snapshot()) != expected:
             assert time.monotonic() < deadline, sorted(key for key in expected if current[key] != expected[key])
             page.wait_for_timeout(50)
@@ -783,6 +784,8 @@ def capture_bgc_losatp(
             """
         )
         expect(losat_mode_group).to_be_in_viewport()
+        # With no drawing yet the header can still show the busy note of the edit just made.
+        expect(page.get_by_text("Applying an edit")).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
         screenshot_bytes[name] = capture_screenshot(
             page, output_paths[name]
         )
@@ -851,6 +854,8 @@ def capture_bgc_losatp(
                 }
             )
 
+        set_feature_search_visible(page, visible=False)
+        fit_complete_preview(page, target_zoom="40%")
         if align_orthogroup_id is not None:
             alignment_popup = _open_orthogroup_alignment_target(
                 page, align_orthogroup_id
