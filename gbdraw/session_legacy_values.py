@@ -26,8 +26,9 @@ LEGACY_FEATURE_SHAPES: Mapping[str, str] = MappingProxyType({"repeat_region": "r
 LEGACY_MULTI_RECORD_SIZE_MODE_RENAMES: Mapping[str, str] = MappingProxyType({"sqrt": "auto"})
 # The depth and GC content axes of a config written before they had a label style (v0.14.5 and earlier) drew a
 # number on each large tick: the config sections, by name, their override paths, and the style they read as
-# (D-16, D-24, 2026-11-08). A stored full config and stored config overrides without the style read so; every
-# writer of config overrides since states it.
+# (D-16, D-24, 2026-11-08). A stored full config without the style reads so, and so do stored config overrides
+# without it unless a full config is stored beside them (that states its own); every writer of config overrides
+# since states it.
 LEGACY_SCALAR_AXIS_LABEL_SECTIONS: tuple[str, ...] = ("depth", "gc_content")
 SCALAR_AXIS_LABEL_PATHS: tuple[str, ...] = tuple(
     f"objects.{section}.axis_labels" for section in LEGACY_SCALAR_AXIS_LABEL_SECTIONS
@@ -35,8 +36,9 @@ SCALAR_AXIS_LABEL_PATHS: tuple[str, ...] = tuple(
 LEGACY_SCALAR_AXIS_LABELS = "numbered"
 # The Circular feature label protection of a config or of config overrides that do not state it: every writer before
 # ``auto`` became the Circular default drew no box (v0.14.0 to v0.14.5 wrote ``none`` as the default and left a
-# default override unstated; earlier releases had no protection). A stored full config and stored overrides without
-# it read so; every writer of Circular config overrides since states it.
+# default override unstated; earlier releases had no protection). A stored full config without it reads so, and so
+# do stored overrides without it unless a full config is stored beside them; every writer of Circular config
+# overrides since states it.
 CIRCULAR_LABEL_PROTECTION_PATH = "labels.circular.protection"
 LEGACY_CIRCULAR_LABEL_PROTECTION = "none"
 # The resource IDs under which a CLI or Python render of gbdraw (request schemas 2 and 5-9) stored a comparison

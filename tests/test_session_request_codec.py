@@ -2558,6 +2558,58 @@ def test_schema5_full_config_missing_scale_visibility_defaults_visible(
     assert decoded.options.config.objects.scale.show is True
 
 
+@pytest.mark.parametrize(
+    ("request_type", "options_type", "protection"),
+    [
+        (CircularDiagramRequest, CircularDiagramOptions, "box"),
+        (CircularDiagramRequest, CircularDiagramOptions, "halo"),
+        (LinearDiagramRequest, LinearDiagramOptions, None),
+    ],
+    ids=["circular-box", "circular-halo", "linear"],
+)
+def test_a_full_config_states_its_own_styles_beside_an_unrelated_override(
+    tmp_path: Path,
+    request_type,
+    options_type,
+    protection: str | None,
+) -> None:
+    """A request that stores a full config and one override the Web's live write added (a legend font size, beside
+    no style) draws the config's label protection and axis label styles: overrides without them read as an older
+    writer's only when no full config is stored, and a re-save states them."""
+
+    from gbdraw.api.diagram import _resolve_diagram_options_config
+
+    record = SeqRecord(Seq("ATGC"), id="record", annotations={"molecule_type": "DNA"})
+    config_dict = load_default_config()
+    for path in SCALAR_AXIS_LABEL_PATHS:
+        config_dict["objects"][path.split(".")[1]]["axis_labels"] = "range"
+    if protection is not None:
+        config_dict["labels"]["circular"]["protection"] = protection
+    encoded = encode_canonical_request(
+        request_type(
+            records=(RecordInput(source=InMemoryRecordSource(record)),),
+            options=options_type(config=GbdrawConfig.from_dict(config_dict)),
+        )
+    )
+    payload = copy.deepcopy(encoded.payload)
+    payload["diagramOptions"]["configOverrides"] = {"objects.legends.font_size.long": 18}
+
+    decoded = decode_canonical_request(
+        payload,
+        resource_paths=_materialize_resources(encoded, tmp_path / request_type.__name__),
+        output_directory=tmp_path / "output",
+    )
+
+    assert decoded.options.config_overrides == {"objects.legends.font_size.long": 18}
+    resolved = _resolve_diagram_options_config(decoded.options)
+    assert resolved.objects.gc_content.axis_labels == resolved.objects.depth.axis_labels == "range"
+    resaved = encode_canonical_request(decoded).payload["diagramOptions"]["configOverrides"]
+    assert {path: resaved[path] for path in SCALAR_AXIS_LABEL_PATHS} == RANGE_AXIS_LABELS
+    if protection is not None:
+        assert resolved.labels.circular.protection == protection
+        assert resaved[CIRCULAR_LABEL_PROTECTION_PATH] == protection
+
+
 def test_canonical_depth_tracks_round_trip_mixed_sources(tmp_path: Path) -> None:
     gbk_a = _source_file(tmp_path / "a.gbk")
     gbk_b = _source_file(tmp_path / "b.gbk")

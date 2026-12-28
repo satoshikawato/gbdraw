@@ -348,6 +348,33 @@ for (const [style, equivalent] of [['numbered', true], ['range', false]]) {
   })).equivalent, equivalent, style);
 }
 
+// Overrides beside a stored full config read the config's styles, not an older writer's: a config stating range
+// differs from overrides stating numbered. Overrides of a Circular request without a full config and without a label
+// protection drew no box: they equal a rebuilt request that states none, and differ from box.
+{
+  const fullConfigRange = structuredClone(unstatedAxisLabels);
+  fullConfigRange.diagramOptions.config = { objects: { depth: { axis_labels: 'range' }, gc_content: { axis_labels: 'range' } } };
+  const statedNumbered = structuredClone(fullConfigRange);
+  statedNumbered.diagramOptions.configOverrides['objects.depth.axis_labels'] = 'numbered';
+  statedNumbered.diagramOptions.configOverrides['objects.gc_content.axis_labels'] = 'numbered';
+  assert.equal((await compareCanonicalRenderRequests({
+    expectedRequest: fullConfigRange, expectedResources: lambdaPrepared.session.resources,
+    actualRequest: statedNumbered, actualResources: lambdaPrepared.session.resources
+  })).equivalent, false);
+  const circularPrepared = await prepareGallerySessionForPublication(await loadSession('ecoli_o157_sakai_rings.gbdraw'));
+  const unstatedProtection = structuredClone(circularPrepared.session.renderRequest);
+  assert.equal(unstatedProtection.diagramOptions.config ?? null, null);
+  delete unstatedProtection.diagramOptions.configOverrides['labels.circular.protection'];
+  for (const [protection, equivalent] of [['none', true], ['box', false]]) {
+    const stated = structuredClone(unstatedProtection);
+    stated.diagramOptions.configOverrides['labels.circular.protection'] = protection;
+    assert.equal((await compareCanonicalRenderRequests({
+      expectedRequest: unstatedProtection, expectedResources: circularPrepared.session.resources,
+      actualRequest: stated, actualResources: circularPrepared.session.resources
+    })).equivalent, equivalent, protection);
+  }
+}
+
 // OV-398: a published CLI request states the default definition-line weight
 // `normal`; the Web draft holds it as null after Load and omits it.
 const nameWeight = 'objects.definition.linear.line_styles.name.font_weight';

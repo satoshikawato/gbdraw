@@ -22,3 +22,9 @@
   request saved before this release, which does not state the protection,
   replays with `none` as it was drawn, its inner labels kept off paint they
   were not on.
+- Fixed: a Session or request that stores its whole configuration keeps the
+  label protection (`box`, `halo`) and the GC content and depth axis label
+  style it was drawn with after one more setting is changed in the web app,
+  after a re-save, and when a v0.14.5 Session drawn with
+  `--definition_font_size` is replayed. These styles were read as the old
+  defaults (no box, numbered ticks) before.

@@ -372,10 +372,20 @@ _LEGACY_SPARSE_COMPARISON_DEFAULTS = {
 _UNSTATED_SCALAR_AXIS_LABELS: dict[str, object] = dict.fromkeys(
     SCALAR_AXIS_LABEL_PATHS, LEGACY_SCALAR_AXIS_LABELS
 )
-# Overrides an older writer stored without the Circular label protection drew no box.
+# Overrides an older writer stored without the Circular label protection drew no box. Overrides beside a stored full
+# config read its styles instead, which ``_state_unstated_legacy_styles`` completes the same way.
 _UNSTATED_BY_MODE: dict[str, dict[str, object]] = {
     "circular": {**_UNSTATED_SCALAR_AXIS_LABELS, CIRCULAR_LABEL_PROTECTION_PATH: LEGACY_CIRCULAR_LABEL_PROTECTION},
     "linear": _UNSTATED_SCALAR_AXIS_LABELS,
+}
+# The same styles as the packaged config draws them: a request without a full config, or a full config without the
+# section.
+_PACKAGED_STYLES_BY_MODE: dict[str, dict[str, object]] = {
+    "circular": {
+        **dict.fromkeys(SCALAR_AXIS_LABEL_PATHS, DEFAULT_SCALAR_AXIS_LABELS),
+        CIRCULAR_LABEL_PROTECTION_PATH: DEFAULT_LABEL_PROTECTION["circular"],
+    },
+    "linear": dict.fromkeys(SCALAR_AXIS_LABEL_PATHS, DEFAULT_SCALAR_AXIS_LABELS),
 }
 _LEGACY_SPARSE_CONFIG_OVERRIDES: dict[str, dict[str, object]] = {
     "circular": {
@@ -2443,22 +2453,15 @@ def _encode_diagram_options(
         result[_option_wire_key(name)] = _encode_option_value(name, value, resources=resources)
     overrides = result.get("configOverrides")
     if isinstance(overrides, MappingABC):
-        # Stored overrides state each axis label style the request draws, so a reader takes an absent
-        # one for an older writer's (D-24).
-        # A full config states its own style; one without it reads as an older writer's, as the decoder reads it.
-        # A Circular request states its label protection the same way.
+        # Stored overrides state each axis label style and the Circular label protection the request draws, so a
+        # reader takes an absent one for an older writer's (D-24).
         config = result.get("config")
         stated = {**overrides}
-        for section, label_path in zip(LEGACY_SCALAR_AXIS_LABEL_SECTIONS, SCALAR_AXIS_LABEL_PATHS):
-            stated.setdefault(label_path, (
-                DEFAULT_SCALAR_AXIS_LABELS if not isinstance(config, MappingABC)
-                else config.get("objects", {}).get(section, {}).get("axis_labels", LEGACY_SCALAR_AXIS_LABELS)
-            ))
-        if isinstance(options, CircularDiagramOptions):
-            stated.setdefault(CIRCULAR_LABEL_PROTECTION_PATH, (
-                DEFAULT_LABEL_PROTECTION["circular"] if not isinstance(config, MappingABC)
-                else config.get("labels", {}).get("circular", {}).get("protection", LEGACY_CIRCULAR_LABEL_PROTECTION)
-            ))
+        for label_path, style in _drawn_styles(
+            config if isinstance(config, MappingABC) else None,
+            mode="circular" if isinstance(options, CircularDiagramOptions) else "linear",
+        ).items():
+            stated.setdefault(label_path, style)
         result["configOverrides"] = stated
     labels = _precomputed_ring_labels(options, file_names)
     if labels is not None:
@@ -2596,6 +2599,7 @@ def _decode_diagram_options(
             decoded["config_overrides"],
             mode=mode,
             schema=schema,
+            full_config_stored=decoded.get("config") is not None,
         )
     if schema in {1, 2}:
         feature_shapes = dict(decoded.get("feature_shapes") or {})
@@ -2735,7 +2739,11 @@ def _decode_config_overrides(
     *,
     mode: Literal["circular", "linear"],
     schema: int,
+    full_config_stored: bool,
 ) -> dict[str, Any]:
+    """Stored overrides that do not state a style of ``_UNSTATED_BY_MODE`` draw an older writer's, unless a full
+    config is stored: that states its own (``_state_unstated_legacy_styles``)."""
+
     path = "renderRequest.diagramOptions.configOverrides"
     overrides = dict(_object(value, path=path))
     if schema in {1, 2}:
@@ -2766,8 +2774,9 @@ def _decode_config_overrides(
                 "requires canonical config overrides."
             )
     migrated = migrate_flat_config_overrides(overrides, mode=mode, path=path)
-    for label_path, style in _UNSTATED_BY_MODE[mode].items():
-        migrated.setdefault(label_path, style)
+    if not full_config_stored:
+        for label_path, style in _UNSTATED_BY_MODE[mode].items():
+            migrated.setdefault(label_path, style)
     return migrated
 
 
@@ -3572,6 +3581,24 @@ def _state_unstated_legacy_styles(config: dict[str, object]) -> None:
     circular_labels = labels_section.setdefault("circular", {}) if isinstance(labels_section, dict) else None
     if isinstance(circular_labels, dict):
         circular_labels.setdefault("protection", LEGACY_CIRCULAR_LABEL_PROTECTION)
+
+
+def _drawn_styles(config: Mapping[str, object] | None, *, mode: Literal["circular", "linear"]) -> dict[str, object]:
+    """The style at each path of ``_UNSTATED_BY_MODE[mode]`` that a request with ``config`` and overrides that do not
+    state it draws, as the decoder reads it back: a stored full config's own, completed by
+    ``_state_unstated_legacy_styles``, else the packaged one."""
+
+    completed: dict[str, object] = {}
+    if config is not None:
+        completed = deepcopy(dict(config))
+        _state_unstated_legacy_styles(completed)
+    styles: dict[str, object] = {}
+    for label_path, packaged in _PACKAGED_STYLES_BY_MODE[mode].items():
+        node: object = completed
+        for key in label_path.split("."):
+            node = node.get(key) if isinstance(node, MappingABC) else None
+        styles[label_path] = packaged if node is None else node
+    return styles
 
 
 def migrate_legacy_full_config(

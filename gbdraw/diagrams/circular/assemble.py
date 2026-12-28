@@ -4156,7 +4156,7 @@ class CircularSlotInkInputs:
     def __call__(self, layout: CircularRadialLayout, geometry: CircularCanvasGeometry, slot_id: str) -> CircularSlotInk:
         """What slot ``slot_id`` of ``layout`` paints on ``geometry``'s circle, for every record the circle draws
         (``_slot_track_ink``; annotation labels are not placed yet). A scale whose labels are longer than their circle
-        paints nothing here: the figure refuses it with its row where it does today (``_refuse_unfit_scale_labels``,
+        paints nothing here: the figure refuses it with its row where it does today (``_drawn_tick_numbers``,
         or drawing the slot), after radial labels may have grown the circle."""
 
         slot = next(slot for slot in layout.slots if slot.id == slot_id)

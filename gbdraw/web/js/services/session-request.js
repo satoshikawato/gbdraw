@@ -204,6 +204,7 @@ import {
   CONFIG_UNSET_NUMBER_SPELLINGS,
   EXPANDED_RECORD_KEY_SEPARATOR,
   INPUT_FILE_MEDIA_TYPE,
+  LEGACY_CIRCULAR_LABEL_PROTECTION,
   LEGACY_GIVEN_COMPARISON_PROTEIN_COLUMN,
   LEGACY_GIVEN_COMPARISON_RESOURCE_PREFIX,
   LEGACY_GIVEN_COMPARISON_SCHEMAS,
@@ -9842,10 +9843,16 @@ const normalizePublicationRequestAliases = (request, resources) => {
     delete colors.colorTableFile;
   }
   const options = normalized.diagramOptions;
-  // Overrides an older writer stored without the axis label style read as numbered ticks.
-  const overrides = options?.configOverrides;
-  if (overrides) for (const path of [CONFIG_OVERRIDE_PATHS.depthAxisLabels, CONFIG_OVERRIDE_PATHS.gcContentAxisLabels]) {
-    overrides[path] = readScalarAxisLabels(overrides[path]).value;
+  // Overrides an older writer stored without a full config and without the axis label style or the Circular label
+  // protection drew numbered ticks and no box, as the Python reader reads them; a stored full config states its own.
+  const overrides = options?.config ? null : options?.configOverrides;
+  if (overrides) {
+    for (const path of [CONFIG_OVERRIDE_PATHS.depthAxisLabels, CONFIG_OVERRIDE_PATHS.gcContentAxisLabels]) {
+      overrides[path] = readScalarAxisLabels(overrides[path]).value;
+    }
+    if (normalized.mode === 'circular') {
+      overrides[MODE_ADV_CONFIG_PATHS.circular.label_protection] ??= LEGACY_CIRCULAR_LABEL_PROTECTION;
+    }
   }
   if (options) Object.entries(EDITOR_TABLE_OPTIONS).forEach(([table, [key, fileKey]]) => {
     options[key] = editorTableRef(options, /** @type {keyof typeof EDITOR_TABLE_OPTIONS} */ (table));

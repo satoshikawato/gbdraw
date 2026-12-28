@@ -365,6 +365,44 @@ def test_a_v0145_cli_session_keeps_the_size_its_command_set(
     assert bool(_definition_warnings(err)) is bool(_definition_warnings(resave_err)) is (flag is not None)
 
 
+@pytest.mark.circular
+@pytest.mark.parametrize("protection", ["box", "halo"])
+def test_a_v0145_cli_session_with_a_definition_font_keeps_its_label_protection(
+    protection: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A v0.14.5 CLI Session drawn with ``--label_protection box`` (or ``halo``) and ``--definition_font_size`` stores
+    the protection only in its full config; the definition font the replay keeps as a config override does not
+    turn it into an older writer's ``none``: replay, re-save and ``upgrade_session_document`` keep it."""
+
+    import zipfile
+
+    from gbdraw.api.diagram import _resolve_diagram_options_config
+    from gbdraw.session import materialize_session, session_to_request, upgrade_session_document
+    from gbdraw.session_legacy_values import CIRCULAR_LABEL_PROTECTION_PATH
+
+    session = _v0145_session(V0145_SET_18_SESSION, tmp_path, "v0145")
+    data = json.loads(session.read_text(encoding="utf-8"))
+    data["renderRequest"]["diagramOptions"]["config"]["labels"]["circular"]["protection"] = protection
+    data["cliInvocation"]["args"][-4:-4] = ["--label_protection", protection]
+    session.write_text(json.dumps(data), encoding="utf-8")
+
+    with materialize_session(session, output_directory=tmp_path) as materialized:
+        options = session_to_request(materialized).options
+    resaved = tmp_path / "resaved.gbdraw"
+    _draw(tmp_path, monkeypatch, capsys, "redrawn", "--session", str(session), "--session_output", str(resaved))
+    with zipfile.ZipFile(resaved) as archive:
+        resaved_document = json.loads(archive.read("gbdraw-session.json"))
+    upgraded = _drawing_overrides(upgrade_session_document(session).document.to_dict(), "circular")
+
+    assert (options.config_overrides or {}).get(_DEFINITION_FONT_PATH) == 18.0
+    assert _resolve_diagram_options_config(options).labels.circular.protection == protection
+    assert _drawing_overrides(resaved_document, "circular")[CIRCULAR_LABEL_PROTECTION_PATH] == protection
+    assert upgraded.get(CIRCULAR_LABEL_PROTECTION_PATH, protection) == protection
+
+
 def test_a_session_reads_the_definition_font_flags_the_circular_parser_reads(capsys: pytest.CaptureFixture[str]) -> None:
     """The Session reader takes each spelling of ``--definition_font_size`` that ``gbdraw circular`` takes (a prefix
     that names no other option, with its value apart or after ``=``) and no other: it cannot call that parser, which
