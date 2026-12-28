@@ -22,8 +22,13 @@ class ControlledWorker {
   emit(data) {
     for (const listener of this.listeners.get('message') || []) listener({ data });
   }
-  initialize() {
-    const { id } = this.messages.find(({ type }) => type === 'init');
+  // The page posts init once its boot manifest resolves (the kept snapshot
+  // check), a few microtasks after it constructs the Worker.
+  async initialize() {
+    for (let i = 0; i < 1000 && !this.messages.some(({ type }) => type === 'init'); i += 1) await new Promise((resolve) => setImmediate(resolve));
+    const init = this.messages.find(({ type }) => type === 'init');
+    assert.ok(init, 'the page posts init once its boot manifest resolves');
+    const { id } = init;
     this.emit({ type: 'init', id, ok: true, capabilities: EXPECTED_WEB_RUNTIME_CAPABILITIES });
   }
   terminate() { this.terminated = true; }
@@ -47,7 +52,7 @@ test('Generate feedback follows cold/warm work, rejects duplicates, and ignores 
   await flush();
   assert.equal(events.length, 1, 'pending initialization must not advance by itself');
   await assert.rejects(runDiagramGeneration(payload()), /already running/);
-  worker.initialize();
+  await worker.initialize();
   await flush();
   const requestId = latestRequest(worker);
   assert.deepEqual(events.map(e => e.stage), ['preparing-runtime', 'preparing-resources']);
@@ -92,7 +97,7 @@ test('Cancel and failure clean progress listeners and permit a fresh run', async
     const rejection = assert.rejects(pending, terminal === 'error' ? error => error.code === 'UNKNOWN' && error.stage === 'render' : /cancel/i);
     const worker = ControlledWorker.instances.at(-1);
     if (terminal !== 'cancel-init') {
-      worker.initialize();
+      await worker.initialize();
       await flush();
       const requestId = latestRequest(worker);
       worker.emit({ type: 'progress', requestId, stage: 'rendering' });
@@ -110,7 +115,7 @@ test('Cancel and failure clean progress listeners and permit a fresh run', async
   }
   const retry = runDiagramGeneration(payload());
   const worker = ControlledWorker.instances.at(-1);
-  worker.initialize();
+  await worker.initialize();
   await flush();
   worker.emit({ type: 'run', requestId: latestRequest(worker), ok: true, results: [] });
   await retry;
@@ -129,7 +134,7 @@ test('Generate helper preparation reports real cold initialization and shares th
   assert.deepEqual(events.map(event => event.stage), ['preparing-runtime']);
   await flush();
   assert.equal(events.length, 1);
-  worker.initialize();
+  await worker.initialize();
   await flush();
   const requestId = worker.messages.find(message => message.type === 'helper').requestId;
   assert.equal(events[0].requestId, requestId);
@@ -166,7 +171,7 @@ test('Generate helper preparation reports real cold initialization and shares th
 test('Cancel without Worker-side work keeps the warm Worker for the next run', async () => {
   const helper = runDiagramHelperOperation('checkExportLimit', {});
   const worker = ControlledWorker.instances.at(-1);
-  worker.initialize();
+  await worker.initialize();
   await flush();
   const requestId = worker.messages.find(message => message.type === 'helper').requestId;
   worker.emit({ type: 'helper', requestId, ok: true, result: { rules: [] } });

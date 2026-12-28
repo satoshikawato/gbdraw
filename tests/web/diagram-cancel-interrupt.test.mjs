@@ -25,8 +25,13 @@ class ControlledWorker {
   emit(data) {
     for (const listener of [...(this.listeners.get('message') || [])]) listener({ data });
   }
-  initialize() {
-    const { id } = this.messages.find(({ type }) => type === 'init');
+  // The page posts init once its boot manifest resolves (the kept snapshot
+  // check), a few microtasks after it constructs the Worker.
+  async initialize() {
+    for (let i = 0; i < 1000 && !this.sent('init').length; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    const init = this.messages.find(({ type }) => type === 'init');
+    assert.ok(init, 'the page posts init once its boot manifest resolves');
+    const { id } = init;
     this.emit({ type: 'init', id, ok: true, capabilities: EXPECTED_WEB_RUNTIME_CAPABILITIES });
   }
   sent(type) { return this.messages.filter((message) => message.type === type); }
@@ -64,7 +69,7 @@ const drainOutcomes = () => metrics.filter(({ name }) => name === 'workerCancelD
 const warmWorker = async () => {
   const first = runDiagramGeneration(payload('AAAA'));
   const worker = ControlledWorker.instances.at(-1);
-  worker.initialize();
+  await worker.initialize();
   await runsSent(worker, 1);
   assert.deepEqual(transferred(worker), ['source']);
   worker.emit({ type: 'run', requestId: latestRun(worker).requestId, ok: true, results: [] });
@@ -136,7 +141,7 @@ test('without an answer in time the Worker is terminated and the waiting render 
   assert.deepEqual(drainOutcomes(), ['terminated']);
   const replacement = ControlledWorker.instances.at(-1);
   assert.notEqual(replacement, worker);
-  replacement.initialize();
+  await replacement.initialize();
   await runsSent(replacement, 1);
   assert.deepEqual(transferred(replacement), ['source']);
   replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
@@ -259,7 +264,7 @@ for (const [name, outOfMemory] of [
     assert.equal(listenerCount(worker), 0);
     const replacement = ControlledWorker.instances.at(-1);
     assert.notEqual(replacement, worker);
-    replacement.initialize();
+    await replacement.initialize();
     await runsSent(replacement, 1);
     assert.deepEqual(transferred(replacement), ['source']);
     replacement.emit({ type: 'run', requestId: latestRun(replacement).requestId, ok: true, results: [] });
