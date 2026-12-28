@@ -28,13 +28,15 @@ RECORD_BAND_NAME_CLEARANCE_PX = 2.0
 
 class RecordBandArc(NamedTuple):
     """One record's arc on the band: its identity, the names it can show, longest first (``record_band_names``),
-    and where it lies (start and span in degrees, the SVG frame)."""
+    where it lies (start and span in degrees, the SVG frame), and the record's color, if it has one
+    (``gbdraw.layout.record_colors.record_colors``)."""
 
     record_key: str
     record_id: str
     names: tuple[str, ...]
     start_deg: float
     span_deg: float
+    color: str | None = None
 
 
 def _sector(inner_px: float, outer_px: float, start_deg: float, span_deg: float) -> str:
@@ -90,8 +92,8 @@ def record_band_group(
     font_family: str,
     font_size: float,
 ) -> Group:
-    """The band group: each record's sector, filled by ``record_band_fill``, and on it the first of its names that
-    fits, upright and along the circle, apart from its neighbours' names across a narrow gap; no name only when
+    """The band group: each record's sector, filled with its record's color or else by ``record_band_fill``, and on
+    it the first of its names that fits, upright and along the circle, apart from its neighbours' names across a narrow gap; no name only when
     none fits."""
 
     group = Group(id="record_band_arcs")
@@ -108,7 +110,7 @@ def record_band_group(
         item.attribs["data-gbdraw-record-id"] = arc.record_id
         item.attribs["data-gbdraw-record-key"] = arc.record_key
         item.add(Path(d=_sector(inner_px, outer_px, arc.start_deg, arc.span_deg),
-                      fill=record_band_fill(index, len(arcs)), stroke="none"))
+                      fill=arc.color or record_band_fill(index, len(arcs)), stroke="none"))
         name = next((
             name for name in arc.names
             if record_band_name_fits(

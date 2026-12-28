@@ -273,6 +273,7 @@ from gbdraw.layout.linear_wrap import (
     resolve_wrap_length,
     wrap_blocking_inputs,
 )
+from gbdraw.layout.record_colors import record_colors
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_placement import FeatureAnchorPlacement, resolve_record_row_positions
 from gbdraw.layout.record_transform import bind_record_transforms
@@ -3670,6 +3671,7 @@ def _one_circle_drawing(
         for unit, place in circle_layout.placed
     }
     ribbons = one_circle_inputs.ribbons or CircularRibbonOptions()
+    colors = record_colors(ribbons.colored_records, set_color=ribbons.color)
     return CircularOneCircle(
         units=tuple(
             CircularCircleUnit(unit_data(index), transform, index) for index, transform in placed_transforms.items()
@@ -3680,9 +3682,10 @@ def _one_circle_drawing(
         record_band=one_circle_inputs.record_band,
         ribbons=circle_ribbons(
             ribbons.comparisons, one_circle_inputs.records, placed_transforms,
-            display_length=circle_layout.display_length, set_color=ribbons.color,
+            display_length=circle_layout.display_length, record_colors=colors, set_color=ribbons.color,
         ),
         ribbon_opacity=ribbons.opacity,
+        record_colors=colors,
     )
 
 

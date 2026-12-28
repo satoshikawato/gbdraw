@@ -20,6 +20,7 @@ from gbdraw.exceptions import ValidationError
 from gbdraw.io.colors import resolve_color_to_hex
 from gbdraw.io.comparison_sequences import comparison_default_label
 from gbdraw.io.filenames import given_file_name, named_input_error
+from gbdraw.layout.record_colors import RECORD_HUES
 from gbdraw.tracks.circular import CircularTrackSlot
 from gbdraw.io.comparisons import (
     COMPARISON_COLUMNS,
@@ -304,10 +305,7 @@ def conservation_track_gradient_colors(
 _PER_FIVE_HUES = ("#8b9cc1", "#c88890", "#62ad9a", "#bf89ab", "#7caa7e", "#bc9464")
 CONSERVATION_COLOR_SCHEMES: Mapping[ConservationColorScheme, tuple[str, ...]] = {
     "same": (),
-    "ten": (
-        "#81a5cc", "#e5a972", "#8fc4c0", "#d38282", "#c6bebb",
-        "#7cb075", "#be92b2", "#ead487", "#ae8e7c", "#ffafb7",
-    ),
+    "ten": RECORD_HUES,
     "per_five": tuple(hue for hue in _PER_FIVE_HUES for _ in range(5)),
 }
 

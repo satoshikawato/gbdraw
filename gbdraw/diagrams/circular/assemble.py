@@ -4151,9 +4151,10 @@ def _add_record_band(
     canvas_config: CircularCanvasConfigurator,
     units: Sequence[_DrawnUnit],
     radial_layout: CircularRadialLayout,
+    record_colors: Mapping[int, str],
 ) -> None:
     """Draw the record band in the room its spacer kept (none when the band is off or the record has its circle to
-    itself): each record's arc and name."""
+    itself): each record's arc, in its color from ``record_colors`` if it has one, and name."""
 
     band_slot = next((slot for slot in radial_layout.slots if slot.id == RECORD_BAND_SLOT_ID), None)
     band_room = None if band_slot is None else band_slot.reserved_band_px
@@ -4166,7 +4167,9 @@ def _add_record_band(
         if transform is None or arc is None:
             raise ValueError("A record on the record band must lie on a shared circle.")
         names = record_band_names(unit.record.gb_record, unit.record_index + 1, reverse=transform.source_step == -1)
-        band_arcs.append(RecordBandArc(unit.record_key, str(unit.record.gb_record.id), names, *arc))
+        band_arcs.append(RecordBandArc(
+            unit.record_key, str(unit.record.gb_record.id), names, *arc, record_colors.get(unit.record_index)
+        ))
     cfg = canvas_config.profile.config
     canvas.add(center_group_on_canvas(record_band_group(
         tuple(band_arcs),
@@ -4810,7 +4813,7 @@ def add_record_on_circular_canvas(
                     record_key=unit.record_key,
                 )
 
-    _add_record_band(canvas, canvas_config, units, radial_layout)
+    _add_record_band(canvas, canvas_config, units, radial_layout, {} if one_circle is None else one_circle.record_colors)
 
     if show_external_labels:
         canvas = add_labels_group_on_canvas(

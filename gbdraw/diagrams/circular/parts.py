@@ -120,6 +120,8 @@ class CircularOneCircle:
     are not drawn, and the definition says how many there are. ``display_length`` is the circle's length in
     display bases, records and gaps together. ``record_band``: a band outside the tracks names the records.
     ``ribbons`` are the matches between drawn records, in drawing order, painted at ``ribbon_opacity``.
+    ``record_colors`` are the colors of the records that have one, by record index
+    (``gbdraw.layout.record_colors.record_colors``): their ribbons and their arcs on the band read them.
     """
 
     units: tuple[CircularCircleUnit, ...]
@@ -129,6 +131,7 @@ class CircularOneCircle:
     record_band: bool
     ribbons: tuple[CircularRibbon, ...]
     ribbon_opacity: float
+    record_colors: Mapping[int, str]
 
 
 class CircularPlannedTracks(NamedTuple):

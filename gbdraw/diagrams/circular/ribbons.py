@@ -17,10 +17,16 @@ from .parts import CircularRibbon, CircularRibbonEnd
 RIBBON_NEUTRAL_COLOR = "#9ca3af"
 
 
-def ribbon_color(set_color: str | None) -> str:
-    """The fill of a ribbon: the color set for all of them, else the neutral one."""
+def ribbon_color(query: int, subject: int, *, record_colors: Mapping[int, str], set_color: str | None) -> str:
+    """The fill of a ribbon between records ``query`` and ``subject``: the color set for all of them; else the
+    color of its colored record (``record_colors``), of the one earlier in file order when both are, so that a row
+    and its mirror have one color; else the neutral one."""
 
-    return RIBBON_NEUTRAL_COLOR if set_color is None else set_color
+    if set_color is not None:
+        return set_color
+    return next(
+        (record_colors[index] for index in sorted((query, subject)) if index in record_colors), RIBBON_NEUTRAL_COLOR
+    )
 
 
 def circle_ribbons(
@@ -29,13 +35,14 @@ def circle_ribbons(
     drawn: Mapping[int, RecordDisplayTransform],
     *,
     display_length: int,
+    record_colors: Mapping[int, str],
     set_color: str | None,
 ) -> tuple[CircularRibbon, ...]:
     """The rows of ``comparisons`` as ribbons on the circle of ``display_length``, the longest first.
 
     ``comparisons`` name ``records`` by index, in the search frame. ``drawn`` are the transforms of the records on
     the circle by that index (``RecordDisplayTransform.with_circle``): a comparison of a record the circle leaves
-    out draws nothing, and one that names no record of the figure is refused.
+    out draws nothing, and one that names no record of the figure is refused. ``ribbon_color`` paints them.
     """
 
     check_ribbon_records(comparisons, len(records))
@@ -64,7 +71,7 @@ def circle_ribbons(
                     (qstart, qend, sstart, send), (drawn[query], drawn[subject])
                 )
             ),
-            ribbon_color(set_color),
+            ribbon_color(query, subject, record_colors=record_colors, set_color=set_color),
         ))
     return tuple(ribbons)
 
