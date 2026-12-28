@@ -22,6 +22,7 @@ from tests.utils.depth_runs import dense, per_base_runs
 from gbdraw.core.record_metadata import _read_coord_map, _source_to_local_index, _write_coord_map
 from gbdraw.exceptions import GbdrawError, ParseError, ValidationError
 from gbdraw.io.table_text import EXACT_FLOAT_READ_OPTIONS
+from tests.utils.refusal_kind import refusal_kind
 
 _COLUMNS = ["reference_name", "position", "depth"]
 
@@ -109,7 +110,7 @@ def _outcome(build):
     try:
         return build()
     except GbdrawError as exc:
-        return (type(exc).__name__, str(exc), exc.diagnostic)
+        return (refusal_kind(exc), str(exc), exc.diagnostic)
 
 
 def _assert_same(actual, expected) -> None:
