@@ -829,7 +829,9 @@ options:
                         name renames the row (blank: keep its name), hidden
                         true hides it, position (1, 2, ...) on every shown row
                         or on none orders the rows. A key the Legend does not
-                        draw is ignored.
+                        draw is ignored. In a Circular batch (one figure per
+                        record), a key edits in every figure each row it
+                        reaches in any figure.
   --legend_box_size LEGEND_BOX_SIZE
                         Legend box size (optional; float; default: 24 (pixels,
                         96 dpi) for genomes shorter than the short/long
@@ -1283,7 +1285,10 @@ only when its `<i>` and `</i>` tags are lower case, paired, not nested, and not
 empty, and it has no other `<`, `>`, or `&`; any other name is drawn as
 written. The Legend is as wide as the drawn italic words.
 
-A key the Legend does not draw is ignored. Two shown rows with one name and
+A key the Legend does not draw is ignored. In a Circular batch (several
+records, one figure each), a key edits, in every figure, each row it reaches in
+any figure: `X (2)`, the second row named X in one figure, also renames or
+hides that row in a figure that draws it alone as X. Two shown rows with one name and
 one swatch are drawn as one row; with different swatches their names are
 numbered, `Genes (1)` and `Genes (2)`. A hidden row stays in the SVG with
 `display="none"` and takes no room, even when every row is hidden. Hidden rows and the attributes that record
@@ -2198,7 +2203,9 @@ options:
                         name renames the row (blank: keep its name), hidden
                         true hides it, position (1, 2, ...) on every shown row
                         or on none orders the rows. A key the Legend does not
-                        draw is ignored.
+                        draw is ignored. In a Circular batch (one figure per
+                        record), a key edits in every figure each row it
+                        reaches in any figure.
   --legend_box_size LEGEND_BOX_SIZE
                         Legend box size (optional; float; default: 24 (pixels,
                         96 dpi) for genomes shorter than the short/long

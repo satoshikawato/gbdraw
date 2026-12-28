@@ -1076,7 +1076,8 @@ def _add_legend_size_args(parser: argparse.ArgumentParser) -> None:
         help=(
             'Legend row edits: a TSV with the header "key\tname\thidden\tposition", one line per Legend row by '
             'its key; name renames the row (blank: keep its name), hidden true hides it, position (1, 2, ...) on '
-            'every shown row or on none orders the rows. A key the Legend does not draw is ignored.'
+            'every shown row or on none orders the rows. A key the Legend does not draw is ignored. In a Circular '
+            'batch (one figure per record), a key edits in every figure each row it reaches in any figure.'
         ),
         type=read_legend_rows_table,
         metavar='FILE',

@@ -1012,20 +1012,14 @@ test('a Session 51 Load drops and lists the Result set of the drawing it opens w
 
 // RV10g F1 (OV-4872): Python lands each `--legend_rows` edit in every Result of a batch, each Result alone, so a Load
 // keeps the edits of rows only another Result draws, and the next request sends them as the CLI did: (a) the shown
-// Result draws no feature Legend (a record without features) and another Result draws the named rows; (b) a hide keyed
-// by the numbered name Python drew in Result 2 ("X (2)") while Result 3 draws the same row alone as "X" (the request
-// lands it per Result, not on one map of every Result's rows); (c) an order of rows only Result 2 draws. Each case:
-// records, rules, `--legend_rows`, and the expected state, request leaves and the rows [key, name] each Result shows.
+// Result draws no feature Legend (a record without features) and another Result draws the named rows; (c) an order of
+// rows only Result 2 draws ((b), a numbered key, is pinned at the end of this file, D-118). Each case: records, rules,
+// `--legend_rows`, and the expected state, request leaves and the rows [key, name] each Result shows.
 for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
   ['batch_first_empty_gc', [[], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')], [['X', 'Y'], ['other proteins', 'Rest']], {
     rules: ['CDS ^A$ #ff0000 Y'], deleted: [], dormant: [['other proteins', 'Rest']],
     leaves: { 'objects.legends.row_names': [['other proteins', 'Rest']] },
     shown: [[], [[ruleRowOf('CDS', '^A$'), 'Y'], ['other proteins', 'Rest']]] }],
-  ['batch_second_numbered_hidden', [[['CDS', 'C'], ['CDS', 'D']], [['CDS', 'A'], ['CDS', 'B'], ['CDS', 'D']], [['CDS', 'B'], ['CDS', 'D']]],
-    [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [['X (2)', '', 'true']], {
-      rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #00aa00 X'], deleted: [['X (2)', 'X (2)']], dormant: [],
-      leaves: { 'objects.legends.hidden_rows': ['X (2)'] },
-      shown: [[['CDS', 'CDS']], [[ruleRowOf('CDS', '^A$'), 'X'], OTHER_PROTEINS], [[ruleRowOf('CDS', '^B$'), 'X'], OTHER_PROTEINS]] }],
   ['batch_second_order', [[['CDS', 'C'], ['tRNA', 't']], [['CDS', 'A'], ['CDS', 'D']]], [ruleLine('^A$')],
     [['other proteins', '', '', '1'], [ruleRowOf('CDS', '^A$'), '', '', '2']], {
       rules: ['CDS ^A$ #ff0000 X'], deleted: [], dormant: [],
@@ -1116,5 +1110,61 @@ for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
     const { shown: expectedShown, ...expectedState } = expected;
     assert.deepEqual({ rules: loaded, listed, deleted, dormant, leaves, inventory: [...state.originalLegendOrder.value] }, expectedState);
     if (expectedShown) assert.deepEqual([await shownRows()], expectedShown, 'the shown figure after Load draws what the CLI drew');
+  });
+}
+
+// RV10g F4 (D-118, Owner F4=C): a `--legend_rows` key names or hides, in every Result of a batch, every row it lands on
+// in any Result, by the row's identity. A key numbered by the name Python drew ("X (2)": rule B's row in Result 2,
+// which also draws rule A's row X; Result 3 draws rule B's row alone as "X") lands on rule B's row in every Result, so
+// Load holds its edit under that row's id, also when no name folds into a rule's caption, and the live figure of each
+// Result, the request and the next Generate draw what the CLI drew (CLI: CDS | X, other proteins | other proteins for
+// the hide). Each case: records, rules, `--legend_rows`, and the expected state, request leaves and the rows
+// [key, name] each Result shows.
+const F4_THREE = [[['CDS', 'C'], ['CDS', 'D']], [['CDS', 'A'], ['CDS', 'B'], ['CDS', 'D']], [['CDS', 'B'], ['CDS', 'D']]];
+const F4_RULES = [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')];
+for (const [name, rows, expected] of /** @type {const} */ ([
+  ['batch_second_numbered_hidden', [['X (2)', '', 'true']], {
+    rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #00aa00 X'], deleted: [[RV10G_RULE_B, RV10G_RULE_B]], dormant: [],
+    leaves: { 'objects.legends.hidden_rows': [RV10G_RULE_B] },
+    shown: [[['CDS', 'CDS']], [[RV10G_RULE_A, 'X'], OTHER_PROTEINS], [OTHER_PROTEINS]] }],
+  ['batch_second_numbered_hidden_self_named', [['X (2)', 'Y', 'true']], {
+    rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #00aa00 Y'], deleted: [[RV10G_RULE_B, RV10G_RULE_B]], dormant: [],
+    leaves: { 'objects.legends.hidden_rows': [RV10G_RULE_B] },
+    shown: [[['CDS', 'CDS']], [[RV10G_RULE_A, 'X'], OTHER_PROTEINS], [OTHER_PROTEINS]] }],
+  ['batch_second_numbered', [['X (2)', 'Y']], {
+    rules: ['CDS ^A$ #ff0000 X', 'CDS ^B$ #00aa00 Y'], deleted: [], dormant: [], leaves: {},
+    shown: [[['CDS', 'CDS']], [[RV10G_RULE_A, 'X'], [RV10G_RULE_B, 'Y'], OTHER_PROTEINS], [[RV10G_RULE_B, 'Y'], OTHER_PROTEINS]] }]
+])) {
+  test(`a CLI Session's Legend edit keyed by a numbered name lands on its row in every Result of a batch (${name})`, async () => {
+    const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+    const session = await loadCliRuleRowNames(`gbdraw-rv10g-f4-${name}-`, F4_THREE, F4_RULES, rows);
+    await withTreeSerializer(async () => load(session));
+    const drawing = state.activeDrawing();
+    const { rules: loaded, deleted, dormant, leaves } = ruleRowNameState(drawing);
+    const shownByResult = async () => {
+      const shown = [];
+      for (let at = 0; at < F4_THREE.length; at += 1) {
+        state.selectedResultIndex.value = at;
+        shown.push((await displayedLegendRows(state, drawing, { withShown: true })).shown
+          .filter(([, , , , , isShown]) => isShown).map(([key, shownName]) => [key, shownName]));
+      }
+      state.selectedResultIndex.value = 0;
+      return shown;
+    };
+    assert.deepEqual({ rules: loaded, deleted, dormant, leaves, shown: await shownByResult() }, expected);
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), expected.leaves, 'the request after a switch back to Result 1 sends the same leaves');
+    // A delete of another row (the type row CDS) and its Undo leave the edit on its row in every Result.
+    const [listed, hiddenRows] = [drawing.legendEntries.value, drawing.deletedLegendEntries.value];
+    const other = listed.find(({ originalCaption }) => originalCaption === 'CDS');
+    assert.ok(other, 'Result 1 lists the CDS row');
+    drawing.legendEntries.value = listed.filter((entry) => entry !== other);
+    drawing.deletedLegendEntries.value = [...hiddenRows, other];
+    // The CDS key hides the type's row in every Result, "other proteins" where rules color some of its features (CLI too).
+    assert.deepEqual(await shownByResult(), expected.shown.map((rows) => rows.filter(([key]) => key !== 'CDS' && key !== 'other proteins')),
+      'each Result after another row\'s delete');
+    drawing.legendEntries.value = listed;
+    drawing.deletedLegendEntries.value = hiddenRows;
+    assert.deepEqual(await shownByResult(), expected.shown, 'each Result after another row\'s delete and its Undo');
+    assert.deepEqual(requestLegendEditLeaves(state, drawing), expected.leaves, 'the request after the Undo');
   });
 }
