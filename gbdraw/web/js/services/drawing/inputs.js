@@ -309,6 +309,8 @@ export const createCircularSource = (overrides = {}) => ({
  * @property {InputFileRef[][]} c_conservation_sequence_sources the comparison sequence files of each ring whose
  *   table was uploaded or replayed (the span export reads them), one list per table place
  * @property {BoundCanonicalComparison[]} linearCanonicalComparisons
+ * @property {(InputFileRef | null)[]} c_ribbon_tables the tables of the ribbons between the records of one circle,
+ *   each at the place its draft rows name (`adv.ribbons`, services/circular-ribbons.js); a released ref keeps its place
  * @property {InputFileRef | null} d_color the Default colors card's file
  * @property {InputFileRef | null} t_color the Specific rules card's file
  * @property {InputFileRef | null} blacklist the Blacklist card's file
@@ -390,7 +392,7 @@ export const registerInputFiles = (store, list) => (
 // (`c_conservation_blasts_source`) or generated data.
 const BOUND_FILE_KEYS = Object.freeze([
   'c_depth', 'c_conservation_blasts', 'c_conservation_fastas',
-  'c_conservation_sequence_sources', 'd_color', 't_color', 'blacklist', 'whitelist', 'qualifier_priority'
+  'c_conservation_sequence_sources', 'c_ribbon_tables', 'd_color', 't_color', 'blacklist', 'whitelist', 'qualifier_priority'
 ]);
 const LINEAR_SEQ_FILE_KEYS = Object.freeze(['gb', 'gff', 'fasta', 'depth']);
 // The fields of `files` that hold one list of genome files per ring (`boundRingGenomeLists`).
@@ -785,7 +787,7 @@ export const bindLoadedInputs = (store, loaded) => {
 const emptyDrawingInputFiles = () => ({
   c_depth: null,
   c_conservation_blasts: [], c_conservation_blasts_source: null, c_conservation_fastas: [],
-  c_conservation_sequence_sources: [], linearCanonicalComparisons: [],
+  c_conservation_sequence_sources: [], linearCanonicalComparisons: [], c_ribbon_tables: [],
   d_color: null, t_color: null, blacklist: null, whitelist: null, qualifier_priority: null,
   c_depth_rows: null, c_legacy_record_cards: null
 });
@@ -820,6 +822,7 @@ const copyFiles = (files) => ({
   c_conservation_blasts: [...files.c_conservation_blasts],
   c_conservation_fastas: copyBound(files.c_conservation_fastas),
   c_conservation_sequence_sources: copyBound(files.c_conservation_sequence_sources),
+  c_ribbon_tables: [...files.c_ribbon_tables],
   linearCanonicalComparisons: files.linearCanonicalComparisons.map((comparison) => ({ ...comparison }))
 });
 /** @param {LinearSeq} seq @returns {LinearSeq} */

@@ -440,6 +440,7 @@ const requestDrawingMode = (drawing) => {
  * @property {string | null} [c_conservation_blasts_source]
  * @property {FileLike[][]} [c_conservation_fastas] Each LOSAT ring's comparison genome files.
  * @property {ResourceEntry[][]} [c_conservation_sequence_sources] Each table's comparison sequence files.
+ * @property {(FileLike | null)[]} [c_ribbon_tables] The ribbons' tables, at the places the draft's rows name.
  * @property {{ id?: unknown, file?: ResourceEntry | null, loadedSourceName?: LoadedSourceName }[]} [linearComparisons]
  * @property {RequestCanonicalComparison[]} [linearCanonicalComparisons]
  * @property {HiddenDepthFiles} [hiddenDepth] The Depth slot values a draft that draws no Depth holds: a Generate
@@ -6013,6 +6014,7 @@ const applyWebFileBindings = (
     'c_conservation_blasts',
     'c_conservation_fastas',
     'c_conservation_sequence_sources',
+    'c_ribbon_tables',
     'd_color',
     't_color',
     'blacklist',

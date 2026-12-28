@@ -1521,6 +1521,119 @@ test('a CLI Session with feature density tracks keeps them through Load, the Gen
   assert.deepEqual(resaved.renderRequest, plain.drawings.find(({ id }) => id === 'circular').renderRequest);
 });
 
+// Ribbons between the records of one circle: a Session the Python API wrote (tests/utils/circular_ribbon_session.py,
+// with the values and tables of tests/fixtures/circular-ribbon-request-vectors.json) loads its ribbons into the
+// drawing's draft (`adv.ribbons`) and their tables into the drawing's file slot (`files.c_ribbon_tables`). The request
+// Generate builds names each ribbon's records by their places in the request it writes; Save stores the draft and the
+// request; and the rows of a record that is not drawn stay in the draft, out of the request, until it is drawn again.
+const RIBBON_VECTORS = JSON.parse(readFileSync(new URL('../fixtures/circular-ribbon-request-vectors.json', import.meta.url), 'utf8'));
+const ribbonSession = async () => evaluatePython('from tests.utils.circular_ribbon_session import circular_ribbon_session\nresult = circular_ribbon_session()');
+// The two cards of the Session, read: one record each, keyed by its card (`circularRecordPlan`).
+const readRibbonCards = (drawing) => {
+  drawing.circularRecordList.value = drawing.circularSources.map(({ uid }, index) => ({
+    uid, k: 1, identity: uid, selector: '#1', record_id: ['a', 'b'][index], record_length: 8000, detectedTopology: 'circular'
+  }));
+};
+// A stored resource's text.
+const resourceText = (descriptor) => (descriptor.encoding === 'base64' ? Buffer.from(descriptor.data, 'base64').toString('utf8') : String(descriptor.data));
+// The ribbons of a request with each table as its text in place of its resource ID: the Web writer names resources itself.
+const ribbonsByTable = (ribbons, textOf) => ({
+  ...ribbons, comparisons: ribbons.comparisons.map(({ resourceId, ...item }) => ({ ...item, table: textOf(resourceId) }))
+});
+// A draft request's ribbons, with each table read from the drawing's file of that resource.
+const draftRibbons = async (drawing) => {
+  const parser = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString() { return { documentElement: { localName: 'none' } }; } };
+  try {
+    const { envelope, filesByResource } = await sessionConfig.projectDraftRequest(state, drawing, {
+      linearRecordCatalog: null, recordDisplayRows: [], omittedAnnotationRecordKeys: [],
+      readOfDrawing: createArtifactSlotStore().readOfDrawing
+    });
+    const { ribbons } = envelope.renderRequest.diagramOptions;
+    if (!ribbons) return ribbons ?? null;
+    const texts = new Map(await Promise.all([...filesByResource].map(async ([id, ref]) => [id, await state.inputFiles.fileOf(ref).text()])));
+    return ribbonsByTable(ribbons, (id) => texts.get(id));
+  } finally {
+    globalThis.DOMParser = parser;
+  }
+};
+const loadRibbonSession = async () => {
+  const session = await ribbonSession();
+  resetDrawings();
+  loadDialogs.length = 0;
+  const loaded = await load(session);
+  assert.equal(loaded.status, 'ok', JSON.stringify(loaded.error));
+  assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), []);
+  const drawing = state.activeDrawing();
+  readRibbonCards(drawing);
+  const stored = session.drawings[0].renderRequest.diagramOptions.ribbons;
+  return { session, drawing, stored: ribbonsByTable(stored, (id) => resourceText(session.resources[id])) };
+};
+
+test('a Python Session with ribbons keeps them through Load, the Generate request and Save', async () => {
+  const { drawing, stored } = await loadRibbonSession();
+  assert.deepEqual(stored.comparisons.map(({ queryRecordIndex, subjectRecordIndex, sourceName }) => [queryRecordIndex, subjectRecordIndex, sourceName]),
+    RIBBON_VECTORS.cases[0].reads.comparisons);
+  assert.notEqual(drawing.adv.ribbons, null);
+  assert.deepEqual(await draftRibbons(drawing), stored);
+  const saved = await save('ribbons');
+  const entry = saved.drawings.find(({ id }) => id === drawing.id);
+  assert.notEqual(entry.config.adv.ribbons, null);
+  assert.deepEqual(ribbonsByTable(entry.renderRequest.diagramOptions.ribbons, (id) => resourceText(saved.resources[id])), stored);
+  resetDrawings();
+  loadDialogs.length = 0;
+  assert.equal((await load(saved)).status, 'ok');
+  assert.deepEqual(loadDialogs.flatMap((dialog) => dialog.items), []);
+  readRibbonCards(state.activeDrawing());
+  assert.deepEqual(state.activeDrawing().adv.ribbons, entry.config.adv.ribbons);
+  assert.deepEqual(await draftRibbons(state.activeDrawing()), stored);
+  // A Session without ribbons: its draft holds none, its requests have no such key and no ribbon file, as before ribbons.
+  const plain = v51File('HmmtDNA-figure-size-180mm.v51-web.gbdraw');
+  resetDrawings();
+  assert.equal((await load(plain)).status, 'ok');
+  assert.equal(state.activeDrawing().adv.ribbons, null);
+  assert.deepEqual([...state.activeDrawing().files.c_ribbon_tables], []);
+  assert.equal(await draftRibbons(state.activeDrawing()), null);
+  const resaved = await save('no-ribbons');
+  assert.equal(JSON.stringify(resaved).includes('c_ribbon_tables'), false);
+  assert.equal(JSON.stringify(resaved.drawings.find(({ id }) => id === 'circular').config.adv).includes('"ribbons"'), false);
+});
+
+test('ribbons keep their records when the record order or the layout changes, and wait while a record is not drawn', async () => {
+  const { drawing, stored } = await loadRibbonSession();
+  const draft = structuredClone(drawing.adv.ribbons);
+  // The other record order: each ribbon names its records at their new places.
+  drawing.circularSources.reverse();
+  readRibbonCards(drawing);
+  const swap = (index) => 1 - index;
+  assert.deepEqual(await draftRibbons(drawing), {
+    ...stored,
+    comparisons: stored.comparisons.map((item) => ({
+      ...item, queryRecordIndex: swap(item.queryRecordIndex), subjectRecordIndex: swap(item.subjectRecordIndex)
+    })),
+    coloredRecords: stored.coloredRecords.map(swap)
+  });
+  drawing.circularSources.reverse();
+  readRibbonCards(drawing);
+  // Another layout draws no ribbons (Python's rule); the draft and the request keep them for one circle again.
+  drawing.adv.circular_record_layout = 'grid';
+  assert.deepEqual(await draftRibbons(drawing), stored);
+  drawing.adv.circular_record_layout = 'one_circle';
+  // Record b turned OFF: the ribbons that name it leave the request; the draft keeps them, and turning it ON again
+  // (or Undo, which restores the same draft) sends them again.
+  drawing.recordsOff.splice(0, Infinity, drawing.circularSources[1].uid);
+  assert.deepEqual(await draftRibbons(drawing), {
+    ...stored, comparisons: stored.comparisons.filter((item) => item.subjectRecordIndex === 0), coloredRecords: [0]
+  });
+  assert.deepEqual(drawing.adv.ribbons, draft);
+  drawing.recordsOff.splice(0);
+  assert.deepEqual(await draftRibbons(drawing), stored);
+  // Cards not read yet (a draft Save): only the ribbons whose records the request places are written; here none.
+  drawing.circularRecordList.value = [];
+  assert.deepEqual(await draftRibbons(drawing), { ...stored, comparisons: [], coloredRecords: null });
+  assert.deepEqual(drawing.adv.ribbons, draft);
+});
+
 // Issue #1427, review finding 2: a Session the CLI wrote with --figure_width 180mm
 // (tests/fixtures/sessions/HmmtDNA-figure-width-180mm.v51-cli.provenance.json) holds Python's full config, with the
 // height "auto", and a Result whose root states its size in mm. Load reads the width into the field and the height as

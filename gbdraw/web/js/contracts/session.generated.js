@@ -263,6 +263,7 @@
  * @property {unknown} [pairwise_match_style]
  * @property {unknown} [plot_title_font_size]
  * @property {unknown} [resolve_overlaps]
+ * @property {unknown} [ribbons]
  * @property {unknown} [ruler_label_color]
  * @property {unknown} [ruler_label_font_size]
  * @property {unknown} [scale_font_size]

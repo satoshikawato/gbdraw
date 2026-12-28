@@ -4972,6 +4972,8 @@ export const serializeActiveRenderFiles = async (
     c_conservation_sequence_sources: includeConservationBlasts
       ? await serializeFileValue(store, sourceFiles.c_conservation_sequence_sources)
       : [],
+    // The ribbons' tables at their places, which the draft's rows name (services/circular-ribbons.js).
+    c_ribbon_tables: mode === 'circular' ? await serializeFileValue(store, sourceFiles.c_ribbon_tables) : [],
     d_color: null,
     t_color: null,
     blacklist: null,
@@ -5544,7 +5546,7 @@ const readDepthValue = (stored, readable) => (Array.isArray(stored)
  */
 const STORED_FILE_SLOTS = Object.freeze(['c_gb', 'c_gff', 'c_fasta', 'd_color', 't_color', 'blacklist', 'whitelist', 'qualifier_priority']);
 /** The file lists, read by place. */
-const STORED_FILE_LISTS = Object.freeze(['c_conservation_blasts', 'c_conservation_fastas', 'c_conservation_sequence_sources']);
+const STORED_FILE_LISTS = Object.freeze(['c_conservation_blasts', 'c_conservation_fastas', 'c_conservation_sequence_sources', 'c_ribbon_tables']);
 /** A card's file slots: a Linear record row's, a Circular source card's. */
 const STORED_CARD_FILE_SLOTS = Object.freeze(['gb', 'gff', 'fasta']);
 
@@ -5677,6 +5679,7 @@ const applyFiles = (filesData, {
   targetState.files.c_conservation_blasts_source = null;
   targetState.files.c_conservation_fastas = [];
   targetState.files.c_conservation_sequence_sources = [];
+  targetState.files.c_ribbon_tables = [];
   targetState.files.linearCanonicalComparisons = [];
   // The setting-table cards are cleared by Reset Settings, which every Session replace runs first.
   targetState.linearReorderNotice.value = '';
@@ -5744,6 +5747,7 @@ const applyFiles = (filesData, {
     : null;
   targetState.files.c_conservation_fastas = fileList('c_conservation_fastas');
   targetState.files.c_conservation_sequence_sources = fileList('c_conservation_sequence_sources');
+  targetState.files.c_ribbon_tables = fileList('c_ribbon_tables');
   // The entries `readStoredFiles` kept: the one reading of the stored list, which listed what it dropped.
   targetState.files.linearCanonicalComparisons = deserializeCanonicalComparisons(
     read.linearCanonicalComparisons,

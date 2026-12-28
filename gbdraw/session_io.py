@@ -231,6 +231,8 @@ WEB_BINDING_MODE_SLOTS: Mapping[str, frozenset[str]] = {
     "circular": frozenset({
         "circularSources", "c_depth", "c_conservation_blasts",
         "c_conservation_blasts_source", "c_conservation_fastas", "c_conservation_sequence_sources",
+        # The tables of the ribbons between the records of one circle, a flat list of files by place.
+        "c_ribbon_tables",
     }),
     "linear": frozenset({"linearSeqs", "linearComparisons", "linearCanonicalComparisons"}),
 }

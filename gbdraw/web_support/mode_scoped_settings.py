@@ -198,6 +198,9 @@ _ADV_ROWS = _rows(
     # The feature density tracks a Session's request gave the drawing (diagramOptions.featureDensityTracks);
     # Load reads them, Generate and Save write them back.
     ("feature_density_tracks", "both", "copy", 51),
+    # The ribbons between the records of one circle a Session's request gave the drawing (diagramOptions.ribbons),
+    # with each table by its place in files.c_ribbon_tables and each record by its key and window.
+    ("ribbons", "circular", "own", 51),
     ("linear_track_slots_enabled", "linear", "own"),
     ("linear_track_slots_schema_version", "linear", "own"),
     ("linear_track_slots_axis_index", "linear", "own"),

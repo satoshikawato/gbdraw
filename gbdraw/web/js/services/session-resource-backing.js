@@ -393,7 +393,8 @@ const CIRCULAR_SOURCE_FIELDS = Object.freeze(['uid', ...CIRCULAR_SOURCE_FILE_SLO
  * The binding lists whose index is a place, not an order: a Depth track
  * (`c_depth`, a Linear row's `depth`) and a Circular comparison series's
  * BLAST table and sequence (`c_conservation_blasts`, `c_conservation_fastas`,
- * `c_conservation_sequence_sources`, read by the series' `sourceIndex`).
+ * `c_conservation_sequence_sources`, read by the series' `sourceIndex`), and the tables of the ribbons between the
+ * records of one circle (`c_ribbon_tables`, read by the draft's `table` of each row).
  * Load leaves a dropped binding's place null, so no later file changes place:
  * the readers of a sequence or Depth list take it as a slot with no file, and
  * Load leaves out the series of an empty table place with its files (OV-893).
@@ -401,7 +402,8 @@ const CIRCULAR_SOURCE_FIELDS = Object.freeze(['uid', ...CIRCULAR_SOURCE_FILE_SLO
  * @type {ReadonlySet<string>}
  */
 export const POSITIONAL_BINDING_LISTS = Object.freeze(new Set([
-  'c_depth', 'depth', 'c_conservation_blasts', 'c_conservation_fastas', 'c_conservation_sequence_sources'
+  'c_depth', 'depth', 'c_conservation_blasts', 'c_conservation_fastas', 'c_conservation_sequence_sources',
+  'c_ribbon_tables'
 ]));
 /**
  * The input slot a schema-2 inventory holds (`WEB_BINDING_INPUT_SLOT`,
@@ -485,7 +487,7 @@ export const webFileBindingFaults = (webFiles, resources = {}, inputSlot = 'c_gb
   const modeScoped = inputSlot === 'c_gb' || inputSlot === null;
   const slots = [
     ...(modeScoped ? SESSION_DRAWINGS_LAYOUT.modeScopedCircularInputSlots : []), 'c_depth', 'c_conservation_blasts',
-    'c_conservation_fastas', 'c_conservation_sequence_sources', 'd_color',
+    'c_conservation_fastas', 'c_conservation_sequence_sources', 'c_ribbon_tables', 'd_color',
     't_color', 'blacklist', 'whitelist', 'qualifier_priority'
   ];
   if (current) {
