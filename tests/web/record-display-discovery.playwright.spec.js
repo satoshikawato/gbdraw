@@ -376,6 +376,42 @@ for (const [inputType, testId, named] of [
   });
 }
 
+// OV-4890: a gzip input cut off before its end (the damagedGzip cases of tests/fixtures/record_metadata_inference_cases.json) is refused at choice with the
+// gzip's reason and the file's name, in Circular's discovery status and in a Linear card's Record options.
+test('a gzip GenBank file cut off before its end is refused with its reason in circular and linear', async ({ page }) => {
+  test.setTimeout(300000);
+  const cut = fixture('tests/fixtures/gzip_damaged/NC_001416.cut.gb.gz');
+  const reason = 'The gzip file ends early or is damaged: it may be an incomplete download.';
+  await openApp(page);
+  await circularFileInput(page, 'gb').setInputFiles(cut);
+  await waitStatus(page, 'error');
+  const status = page.locator('[data-circular-discovery-status]');
+  await expect(status).toContainText(reason);
+  await expect(status).toContainText('NC_001416.cut.gb.gz');
+  await showDrawing(page, { kind: 'linear' });
+  await page.getByTestId('linear-genbank-1').setInputFiles(cut);
+  await expect(page.locator('p.text-red-600', { hasText: reason })).toHaveCount(1, { timeout: 180000 });
+});
+
+// OV-4936: whole gzip GenBank files of more than one member (the intactGzip cases of
+// tests/fixtures/record_metadata_inference_cases.json), which Python reads in full, list the records Python reads, with
+// no error: the page reads BGZF member by member, and Chromium's gzip decoder refuses the bytes after a first member at
+// a write, which the page tells from a file cut off (refused at the close) and declines to the Worker.
+test('whole gzip GenBank files of several members list their records in circular', async ({ page }) => {
+  test.setTimeout(300000);
+  const { intactGzip } = JSON.parse(readFileSync(fixture('tests/fixtures/record_metadata_inference_cases.json'), 'utf8'));
+  await openApp(page);
+  for (const { fixture: path, records } of intactGzip) {
+    const name = path.split('/').pop();
+    await circularFileInput(page, 'gb').setInputFiles(fixture(`tests/fixtures/${path}`));
+    await expect.poll(async () => {
+      const { status, primary, rows } = await snapshot(page);
+      return { status, primary, rows };
+    }, { timeout: 180000 }).toEqual({ status: 'ready', primary: name, rows: records.map(({ id }, index) => [`#${index + 1}`, id]) });
+    expect(await page.evaluate(() => window.__GBDRAW_APP__.errorLog)).toBeNull();
+  }
+});
+
 test('a saved Session with a FASTA source loads its Result without the Worker', async ({ page, context }) => {
   test.setTimeout(300000);
   await openApp(page);

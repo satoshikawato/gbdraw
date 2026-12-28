@@ -13,7 +13,18 @@
     "lines are split_organism_lines' Circular lines (taxon, strain), which only the Python test reads.",
     "The definition cases from 'no name' on are the Auto name rule's examples the Owner approved (2026-10-25).",
     "A discovery case with \"fastPath\": \"declines\" is one the fast path leaves to the Worker; the Node test expects one Worker call.",
-    "A definition case with \"fastPath\": \"declines\" is one formatInferredOrganismStrain leaves to the Python reader."
+    "A definition case with \"fastPath\": \"declines\" is one formatInferredOrganismStrain leaves to the Python reader.",
+    "damagedGzip: gzip inputs cut off before their end (the first 8192 bytes of a gzip of tests/test_inputs/NC_001416.gb",
+    "and NC_013668.fasta, under tests/fixtures/). The fast path refuses each with code and context, naming the chosen file,",
+    "without the Worker; the Python readers refuse it alike through gbdraw/web_support/error_adapter.py (OV-4890).",
+    "tests/web/record-metadata-inference.test.mjs and tests/test_gzip_inputs.py read these cases.",
+    "intactGzip: whole gzip forms of tests/fixtures/regex_rules.gb that gzip and Python read in full, under",
+    "tests/fixtures/gzip_members/: two members (cut at a line), BGZF (bgzip: 1024-byte blocks and its empty last block),",
+    "and one member with 512 zero bytes after it (OV-4936). Python reads each (records); the page reads a BGZF file member",
+    "by member (\"page\": \"read\"), and its gzip decoder reads one member, so it declines the others to the Worker",
+    "(\"page\": \"readOrDeclined\"): Chromium refuses the bytes after a member at a write, which the page tells from a file",
+    "cut off; Node's decoder refuses both at the close, so only tests/web/record-display-discovery.playwright.spec.js",
+    "checks those. tests/test_gzip_inputs.py and tests/web/record-metadata-inference.test.mjs read these cases."
   ],
   "definition": [
     {
@@ -2454,6 +2465,43 @@
       "expected": {
         "error": "ValidationError"
       }
+    }
+  ],
+  "damagedGzip": [
+    {
+      "fixture": "gzip_damaged/NC_001416.cut.gb.gz",
+      "format": "genbank",
+      "code": "INPUT_UNREADABLE",
+      "context": { "reason": "GZIP_DAMAGED", "inputName": "NC_001416.cut.gb.gz" }
+    },
+    {
+      "fixture": "gzip_damaged/NC_013668.cut.fasta.gz",
+      "format": "fasta",
+      "code": "INPUT_UNREADABLE",
+      "context": { "reason": "GZIP_DAMAGED", "inputName": "NC_013668.cut.fasta.gz" }
+    }
+  ],
+  "intactGzip": [
+    {
+      "fixture": "gzip_members/regex_rules.two_members.gb.gz",
+      "form": "two members",
+      "format": "genbank",
+      "records": [{ "id": "REGEX.1", "length": 2100 }],
+      "page": "readOrDeclined"
+    },
+    {
+      "fixture": "gzip_members/regex_rules.bgzf.gb.gz",
+      "form": "BGZF",
+      "format": "genbank",
+      "records": [{ "id": "REGEX.1", "length": 2100 }],
+      "page": "read"
+    },
+    {
+      "fixture": "gzip_members/regex_rules.zero_padded.gb.gz",
+      "form": "zero padding",
+      "format": "genbank",
+      "records": [{ "id": "REGEX.1", "length": 2100 }],
+      "page": "readOrDeclined"
     }
   ]
 }

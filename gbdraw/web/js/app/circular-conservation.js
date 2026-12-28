@@ -808,7 +808,7 @@ export const createCircularConservationSeriesPanel = ({
 
 /**
  * The end of a comparison sequence's failed record label read (D12): its row keeps the file-name default, and
- * Generate reports the failure; a gzip file past the expanded cap (PD-OI-116) is refused now, in the error panel, as
+ * Generate reports the failure; a gzip file past the expanded cap (PD-OI-116) or cut off is refused now, in the error panel, as
  * the other file fields refuse it. This read is the one owner of that refusal for Add Seq, with or without a copy
  * store.
  * @param {{ value: unknown }} errorLog The page's error panel (`state.errorLog`).
@@ -821,7 +821,7 @@ const keepRecordLabelDefault = (errorLog) => (error) => {
 
 /**
  * A comparison file chosen with a ring row's Add file, held by the input store. Its read refusal, a gzip file past the
- * expanded cap (PD-OI-116), shows once the store's copy counts its expanded size; with no copy store, its first read
+ * expanded cap (PD-OI-116) or cut off, shows once the store's copy counts its expanded size; with no copy store, its first read
  * refuses it.
  * @param {WebState} state
  * @param {File} file

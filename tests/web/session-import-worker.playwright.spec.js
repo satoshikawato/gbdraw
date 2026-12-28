@@ -118,7 +118,9 @@ test('unsafe keys, malformed JSON/gzip, fatal UTF-8, refused containers, storage
   await expect(page.locator('[data-app-notice] li')).toHaveCount(0);
   await retained(page);
   for (const [index, buffer] of [Buffer.from('{"nested":{"__proto__":{}}}'), Buffer.from('{private broken'),
-    Buffer.from([0xff]), Buffer.from([0x1f, 0x8b, 1, 2, 3]), gzipSync(Buffer.from([0xc3]))].entries()) {
+    // A gzip Session cut off before its end (an incomplete download).
+    Buffer.from([0xff]), gzipSync(Buffer.from(JSON.stringify({ pad: 'x'.repeat(5000) }))).subarray(0, -6),
+    gzipSync(Buffer.from([0xc3]))].entries()) {
     await load(page, buffer);
     const alert = page.getByRole('alert', { name: 'Session not loaded' });
     await expect(alert).toBeVisible();
@@ -129,8 +131,10 @@ test('unsafe keys, malformed JSON/gzip, fatal UTF-8, refused containers, storage
       ? { code: 'INPUT_INVALID', operation: 'session-load', stage: 'request-validation', context: { field: 'schema', reason: 'FIELDS' } }
       : index === 1
         ? { code: 'INPUT_INVALID', operation: 'session-load', stage: 'parse', context: { field: 'schema', reason: 'JSON_FORMAT' } }
-        // Bytes that are not UTF-8 or not valid gzip fail while the Worker reads them.
-        : { code: 'INPUT_UNREADABLE', operation: 'session-load', stage: 'read', context: { field: 'schema' } });
+        // Bytes that are not UTF-8 or not valid gzip fail while the Worker reads them, each with its reason (OV-4893).
+        : { code: 'INPUT_INVALID', operation: 'session-load', stage: 'read',
+          context: { field: 'schema', reason: index === 3 ? 'GZIP_DAMAGED' : 'SESSION_NOT_UTF8' } });
+    if (index === 3) await expect(alert).toContainText('The gzip file ends early or is damaged: it may be an incomplete download.');
     expect(JSON.stringify(error)).not.toMatch(/private broken|__proto__|Traceback/);
     expect(dialogs).toEqual([]);
     await expect(page.locator('[data-app-notice]', { hasText: 'Session loaded' })).toHaveCount(0);

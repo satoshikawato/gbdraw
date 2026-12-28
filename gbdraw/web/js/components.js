@@ -1010,7 +1010,7 @@ const useFileDrop = (props, uploadAvailable, store) => {
  * The work a choice of files starts at once, before the selection is written.
  * A chosen input file makes a Generate likely: the Worker's boot files download
  * now. The refusal of a chosen file's first read, a gzip file past the expanded
- * cap (PD-OI-116), shows once the input store holds the file and that read
+ * cap (PD-OI-116) or cut off, shows once the input store holds the file and that read
  * ends: right after it is chosen, or right after the answer when the field asks
  * first (another drawing uses the file it replaces, a stack row reaches the
  * ring it replaces), since it waits for the hold that writing the selection

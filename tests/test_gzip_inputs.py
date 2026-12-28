@@ -14,10 +14,10 @@ import pytest
 from gbdraw import cli, read_genbank, session_io
 from gbdraw.analysis.depth import parse_depth_tsv
 from tests.utils.depth_runs import dense
-from gbdraw.exceptions import InputFileError, ParseError
+from gbdraw.exceptions import GbdrawError, InputFileError, ParseError
 from gbdraw.io import input_text
 from gbdraw.io.comparisons import read_comparison_table
-from gbdraw.io.genome import load_gbks, parse_gff_fasta
+from gbdraw.io.genome import load_fasta, load_gbks, parse_gff_fasta
 from gbdraw.io.input_text import is_gzip_file, open_input_text, read_input_bytes
 from gbdraw.session import load_session_document
 from gbdraw.web_support.error_adapter import serialize_web_error
@@ -25,6 +25,13 @@ from gbdraw.web_support.error_adapter import serialize_web_error
 INPUTS = Path(__file__).resolve().parent / "test_inputs"
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 GENBANK = INPUTS / "NC_001416.gb"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+# The gzip cases of the record discovery vector, which tests/web/record-metadata-inference.test.mjs reads too: inputs
+# cut off before their end, refused alike by the page's reader and Python's (OV-4890), and whole gzip forms of more
+# than one member, which Python reads in full and the page reads or declines to it (OV-4936).
+_GZIP_VECTOR = json.loads((FIXTURES / "record_metadata_inference_cases.json").read_text(encoding="utf-8"))
+GZIP_DAMAGED_CASES = _GZIP_VECTOR["damagedGzip"]
+GZIP_INTACT_CASES = _GZIP_VECTOR["intactGzip"]
 
 
 def _gzipped(source: Path, target: Path) -> str:
@@ -77,7 +84,45 @@ def test_a_gzip_genbank_file_cut_off_or_damaged_is_unreadable_input(tmp_path: Pa
     path.write_bytes(compressed[: len(compressed) // 2] if damage == "truncated" else b"\x1f\x8b\x08\x00" + bytes(range(128, 256)))
     with pytest.raises(ParseError) as caught:
         load_gbks([str(path)])
-    assert caught.value.diagnostic == {"code": "INPUT_UNREADABLE", "reason": "GENBANK_PARSE"}
+    assert caught.value.diagnostic == {"code": "INPUT_UNREADABLE", "reason": "GENBANK_PARSE", "inputName": "PRIVATE.gb.gz"}
+    # The gzip's reason goes ahead of the parser's: the file itself is cut off or damaged.
+    assert serialize_web_error(caught.value, operation="generate", stage="render")["context"] == {
+        "reason": "GZIP_DAMAGED", "inputName": "PRIVATE.gb.gz",
+    }
+
+
+@pytest.mark.parametrize("case", GZIP_DAMAGED_CASES, ids=lambda case: case["fixture"])
+def test_a_gzip_input_cut_off_is_refused_as_the_page_refuses_it(case: dict) -> None:
+    load = {"genbank": load_gbks, "fasta": load_fasta}[case["format"]]
+    with pytest.raises(ParseError) as caught:
+        load([str(FIXTURES / case["fixture"])])
+    payload = serialize_web_error(caught.value, operation="listSequenceRecords", stage="helper")
+    assert (payload["code"], payload["context"]) == (case["code"], case["context"])
+
+
+@pytest.mark.parametrize("case", GZIP_INTACT_CASES, ids=lambda case: case["form"])
+def test_a_whole_gzip_input_of_several_members_is_read_in_full(case: dict) -> None:
+    records = load_gbks([str(FIXTURES / case["fixture"])])
+    assert [{"id": record.id, "length": len(record.seq)} for record in records] == case["records"]
+
+
+def test_a_gzip_refusal_keeps_the_locator_its_reader_gave() -> None:
+    """A BLAST resource of a request cut off: the reason is the gzip's, and the field and the record indexes the
+    request reader gave stay, so the message still names the field."""
+
+    from gbdraw.session_request_codec import CanonicalRequestDecodingError
+
+    diagnostic = {"code": "INPUT_UNREADABLE", "field": "comparison", "queryRecordIndex": 0, "subjectRecordIndex": 1}
+    try:
+        try:
+            raise EOFError("Compressed file ended before the end-of-stream marker was reached")
+        except EOFError as cut:
+            raise CanonicalRequestDecodingError("Could not decode blast", diagnostic=diagnostic) from cut
+    except CanonicalRequestDecodingError as error:
+        payload = serialize_web_error(error, operation="generate", stage="render")
+    assert (payload["code"], payload["context"]) == ("INPUT_UNREADABLE", {
+        "field": "comparison", "queryRecordIndex": 0, "subjectRecordIndex": 1, "reason": "GZIP_DAMAGED",
+    })
 
 
 def _base64_resources(value, found=None) -> list[dict]:
@@ -237,9 +282,9 @@ def test_the_web_helpers_read_a_gzip_fasta_as_the_plain_one(tmp_path: Path) -> N
         assert reply == json.loads(helpers[helper](plain, *args)), helper
 
 
-def test_the_web_generate_refusal_names_the_file_the_page_read(small_cap: int, tmp_path: Path) -> None:
-    """PD-OI-116: the page sends a gzip input as chosen and Python refuses it at Generate; the
-    refusal names the file the user chose, not the file the Worker staged, and the cap."""
+def _web_generate_refusal(tmp_path: Path, gzip_bytes) -> dict:
+    """The Web error context of a Web Generate of GENBANK whose resource the Worker staged as ``gzip_bytes`` of its
+    bytes under a name of its own, for a file the user chose as ``PRIVATE genome.gbff.gz``."""
 
     import base64
 
@@ -259,15 +304,32 @@ def test_the_web_generate_refusal_names_the_file_the_page_read(small_cap: int, t
     paths, names = {}, {}
     for index, (resource_id, entry) in enumerate(embedded["resources"].items(), start=1):
         paths[resource_id] = workspace / "resources" / f"{index:064x}.bin"
-        paths[resource_id].write_bytes(gzip.compress(base64.b64decode(entry["data"], validate=True)))
+        paths[resource_id].write_bytes(gzip_bytes(base64.b64decode(entry["data"], validate=True)))
         names[resource_id] = "PRIVATE genome.gbff.gz"
-    with pytest.raises(InputFileError) as caught:
+    with pytest.raises(GbdrawError) as caught:
         _render_staged_canonical_web_request_with_prepared_inputs(
             embedded["drawings"][0]["renderRequest"], resource_paths=paths, workspace=workspace, _resource_names=names,
         )
-    assert serialize_web_error(caught.value, operation="generate", stage="render")["context"] == {
+    return serialize_web_error(caught.value, operation="generate", stage="render")["context"]
+
+
+def test_the_web_generate_refusal_names_the_file_the_page_read(small_cap: int, tmp_path: Path) -> None:
+    """PD-OI-116: the page sends a gzip input as chosen and Python refuses it at Generate; the
+    refusal names the file the user chose, not the file the Worker staged, and the cap."""
+
+    assert _web_generate_refusal(tmp_path, gzip.compress) == {
         "reason": "GZIP_EXPANDED_SIZE", "limit": 0, "inputName": "PRIVATE genome.gbff.gz",
     }
+
+
+def test_a_web_generate_of_a_cut_gzip_input_names_the_file_the_page_read(tmp_path: Path) -> None:
+    """OV-4890: a gzip input cut off before its end, refused at Generate by the name the user chose."""
+
+    def cut(data: bytes) -> bytes:
+        compressed = gzip.compress(data)
+        return compressed[: len(compressed) // 2]
+
+    assert _web_generate_refusal(tmp_path, cut) == {"reason": "GZIP_DAMAGED", "inputName": "PRIVATE genome.gbff.gz"}
 
 
 # Each option table a request carries as a file resource: a row its reader takes, repeated past ``SMALL_CAP`` bytes.

@@ -19,6 +19,7 @@ from gbdraw.exceptions import (
     ComparisonIdentityError, ConfigError, ExportError, GbdrawError, InputFileError, ParseError, ValidationError,
     explicit_causes, label_capacity_context_key,
 )
+from gbdraw.io.input_text import GZIP_ERRORS
 from gbdraw.labels.fit import HorizontalLabelKind
 from gbdraw.layout.figure_size import FIGURE_PRIMARY_ITEMS, FIGURE_SIZE_PARTS, FIGURE_SIZE_REASONS
 
@@ -67,7 +68,7 @@ LOSAT_OPTION_PROGRAM LOSAT_PLAN LOSAT_TASK UNAVAILABLE FAILED OUTPUT NO_PROTEINS
 RING_LOSAT_PROGRAM RING_LOSAT_INPUT SEQUENCE_MISSING SPLIT_LANES OVERLAY_LANES ANNOTATION_LANE_CONFLICT CIRCULAR_SETTING LINEAR_SETTING
 ORDER ROW_WIDTH ROW_AUTO_GAPS ROW_WINDOW_MARKS RECORD_BOUNDS START_AFTER_END REGION_FORMAT SELECTOR_FORMAT ORIGIN_ORDER EMPTY_FILE FASTA_IN_GENBANK NOT_GENBANK GENBANK_PARSE SEQUENCE_UNDEFINED GFF_NO_FEATURES FASTA_NO_ENTRIES NOT_NUCLEOTIDE NOT_SEQUENCE EMPTY_SEQUENCE RECORD_ID UNIQUE_IDS OUTFMT7_FIELDS UNDERLAY_FEATURE_SLOTS FONT_FILE FONT_EMBEDDING FONT_RASTER LABEL_CAPACITY WRAP
 WRAP_ANCHOR_FEATURE WRAP_RECORD_POSITION WRAP_TRACK_LAYOUT WRAP_SCALE_STYLE WRAP_NORMALIZE_LENGTH WRAP_GRID_ROW
-SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE
+SELECTOR_NO_MATCH SELECTOR_AMBIGUOUS ANCHOR_SHARED_ROW ANCHOR_RECORD_CARDS PNG_SIZE PDF_SIZE GZIP_EXPANDED_SIZE GZIP_DAMAGED
 JSON_FORMAT VISIBILITY_ACTION""".split()) | frozenset(FIGURE_SIZE_REASONS)
 # The room each side's labels need when they were not placed (CAPACITY-STOP): bounded numbers, by the key the producer
 # derives from the label kind.
@@ -94,6 +95,9 @@ _CONTROL_CHARACTERS = re.compile(r"[\s\x00-\x1f\x7f]+")
 # generated contracts and cuts the names it refuses itself the same way. Other context texts keep at most 80.
 INPUT_NAME_CHARACTERS = 200
 _CONTEXT_TEXT_CHARACTERS = 80
+# The reasons that name the refused input file (``inputName``): a gzip input over its expanded cap (PD-OI-116), and
+# one cut off or damaged, which a GZIP_ERRORS member in the chain shows whatever its reader says (OV-4890).
+GZIP_REASONS = frozenset({"GZIP_EXPANDED_SIZE", "GZIP_DAMAGED"})
 
 # The engine computes a Result from the request alone, so an unclassified failure
 # in these stages repeats for the same inputs (RENDER_FAILED offers no Retry).
@@ -259,9 +263,9 @@ def _diagnostic(error: BaseException) -> tuple[str, dict] | None:
         known = [track for track in kept_tracks if track in SWITCHED_TRACK_IDS]
         if known:
             context["keptInsideTracks"] = ",".join(dict.fromkeys(known))
-    # The input file a gzip cap refused, by the name of the file the user chose (PD-OI-116).
+    # The input file the refusal names, by the name of the file the user chose (PD-OI-116); kept for GZIP_REASONS.
     input_name = diagnostic.get("inputName")
-    if diagnostic.get("reason") == "GZIP_EXPANDED_SIZE" and isinstance(input_name, str):
+    if isinstance(input_name, str):
         shown_name = _CONTROL_CHARACTERS.sub(" ", input_name).strip()[:INPUT_NAME_CHARACTERS].rstrip()
         if shown_name:
             context["inputName"] = shown_name
@@ -361,6 +365,13 @@ def serialize_web_error(error: BaseException, *, operation: str, stage: str) -> 
             code, context, stage = _regex_refusal(next((c for c in chain if isinstance(c, re.error)), None), context)
     else:
         code, context, stage = _classify_native(error, chain, stage)
+    # A gzip input cut off or damaged: the gzip's reason goes ahead of its reader's (a parser's), and the reader's
+    # locator stays (the file it names, a field, record indexes; OV-4890). The page's gzip reader refuses a file cut
+    # off the same way (services/byte-utils.js).
+    if code == "INPUT_UNREADABLE" and any(isinstance(cause, GZIP_ERRORS) for cause in chain):
+        context = {**context, "reason": "GZIP_DAMAGED"}
+    if context.get("reason") not in GZIP_REASONS:
+        context.pop("inputName", None)
     if isinstance(error, json.JSONDecodeError):
         code, context = "HELPER_PROTOCOL", {"reason": "JSON_FORMAT"}
     if isinstance(error, StopIteration):

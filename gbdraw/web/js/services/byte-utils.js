@@ -203,7 +203,8 @@ export const isGzipBytes = (bytes) => GZIP_SIGNATURE.every((byte, index) => byte
 /**
  * Hands each chunk of `stream` to `onChunk` until the stream ends, and rejects
  * with `overCap()` once the chunks pass `maxBytes`, before that chunk is handed
- * on or another is read. The one capped reader of an expanded stream: a gzip
+ * on or another is read. The one capped reader of an expanded stream: the
+ * output of the browser's gzip decoder (`inflateGzip`), which reads a gzip
  * input file (`expandGzipBytes`, `checkGzipExpandedSize`) and a Session
  * (services/session-file.js).
  * @param {ReadableStream<Uint8Array>} stream
@@ -232,24 +233,159 @@ export const readCappedStream = async (stream, maxBytes, onChunk, overCap) => {
 };
 
 /**
+ * The refusals of a gzip read (`inflateGzip`). The browser's gzip decoder
+ * (Compression Streams) reads one gzip member and refuses what it cannot read
+ * where it meets it: at the close, the data ends inside the member (`cut`);
+ * at a write, it cannot read on (`afterEnd`), mostly because bytes follow
+ * the member's end.
+ * @typedef {object} GzipRefusals
+ * @property {() => Error} overCap The expanded bytes pass the cap.
+ * @property {() => Error} cut The data ends inside a gzip member: a file cut off, which Python refuses too.
+ * @property {() => Error} afterEnd The decoder refuses data before the end: bytes after a gzip member (another
+ *   member, zero padding), which Python reads (as `gzip` does), or other bytes, a wrong check value or data it cannot
+ *   decode, which Python refuses.
+ */
+
+/**
+ * Expands the gzip member `source` gives through one browser gzip decoder,
+ * fed by hand, so a refusal is told by where it comes (`GzipRefusals`), and
+ * hands each expanded chunk to `onChunk` under `maxBytes`
+ * (`readCappedStream`). A failed read of `source` rejects as it is: it says
+ * nothing of the gzip data. The one driver of the browser's gzip decoder.
+ * @param {ReadableStream<Uint8Array<ArrayBuffer>>} source
+ * @param {number} maxBytes
+ * @param {(chunk: Uint8Array) => void} onChunk
+ * @param {GzipRefusals} refusals
+ * @returns {Promise<void>}
+ */
+export const inflateGzip = async (source, maxBytes, onChunk, refusals) => {
+  const decoder = new DecompressionStream('gzip');
+  const writer = decoder.writable.getWriter();
+  const input = source.getReader();
+  /** @type {Promise<{ error: unknown } | null>} The failure of the feed, which ends the decoder's output too. */
+  const fed = (async () => {
+    while (true) {
+      /** @type {ReadableStreamReadResult<Uint8Array<ArrayBuffer>>} */
+      let piece;
+      try {
+        piece = await input.read();
+      } catch (error) {
+        await writer.abort(error).catch(() => {});
+        return { error };
+      }
+      if (piece.done) break;
+      try {
+        await writer.write(piece.value);
+      } catch {
+        await input.cancel().catch(() => {});
+        return { error: refusals.afterEnd() };
+      }
+    }
+    return writer.close().then(() => null, () => ({ error: refusals.cut() }));
+  })();
+  try {
+    await readCappedStream(decoder.readable, maxBytes, onChunk, refusals.overCap);
+  } catch (error) {
+    // The decoder's refusal (a TypeError) is told by the feed; the cap and any other error stay as they are.
+    const failure = await fed;
+    throw error instanceof TypeError && failure ? failure.error : error;
+  }
+  const failure = await fed;
+  if (failure) throw failure.error;
+};
+
+const GZIP_PIECE_BYTES = 1024 * 1024;
+
+/**
+ * `bytes` as a stream of views of 1 MiB pieces, which copies none of them.
+ * @param {Uint8Array<ArrayBuffer>} bytes
+ * @returns {ReadableStream<Uint8Array<ArrayBuffer>>}
+ */
+const pieceStream = (bytes) => {
+  let start = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (start >= bytes.byteLength) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(bytes.subarray(start, start + GZIP_PIECE_BYTES));
+      start += GZIP_PIECE_BYTES;
+    }
+  });
+};
+
+/** @param {Uint8Array} bytes @param {number} at */
+const uint16At = (bytes, at) => bytes[at] | (bytes[at + 1] << 8);
+
+/**
+ * The gzip members of a BGZF file (`bgzip`, SAM/BAM specification 4.1): each
+ * member's extra field holds a `BC` subfield whose value is the member's size
+ * less one. Null when a member lacks it, so `bytes` is read as one stream. A
+ * last member cut off is given as it is, so its decoder refuses it.
+ * @param {Uint8Array<ArrayBuffer>} bytes
+ * @returns {Uint8Array<ArrayBuffer>[] | null}
+ */
+const bgzfMembers = (bytes) => {
+  /** @type {Uint8Array<ArrayBuffer>[]} */
+  const members = [];
+  for (let start = 0; start < bytes.byteLength;) {
+    // ID1 ID2, CM 8 (deflate), FLG with FEXTRA, then XLEN at 10 and the subfields at 12.
+    if (!isGzipBytes(bytes.subarray(start)) || bytes[start + 2] !== 8 || !(bytes[start + 3] & 4)) return null;
+    const end = start + 12 + uint16At(bytes, start + 10);
+    let size = 0;
+    for (let field = start + 12; field + 4 <= end; field += 4 + uint16At(bytes, field + 2)) {
+      if (bytes[field] === 0x42 && bytes[field + 1] === 0x43 && uint16At(bytes, field + 2) === 2) {
+        size = uint16At(bytes, field + 4) + 1;
+      }
+    }
+    if (size === 0) return null;
+    members.push(bytes.subarray(start, start + size));
+    start += size;
+  }
+  return members.length > 1 ? members : null;
+};
+
+/**
+ * Expands gzip `bytes` (`inflateGzip`): a BGZF file member by member, which
+ * the browser's decoder reads one at a time, under one count of `maxBytes`.
+ * @param {Uint8Array<ArrayBuffer>} bytes
+ * @param {number} maxBytes
+ * @param {(chunk: Uint8Array) => void} onChunk
+ * @param {GzipRefusals} refusals
+ * @returns {Promise<void>}
+ */
+const inflateGzipBytes = async (bytes, maxBytes, onChunk, refusals) => {
+  let byteCount = 0;
+  /** @param {Uint8Array} chunk */
+  const counted = (chunk) => {
+    byteCount += chunk.byteLength;
+    onChunk(chunk);
+  };
+  for (const member of bgzfMembers(bytes) ?? [bytes]) {
+    await inflateGzip(pieceStream(member), maxBytes - byteCount, counted, refusals);
+  }
+};
+
+/**
  * The bytes a gzip file holds, or the bytes themselves when they are not gzip
  * or the browser has no `DecompressionStream` (Python reads a gzip input file
  * as well, under its own cap, so the Worker still draws it). Expanding stops
- * with `overCap()` past `maxBytes`.
+ * with a refusal of `refusals` (`inflateGzip`).
  * @param {Uint8Array<ArrayBuffer>} bytes
  * @param {number} maxBytes
- * @param {() => Error} overCap
+ * @param {GzipRefusals} refusals
  * @returns {Promise<Uint8Array<ArrayBuffer>>}
  */
-export const expandGzipBytes = async (bytes, maxBytes, overCap) => {
+export const expandGzipBytes = async (bytes, maxBytes, refusals) => {
   if (!isGzipBytes(bytes) || typeof DecompressionStream !== 'function') return bytes;
   /** @type {Uint8Array[]} */
   const chunks = [];
   let length = 0;
-  await readCappedStream(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')), maxBytes, (chunk) => {
+  await inflateGzipBytes(bytes, maxBytes, (chunk) => {
     chunks.push(chunk);
     length += chunk.byteLength;
-  }, overCap);
+  }, refusals);
   const expanded = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
@@ -259,32 +395,18 @@ export const expandGzipBytes = async (bytes, maxBytes, overCap) => {
   return expanded;
 };
 
-const GZIP_CHECK_PIECE_BYTES = 1024 * 1024;
-
 /**
- * Counts the bytes a gzip file expands to, keeping none, and rejects with
- * `overCap()` once they pass `maxBytes`, where the count stops. It reads
- * `bytes` through views of 1 MiB pieces, so it copies none of them. Bytes that
- * are not gzip, or a browser with no `DecompressionStream`, pass unchecked, as
- * `expandGzipBytes` gives them as they are.
+ * Counts the bytes a gzip file expands to, keeping none, and stops with a
+ * refusal of `refusals` (`inflateGzip`), the cap's where the count passes
+ * `maxBytes`. It copies none of `bytes`. Bytes that are not gzip, or a browser
+ * with no `DecompressionStream`, pass unchecked, as `expandGzipBytes` gives
+ * them as they are.
  * @param {Uint8Array<ArrayBuffer>} bytes
  * @param {number} maxBytes
- * @param {() => Error} overCap
+ * @param {GzipRefusals} refusals
  * @returns {Promise<void>}
  */
-export const checkGzipExpandedSize = async (bytes, maxBytes, overCap) => {
+export const checkGzipExpandedSize = async (bytes, maxBytes, refusals) => {
   if (!isGzipBytes(bytes) || typeof DecompressionStream !== 'function') return;
-  let start = 0;
-  /** @type {ReadableStream<BufferSource>} */
-  const pieces = new ReadableStream({
-    pull(controller) {
-      if (start >= bytes.byteLength) {
-        controller.close();
-        return;
-      }
-      controller.enqueue(bytes.subarray(start, start + GZIP_CHECK_PIECE_BYTES));
-      start += GZIP_CHECK_PIECE_BYTES;
-    }
-  });
-  await readCappedStream(pieces.pipeThrough(new DecompressionStream('gzip')), maxBytes, () => {}, overCap);
+  await inflateGzipBytes(bytes, maxBytes, () => {}, refusals);
 };

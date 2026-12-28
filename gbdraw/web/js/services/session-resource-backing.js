@@ -19,6 +19,7 @@ import { recordStructuralMetric, testByteCap } from './runtime-test-hooks.js';
 import { diagnosticError } from '../utils/error-normalization.js';
 import { isPlainObject } from '../utils/contract-shape.js';
 
+/** @import { GzipRefusals } from './byte-utils.js' */
 /** @import { DepthFilePayload } from './depth-file-codec.js' */
 /** @import { ResourceContentToken } from './file-content-cache.js' */
 
@@ -729,10 +730,14 @@ const MIB = 1024 * 1024;
  * page (a File's, `readFileBytes` in file-content-cache.js, and a Session
  * resource's), which only the page's readers of plain bytes or text call and
  * whose result nothing keeps: a gzip input streams through the browser's
- * gzip decoder to at most Python's `MAX_EXPANDED_INPUT_BYTES`, and past it
- * rejects with `INPUT_UNREADABLE` (`GZIP_EXPANDED_SIZE`), naming the file and
- * the cap in MiB (PD-OI-116), as Python refuses it at Generate; any other
- * bytes are given as they are.
+ * gzip decoder to at most Python's `MAX_EXPANDED_INPUT_BYTES`. It rejects
+ * with `INPUT_UNREADABLE`, naming the file: past the cap with
+ * `GZIP_EXPANDED_SIZE` and the cap in MiB (PD-OI-116), and where the data
+ * ends inside a gzip member with `GZIP_DAMAGED`, as Python refuses both at
+ * Generate; where bytes follow a gzip member that the browser's decoder does
+ * not read (`GzipRefusals`), with `GZIP_MEMBERS`, which claims no damage:
+ * Python reads such a file or gives its own reason. Any other bytes are given
+ * as they are.
  * @param {string} name The input's name.
  * @param {Uint8Array} bytes
  * @returns {Promise<Uint8Array>}
@@ -740,30 +745,39 @@ const MIB = 1024 * 1024;
 export const expandInputBytes = (name, bytes) => {
   if (!isGzipBytes(bytes)) return Promise.resolve(bytes);
   recordStructuralMetric('inputExpansionCount', 1, { resourceName: name });
-  const { maxBytes, overCap } = inputExpansionCap(name);
-  return expandGzipBytes(/** @type {Uint8Array<ArrayBuffer>} */ (bytes), maxBytes, overCap);
+  const { maxBytes, refusals } = inputExpansionCap(name);
+  return expandGzipBytes(/** @type {Uint8Array<ArrayBuffer>} */ (bytes), maxBytes, refusals);
 };
 
 /**
- * The cap of a gzip input's expanded size and its refusal, which names the
- * file and the cap in MiB (PD-OI-116); the one owner of both for the page.
+ * The cap of a gzip input's expanded size and the refusals of its read, which
+ * name the file (`expandInputBytes`); the one owner of these for the page.
  * @param {string} name The input's name.
- * @returns {{ maxBytes: number, overCap: () => Error }}
+ * @returns {{ maxBytes: number, refusals: GzipRefusals }}
  */
 const inputExpansionCap = (name) => {
   const maxBytes = testByteCap('maxExpandedInputBytes') ?? MAX_EXPANDED_INPUT_BYTES;
+  /** @param {string} reason @param {Record<string, number>} [more] */
+  const refusal = (reason, more = {}) => () => diagnosticError('INPUT_UNREADABLE',
+    { reason, inputName: name, ...more }, { stage: 'read' });
   return {
     maxBytes,
-    overCap: () => diagnosticError('INPUT_UNREADABLE',
-      { reason: 'GZIP_EXPANDED_SIZE', inputName: name, limit: Math.floor(maxBytes / MIB) }, { stage: 'read' })
+    refusals: {
+      overCap: refusal('GZIP_EXPANDED_SIZE', { limit: Math.floor(maxBytes / MIB) }),
+      cut: refusal('GZIP_DAMAGED'),
+      afterEnd: refusal('GZIP_MEMBERS')
+    }
   };
 };
 
 /**
- * Checks a chosen input against the cap of `expandInputBytes`, keeping nothing
- * expanded: a gzip input whose expanded size passes it rejects with the same
- * refusal, so a chosen file is refused right after it is chosen, whatever its
- * kind (PD-OI-116); any other bytes pass.
+ * Checks a chosen input against the refusals of `expandInputBytes` that
+ * Python gives too, keeping nothing expanded: a gzip input past the cap, or
+ * whose data ends inside a gzip member, rejects with the same refusal, so a
+ * chosen file is refused right after it is chosen, whatever its kind
+ * (PD-OI-116). Bytes after a gzip member pass: Python reads every member (as
+ * `gzip` does) or refuses the file with its own reason, so the fast path of a
+ * reader with a Python twin declines to it. Any other bytes pass.
  * @param {string} name The input's name.
  * @param {Uint8Array} bytes Its bytes as chosen.
  * @returns {Promise<void>}
@@ -771,19 +785,23 @@ const inputExpansionCap = (name) => {
 export const checkInputExpansion = (name, bytes) => {
   if (!isGzipBytes(bytes)) return Promise.resolve();
   recordStructuralMetric('inputExpansionCheckCount', 1, { resourceName: name });
-  const { maxBytes, overCap } = inputExpansionCap(name);
-  return checkGzipExpandedSize(/** @type {Uint8Array<ArrayBuffer>} */ (bytes), maxBytes, overCap);
+  const { maxBytes, refusals } = inputExpansionCap(name);
+  const passed = new Error('bytes after a gzip member');
+  return checkGzipExpandedSize(/** @type {Uint8Array<ArrayBuffer>} */ (bytes), maxBytes, { ...refusals, afterEnd: () => passed })
+    .catch((error) => {
+      if (error !== passed) throw error;
+    });
 };
 
 /**
- * Whether an error is the cap refusal of `expandInputBytes`: the answer Python gives the same input too, so a
- * browser fast path gives it instead of declining to the Worker (R4).
+ * Whether an error is a refusal of `expandInputBytes` that Python gives the same input too (past the cap, or the
+ * data ends inside a gzip member), so a browser fast path gives it instead of declining to the Worker (R4).
  * @param {unknown} error
  * @returns {boolean}
  */
 export const isInputExpansionRefusal = (error) => {
   const { code, context } = /** @type {{ code?: unknown, context?: { reason?: unknown } }} */ (error ?? {});
-  return code === 'INPUT_UNREADABLE' && context?.reason === 'GZIP_EXPANDED_SIZE';
+  return code === 'INPUT_UNREADABLE' && (context?.reason === 'GZIP_EXPANDED_SIZE' || context?.reason === 'GZIP_DAMAGED');
 };
 
 /**

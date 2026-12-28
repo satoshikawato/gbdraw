@@ -545,9 +545,10 @@ export const storedFileBytes = async (file) => {
  * gzip bytes) is written in the background (PD-OI-121). While it is written, a
  * gzip file's expanded size is counted against the cap, keeping nothing
  * expanded (`checkInputExpansion`); readers get the bytes once that count
- * ends, and their facts follow from them. A gzip file past the cap rejects
- * every reader, its facts and its copy with the refusal (PD-OI-116), and
- * keeps nothing, so its next read is a first read again.
+ * ends, and their facts follow from them. A gzip file past the cap, or cut
+ * off (`isInputExpansionRefusal`), rejects every reader, its facts and its copy
+ * with the refusal (PD-OI-116), and keeps nothing, so its next read is a first
+ * read again.
  * @param {object} key @param {ReadableFile} file
  * @returns {{ bytes: Promise<Uint8Array>, done: Promise<unknown> }}
  */
@@ -666,7 +667,7 @@ export const readStoredBytes = (file) => {
  * told by its first two bytes, expands at every read under the cap and is
  * never kept expanded (`expandInputBytes`); any other input is its bytes as
  * chosen. A read the browser refuses rejects with `INPUT_UNREADABLE`, as a
- * gzip file over the expanded cap does.
+ * gzip file over the expanded cap, cut off, or not read in the page does.
  * @param {unknown} file A `File`, a Session resource view, or any value (rejected unless it has `arrayBuffer()`).
  * @returns {Promise<Uint8Array>}
  */
@@ -758,7 +759,8 @@ const holdWaiters = new WeakMap();
 
 /**
  * The refusal of a chosen File's first read, once it ends: a gzip file whose
- * expanded size passes the cap (PD-OI-116), or null. It starts no read: the
+ * expanded size passes the cap (PD-OI-116) or that is cut off
+ * (`isInputExpansionRefusal`), or null. It starts no read: the
  * input store reads a File when it first holds it (`keepFileCopy`), so a File
  * it does not hold yet is answered once it does, as after a question its field
  * asks before binding the file. With no copy store no read starts at the
@@ -783,7 +785,7 @@ export const chosenFileRefusal = (file) => {
 
 /**
  * Shows a chosen file's read refusal, a gzip file past the expanded cap
- * (PD-OI-116), in the page's error panel; any other read failure is not its to
+ * (PD-OI-116) or one cut off (`isInputExpansionRefusal`), in the page's error panel; any other read failure is not its to
  * show (its field keeps the file, and Generate reports it). The one step every
  * field that refuses a chosen file takes.
  * @param {{ value: unknown }} errorLog The page's error panel (`state.errorLog`).
@@ -990,7 +992,7 @@ export const residentBytesOf = (file) => {
 /**
  * A Worker helper's file for `role`: `file`'s content Blob (`inputContentBlob`)
  * and its name, which a helper's refusal of the file names (a gzip input over
- * its cap, PD-OI-116).
+ * its cap, PD-OI-116, or cut off or damaged).
  * @param {string} role @param {FileLike} file
  * @returns {Promise<WorkerInputFile>}
  */

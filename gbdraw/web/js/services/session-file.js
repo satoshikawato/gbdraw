@@ -1,7 +1,7 @@
 // @ts-check
 import { LARGEST_INPUT_COUNT, diagnosticError } from '../utils/error-normalization.js';
 import { INPUT_NAME_CHARACTERS, STORED_FILE_DEFAULT_NAME } from '../contracts/schema.generated.js';
-import { GZIP_SIGNATURE, isGzipBytes, readCappedStream } from './byte-utils.js';
+import { GZIP_SIGNATURE, inflateGzip, isGzipBytes, readCappedStream } from './byte-utils.js';
 import { testByteCap } from './runtime-test-hooks.js';
 import { writeSessionContainer } from './session-container.js';
 
@@ -34,17 +34,39 @@ export const largeSessionDownloadMegabytes = (blob) => {
 };
 
 /**
- * @param {ReadableStream<Uint8Array>} stream
- * @param {number} maxBytes
+ * A file Session Load refuses while it reads it, as a damaged Session file
+ * container (services/session-container.js) is refused: gzip data that ends
+ * inside a gzip member (`GZIP_DAMAGED`) or that the page does not read
+ * (`GZIP_MEMBERS`), worded as for an input file, or bytes that are not UTF-8
+ * text (`SESSION_NOT_UTF8`); utils/error-normalization.js words each (OV-4893).
+ * @param {'GZIP_DAMAGED' | 'GZIP_MEMBERS' | 'SESSION_NOT_UTF8'} reason
+ */
+const sessionReadRefusal = (reason) => diagnosticError('INPUT_INVALID', { field: 'schema', reason },
+  { stage: 'read', operation: 'session-load' });
+
+const sessionSizeLimit = () => diagnosticError('SESSION_SIZE_LIMIT', {}, { stage: 'read' });
+
+/**
+ * The text of a Session's bytes, which `read` hands on chunk by chunk; the
+ * fatal decoder refuses bytes that are not UTF-8 text with a `TypeError`.
+ * @param {(onChunk: (chunk: Uint8Array) => void) => Promise<void>} read
  * @returns {Promise<string>}
  */
-const readUtf8Stream = async (stream, maxBytes) => {
+const readUtf8 = async (read) => {
   const decoder = new TextDecoder('utf-8', { fatal: true });
+  /** @param {Uint8Array} [chunk] @returns {string} */
+  const decode = (chunk) => {
+    try {
+      return chunk ? decoder.decode(chunk, { stream: true }) : decoder.decode();
+    } catch (error) {
+      throw error instanceof TypeError ? sessionReadRefusal('SESSION_NOT_UTF8') : error;
+    }
+  };
   let text = '';
-  await readCappedStream(stream, maxBytes, (chunk) => {
-    text += decoder.decode(chunk, { stream: true });
-  }, () => diagnosticError('SESSION_SIZE_LIMIT', {}, { stage: 'read' }));
-  return text + decoder.decode();
+  await read((chunk) => {
+    text += decode(chunk);
+  });
+  return text + decode();
 };
 
 /** @param {Blob} file */
@@ -520,11 +542,14 @@ export const readSessionText = async (file) => {
     throw diagnosticError('SESSION_SIZE_LIMIT', {}, { stage: 'read' });
   }
   if (!(await isGzipFile(file))) {
-    return readUtf8Stream(file.stream(), MAX_SESSION_FILE_BYTES);
+    return readUtf8((onChunk) => readCappedStream(file.stream(), MAX_SESSION_FILE_BYTES, onChunk, sessionSizeLimit));
   }
   if (typeof DecompressionStream !== 'function') {
     throw diagnosticError('SESSION_BROWSER_UNSUPPORTED', {}, { stage: 'read' });
   }
-  const expanded = file.stream().pipeThrough(new DecompressionStream('gzip'));
-  return readUtf8Stream(expanded, MAX_EXPANDED_SESSION_BYTES);
+  return readUtf8((onChunk) => inflateGzip(file.stream(), MAX_EXPANDED_SESSION_BYTES, onChunk, {
+    overCap: sessionSizeLimit,
+    cut: () => sessionReadRefusal('GZIP_DAMAGED'),
+    afterEnd: () => sessionReadRefusal('GZIP_MEMBERS')
+  }));
 };

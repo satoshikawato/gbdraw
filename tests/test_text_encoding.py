@@ -185,7 +185,7 @@ def test_where_the_locale_is_utf8_a_file_not_in_utf8_is_refused(
 
     with pytest.raises(ParseError) as refused:
         read_flat_file_records(_write(tmp_path, "rec1.gb", GENBANK, "cp1252"))
-    assert refused.value.diagnostic == {"code": "INPUT_UNREADABLE", "reason": "GENBANK_PARSE"}
+    assert refused.value.diagnostic == {"code": "INPUT_UNREADABLE", "reason": "GENBANK_PARSE", "inputName": "rec1.gb"}
 
 
 def test_a_utf8_file_reads_and_crop_genbank_writes_utf8_where_the_locale_is_not_utf8(tmp_path: Path) -> None:
