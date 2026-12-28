@@ -150,6 +150,18 @@ export const paintKey = (value) => opaqueColorHex(value) ?? functionPaintSpellin
 /** @param {unknown} left @param {unknown} right */
 export const samePaint = (left, right) => paintKey(left) === paintKey(right);
 
+// Whether a paint paints nothing (Python's `paints_nothing`): `none` or
+// `transparent` in any letter case, or a color of alpha 0 in any spelling
+// (#RGBA, #RRGGBBAA, rgba(), hsla(), a slash alpha), without the CSS whitespace
+// around it.
+/** @param {unknown} value @returns {boolean} */
+export const paintsNothing = (value) => {
+  const color = cssTrim(value);
+  if (/^(?:none|transparent|#[0-9a-f]{3}0|#[0-9a-f]{6}00)$/i.test(color)) return true;
+  const fn = cssColorFunction(functionPaintSpelling(color));
+  return fn !== null && fn.alpha !== null && cssAmount(fn.alpha, 1) <= 0;
+};
+
 // A CSS color name resolves through the table Python shares (OV-160), so
 // Load, the Session split and Python agree with or without a browser; a name
 // outside that table, such as a system color, stays as written (OV-272).

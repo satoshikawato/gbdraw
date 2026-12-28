@@ -588,6 +588,20 @@ def _depth_slot_track_index(slot) -> int:
     return depth_slot_track_index(str(getattr(slot, "id", "")), getattr(slot, "params", {}) or {})
 
 
+# The order in which the Linear Legend adds the rows of the numeric series slots: content, then Depth, then skew,
+# each kind in slot order.
+_LEGEND_SERIES_ORDER = ("dinucleotide_content", "depth", "dinucleotide_skew")
+
+
+def _in_legend_series_order(slots: Sequence[LegendSlotSource] | None) -> tuple[LegendSlotSource, ...] | None:
+    """The content, Depth and skew slots of ``slots`` in the order the Linear Legend adds their rows
+    (``_LEGEND_SERIES_ORDER``)."""
+
+    if slots is None:
+        return None
+    return tuple(slot for renderer in _LEGEND_SERIES_ORDER for slot in slots if slot.renderer == renderer)
+
+
 def _sync_legend_table_for_linear_slots(
     legend_table: LegendTable,
     *,
@@ -600,7 +614,7 @@ def _sync_legend_table_for_linear_slots(
 
     Each content and skew slot draws its own rows, named by its
     ``legend_label`` (alias ``label``), as in Circular (OV-846, Owner LP-D67).
-    The rows keep the Linear order: content rows, then Depth rows, then skew rows.
+    The rows keep the Linear order (``_LEGEND_SERIES_ORDER``): content rows, then Depth rows, then skew rows.
     """
     if slots is None:
         return legend_table
@@ -616,10 +630,13 @@ def _sync_legend_table_for_linear_slots(
                 continue
             table.add_numeric_source(source.slot_row_name(slot, default_nt), source.slot_paint(slot))
 
-    add_slot_rows(legend_table, "dinucleotide_content", gc)
-    out = sync_depth_track_legend_entries(legend_table, depth_tracks, slots=slots)
-    add_slot_rows(out, "dinucleotide_skew", skew)
-    return out
+    sources = {"dinucleotide_content": gc, "dinucleotide_skew": skew}
+    for renderer in _LEGEND_SERIES_ORDER:
+        if renderer == "depth":
+            legend_table = sync_depth_track_legend_entries(legend_table, depth_tracks, slots=slots)
+        else:
+            add_slot_rows(legend_table, renderer, sources[renderer])
+    return legend_table
 
 
 def _serialize_linear_track_slot_geometry(
@@ -3416,7 +3433,7 @@ def _linear_legend_table(
             else frozenset()
         ),
         series_names=series_track_names(
-            slots,
+            _in_legend_series_order(slots),
             configurators.gc,
             configurators.skew,
             depth.representative_depth_data if render_context.depth_enabled else (),

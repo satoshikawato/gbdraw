@@ -620,8 +620,9 @@ value range: **Shared** takes **Depth Min** or **Depth Max**, **Auto** the
 series' own smallest or largest value (0 when none is below or above 0), and
 **Value** the number you enter. **Negative color** is the color below the
 baseline; its clear button returns it to the series color. When the negative
-color differs from the series color and the series draws below its baseline,
-the Legend shows it as two rows, `<name> (+)` and `<name> (-)`. **Unit** is the text
+color differs from the series color and paints something, and the series draws
+below its baseline, the Legend shows it as two rows, `<name> (+)` and
+`<name> (-)`. **Unit** is the text
 after each axis number (`x` by default; blank for none). The settings apply on
 Generate and are saved with the drawing. On the command line they are the
 `--depth_track_format`, `--depth_track_agg`, `--depth_track_style`,
@@ -642,7 +643,8 @@ from -1 to 1, such as 0; Generate refuses a value outside its range, which no GC
 content or GC skew value reaches. A blank **Value** field keeps the number it
 held.
 **GC Content Negative Color** is the color of the GC content track below its
-baseline; its clear button returns it to the track color. When the track draws
+baseline; its clear button returns it to the track color. When the negative
+color differs from the track color and paints something, and the track draws
 below its baseline, the Legend shows it as two rows, `<name> (+)` and
 `<name> (-)`. A GC skew track keeps
 its two colors above and below its baseline (from the palette, or set in its

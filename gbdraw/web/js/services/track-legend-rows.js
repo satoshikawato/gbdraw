@@ -7,7 +7,7 @@ import { effectiveLinearSlotPlacement, parseLinearTrackSlotSpecs } from './linea
 import { stackTrackSlotsBySide } from './track-slot-validation.js';
 import { defaultDepthSeriesLabel, depthSlotTrackIndex } from './depth-track-state.js';
 import { normalizeOptionalText } from './track-slot-display.js';
-import { samePaint } from '../utils/color-utils.js';
+import { paintsNothing, samePaint } from '../utils/color-utils.js';
 
 /** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
 
@@ -316,10 +316,11 @@ export const trackLegendRows = (tracks, pythonRows, sharedLegendKeys = new Set()
     // One key more than the tracks could take tells a row of another source.
     const oneRowKeys = knownAmong(oneKey, group.length + 1);
     const twoRowKeys = Math.max(knownAmong(plusKey, group.length + 1), knownAmong(minusKey, group.length + 1));
-    // A skew slot with both colors of its own says its form; a content or Depth track draws "(+)" and "(-)"
-    // rows only where Python drew it below its baseline, so the Result's keys tell its form (OV-4541).
+    // A skew slot with both colors of its own says its form (one row when its negative color is its positive
+    // color or paints nothing); a content or Depth track draws "(+)" and "(-)" rows only where Python drew it
+    // below its baseline, so the Result's keys tell its form (OV-4541).
     const stated = group.map((track) => (track.positiveColor && track.negativeColor
-      ? samePaint(track.positiveColor, track.negativeColor) : null));
+      ? paintsNothing(track.negativeColor) || samePaint(track.positiveColor, track.negativeColor) : null));
     const leftOver = (/** @type {number} */ keyCount, /** @type {boolean} */ oneRow) => keyCount - stated.filter((form) => form === oneRow).length;
     const open = leftOver(oneRowKeys, true) <= 0 ? false
       : leftOver(twoRowKeys, false) <= 0 ? true : null;

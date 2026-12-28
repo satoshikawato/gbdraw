@@ -740,6 +740,35 @@
       ]
     },
     {
+      "name": "circular: a skew slot whose negative color paints nothing (#RRGGBBAA or #RGBA of alpha 0) draws its one row (OV-4541)",
+      "mode": "circular",
+      "dinucleotide": "GC",
+      "palette": {
+        "gc_content": "#a0a0a0",
+        "skew_high": "#111111",
+        "skew_low": "#222222"
+      },
+      "slots": [
+        "features:features",
+        "a:dinucleotide_skew@positive_color=#ff0000,negative_color=#ff000000",
+        "b:dinucleotide_skew@positive_color=#00ff00,negative_color=#0000,legend_label=Strand bias"
+      ],
+      "rows": [
+        [
+          "GC skew",
+          "skew_high",
+          "a",
+          "#ff0000"
+        ],
+        [
+          "Strand bias",
+          "skew_high",
+          "b",
+          "#00ff00"
+        ]
+      ]
+    },
+    {
       "name": "circular: a slot labelled like a feature row claims its numbered row",
       "mode": "circular",
       "dinucleotide": "GC",

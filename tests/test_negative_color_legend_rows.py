@@ -36,6 +36,7 @@ from gbdraw.api import (
     RenderOutputRequest,
 )
 from gbdraw.api.request_render import render_request
+from gbdraw.features.colors import series_negative_color
 from gbdraw.io.colors import paint_key
 from gbdraw.legend.row_facts import collect_legend_row_facts
 from tests.utils.cli_in_process import run_gbdraw
@@ -775,6 +776,7 @@ WEB_PAINT_KEYS = {
     "hsl(0, 0%, 63.1373%)": "#a1a1a1",
     "hsl(0, 50%, 20%)": "#4d1a1a",
     "hsl(0.5turn, 100%, 50%)": "#00ffff",
+    "hsl(0.55turn, 50%, 25%)": "#204d60",
     "#a1a1a1ff": "#a1a1a1",
     "#A1A1A1": "#a1a1a1",
     "#AAAF": "#aaaaaa",
@@ -830,3 +832,127 @@ def test_gc_skew_with_its_two_colours_equal_in_two_rgb_spellings_has_one_row(mod
 
     assert set(_series_rows(_legend_rows((tmp_path / "skew.svg").read_text(encoding="utf-8")), "GC skew")) == {"GC skew"}
 
+
+
+# A negative colour that paints nothing (``none``, ``transparent``, a colour of alpha 0) is no negative colour: the
+# figure is the one without it, with one Legend row.
+PAINTS_NOTHING = [
+    "none", " NONE ", "transparent", "Transparent", "#ff000000", "#F000", "rgba(255, 0, 0, 0)", "rgba(255,0,0,0.0)",
+    "hsla(0, 100%, 50%, 0)", "rgb(255 0 0 / 0%)", "hsl(0 100% 50% / 0)",
+]
+
+
+@pytest.mark.parametrize("negative", PAINTS_NOTHING)
+def test_a_negative_colour_that_paints_nothing_is_none(negative: str) -> None:
+    assert series_negative_color(negative, GC_COLOUR) is None
+
+
+@pytest.mark.parametrize("negative", ["#ff000001", "#f001", "rgba(255, 0, 0, 0.5)", "rgb(255 0 0 / 1%)", "red"])
+def test_a_negative_colour_that_paints_something_stays(negative: str) -> None:
+    assert series_negative_color(negative, GC_COLOUR) == negative
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", ["none", " Transparent ", "#ff000000", "rgb(255 0 0 / 0%)"])
+def test_a_gc_content_negative_colour_that_paints_nothing_keeps_one_row_and_the_figure(
+    mode: str, negative: str, tmp_path: Path
+) -> None:
+    rows, facts = _render(mode, [_record("rec")], tmp_path / "nothing", **{"objects.gc_content.negative_color": negative})
+    _render(mode, [_record("rec")], tmp_path / "plain")
+
+    assert _series_rows(rows, "GC content") == {"GC content": GC_COLOUR}
+    assert _svg(tmp_path / "nothing") == _svg(tmp_path / "plain")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_the_gc_content_negative_colour_option_none_keeps_one_row(mode: str, tmp_path: Path) -> None:
+    gbk = tmp_path / "rec.gb"
+    SeqIO.write([_record("rec")], gbk, "genbank")
+    svgs = []
+    for name, extra in (("nothing", ["--gc_content_negative_color", "none"]), ("plain", [])):
+        args = [mode, "--gbk", gbk, "--legend", "right", *(["--gc"] if mode == "linear" else []), *extra, "-o", name]
+        result = run_gbdraw(args, cwd=tmp_path)
+        assert result.returncode == 0, result.stderr
+        svgs.append((tmp_path / f"{name}.svg").read_text(encoding="utf-8"))
+
+    assert _series_rows(_legend_rows(svgs[0]), "GC content") == {"GC content": GC_COLOUR}
+    assert svgs[0] == svgs[1]
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("negative", ["none", "#f000"])
+def test_a_depth_negative_colour_that_paints_nothing_keeps_one_row_and_the_figure(
+    mode: str, negative: str, tmp_path: Path
+) -> None:
+    (tmp_path / "nothing").mkdir()
+    (tmp_path / "plain").mkdir()
+    svg = _depth_svg(mode, tmp_path / "nothing", {"rec": SIGNED}, "--depth_track_negative_color", negative)
+    plain = _depth_svg(mode, tmp_path / "plain", {"rec": SIGNED})
+
+    assert _series_rows(_legend_rows(svg), "Signal") == {"Signal": DEPTH_COLOUR}
+    assert svg == plain
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_gc_skew_whose_low_colour_paints_nothing_has_one_row(mode: str, tmp_path: Path) -> None:
+    gbk, colours = tmp_path / "rec.gb", tmp_path / "colours.tsv"
+    SeqIO.write([_record("rec")], gbk, "genbank")
+    colours.write_text("skew_high\t#ff0000\nskew_low\tnone\n", encoding="utf-8")
+    result = run_gbdraw(
+        [mode, "--gbk", gbk, "-d", colours, "--legend", "right", *(["--skew"] if mode == "linear" else []), "-o", "skew"],
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+
+    assert _series_rows(_legend_rows((tmp_path / "skew.svg").read_text(encoding="utf-8")), "GC skew") == {"GC skew": "#ff0000"}
+
+
+# Each key a track takes in one form is reported in every other form, however the slots are ordered and wherever the
+# Legend is.
+
+
+def _series_slot_facts(mode: str, tmp_path: Path, forms: tuple[int, int, int], legend: str = "right") -> dict:
+    """Linear or Circular slots: GC content ``X`` (below in its negative colour when ``forms[0]``), GC skew ``X (2)``
+    (two colours when ``forms[1]``) and Depth ``X`` (below when ``forms[2]``), on a record with a CDS."""
+
+    side = "side=inside," if mode == "circular" else ""
+    tag = tmp_path / f"{legend}-{''.join(map(str, forms))}"
+    slots = (
+        "features:features",
+        f"c:dinucleotide_content@{side}nt=GC,legend_label=X",
+        _skew_slot(mode, "#0000ff" if forms[1] else "#ff0000", "X (2)"),
+        f"d:depth@{side}track_index=0",
+    )
+    depth = (_signal(tag, "d", "X", SIGNED if forms[2] else POSITIVE),)
+    overrides = {"objects.gc_content.negative_color": NEGATIVE} if forms[0] else {}
+    return _render(mode, [_record_with_cds("rec")], tag, slots=slots, depth_tracks=depth, legend=legend, **overrides)[1]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_every_key_a_series_slot_takes_in_one_form_is_reported_in_the_others(mode: str, tmp_path: Path) -> None:
+    forms = [(content, skew, depth) for content in (0, 1) for skew in (0, 1) for depth in (0, 1)]
+    facts = {form: _series_slot_facts(mode, tmp_path, form) for form in forms}
+    drawn = set().union(*(set(each["drawn"]) for each in facts.values()))
+
+    for each in facts.values():
+        _assert_reported(each, drawn)
+    hidden = _series_slot_facts(mode, tmp_path, forms[0], legend="none")
+    _assert_reported(hidden, drawn)
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("kind", ["depth", "content"])
+def test_without_a_legend_the_facts_number_a_track_named_as_a_feature_row(
+    mode: str, kind: str, tmp_path: Path
+) -> None:
+    side = "side=inside," if mode == "circular" else ""
+    options: dict[str, object] = (
+        {"depth_tracks": (_signal(tmp_path, "cds", "CDS", POSITIVE),)}
+        if kind == "depth"
+        else {"slots": ("features:features", f"gc:dinucleotide_content@{side}nt=GC,legend_label=CDS")}
+    )
+    _rows, shown = _render(mode, [_record_with_cds("rec")], tmp_path / "right", **options)  # type: ignore[arg-type]
+    _rows, hidden = _render(mode, [_record_with_cds("rec")], tmp_path / "none", legend="none", **options)  # type: ignore[arg-type]
+
+    assert "CDS (2)" in shown["drawn"]
+    _assert_reported(hidden, {"CDS (2)", "CDS (+)", "CDS (-)"} | set(shown["drawn"]))

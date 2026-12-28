@@ -11,7 +11,6 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-import colorsys
 import functools
 import math
 from contextlib import contextmanager
@@ -321,9 +320,10 @@ def _amount(text: str, whole: float) -> float:
 
 
 def _css_number(value: float, highest: float) -> str:
-    """``value`` within 0 and ``highest`` (as both outputs clamp it) in the shortest text float() reads back."""
+    """``value`` within 0 and ``highest`` (as both outputs clamp it) in the shortest text float() reads back; a NaN
+    channel (of a non-finite hue) is 0."""
 
-    text = repr(min(max(value, 0.0), highest) + 0.0)
+    text = repr(min(max(0.0, value), highest) + 0.0)
     return text.removesuffix(".0")
 
 
@@ -336,12 +336,7 @@ def _comma_rgb(function: _ColorFunction, *, mixed_kinds: bool) -> str:
     """
 
     if function.hsl:
-        hue = _FLOAT_HUE_PARTS.fullmatch(function.channels[0])
-        assert hue is not None  # _color_function read it
-        degrees = _number(hue.group(1)) * _HUE_DEGREES[hue.group(2).lower()]
-        saturation, lightness = (min(max(_amount(part, 100) / 100, 0.0), 1.0) for part in function.channels[1:])
-        rgb = colorsys.hls_to_rgb((degrees % 360) / 360, lightness, saturation)
-        channels = [_css_number(channel * 255, 255) for channel in rgb]
+        channels = [_css_number(channel, 255) for channel in _opaque_rgb(function)]
     else:
         percent = [channel.endswith("%") for channel in function.channels]
         keep = mixed_kinds or len(set(percent)) == 1
@@ -382,15 +377,17 @@ _FULL_ALPHA_HEX = re.compile(r"(#[0-9A-Fa-f]{3})[Ff]|(#[0-9A-Fa-f]{6})[Ff]{2}")
 
 def _opaque_rgb(function: _ColorFunction) -> tuple[float, ...]:
     """The red, green and blue, from 0 to 255, of an rgb()/hsl() as CSS computes them (CSS Color 4 for hsl(), as
-    the Web's ``opaqueColorHex``: ``colorsys`` gives other halves); not finite for an infinite hue or channel."""
+    the Web's ``opaqueColorHex``); not finite for an infinite hue or channel."""
 
     if not function.hsl:
         return tuple(_amount(channel, 255) for channel in function.channels)
     hue_parts = _FLOAT_HUE_PARTS.fullmatch(function.channels[0])
     assert hue_parts is not None  # _color_function read it
-    hue = _number(hue_parts.group(1)) * _HUE_DEGREES[hue_parts.group(2).lower()] % 360
-    if not math.isfinite(hue):
+    turned = _number(hue_parts.group(1)) * _HUE_DEGREES[hue_parts.group(2).lower()]
+    if not math.isfinite(turned):
         return (math.nan,) * 3
+    # As the Web's: JavaScript's % is math.fmod, and Python's % rounds otherwise.
+    hue = (math.fmod(turned, 360) + 360) % 360
     saturation, lightness = (min(max(_amount(part, 100) / 100, 0.0), 1.0) for part in function.channels[1:])
     chroma = saturation * min(lightness, 1 - lightness)
     turns = [(n + hue / 30) % 12 for n in (0, 8, 4)]
@@ -434,6 +431,19 @@ def paint_key(color: str) -> str:
 
     text = color.strip(" \t\n\r\f")
     return _opaque_hex(text) or _paint_spelling(text).lower()
+
+
+def paints_nothing(color: str) -> bool:
+    """Whether ``color`` paints nothing: ``none`` or ``transparent`` in any letter case, or a color of alpha 0 in
+    any spelling (``#ff000000``, ``#f000``, ``rgba(255, 0, 0, 0)``, ``hsla(0, 100%, 50%, 0)``,
+    ``rgb(255 0 0 / 0%)``), without the CSS whitespace around it. The alpha is the one CairoSVG is given
+    (``cairosvg_color_spelling``). Its Web twin is ``paintsNothing`` (gbdraw/web/js/utils/color-utils.js)."""
+
+    text = color.strip(" \t\n\r\f")
+    if text.lower() in _PAINT_KEYWORDS:
+        return True
+    function = _color_function(cairosvg_color_spelling(text))
+    return function is not None and bool(function.alpha) and _amount(function.alpha[0], 1) <= 0
 
 
 def cairosvg_color_spelling(color: str) -> str:
@@ -884,6 +894,7 @@ __all__ = [
     "read_default_color_overrides",
     "named_color_hex",
     "paint_key",
+    "paints_nothing",
     "read_color_table",
     "resolve_color_to_hex",
     "rule_captions_as_written",

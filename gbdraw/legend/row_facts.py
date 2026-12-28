@@ -108,13 +108,17 @@ class LegendRowFacts:
 
         Each track, in the Legend's order, takes a key for each of its forms (its one row, its ``(+)`` and its ``(-)``
         row, ``series_row_names``), numbered as ``LegendTable.add_source`` numbers past the keys the table's other
-        rows hold and past the keys the tracks before it take. So every key a track can take, whichever forms the
-        tracks draw, is among them: a form change of one track moves the keys of the tracks after it."""
+        rows hold (drawn or suppressed, so also under a Legend of position none) and past the keys the tracks before
+        it take. So every key a track can take, whichever forms the tracks draw, is among them: a form change of one
+        track moves the keys of the tracks after it."""
 
         reported = {*self.drawn, *self.suppressed}
         names = list(self._sources.series_names)
         names += [name for name in (self._sources.gc.name, self._sources.skew.name) if name not in names]
-        keys = [key for key in (*self.drawn, *self._shared) if key not in self._numeric]
+        # The keys the table's other rows hold, drawn or suppressed; not the tracks' own, nor the default GC
+        # content and GC skew rows'.
+        own = {*self._numeric, *series_row_names(self._sources.gc.name), *series_row_names(self._sources.skew.name)}
+        keys = [key for key in (*self.drawn, *self._shared, *self.suppressed) if key not in own]
         for name in names:
             for row in series_row_names(name):
                 keys.append(_unique_legend_key(keys, row))
@@ -205,7 +209,7 @@ def cover_records_left_out(canvas: _Canvas, records: Sequence[LeftOutRecord]) ->
 class LegendRowFactsPayload(TypedDict):
     """One Result's Legend row facts in a Web render's run metadata (``metadata.legendRows``); not saved in a
     Session. ``drawn``: the rows the Legend drew; ``suppressed``: the rows the draft removed; ``otherForm``: the keys
-    of the form a GC content or Depth track did not draw this time (one row, or ``(+)`` and ``(-)``). No key is in
+    of the form a GC content, GC skew or Depth track did not draw this time (one row, or ``(+)`` and ``(-)``). No key is in
     two of them."""
 
     resultIndex: int
