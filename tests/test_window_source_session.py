@@ -2384,6 +2384,148 @@ def test_a_colour_row_on_a_feature_of_the_record_drawn_under_a_split_key_is_kept
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
 
 
+def _hash_colours(value: str) -> LinearDiagramOptions:
+    """Options with one ``hash`` colour row of ``value``, as written (a pattern or an instance)."""
+
+    import pandas as pd
+
+    from gbdraw.api.options import ColorOptions
+
+    table = pd.DataFrame(
+        [("CDS", "hash", value, "#ff00ff", "rule")], columns=["feature_type", "qualifier_key", "value", "color", "caption"]
+    )
+    return LinearDiagramOptions(config_overrides=_TRACKS, colors=ColorOptions(color_table=table))
+
+
+def _cds_id(record: SeqRecord, product: str = "y") -> str:
+    """The biological feature ID of ``record``'s CDS ``product``."""
+
+    from gbdraw.features.ids import biological_feature_ids
+
+    return str(biological_feature_ids(record)(next(
+        feature for feature in record.features if feature.qualifiers.get("product") == [product]
+    )))
+
+
+# A ``hash`` row written as a pattern that the renderer matches (case-insensitively, to the whole instance) to the
+# CDS y of unit ``a`` under ``w``, from the IDs of ``a``'s and ``b``'s CDS y: each spelling but the exact instance and
+# its exact pattern (R6-2).
+_PATTERN_ROWS = {
+    "alternation-of-both": lambda a, b: f"^(?:{a}|{b})@w$",
+    "alternation-of-one": lambda a, b: f"^(?:{a}|unnamed)@w$",
+    "any-feature": lambda a, b: ".*@w",
+    "upper-case": lambda a, b: f"{a.upper()}@W",
+    "end-anchored": lambda a, b: f"{a}@w$",
+    "start-anchored": lambda a, b: f"^{a}@w",
+}
+
+
+@pytest.mark.parametrize("rows", [False, True], ids=["no-rows", "own-rows"])
+@pytest.mark.parametrize("form", sorted(_PATTERN_ROWS))
+def test_a_colour_pattern_naming_a_feature_of_units_drawn_apart_is_refused_with_a_code(
+    form: str, rows: bool, tmp_path: Path
+) -> None:
+    """Units ``a`` and ``b`` of ``w`` cut from two genomes draw apart, each under a key of its own: a ``hash`` row in
+    any spelling the renderer matches to ``a``'s feature under ``w`` and not under the key ``a`` draws with is
+    refused with a code, as the exact instance is, instead of drawing the feature uncoloured (R6-2)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+
+    units = [_featured_unit(3, tmp_path), _featured_unit(7, tmp_path)]
+    options = _hash_colours(_PATTERN_ROWS[form](_cds_id(units[0]), _cds_id(units[1])))
+    with pytest.raises(ValidationError, match="colour row") as caught:
+        _units_request(units, tmp_path, *([(1, None), (2, None)] if rows else []), options=options)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
+
+
+def _record_with_cds_y() -> SeqRecord:
+    """``_record("src", "linear")`` with a CDS y (6,001-7,000) in its first window."""
+
+    record = _record("src", "linear")
+    record.features.append(SeqFeature(FeatureLocation(6_000, 7_000, 1), type="CDS", qualifiers={"product": ["y"]}))
+    return record
+
+
+def _record_beside_its_units(record: SeqRecord, tmp_path: Path, rows: bool, options: LinearDiagramOptions):
+    """``record`` keyed ``w`` beside its two windows planned under ``w`` and given back as ``u1`` and ``u2``, each
+    on a grid row of its own when ``rows``."""
+
+    units = [copy.deepcopy(item.source.record) for item in resolve_request(  # type: ignore[union-attr]
+        _two_windows(InMemoryRecordSource(copy.deepcopy(record)), tmp_path, "src:40001-52000")
+    ).records]
+    return LinearDiagramRequest(
+        records=tuple(
+            RecordInput(InMemoryRecordSource(given), record_key=key,
+                        presentation=RecordPresentation(grid_row=row) if rows else RecordPresentation())
+            for row, (given, key) in enumerate(zip((record, *units), ("w", "u1", "u2")), 1)
+        ),
+        output=_output(tmp_path), layout=LinearMultiRecordOptions(), options=options,
+    )
+
+
+@pytest.mark.parametrize("rows", [False, True], ids=["no-rows", "own-rows"])
+@pytest.mark.parametrize("form", sorted(_PATTERN_ROWS))
+def test_a_colour_pattern_naming_a_feature_of_the_record_still_drawn_under_its_key_colours_it(
+    form: str, rows: bool, tmp_path: Path
+) -> None:
+    """A record keyed ``w`` beside its own windows given back: they draw under ``w`` as one record, so a ``hash``
+    row in any spelling naming its CDS y under ``w`` colours it live as the exact instance does (``.*@w`` every
+    feature of ``w``), and is not refused;
+    its Session replays it, or the save is refused with a code (a pattern the written keys change)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.features.ids import feature_instance
+    from gbdraw.session import SessionConversionError
+
+    record = _record_with_cds_y()
+    coloured = []
+    for value in (feature_instance(_cds_id(record), "w"), _PATTERN_ROWS[form](_cds_id(record), "unnamed")):
+        render_request(_record_beside_its_units(copy.deepcopy(record), tmp_path, rows, _hash_colours(value)))
+        coloured.append((tmp_path / "live.svg").read_text().count("#ff00ff"))
+    assert coloured[1] >= coloured[0] > 0 and (coloured[1] == coloured[0] or form == "any-feature")
+    request = _record_beside_its_units(
+        record, tmp_path, rows, _hash_colours(_PATTERN_ROWS[form](_cds_id(record), "unnamed"))
+    )
+    try:
+        live, replay = _replayed(request, tmp_path)
+    except SessionConversionError as refused:
+        assert stated_diagnostic(refused)["code"] == "INPUT_INVALID"
+    else:
+        assert _without_record_keys(replay) == _without_record_keys(live)
+
+
+@pytest.mark.parametrize("rows", [False, True], ids=["no-rows", "own-rows"])
+@pytest.mark.parametrize("edited", ["before-the-build", "after-the-build", "after-its-resolve"])
+def test_a_colour_row_whose_units_an_edit_of_their_record_draws_apart_is_refused_with_a_code(
+    edited: str, rows: bool, tmp_path: Path
+) -> None:
+    """A record keyed ``w`` beside its windows ``u1`` and ``u2`` given back, with a row naming the CDS y of ``u1``
+    under ``w``: once the record's features are edited, the windows are no longer its windows and draw apart, so the
+    row would lose their colour. It is refused with a code whether the edit was made before the request was built
+    or between its building and its render, also in the request it resolves to: the planning answers the rows
+    against the keys it draws with (R6-4)."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.features.ids import exact_value_pattern, feature_instance
+
+    record = _record_with_cds_y()
+    request = _record_beside_its_units(
+        record, tmp_path, rows, _hash_colours(exact_value_pattern(feature_instance(_cds_id(record), "w")))
+    )
+    if edited == "after-its-resolve":
+        request = resolve_request(request)
+        record = request.records[0].source.record  # type: ignore[union-attr]
+    edited_record = copy.deepcopy(record) if edited == "before-the-build" else record
+    with pytest.raises(ValidationError, match="colour row") as caught:
+        edited_record.features[0].qualifiers["product"] = ["edited"]
+        if edited == "before-the-build":
+            replace(request, records=(
+                replace(request.records[0], source=InMemoryRecordSource(edited_record)), *request.records[1:]
+            ))
+        render_request(request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
+
+
 def test_an_instance_colour_row_reads_no_record_content_again_in_a_planning(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

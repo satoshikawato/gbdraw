@@ -292,6 +292,7 @@ from .requests import (
     drawn_record_identities,
     drawn_record_keys_held,
     hold_planned_record_keys,
+    refuse_colour_rows_of_planned_keys,
     with_record_copies,
 )
 
@@ -2606,6 +2607,11 @@ def _load_linear_request(request: LinearDiagramRequest) -> _LoadedLinearRequest:
         unresolved_request, collection = _load_request_records(unresolved_request, inputs, parsed_sources)
         inputs = _with_records_left_out(unresolved_request, collection, inputs, parsed_sources)
     with _request_render_diagnostic_phase("preparation"):
+        # The request's colour rows were answered against the keys it read when built; a record edited since may
+        # draw its windows apart under the planner's keys.
+        refuse_colour_rows_of_planned_keys(
+            request, {item.input_index: item.translation_key for item in collection.provenance}
+        )
         projected_request = _with_window_layout(replace(
             unresolved_request,
             records=_materialized_record_inputs(collection),

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 from contextlib import contextmanager
 from collections.abc import Callable, Collection, Iterable
 from contextvars import ContextVar
@@ -17,13 +18,20 @@ from enum import Enum
 from pathlib import Path, PureWindowsPath
 from typing import Iterator, Literal, Mapping, NamedTuple, Sequence, TypeAlias, cast
 
+from Bio.SeqFeature import SeqFeature
 from Bio.SeqRecord import SeqRecord
+from pandas import DataFrame
 
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource
-from gbdraw.core.record_metadata import RecordContent, RecordOrigin, RecordSourceKind, held_record_origin, held_window_origin
+from gbdraw.core.record_metadata import (
+    RecordContent, RecordOrigin, RecordSourceKind, held_record_origin, held_window_origin, stated_window_origin,
+)
 from gbdraw.exceptions import GbdrawError, ValidationError
 from gbdraw.features.ids import FEATURE_INSTANCE_SEPARATOR, biological_feature_ids, exact_value_pattern, feature_instance
-from gbdraw.features.selector_values import fold_qualifier_key
+from gbdraw.features.colors import build_specific_color_rules
+from gbdraw.features.selector_values import (
+    ColorRuleList, fold_qualifier_key, get_feature_hash, iter_specific_color_rules,
+)
 from gbdraw.features.source import SourceFeatureCatalog
 from gbdraw.io.genome import load_fasta, load_gbks, parse_gff_fasta
 from gbdraw.io.record_select import RecordSelector
@@ -640,68 +648,166 @@ def _instance_pattern_suffix(record_key: str) -> str:
 
 
 # The exact spellings of a ``hash`` colour row that names a feature instance: the instance, or its exact pattern. The
-# one owner of "this row names an instance of record K": the Session writer rewrites such a row for a renamed record,
-# and a Linear request refuses one that names a split key (:func:`windows_of_one_record`).
+# Session writer rewrites a row so spelled for a renamed record (``gbdraw.session_request_codec``).
 INSTANCE_SPELLINGS: tuple[Callable[[str], str], ...] = (_instance_suffix, _instance_pattern_suffix)
 
+# What the split-key colour check of a Linear request read (:func:`_refuse_colour_rows_of_split_keys`): the position
+# of each record input whose feature a ``hash`` row colours under the key its held origin names, with the key the
+# input was drawn with then.
+ColourRowKeys: TypeAlias = tuple[tuple[int, "str | None"], ...]
 
-def _refuse_colour_rows_of_split_keys(records: Sequence[RecordInput], colors: ColorOptions | None) -> None:
-    """Refuse a colour table whose ``hash`` row names, under a key ``K``, a feature instance of a unit that no longer
-    draws under ``K``: its held origin names ``K``, but units of different records answered to ``K``
-    (:func:`windows_of_one_record`) and it draws apart under another key, so the row would colour none of it
-    (OV-4838). A row naming a feature of the record still drawn under ``K`` colours it as before. Read
-    only when a row names an instance and a record is a window given back; the drawn keys are the ones a planning
-    in progress holds (:func:`drawn_record_identities`). The answer is held once per planning
-    (:func:`drawn_record_keys_held`): a request the planning builds draws the planning's records, so it is not read
-    again for rows already answered."""
+
+def _refuse_colour_rows_of_split_keys(records: Sequence[RecordInput], colors: ColorOptions | None) -> ColourRowKeys:
+    """Refuse a colour table whose ``hash`` row colours, under a key ``K``, a feature of a unit that no longer draws
+    under ``K`` and does not colour it under the key it draws with (:func:`_refuse_lost_colour_rows`); return what
+    the check read. The answer is held once per planning (:func:`drawn_record_keys_held`): a request the planning
+    builds draws the planning's records, so its rows are not read again, and it holds the keys the planning holds
+    for its inputs; the planning answers them again against the planner's keys when those differ
+    (:func:`refuse_colour_rows_of_planned_keys`)."""
 
     values = _instance_row_values(colors)
     answered = _ANSWERED_INSTANCE_ROWS.get()
-    if not values or (answered is not None and values in answered):
-        return
-    origins = [_window_origin(record_input) for record_input in records]
-    named = {
-        origin.window_of for origin in origins
-        if origin is not None and any(value.endswith(spell(str(origin.window_of)))
-                                      for value in values for spell in INSTANCE_SPELLINGS)
+    if not values:
+        return ()
+    if answered is not None and values in answered:
+        held = _HELD_DRAWN_RECORD_KEYS.get() or {}
+        return tuple(
+            (position, found[1]) for position, record_input in enumerate(records)
+            if (found := held.get(id(record_input))) is not None and found[0] is record_input
+        )
+    keys = _refuse_lost_colour_rows(records, colors)
+    if answered is not None:
+        answered.add(values)
+    return keys
+
+
+def refuse_colour_rows_of_planned_keys(request: LinearDiagramRequest, planned: Mapping[int, str]) -> None:
+    """Refuse ``request``'s colour rows as :func:`_refuse_colour_rows_of_split_keys` does, against the key the planner
+    draws each record input with (``planned``, by input position), when one differs from the key the request read:
+    a record edited since the request was built draws its windows apart (DL-122 (3))."""
+
+    if any(planned.get(position) != key for position, key in request._colour_row_keys):
+        _refuse_lost_colour_rows(
+            request.records, request.options.colors, [planned.get(position) for position in range(len(request.records))]
+        )
+
+
+def _refuse_lost_colour_rows(
+    records: Sequence[RecordInput], colors: ColorOptions | None, drawn: Sequence[str | None] | None = None
+) -> ColourRowKeys:
+    """Refuse a ``hash`` row of ``colors`` that the renderer's matcher (``iter_specific_color_rules``) matches to a
+    feature of a unit under the key ``K`` its held origin names, and not under the key the unit draws with: units of
+    different records answered to ``K`` (:func:`windows_of_one_record`), so it draws apart, and the row would colour
+    none of it (OV-4838, R6-2). ``drawn``: the key each record draws with, else :func:`drawn_record_identities`. A
+    row colouring a feature of the record still drawn under ``K`` colours it as before. Return the position and drawn
+    key of each input a row colours under ``K``.
+
+    Origins and drawn keys are read only when a row matches a feature under the key a unit's origin states
+    (``stated_window_origin``), so a table that names no unit reads no record content."""
+
+    rules = _hash_colour_rules(colors)
+    stated = [_window_origin(record_input, stated_window_origin) for record_input in records]
+    coloured = {
+        position: found for position, origin in enumerate(stated)
+        if rules and origin is not None and (found := _features_coloured(_held_record(records[position]), rules,
+                                                                         str(origin.window_of)))
     }
+    if not coloured:
+        return ()
+    origins = [None if origin is None else _window_origin(record_input) for record_input, origin in zip(records, stated)]
+    if drawn is None:
+        drawn = drawn_record_identities(records, linear=True, origins=origins)
     lost = sorted({
-        key for record_input, origin, drawn
-        in zip(records, origins, drawn_record_identities(records, linear=True, origins=origins), strict=True)
-        if origin is not None and (key := str(origin.window_of)) in named and drawn != key
-        and values & _instance_spellings(cast(InMemoryRecordSource, record_input.source).record, key)
-    }) if named else []
+        str(origin.window_of) for position, found in coloured.items()
+        if (origin := origins[position]) is not None and drawn[position] != str(origin.window_of)
+        and any(rows - _rows_colouring(feature, rules, biological_id, drawn[position], _held_record(records[position]))
+                for feature, biological_id, rows in found)
+    })
     if lost:
         raise ValidationError(
             f"A colour row names a feature instance of record {lost[0]!r}, which windows of different records were "
             "given under; name the instance by the key each record is drawn with.",
             diagnostic={"code": "INPUT_INVALID", "field": "value"},
         )
-    if answered is not None:
-        answered.add(values)
+    return tuple((position, drawn[position]) for position in coloured if origins[position] is not None)
 
 
 def _instance_row_values(colors: ColorOptions | None) -> frozenset[str]:
-    """The values of the ``hash`` rows of ``colors``' colour table that name a feature instance."""
+    """The values of the ``hash`` rows of ``colors``' colour table: any of them may name a feature instance (the
+    renderer's matcher decides, ``_refuse_lost_colour_rows``)."""
 
     table = None if colors is None else colors.color_table
     if table is None or table.empty or not {"qualifier_key", "value"} <= set(table.columns):
         return frozenset()
     return frozenset(
         str(value) for qualifier_key, value in zip(table["qualifier_key"], table["value"], strict=True)
-        if fold_qualifier_key(qualifier_key) == "hash" and FEATURE_INSTANCE_SEPARATOR in str(value)
+        if fold_qualifier_key(qualifier_key) == "hash"
     )
 
 
-def _instance_spellings(record: SeqRecord, record_key: str) -> set[str]:
-    """Every exact spelling (``INSTANCE_SPELLINGS``) of the feature instances of ``record``'s features under
-    ``record_key``."""
+def _held_record(record_input: RecordInput) -> SeqRecord:
+    """The record of an in-memory record input (``_window_origin`` read its origin)."""
+
+    return cast(InMemoryRecordSource, record_input.source).record
+
+
+def _hash_colour_rules(colors: ColorOptions | None) -> dict[str, dict[str, ColorRuleList]]:
+    """The ``hash`` rows of ``colors``' colour table compiled as the renderer compiles them
+    (``build_specific_color_rules``), each captioned with its row's place; a row whose pattern does not compile is
+    left to the renderer, which reports it."""
+
+    table = None if colors is None else colors.color_table
+    if table is None or table.empty or not {"feature_type", "qualifier_key", "value"} <= set(table.columns):
+        return {}
+    rows = [
+        (feature_type, "hash", str(value), "#000000", str(place))
+        for place, (feature_type, qualifier_key, value)
+        in enumerate(zip(table["feature_type"], table["qualifier_key"], table["value"], strict=True))
+        if fold_qualifier_key(qualifier_key) == "hash" and _compiles(str(value))
+    ]
+    return build_specific_color_rules(
+        DataFrame(rows, columns=["feature_type", "qualifier_key", "value", "color", "caption"])
+    ) if rows else {}
+
+
+def _compiles(pattern: str) -> bool:
+    """Whether ``pattern`` compiles as a colour row's pattern."""
+
+    try:
+        re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        return False
+    return True
+
+
+def _features_coloured(
+    record: SeqRecord, rules: Mapping[str, Mapping[str, ColorRuleList]], record_key: str
+) -> list[tuple[SeqFeature, str, set[int]]]:
+    """Each feature of ``record`` with a biological feature ID whose instance under ``record_key`` a row of
+    ``rules`` matches, with the ID and the places of those rows."""
 
     biological_id = biological_feature_ids(record)
-    instances = [
-        feature_instance(found, record_key) for feature in record.features if (found := biological_id(feature)) is not None
+    return [
+        (feature, found, rows) for feature in record.features
+        if (found := biological_id(feature)) is not None
+        and (rows := _rows_colouring(feature, rules, found, record_key, None))
     ]
-    return {*instances, *(exact_value_pattern(instance) for instance in instances)}
+
+
+def _rows_colouring(
+    feature: SeqFeature, rules: Mapping[str, Mapping[str, ColorRuleList]], biological_id: str,
+    record_key: str | None, record: SeqRecord | None,
+) -> set[int]:
+    """The places of the rows of ``rules`` the renderer's matcher (``iter_specific_color_rules``) colours ``feature``
+    by when it draws under ``record_key``: in its stable hash, read when ``record`` is given, and in its instance."""
+
+    feature_hash = None if record is None else get_feature_hash(feature, str(record.id))
+    return {
+        int(str(place)) for _color, place, _rank in iter_specific_color_rules(
+            feature, rules, selector={"hash": feature_hash},
+            instance=None if record_key is None else feature_instance(biological_id, record_key),
+        )
+    }
 
 
 class InputPlace(NamedTuple):
@@ -760,7 +866,7 @@ _HELD_DRAWN_RECORD_KEYS: ContextVar[dict[int, tuple[RecordInput, str | None]] | 
 )
 
 
-# The instance colour rows (``_instance_row_values``) one planning of a request has found no split key lost for
+# The ``hash`` colour rows (``_instance_row_values``) one planning of a request has found no split key lost for
 # (``_refuse_colour_rows_of_split_keys``). Set only for the length of one planning of a request
 # (:func:`drawn_record_keys_held`), whose requests all draw that request's records.
 _ANSWERED_INSTANCE_ROWS: ContextVar[set[frozenset[str]] | None] = ContextVar(
@@ -768,13 +874,15 @@ _ANSWERED_INSTANCE_ROWS: ContextVar[set[frozenset[str]] | None] = ContextVar(
 )
 
 
-def _window_origin(record_input: RecordInput) -> RecordOrigin | None:
+def _window_origin(
+    record_input: RecordInput, origin_of: Callable[[SeqRecord], RecordOrigin | None] = held_window_origin
+) -> RecordOrigin | None:
     """The held origin of ``record_input`` when it is an in-memory record given without windows of its own that is
-    still a window of a record (``held_window_origin``), else ``None``."""
+    still a window of a record (``held_window_origin``), else ``None``; ``origin_of`` reads the origin."""
 
     if record_input.windows or not isinstance(record_input.source, InMemoryRecordSource):
         return None
-    return held_window_origin(record_input.source.record)
+    return origin_of(record_input.source.record)
 
 
 def drawn_record_identities(
@@ -1246,8 +1354,9 @@ def drawn_record_keys_held(request: LinearDiagramRequest | None = None) -> Itera
     translations read (:func:`default_record_translations`), so none reads a record's content again. The planner
     reads each record's held origin itself, so a record edited after ``request`` was built is planned as edited, and
     the projected request is checked against the planner's keys. A request built in a planning of ``request`` draws
-    its records, so its instance colour rows are checked against split keys once (``_ANSWERED_INSTANCE_ROWS``),
-    ``request``'s own when it was built."""
+    its records, so its ``hash`` colour rows are checked against split keys once (``_ANSWERED_INSTANCE_ROWS``),
+    ``request``'s own when it was built, and again against the planner's keys when those differ from the keys the
+    check read (:func:`refuse_colour_rows_of_planned_keys`)."""
 
     held = dict(_HELD_DRAWN_RECORD_KEYS.get() or {})
     if request is not None and request._drawn_record_keys:  # read only for a request with record translations or a plan
@@ -1291,12 +1400,15 @@ def default_record_translations(records: Sequence[RecordInput]) -> tuple[LinearR
 def with_record_copies(request: LinearDiagramRequest, records: Sequence[RecordInput]) -> LinearDiagramRequest:
     """``request`` with its record inputs replaced one for one by ``records``, inputs that draw what they replace
     (copies of their records that hold their sequences): the copy reads the keys ``request`` read when it was built
-    (:func:`drawn_record_keys_held`), not each record's content again."""
+    (:func:`drawn_record_keys_held`), not each record's content again, and holds what its colour-row check read
+    (``_colour_row_keys``)."""
 
     with drawn_record_keys_held(request):
         if request._drawn_record_keys:
             hold_planned_record_keys(records, request._drawn_record_keys)
-        return replace(request, records=tuple(records))
+        copy = replace(request, records=tuple(records))
+    object.__setattr__(copy, "_colour_row_keys", request._colour_row_keys)
+    return copy
 
 
 _OUTPUT_PREFIX_MAX_BYTES = 200
@@ -1747,6 +1859,9 @@ class LinearDiagramRequest:
     # translations or a Similarity alignment plan; empty otherwise. Only a planning of this request reads it again
     # (:func:`drawn_record_keys_held`).
     _drawn_record_keys: tuple[str | None, ...] = field(default=(), init=False, repr=False, compare=False)
+    # What the split-key colour check read when the request was built (``_refuse_colour_rows_of_split_keys``); a
+    # planning of this request answers its rows again when the planner's keys differ.
+    _colour_row_keys: ColourRowKeys = field(default=(), init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         _request_file_names(self, "LinearDiagramRequest.file_names")
@@ -1801,7 +1916,7 @@ class LinearDiagramRequest:
                 "placement is supported only by circular multi-record requests."
             )
         _validate_linear_placements(records, layout=self.layout)
-        _refuse_colour_rows_of_split_keys(records, self.options.colors)
+        object.__setattr__(self, "_colour_row_keys", _refuse_colour_rows_of_split_keys(records, self.options.colors))
         translations = (
             self.layout.record_translations if self.layout is not None else ()
         )

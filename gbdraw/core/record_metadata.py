@@ -89,10 +89,16 @@ def held_window_origin(record: SeqRecord) -> RecordOrigin | None:
     edited window is a record of its own, whatever ``WINDOW_OF_ANNOTATION`` it still carries. Only an origin that
     names a window is compared with the record, so a record that is no window reads no content."""
 
+    origin = stated_window_origin(record)
+    return origin if origin is not None and origin.content.holds_for(record) else None
+
+
+def stated_window_origin(record: SeqRecord) -> RecordOrigin | None:
+    """The planner's origin of ``record`` when it names the record whose window ``record`` draws (``window_of``),
+    whether or not it still holds (:func:`held_window_origin` reads that): it reads no content."""
+
     origin = (getattr(record, "annotations", None) or {}).get(RECORD_ORIGIN_ANNOTATION)
-    if isinstance(origin, RecordOrigin) and origin.window_of is not None and origin.content.holds_for(record):
-        return origin
-    return None
+    return origin if isinstance(origin, RecordOrigin) and origin.window_of is not None else None
 
 
 def input_record_ids(records: Sequence[SeqRecord]) -> tuple[str, ...]:
