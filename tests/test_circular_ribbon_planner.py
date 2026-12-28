@@ -175,6 +175,8 @@ def test_a_short_record_leaves_out_its_rows_only_on_one_circle(tmp_path: Path, c
     assert _spans(_planned(_request(records, table, min_length=0))) == []
     # Drawn another way the rows are kept with the request, whatever draws them.
     caplog.set_level(logging.INFO)
+    # A test before this one may have let the first plan log its line already.
+    caplog.clear()
     kept = _planned(_request(records, table, min_length=0, layout=None))
     assert _spans(kept) == [(0, 1, 1, 700, 1, 700)]
     assert _ribbon_lines(caplog) == [("INFO", "Ribbons from hits.tsv: 1 of 1 rows kept.")]
