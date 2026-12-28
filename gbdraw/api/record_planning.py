@@ -76,6 +76,7 @@ from gbdraw.io.regions import (
     RegionSpec,
     assign_region_specs,
     crop_record_windows,
+    crop_window_in_source,
     parse_region_spec,
     region_slice,
     region_text,
@@ -1875,19 +1876,20 @@ def _apply_provenance_annotations(
     if provenance.source_length is not None:
         record.annotations["gbdraw_source_length"] = provenance.source_length
     # The window this unit draws and the record it is a window of (D-01): this plan's window, or an earlier plan's
-    # while the record is unchanged since (``origin_window_of``). An edited unit given again is no window, so
-    # per-record readers (``record_identity_key``, Linear rows) and the Session writer agree.
-    # The length its window's cut read goes with the span: a comparisons-table selector is cut by it
-    # (``_selector_span_as_cut``).
-    if provenance.window is not None:
-        record.annotations[WINDOW_SPAN_ANNOTATION] = (provenance.window.span.start, provenance.window.span.end)
-        if provenance.window.record_length is None:
-            record.annotations.pop(_WINDOW_RECORD_LENGTH_ANNOTATION, None)
-        else:
-            record.annotations[_WINDOW_RECORD_LENGTH_ANNOTATION] = provenance.window.record_length
-    elif provenance.origin_window_of is None:
-        record.annotations.pop(WINDOW_SPAN_ANNOTATION, None)
-        record.annotations.pop(_WINDOW_RECORD_LENGTH_ANNOTATION, None)
+    # while the record is unchanged since (``origin_window_of``). A record drawn whole that is a crop of a record it
+    # still draws the bases of is the one window of it its cut read (``crop_window_in_source``), whatever made it
+    # (a crop in memory, a unit given back, edited or not): it draws that window, so a row it shares with another
+    # record draws its window marks as a region of a file does, and as the Session writes it and its replay draws it
+    # (OV-4927). Any other record is no window, so per-record readers (``record_identity_key``, Linear rows) and the
+    # Session writer agree. The length its window's cut read goes with the span: a comparisons-table selector is
+    # cut by it (``_selector_span_as_cut``).
+    if provenance.window is not None or provenance.origin_window_of is None:
+        span, length = _window_drawn(record, provenance.window)
+        for key, value in ((WINDOW_SPAN_ANNOTATION, span), (_WINDOW_RECORD_LENGTH_ANNOTATION, length)):
+            if value is None:
+                record.annotations.pop(key, None)
+            else:
+                record.annotations[key] = value
     if provenance.window_of is not None:
         record.annotations[WINDOW_OF_ANNOTATION] = provenance.window_of
     else:
@@ -1896,6 +1898,19 @@ def _apply_provenance_annotations(
     # (gbdraw/io/genome.py), and file-qualified region selectors of an in-memory record read them.
     if provenance.source_paths:
         record.annotations["gbdraw_source_file"] = provenance.source_paths[0]
+
+
+def _window_drawn(record: SeqRecord, window: ResolvedWindow | None) -> tuple[tuple[int, int] | None, int | None]:
+    """The span of its record ``record`` draws as a window, and the length of the record its cut read: ``window``'s,
+    else, for a record drawn whole, the window of its source it is a crop through while it draws that source's
+    bases (``crop_window_in_source``); ``(None, None)`` for a record drawn whole that is no window."""
+
+    if window is not None:
+        return (window.span.start, window.span.end), window.record_length
+    crop = crop_window_in_source(record)
+    if crop is None or not crop.bases_kept:
+        return None, None
+    return (crop.window.start, crop.window.end), len(crop.source)
 
 
 def numbered_places(places: Sequence[InputPlace]) -> tuple[InputPlace, ...]:

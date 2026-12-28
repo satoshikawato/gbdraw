@@ -1058,25 +1058,6 @@ def test_an_edited_reverse_complemented_crop_draws_a_feature_with_no_location(tm
     assert len(_drawn_ids((tmp_path / "live.svg").read_text())) == 2
 
 
-def test_an_edited_crop_saved_as_its_own_bytes_lists_its_features_as_drawn(tmp_path: Path) -> None:
-    """A crop saved as its own bytes lists its features in the order the live figure draws them, so the replay paints
-    them in that order too."""
-
-    crop = apply_region_specs([_flanked_source()], parse_region_specs(["src:20001-40000"]))[0]
-    # A crop whose bases were edited is saved as its own bytes.
-    crop.seq = Seq("A" * 100) + crop.seq[100:]
-    crop.features.insert(
-        1, SeqFeature(FeatureLocation(1000, 2000, 1), type="CDS", qualifiers={"locus_tag": ["NEW"], "product": ["n"]})
-    )
-    request = _request("linear", crop, tmp_path)
-    planned = resolve_request(request).records[0].source.record  # type: ignore[union-attr]
-    _replayed(request, tmp_path)
-    [saved] = _saved_records(tmp_path)
-    assert not saved.get("windows")
-    assert [_locus(feature) for feature in _saved_source(tmp_path).features] == \
-        [_locus(feature) for feature in planned.features]
-
-
 _END_CUT_EDITS = {
     # S1, which the crop cut at its start, is moved inside the crop.
     "moved": lambda feature: setattr(feature, "location", FeatureLocation(100, 900, feature.location.strand)),
@@ -1101,19 +1082,43 @@ def test_a_session_redraws_an_edited_feature_the_crop_cut_at_its_end(spec: str, 
     assert [(window["start"], window["end"]) for window in saved["windows"]] == [(20001, 40000)]
 
 
-def test_a_session_saves_a_crop_whose_bases_were_edited_as_itself(tmp_path: Path) -> None:
-    """A crop whose bases were edited is no longer a span of its source; it is saved as its own bytes."""
+_BASES_EDITED_CROPS = {
+    "linear": ("linear", "src:20001-40000", False),
+    "reversed": ("linear", "src:20001-40000:rc", False),
+    "across-origin": ("linear", "src:50001-10000", False),
+    "features-too": ("linear", "src:20001-40000", False),
+    "shared-row": ("linear", "src:20001-40000", True),
+    "circular": ("circular", "src:20001-40000", False),
+}
 
-    crop = apply_region_specs([_record("src", "linear")], parse_region_specs(["src:20001-40000"]))[0]
+
+@pytest.mark.parametrize("case", sorted(_BASES_EDITED_CROPS))
+def test_a_session_refuses_a_crop_whose_bases_were_edited_with_a_code(case: str, tmp_path: Path) -> None:
+    """A crop whose bases were edited after its cut is no window of the record it was cut from: it is drawn whole,
+    and its Session is refused with a code at save, as its own bytes would replay without the source coordinates
+    its axis, record attributes and legend place were drawn with (OV-4929). Before, the save wrote the bytes and
+    the replay drew another figure, alone in its row or beside another record, in either mode."""
+
+    from gbdraw.exceptions import stated_diagnostic
+    from gbdraw.session import SessionConversionError
+
+    mode, spec, shared = _BASES_EDITED_CROPS[case]
+    crop = apply_region_specs([_flanked_source()], parse_region_specs([spec]))[0]
     crop.seq = Seq("A" * 100) + crop.seq[100:]
-    crop.features = []
-    request = LinearDiagramRequest(
-        records=(RecordInput(source=InMemoryRecordSource(crop), record_key="r"),),
-        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
-    )
-    _live, _replay = _replayed(request, tmp_path)
-    [saved] = _saved_records(tmp_path)
-    assert not saved.get("windows")
+    if case == "features-too":
+        crop.features.insert(
+            1, SeqFeature(FeatureLocation(1000, 2000, 1), type="CDS", qualifiers={"locus_tag": ["NEW"], "product": ["n"]})
+        )
+    request = _request(mode, crop, tmp_path)
+    if shared:
+        other = RecordInput(InMemoryRecordSource(_record("other", "linear", seed=9)), record_key="z")
+        request = replace(request, records=(*request.records, other), layout=LinearMultiRecordOptions())
+    render_request(request)
+    assert (tmp_path / "live.svg").exists()
+    with pytest.raises(SessionConversionError, match="bases were changed after it was cut") as caught:
+        save_session_document(tmp_path / "saved.gbdraw", request)
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+    assert not (tmp_path / "saved.gbdraw").exists()
 
 
 @pytest.mark.parametrize("case", ["crop", "rc", "wcrop", "wrc"])
@@ -1280,6 +1285,77 @@ def test_one_window_unit_given_again_alone_replays_with_the_plan_and_translation
     assert layout["recordTranslations"] == [{"recordKey": "a", "x": 60.0, "y": 0.0}]
     plan = layout["similarityAlignment"]
     assert plan["reference"]["recordKey"] == "a" == plan["records"][0]["recordKey"] == plan["records"][0]["anchor"]["recordKey"]
+    assert replay == live
+
+
+def _one_window_of_src(kind: str, tmp_path: Path) -> RecordInput:
+    """Window 20,001-40,000 (forward or reverse-complemented by ``kind``'s ``rc``) of ``_record("src", "linear")``,
+    keyed ``f``, as each source kind makes it: a region of its file, or a record given in memory that is a crop
+    of it (cut in memory, cut from a crop, edited after its cut) or a unit a plan of it drew (given back from a
+    file's plan or from memory, edited or not)."""
+
+    spec = "src:20001-40000" + (":rc" if kind.endswith("rc") else "")
+    path = tmp_path / "src.gb"
+    if not path.exists():
+        SeqIO.write(_record("src", "linear"), path, "genbank")
+    if kind.startswith("file-region"):
+        return RecordInput(GenBankInputSource(str(path)), record_key="f", region=parse_region_specs([spec])[0])
+    if kind.startswith(("unit", "file-unit")):
+        source = GenBankInputSource(str(path)) if kind.startswith("file-unit") else InMemoryRecordSource(_record("src", "linear"))
+        planned = resolve_request(LinearDiagramRequest(
+            records=(RecordInput(source, record_key="f", region=parse_region_specs([spec])[0]),),
+            options=LinearDiagramOptions(), output=_output(tmp_path),
+        ))
+        record = copy.deepcopy(planned.records[0].source.record)  # type: ignore[union-attr]
+    elif kind.startswith("crop-of-crop"):
+        record = apply_region_specs(apply_region_specs([_record("src", "linear")], parse_region_specs(["src:1-50000"])),
+                                    parse_region_specs([spec]))[0]
+    else:
+        record = apply_region_specs([_record("src", "linear")], parse_region_specs([spec]))[0]
+    if "edited" in kind:
+        record.features[0].qualifiers["product"] = ["EDIT"]
+    return RecordInput(InMemoryRecordSource(record), record_key="f")
+
+
+_ONE_WINDOW_KINDS = [
+    f"{kind}{orientation}"
+    for kind in ("file-region", "crop", "crop-of-crop", "crop-edited", "unit", "unit-edited", "file-unit", "file-unit-edited")
+    for orientation in ("", "-rc")
+]
+
+
+@pytest.mark.parametrize("first", [False, True], ids=["after-other", "before-other"])
+@pytest.mark.parametrize("kind", _ONE_WINDOW_KINDS)
+def test_a_one_window_crop_in_a_row_with_another_record_draws_its_window_marks_as_a_region_does(
+    kind: str, first: bool, tmp_path: Path
+) -> None:
+    """A record that is one window of its source, in one grid row with another record, draws that window's marks
+    live as a region of its file does, whatever source kind made it: a crop in memory, a crop of a crop, a unit a
+    plan drew given back, each edited after its cut or not; its Session writes it as its source and that window,
+    and the replay draws the live figure (OV-4927). Before, only the region drew the marks live, and the Session of
+    every other kind replayed them."""
+
+    from gbdraw.render.groups.linear.row_windows import ROW_MARK_ATTRIBUTE
+
+    def request(window: RecordInput, out: Path) -> LinearDiagramRequest:
+        other = RecordInput(
+            InMemoryRecordSource(_record("other", "linear", seed=9)), record_key="z",
+            presentation=RecordPresentation(grid_row=1),
+        )
+        window = replace(window, presentation=replace(window.presentation, grid_row=1))
+        return LinearDiagramRequest(
+            records=(window, other) if first else (other, window), options=LinearDiagramOptions(),
+            layout=LinearMultiRecordOptions(), output=_output(out),
+        )
+
+    region_dir = tmp_path / "region"
+    region_dir.mkdir()
+    render_request(request(_one_window_of_src("file-region" + ("-rc" if kind.endswith("rc") else ""), tmp_path),
+                           region_dir))
+    region = (region_dir / "live.svg").read_text()
+    live, replay = _replayed(request(_one_window_of_src(kind, tmp_path), tmp_path), tmp_path)
+    assert ROW_MARK_ATTRIBUTE in region
+    assert live == region
     assert replay == live
 
 

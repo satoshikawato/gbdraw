@@ -71,7 +71,7 @@ from gbdraw.analysis.feature_density import (
     FeatureDensityTrack,
 )
 from gbdraw.analysis.ortholog_paths import OrthologPathCollection
-from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, SlidingWindows, WindowSource, sliding_windows
+from gbdraw.analysis.windows import SlidingWindows, sliding_windows
 from gbdraw.analysis.protein_colinearity import (
     ORTHOGROUP_MEMBERSHIP_MODE_SPELLINGS,
     ORTHOGROUP_MEMBERSHIP_MODES,
@@ -123,18 +123,17 @@ from gbdraw.features.placement import (
 from gbdraw.io.colors import color_table_path, read_color_table
 from gbdraw.io.record_select import (
     RecordSelector,
-    complemented_as_rna,
     edited_crop_draw_order,
     in_draw_order,
     parse_record_selector,
     reverse_complemented_records,
     select_record_units,
 )
-from gbdraw.io.record_sequences import same_bases, sequence_view, two_turns
 from gbdraw.io.regions import (
     RecordWindow,
     RegionSpec,
     crop_record_to_region,
+    crop_window_in_source,
     five_prime_cut_of_feature,
     record_turned_from,
     refuse_span_across_linear_origin,
@@ -1220,36 +1219,25 @@ def _crop_in_source(record: SeqRecord) -> tuple[SeqRecord, RecordWindow] | None:
     """The record a crop was cut from and the crop's window in it, when a Session can redraw the crop from them.
 
     A crop reads its flanking bases from the record it was cut from (its ``WindowSource``, OV-2890), which a
-    GenBank copy of the crop leaves out. Written as that record and the crop's window, it is cropped again on
-    replay and reads the same bases (D-64). A crop edited since its cut is written as that record with the edits
-    (``_with_crop_edits``). Only a source drawn in its own coordinates (forward from base 1, as read) is written
-    so; any other record gives ``None``.
+    GenBank copy of the crop leaves out. Written as that record and the crop's window
+    (``crop_window_in_source``, which the planner draws it by too), it is cropped again on replay and reads the
+    same bases (D-64). A crop edited since its cut is written as that record with the edits
+    (``_with_crop_edits``). A crop whose bases changed since its cut is refused: its own bytes would replay without
+    the source coordinates its axis, record attributes and legend place were drawn with (OV-4929). Any other
+    record gives ``None``.
     """
 
-    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
-    if not isinstance(stored, WindowSource) or not record.annotations.get("gbdraw_region_applied"):
-        return None
-    source = stored.record
-    if source.annotations.get("gbdraw_region_applied"):
-        return None
-    # A crop of a reverse-complemented whole record: the record it was turned from is the record as read, and the
-    # crop's window (in those coordinates) crops and orients it again.
-    turned = record_turned_from(source)
-    if turned is not None:
-        source = turned
-    elif (stored.base, stored.step) != (1, 1):
-        return None
-    found = source_file_transform(record)
+    found = crop_window_in_source(record)
     if found is None:
         return None
-    span, reverse = found
-    if span is None:
-        return None
-    window = RecordWindow(span[0], span[1], reverse)
-    if stored.holds_for(record):
-        return source, window
-    edited = _with_crop_edits(source, record, window)
-    return None if edited is None else (edited, window)
+    if not found.bases_kept:
+        _refuse_unwritable(
+            f"Record {str(record.id)!r} is a crop whose bases were changed after it was cut, which is no longer "
+            "a window of the record it was cut from."
+        )
+    if not found.edited:
+        return found.source, found.window
+    return _with_crop_edits(found.source, record, found.window), found.window
 
 
 def _qualifiers_with_crop_edits(
@@ -1280,7 +1268,7 @@ def _qualifiers_with_crop_edits(
     return deepcopy(qualifiers)
 
 
-def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> SeqRecord | None:
+def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> SeqRecord:
     """``source`` with the edits of ``crop``, its crop through ``window`` edited since the cut (OV-3034, D-84).
 
     The crop is compared with the source cut through ``window`` again, feature by feature by the source feature
@@ -1299,21 +1287,12 @@ def _with_crop_edits(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -
     the indexes the crop gives them, the ones after every index it carries (``_feature_source_index_map``).
     Cutting the result through the window again draws the edited crop with its flanks, each feature with the
     source feature index it has in the crop, unless the crop left out a feature that comes before others in the
-    source (OV-3230). A crop across the origin is written so too (OV-3262). ``None`` (the crop is written as its
-    own bytes) for a crop whose bases are no longer the source's bases in the window.
+    source (OV-3230). A crop across the origin is written so too (OV-3262). The crop's bases are the source's bases
+    in the window (``crop_window_in_source``).
     """
 
     across_origin = window.start > window.end
-    start_0, end_0 = window.start - 1, window.end
-    # The window's bases, read from the source (two turns of it across its origin) and compared a span at a time.
-    length = len(source)
-    turns = two_turns(source.seq) if across_origin else source.seq
-    low, high = (min(start_0, length), length + min(end_0, length)) if across_origin else (start_0, end_0)
-    # A reverse-complemented crop is complemented as its record is: an RNA record as RNA (OV-3332).
-    bases = sequence_view(turns, low, high, strand=-1 if window.reverse_complement else 1,
-                          rna=window.reverse_complement and complemented_as_rna(source))
-    if not same_bases(crop.seq, bases):
-        return None
+    start_0 = window.start - 1
     spec = RegionSpec(
         raw=region_text(window.start, window.end, window.reverse_complement), file_selector=None, record_id=None,
         record_index=None, start=window.start, end=window.end, reverse_complement=window.reverse_complement,

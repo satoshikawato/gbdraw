@@ -14,7 +14,7 @@ from typing import Mapping, Sequence
 from Bio.SeqFeature import CompoundLocation, Location, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
-from ..analysis.windows import WINDOW_SOURCE_ANNOTATION, keep_window_source
+from ..analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource, keep_window_source
 from ..core.numeric import ASCII_NONNEGATIVE_INTEGER_PATTERN, parse_ascii_nonnegative_integer
 from ..core.record_metadata import (
     _copy_source_feature_identity,
@@ -30,8 +30,14 @@ from ..core.sequence import FivePrimeCut
 from ..crop_genbank import check_start_end_coords, crop_and_shift_features, five_prime_cut
 from ..layout.record_transform import detected_topology, drawn_circular
 from .filenames import given_file_name
-from .record_select import RecordSelector, record_index_number, reverse_complemented_records, reverse_records
-from .record_sequences import sequence_view, two_turns
+from .record_select import (
+    RecordSelector,
+    complemented_as_rna,
+    record_index_number,
+    reverse_complemented_records,
+    reverse_records,
+)
+from .record_sequences import same_bases, sequence_view, two_turns
 
 logger = logging.getLogger(__name__)
 
@@ -801,13 +807,80 @@ def record_turned_from(record: SeqRecord) -> SeqRecord | None:
     return reverse_complemented_records((record,))[0]
 
 
+@dataclass(frozen=True)
+class CropInSource:
+    """A crop as one window of the record it was cut from (``crop_window_in_source``).
+
+    ``source`` is that record and ``window`` the crop's window in it. ``edited``: the crop changed since its cut
+    (its ``WindowSource`` no longer holds for it). ``bases_kept``: the crop still draws ``source``'s bases in
+    ``window``, so cutting ``source`` again redraws it; a crop whose bases changed is no window of it.
+    """
+
+    source: SeqRecord
+    window: RecordWindow
+    edited: bool
+    bases_kept: bool
+
+
+def crop_window_in_source(record: SeqRecord) -> CropInSource | None:
+    """The record ``record``, a crop, was cut from and the crop's window in it; ``None`` for any other record.
+
+    The one owner of "a crop is one window of its source". While the crop draws that record's bases in the window
+    (``CropInSource.bases_kept``), a Session writes it as that record and its window, so its replay cuts it again
+    and reads the same flanking bases (D-64), and the planner draws it as that window live (its span,
+    ``WINDOW_SPAN_ANNOTATION``, so a row it shares with another record draws its window marks, as a region of a
+    file does; OV-4927); a crop edited since its cut is written as the source with the edits
+    (``gbdraw.session_request_codec``). A crop whose bases changed is drawn whole, and a Session refuses it: its
+    own bytes would replay without its source coordinates (OV-4929). A crop reads its source from its
+    ``WindowSource`` (OV-2890); only a source drawn in its own coordinates (forward from base 1, as read, or a
+    reverse-complemented whole record, read as the record it was turned from) and not itself a crop counts.
+    """
+
+    stored = record.annotations.get(WINDOW_SOURCE_ANNOTATION)
+    if not isinstance(stored, WindowSource) or not record.annotations.get(_REGION_APPLIED_KEY):
+        return None
+    source = stored.record
+    if source.annotations.get(_REGION_APPLIED_KEY):
+        return None
+    turned = record_turned_from(source)
+    if turned is not None:
+        source = turned
+    elif (stored.base, stored.step) != (1, 1):
+        return None
+    found = source_file_transform(record)
+    if found is None:
+        return None
+    span, reverse = found
+    if span is None:
+        return None
+    window = RecordWindow(span[0], span[1], reverse)
+    edited = not stored.holds_for(record)
+    return CropInSource(source, window, edited, not edited or _same_bases_in_window(source, record, window))
+
+
+def _same_bases_in_window(source: SeqRecord, crop: SeqRecord, window: RecordWindow) -> bool:
+    """Whether ``crop`` draws the bases of ``source`` in ``window`` (two turns of it for a window across the
+    origin), complemented as the record is for a reverse-complemented window (an RNA record as RNA, OV-3332)."""
+
+    across_origin = window.start > window.end
+    start_0, end_0 = window.start - 1, window.end
+    length = len(source)
+    turns = two_turns(source.seq) if across_origin else source.seq
+    low, high = (min(start_0, length), length + min(end_0, length)) if across_origin else (start_0, end_0)
+    bases = sequence_view(turns, low, high, strand=-1 if window.reverse_complement else 1,
+                          rna=window.reverse_complement and complemented_as_rna(source))
+    return same_bases(crop.seq, bases)
+
+
 __all__ = [
+    "CropInSource",
     "RecordWindow",
     "RegionSpec",
     "apply_region_specs",
     "assign_region_specs",
     "crop_record_to_region",
     "crop_record_windows",
+    "crop_window_in_source",
     "crop_then_reverse_records",
     "parse_region_spec",
     "parse_region_specs",
