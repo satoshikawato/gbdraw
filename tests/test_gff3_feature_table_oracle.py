@@ -1031,6 +1031,51 @@ def test_parent_on_another_spelling_of_the_child_s_sequence_is_found(tmp_path: P
     _assert_equal_reads(_gff3(tmp_path, _TWO_SPELLINGS[case]))
 
 
+
+# Two missing parents, each with children on both piped names of one sequence (two records in BCBio), the first child
+# of one on each name; from fuzz file three-22 B-1297.
+_MISSING_PARENTS_ON_TWO_PIPED_NAMES = f"""
+    {_SHORT} . CDS 10 20 . + 0 ID=t;Parent=miss
+    {_LONG} . gene 1 201 . + . ID=x;Parent=miss,gone
+    {_SHORT} . exon 60 260 . + . ID=c;Parent=gone
+"""
+_GENE_X = ("gene", "x", [(0, 201, 1)], {"ID": ["x"], "Parent": ["miss", "gone"]}, [])
+_INFERRED_ON_THE_FIRST_MADE = {_SHORT: [
+    ("inferred_parent", "miss", [(0, 201, 1)], {"ID": ["miss"]},
+     [("CDS", "t", [(9, 20, 1)], {"ID": ["t"], "Parent": ["miss"], "phase": ["0"]}, []), _GENE_X]),
+    ("inferred_parent", "gone", [(0, 260, 1)], {"ID": ["gone"]},
+     [_GENE_X, ("exon", "c", [(59, 260, 1)], {"ID": ["c"], "Parent": ["gone"]}, [])])]}
+_READ_BOTH_IN_SUBPROCESS = """
+import sys
+from gbdraw.io.gff3_records import read_gff3_records
+from gbdraw.io.record_sequences import read_gff3_text
+from tests.test_gff3_feature_table_oracle import _trees_by_record
+from tests.utils.gff3_oracle import oracle_gff3_records
+print(repr(_trees_by_record(oracle_gff3_records(sys.argv[1]))))
+print(repr(_trees_by_record([read.record for read in read_gff3_text(sys.argv[1], read_gff3_records)])))
+"""
+
+
+def test_inferred_parents_of_children_on_two_records_of_one_sequence_go_on_the_earliest_made(tmp_path: Path) -> None:
+    # dev puts every inferred parent of the file on one of its children's records chosen by string hash
+    # (PYTHONHASHSEED decides it); the port puts each on the earliest-made of them: one of dev's answers, every run.
+    path = _gff3(tmp_path, _MISSING_PARENTS_ON_TWO_PIPED_NAMES)
+    expected = repr(_INFERRED_ON_THE_FIRST_MADE)
+    dev: list[str] = []
+    for seed in range(16):  # until dev gives the port's answer
+        env = {**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": str(ROOT)}
+        read = subprocess.run([sys.executable, "-c", _READ_BOTH_IN_SUBPROCESS, str(path)], env=env, cwd=ROOT,
+                              capture_output=True, text=True, timeout=300, check=True)
+        dev_read, port_read = read.stdout.splitlines()
+        assert port_read == expected, f"PYTHONHASHSEED={seed}"
+        dev.append(dev_read)
+        if dev_read == expected:
+            break
+    assert dev[-1] == expected, dev
+    fasta = tmp_path / "case.fasta"
+    fasta.write_text(f">{_SHORT}\n" + "ACGT" * 70 + "\n", encoding="utf-8")
+    assert [str(record.id) for record in parse_gff_fasta(str(path), str(fasta))] == [_SHORT]
+
 _EMPTY_PARENT_LIST = {
     # Review R4 N4: a row whose Parent list is empty is dropped, as by BCBio, and makes no record
     "piped": """

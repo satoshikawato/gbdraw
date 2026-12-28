@@ -24,10 +24,10 @@ shares its child's seqid, and an ID found only on another sequence is a missing
 parent there, so that IDs repeated on two sequences (per-contig gene predictions
 concatenated) stay apart, the duplicate-ID remap counts the rows of one
 sequence, and children of a missing parent get it per sequence (BCBio resolves
-IDs over the whole file and chooses the sequence of an inferred parent by
-string hash); and a row is placed once under each parent it names, and
-top-level once when none holds it (BCBio places it once per Parent value, and
-once more for each missing parent).
+IDs over the whole file), on the earliest-made of their records where one
+sequence is two (BCBio chooses one by string hash); and a row is placed once
+under each parent it names, and top-level once when none holds it (BCBio places
+it once per Parent value, and once more for each missing parent).
 
 bcbio-gff 0.7.1, whose GFF3 parsing rules this module ports, is distributed
 under the Biopython License Agreement; its text is in ``LICENSE_BCBIO_GFF.txt``.
@@ -434,6 +434,15 @@ class _Names:
             self.met_no_id = True
         return match_id
 
+    def place(self, rec_id: str | None) -> int | None:
+        """The place in the order of the record ``rec_id`` goes to (``_get_rec``'s match), None before it is made;
+        ``match`` without noting ``met_no_id``: the record is compared, not got."""
+
+        met_no_id = self.met_no_id
+        match_id = self.match(rec_id)
+        self.met_no_id = met_no_id
+        return self.ids[match_id] if match_id else None
+
     def sequence(self, rec_id: str | None) -> str | None:
         parts = _name_parts(cast(str, rec_id)) if _piped(rec_id) else []
         return self.by_accession.get(parts[-1], rec_id) if parts else rec_id
@@ -636,10 +645,16 @@ def _prepared_children(lines: list[_Located], top_level: _TopLevel, record_ids: 
     return _Placing(dict(children_prep), rec_ids)
 
 
-def _add_missing_parent(base: _Base, key: _Key, cur_children: list[Gff3Node], rec_id: str | None) -> Gff3Node:
-    """The inferred parent ``key`` of children, on the record of ``rec_id``, the first child's sequence id (BCBio
-    takes one of the children's by string hash: they differ only where one sequence is two records)."""
+def _add_missing_parent(base: _Base, key: _Key, cur_children: list[Gff3Node],
+                        rec_ids: dict[Gff3Node, str | None]) -> Gff3Node:
+    """The inferred parent ``key`` of children, on the earliest-made of their records (``rec_ids``: each child's
+    sequence id; those not made yet after the others, by their first child). They differ only where one sequence is two
+    records; BCBio takes one by string hash, the same for every inferred parent of the file, so this is one of its
+    answers and the same on every run."""
 
+    children_rec_ids = list(dict.fromkeys(rec_ids[c] for c in cur_children))
+    places = {child_rec_id: base.names.place(child_rec_id) for child_rec_id in children_rec_ids}
+    rec_id = min(children_rec_ids, key=lambda child_rec_id: (places[child_rec_id] is None, places[child_rec_id] or 0))
     child_strands = list(set(c.parts[0][2] for c in cur_children))
     inferred_strand = child_strands[0] if len(child_strands) == 1 else None
     start = min([c.parts[0][0] for c in cur_children])
@@ -671,7 +686,7 @@ def _add_orphans(base: _Base, placing: _Placing) -> None:
                 placing.orphans[child] = key[1]
             del children[key]
         else:
-            node = _add_missing_parent(base, key, cur_children, placing.rec_ids[cur_children[0]])
+            node = _add_missing_parent(base, key, cur_children, placing.rec_ids)
             placing.orphans[node] = key[1]
             placing.inferred.add(node)
             _add_children_to_parent(key[0], node, placing)

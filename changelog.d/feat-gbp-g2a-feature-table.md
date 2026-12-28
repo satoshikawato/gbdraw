@@ -40,7 +40,9 @@
   repeat on two sequences (per-contig gene predictions concatenated) no
   longer draw one sequence's CDS on the other and lose features there
   (OV-4793); children of one missing parent on two sequences stay on their
-  own sequences instead of a sequence chosen anew on each run (OV-4791); and
+  own sequences instead of a sequence chosen anew on each run, and children
+  on two names of one sequence (such as `gi|9626243|ref|NC_001416.1|` and
+  `ref|NC_001416.1|`) get it under the same name on each run (OV-4791); and
   a multipart feature whose rows name two parents is joined once, with each
   part once and in order, under each parent (OV-4794). A row whose parent
   ID is only on another sequence stays on its own sequence instead of being
