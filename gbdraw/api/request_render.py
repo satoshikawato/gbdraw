@@ -2001,7 +2001,7 @@ def _request_unit_rows(request: LinearDiagramRequest) -> tuple[int, ...]:
 
     return drawn_unit_rows(
         [record_input.presentation.grid_row for record_input in request.records],
-        drawn_record_identities(request.records),
+        drawn_record_identities(request.records, linear=True),
     )
 
 
@@ -2052,7 +2052,7 @@ def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOpti
     units are one, and the positions stay as given.
     """
 
-    keys = drawn_record_identities(request.records)
+    keys = drawn_record_identities(request.records, linear=True)
     if len(set(keys)) == len(keys):
         return layout
     records = [cast(InMemoryRecordSource, record_input.source).record for record_input in request.records]
@@ -2070,7 +2070,7 @@ def _unit_positions(request: LinearDiagramRequest, layout: LinearMultiRecordOpti
 def _with_window_layout(request: LinearDiagramRequest) -> LinearDiagramRequest:
     """A projected request whose windows share rows has a Linear layout, the default one when it set none (D-01)."""
 
-    keys = drawn_record_identities(request.records)
+    keys = drawn_record_identities(request.records, linear=True)
     if request.layout is not None or len(set(keys)) == len(keys):
         return request
     return replace(request, layout=LinearMultiRecordOptions())
@@ -2085,7 +2085,7 @@ def _windows_share_rows(
     keeps its layout (one record per row).
     """
 
-    keys = drawn_record_identities(request.records)
+    keys = drawn_record_identities(request.records, linear=True)
     if layout is None or len(set(keys)) == len(keys):
         return layout
     rows = _request_unit_rows(request)

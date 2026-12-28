@@ -1813,6 +1813,15 @@ def test_units_of_one_key_cut_from_different_records_draw_as_records_of_their_ow
     assert _without_record_keys(replay) == _without_record_keys(live)
 
 
+def _featured_units_coloured(tmp_path: Path, file: bool = False) -> LinearDiagramRequest:
+    """Units ``a`` and ``b`` of ``w`` cut from two genomes, each with a CDS y, and a colour row naming ``a``'s CDS y
+    under ``w``, inline or as a file."""
+
+    units = [_featured_unit(3, tmp_path), _featured_unit(7, tmp_path)]
+    colours = _unit_colours(units[0], "w", tmp_path, file=file)
+    return _units_request(units, tmp_path, options=LinearDiagramOptions(config_overrides=_TRACKS, colors=colours))
+
+
 _ONE_KEY_REFUSED = {
     "two-genomes-translated": (
         lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(w=30.0)), "unknown=['w']"
@@ -1833,13 +1842,8 @@ _ONE_KEY_REFUSED = {
         lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d, layout=_translations(w=30.0)),
         "missing=['u1']",
     ),
-    "two-genomes-coloured-by-the-key": (
-        lambda d: _units_request(_two_records_under_one_key(d), d, options=_instance_colours("w", d)), "colour row"
-    ),
-    "own-record-beside-units-of-another-coloured-by-the-key": (
-        lambda d: _own_record_beside(_windows_of_genomes(d, (0, 1)), d, options=_instance_colours("w", d)),
-        "colour row",
-    ),
+    # A row naming the feature of a unit that no longer draws under the key.
+    "two-genomes-coloured-by-the-key": (lambda d: _featured_units_coloured(d), "colour row"),
     "two-genomes-planned": (
         lambda d: _units_request(_two_records_under_one_key(d), d, layout=_translations(a=0.0, b=0.0),
                                  similarity_alignment=_plan_for_w(d)), "plan record coverage"
@@ -1884,7 +1888,7 @@ def test_units_beside_a_window_of_their_own_record_stay_its_units_when_saved(fil
 
     request = _own_window_beside_its_units(tmp_path, file)
     projected = resolve_request(request)
-    assert drawn_record_identities(projected.records) == drawn_record_identities(request.records) == ("w",) * 4
+    assert drawn_record_identities(projected.records, linear=True) == drawn_record_identities(request.records, linear=True) == ("w",) * 4
     render_request(request)
     with pytest.raises(SessionConversionError, match="not a window cut from that record") as caught:
         save_session_document(tmp_path / "saved.gbdraw", request)
@@ -1909,7 +1913,7 @@ def test_units_beside_their_own_record_drawn_reversed_stay_its_units_when_saved(
     )
     request = replace(keyed, records=(*keyed.records, own))
     projected = resolve_request(request)
-    assert drawn_record_identities(projected.records) == drawn_record_identities(request.records) == ("w",) * 3
+    assert drawn_record_identities(projected.records, linear=True) == drawn_record_identities(request.records, linear=True) == ("w",) * 3
     render_request(request)
     with pytest.raises(SessionConversionError, match="not a window cut from that record") as caught:
         save_session_document(tmp_path / "saved.gbdraw", request)
@@ -2046,7 +2050,7 @@ def test_a_colour_file_naming_a_key_two_records_answered_to_is_refused_with_a_co
     from gbdraw.exceptions import stated_diagnostic
     from gbdraw.session import SessionConversionError
 
-    request = _units_request(_two_records_under_one_key(tmp_path), tmp_path, options=_instance_colours("w", tmp_path, file=True))
+    request = _featured_units_coloured(tmp_path, file=True)
     with pytest.raises(ValidationError, match="colour row") as caught:
         render_request(request)
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
@@ -2071,12 +2075,11 @@ def test_windows_of_one_record_keep_its_key_and_its_colour_rows(own: bool, tmp_p
     assert len({re.findall(r"translate\([^,]*,([^)]*)\)", slot)[-1] for slot in slots}) == 1
 
 
-def test_units_apart_under_a_key_another_record_draws_are_refused_with_a_code(tmp_path: Path) -> None:
+def test_units_apart_under_a_key_another_record_draws_take_a_fresh_key(tmp_path: Path) -> None:
     """Units of ``w`` cut from two genomes draw apart, each record under the key of its first unit; when that key
-    is the key another record draws under (here units of ``u1`` cut from a third genome), the request is refused with
-    a code, not drawn as windows of one record (OV-4838)."""
-
-    from gbdraw.exceptions import stated_diagnostic
+    is the key another record draws under (here units of ``u1`` cut from a third genome), the record of units apart
+    takes a fresh key by the unique-key rule (``fresh_record_keys``: ``u1-2``), so the figure still draws and its
+    Session replays it (OV-4838)."""
 
     units = _windows_of_genomes(tmp_path, (0, 1), (1,))
     planning = _two_windows(InMemoryRecordSource(_record("src", "linear", seed=11)), tmp_path, "src:40001-52000")
@@ -2086,9 +2089,157 @@ def test_units_apart_under_a_key_another_record_draws_are_refused_with_a_code(tm
     request = replace(request, records=(*request.records, *(
         RecordInput(InMemoryRecordSource(unit), record_key=f"c{index}") for index, unit in enumerate(third, 1)
     )))
-    with pytest.raises(ValidationError, match="another record of the request draws under") as caught:
-        render_request(request)
-    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
+    live, replay = _replayed(request, tmp_path)
+    assert _without_record_keys(replay) == _without_record_keys(live)
+    assert _saved_windows(tmp_path) == [("u1-2", 2), ("u3", 1), ("u1", 2)]
+
+
+def _featured_unit(seed: int, tmp_path: Path) -> SeqRecord:
+    """The first window (5,001-15,000) of genome ``seed``, planned under ``w``, with a CDS (6,001-7,000) of its own."""
+
+    record = _record("src", "linear", seed=seed)
+    record.features.append(SeqFeature(FeatureLocation(6_000, 7_000, 1), type="CDS", qualifiers={"product": ["y"]}))
+    resolved = resolve_request(_two_windows(InMemoryRecordSource(record), tmp_path, "src:40001-52000"))
+    return copy.deepcopy(resolved.records[0].source.record)  # type: ignore[union-attr]
+
+
+def _unit_colours(unit: SeqRecord, record_key: str, tmp_path: Path, file: bool = False, product: str = "y"):
+    """Colour options with a row for the feature instance of ``unit``'s CDS ``product`` under ``record_key``, in its
+    exact pattern, given inline or as a colour table file."""
+
+    import pandas as pd
+
+    from gbdraw.api.options import ColorOptions
+    from gbdraw.features.ids import biological_feature_ids, exact_value_pattern, feature_instance
+
+    feature = next(feature for feature in unit.features if feature.qualifiers.get("product") == [product])
+    table = pd.DataFrame(
+        [("CDS", "hash", exact_value_pattern(feature_instance(biological_feature_ids(unit)(feature), record_key)),
+          "#ff00ff", "rule")],
+        columns=["feature_type", "qualifier_key", "value", "color", "caption"],
+    )
+    path = tmp_path / "unit-colors.tsv"
+    table.to_csv(path, sep="\t", header=False, index=False)
+    return ColorOptions(color_table_file=str(path)) if file else ColorOptions(color_table=table)
+
+
+@pytest.mark.parametrize("grouping", ["grid", "batch"])
+def test_units_of_one_key_cut_from_two_genomes_keep_their_key_and_colour_on_a_circular_drawing(
+    grouping: str, tmp_path: Path
+) -> None:
+    """On a Circular canvas or in a batch no row of windows exists: units of ``w`` cut from two genomes each keep
+    the key their held origin names, as before OV-4838, so a colour row naming a unit's feature under
+    ``w`` colours it, live and on replay, and nothing is refused."""
+
+    units = [_featured_unit(3, tmp_path), _featured_unit(7, tmp_path)]
+    records = tuple(RecordInput(InMemoryRecordSource(unit), record_key=key) for unit, key in zip(units, ("a1", "c1")))
+    request = _circular_grid_or_batch(grouping, records, tmp_path)
+    request = replace(request, options=replace(request.options, colors=_unit_colours(units[0], "w", tmp_path)))
+    render_request(request)
+    path = tmp_path / "saved.gbdraw"
+    save_session_document(path, request)
+    replay_dir = tmp_path / "replay"
+    replay_dir.mkdir()
+    with materialize_session(load_session_document(path), output_directory=replay_dir) as materialized:
+        render_session(materialized)
+    live = sorted(tmp_path.glob("live*.svg"))
+    assert sum(drawn.read_text().count("#ff00ff") for drawn in live) > 0
+    for drawn in live:
+        assert (replay_dir / drawn.name).read_text() == drawn.read_text()
+
+
+def _keyless_units_of_three_genomes(tmp_path: Path, rows: bool) -> LinearDiagramRequest:
+    """Given without keys: the first window of two genomes, each planned alone without a key (``record-1``), and
+    both windows of a third planned as the second record of its request (``record-2``); each on a grid row of its
+    own when ``rows``."""
+
+    units = _two_genomes_without_keys(tmp_path)[:1]
+    second = _two_windows(InMemoryRecordSource(_record("src", "linear", seed=7)), tmp_path, "src:40001-52000")
+    second = replace(second, records=(replace(second.records[0], record_key=None),))
+    units.append(copy.deepcopy(resolve_request(second).records[0].source.record))  # type: ignore[union-attr]
+    third = _two_windows(InMemoryRecordSource(_record("src", "linear", seed=11)), tmp_path, "src:40001-52000")
+    third = replace(third, records=(
+        RecordInput(InMemoryRecordSource(_record("pad", "linear", seed=13))), replace(third.records[0], record_key=None),
+    ))
+    units.extend(copy.deepcopy(record.source.record) for record in resolve_request(third).records[1:])  # type: ignore[union-attr]
+    request = _given_without_keys(units, tmp_path)
+    if rows:
+        request = replace(request, records=tuple(
+            replace(record, presentation=replace(record.presentation, grid_row=row))
+            for row, record in enumerate(request.records, 1)
+        ))
+    return request
+
+
+@pytest.mark.parametrize("rows", [False, True], ids=["no-rows", "own-rows"])
+def test_a_record_of_units_apart_whose_given_key_another_record_draws_takes_a_fresh_key(
+    rows: bool, tmp_path: Path
+) -> None:
+    """Units given without keys: two genomes' units planned under ``record-1`` draw apart, the second under the key
+    its input is given with by its place (``record-2``), which the windows of a third genome draw under too. That
+    key is the planner's choice, not the caller's: the unit takes a fresh key (``record-2-2``) and the figure draws,
+    with or without grid rows, and replays."""
+
+    request = _keyless_units_of_three_genomes(tmp_path, rows)
+    from gbdraw.api.requests import drawn_record_identities
+
+    live, replay = _replayed(request, tmp_path)
+    assert _without_record_keys(replay) == _without_record_keys(live)
+    assert drawn_record_identities(request.records, linear=True) == ("record-1", "record-2-2", "record-2", "record-2")
+
+
+def test_a_colour_row_on_a_feature_of_the_record_drawn_under_a_split_key_is_kept(tmp_path: Path) -> None:
+    """Record ``w`` beside a unit of ``w`` cut from another genome, each on a grid row of its own: a colour row
+    naming a feature of record ``w`` (CDS x) under ``w`` colours it live and on replay, since ``w`` still draws that
+    record; a row naming the unit's feature (CDS y) under ``w`` is refused with a code, since the unit no longer draws
+    under ``w``."""
+
+    from gbdraw.exceptions import stated_diagnostic
+
+    unit = _featured_unit(7, tmp_path)
+    own = _record("src", "linear", seed=9)
+    records = (
+        RecordInput(InMemoryRecordSource(own), record_key="w", presentation=RecordPresentation(grid_row=1)),
+        RecordInput(InMemoryRecordSource(unit), record_key="u1", presentation=RecordPresentation(grid_row=2)),
+    )
+    request = LinearDiagramRequest(
+        records=records, output=_output(tmp_path), layout=LinearMultiRecordOptions(),
+        options=LinearDiagramOptions(config_overrides=_TRACKS, colors=_unit_colours(own, "w", tmp_path, product="x")),
+    )
+    live, replay = _replayed(request, tmp_path)
+    assert live.count("#ff00ff") > 0
+    assert _without_record_keys(replay) == _without_record_keys(live)
+    with pytest.raises(ValidationError, match="colour row") as caught:
+        replace(request, options=replace(request.options, colors=_unit_colours(unit, "w", tmp_path)))
+    assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "value"}
+
+
+def test_an_instance_colour_row_reads_no_record_content_again_in_a_planning(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A colour row naming a feature instance makes a resolve read no record's content more than one without it:
+    the planning holds the answer of which units draw apart."""
+
+    import gbdraw.core.record_metadata as record_metadata
+
+    units = _windows_of_genomes(tmp_path, (0, 1))
+    copies = [copy.deepcopy(unit) for unit in units]
+    reads = [0]
+    initial = record_metadata.RecordContent.__init__
+
+    def counted(self, *args, **kwargs) -> None:
+        reads[0] += 1
+        initial(self, *args, **kwargs)
+
+    plain = _keyed_units(units, tmp_path)
+    coloured = _keyed_units(copies, tmp_path, options=_instance_colours("w", tmp_path))
+    monkeypatch.setattr(record_metadata.RecordContent, "__init__", counted)
+    counts = []
+    for request in (plain, coloured):
+        reads[0] = 0
+        resolve_request(request)
+        counts.append(reads[0])
+    assert counts[1] == counts[0]
 
 
 def test_pasting_a_window_under_a_key_the_drawing_has_is_refused_with_a_code(tmp_path: Path) -> None:
@@ -2113,7 +2264,7 @@ def test_pasting_a_window_under_a_key_the_drawing_has_is_refused_with_a_code(tmp
     assert stated_diagnostic(caught.value) == {"code": "INPUT_INVALID", "field": "records"}
     other_key = _units_request([unit], tmp_path)
     pasted = paste_region_request(other_key, [RegionSelection("a", 5001, 15000)], target).request
-    assert drawn_record_identities(pasted.records) == ("w", "a")
+    assert drawn_record_identities(pasted.records, linear=True) == ("w", "a")
 
 
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.

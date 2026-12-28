@@ -58,7 +58,6 @@ from gbdraw.api.request_render import resolve_request_records
 from gbdraw.api.requests import (
     CircularBatchRequest,
     CircularDiagramRequest,
-    EXPANDED_RECORD_KEY_SEPARATOR,
     DiagramRequest,
     InMemoryRecordSource,
     LinearDiagramRequest,
@@ -68,6 +67,7 @@ from gbdraw.api.requests import (
     RenderOutputRequest,
     default_record_translations,
     drawn_record_identities,
+    fresh_record_keys,
 )
 from gbdraw.analysis.depth_tracks import DepthTrackStyle, depth_track_config
 from gbdraw.auto_sizes import (
@@ -1384,7 +1384,7 @@ def paste_region_request(
         settings="keep" if edits == "edits" else "defaults",
         own_keys=True,
     ).request
-    keys = _fresh_record_keys(
+    keys = fresh_record_keys(
         [record.record_key or "" for record in carried.records],
         inputs={record.record_key for record in target.records if record.record_key is not None},
         units={item.record_identity_key for item in target_collection.provenance},
@@ -1398,7 +1398,7 @@ def paste_region_request(
         source.options.colors if edits == "edits" else None,
         target.options.colors,
         kept,
-        lambda: drawn_record_identities(added),
+        lambda: drawn_record_identities(added, linear=target_mode == "linear"),
     )
     units = sum(len(region.spans) for region in kept)
     pasted_options = _pasted_options(target.options, rows, colors, len(target_collection.records), units, len(added))
@@ -1544,35 +1544,6 @@ def _without_spans(
     return tuple(kept)
 
 
-def _fresh_record_keys(keys: Sequence[str], *, inputs: set[str], units: set[str]) -> tuple[str, ...]:
-    """A key for each pasted record that names no record of the drawing: ``<key>``, else ``<key>-2``, ``<key>-3``, ...
-
-    A key is taken by a record the drawing draws (``units``) and by any key the
-    Web reads as one of its records: a member ``<input key>:<n>`` of a record
-    input that draws a whole file, or an input key ``<key>:<n>`` of which the
-    pasted key would be the File card.
-    """
-    def taken(key: str) -> bool:
-        return key in units or key in inputs or any(
-            _expands(key, other) or _expands(other, key) for other in inputs
-        )
-
-    fresh: list[str] = []
-    for key in keys:
-        candidate, number = key, 1
-        while taken(candidate) or candidate in fresh:
-            number += 1
-            candidate = f"{key}-{number}"
-        fresh.append(candidate)
-    return tuple(fresh)
-
-
-def _expands(key: str, card: str) -> bool:
-    """Whether ``key`` is the key of a member of the File card ``card`` (``expanded_record_key``)."""
-    prefix = f"{card}{EXPANDED_RECORD_KEY_SEPARATOR}"
-    return key.startswith(prefix) and key[len(prefix):].isdigit() and not key[len(prefix):].startswith("0")
-
-
 def _pasted_options(
     options: CircularDiagramOptions | LinearDiagramOptions,
     rows: Sequence[FeatureOverride],
@@ -1697,7 +1668,7 @@ def _derived_keys(derived: DerivedRecords) -> tuple[str | None, ...]:
     it draws them under in the source (a whole unit still a window of another record draws under that record's key in
     both; part of it draws under its own key, OV-4920), as the planner draws it (``drawn_record_identities``, read
     from the inputs without a request or a load)."""
-    keys = drawn_record_identities(derived.records)
+    keys = drawn_record_identities(derived.records, linear=derived.mode == "linear")
     return tuple(
         None if keys[region.index] == region.item.translation_key else keys[region.index] for region in derived.regions
     )

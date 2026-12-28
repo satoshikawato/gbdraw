@@ -902,7 +902,7 @@ def _encode_canonical_request(
     # revision 5) and Reverse (PD-OI-2242).
     from gbdraw.api.request_render import LinearRecordRows, linear_record_rows
 
-    origins, identities = _held_origins_and_identities(request.records)
+    origins, identities = _held_origins_and_identities(request.records, linear=isinstance(request, LinearDiagramRequest))
     records, frames, renamed, written = _encode_records(
         request.records,
         resources=resources,
@@ -1614,17 +1614,18 @@ def _refuse_windows_across_linear_origins(records: Iterable[RecordInput]) -> Non
 
 
 def _held_origins_and_identities(
-    records: Sequence[RecordInput],
+    records: Sequence[RecordInput], *, linear: bool
 ) -> tuple[dict[int, RecordOrigin], list[str | None]]:
     """By position, where the planner read each record, while the record is unchanged since (OV-2923), read once per
-    save; and the key of the record each draws (``drawn_identities_of``), read from those origins."""
+    save; and the key of the record each draws (``drawn_identities_of``, on a Linear drawing when ``linear``), read
+    from those origins."""
 
     origins = {
         position: origin
         for position, record in enumerate(records)
         if isinstance(record.source, InMemoryRecordSource) and (origin := held_record_origin(record.source.record)) is not None
     }
-    identities = list(drawn_identities_of(records, [origins.get(position) for position in range(len(records))]))
+    identities = list(drawn_identities_of(records, [origins.get(position) for position in range(len(records))], linear=linear))
     return origins, identities
 
 
