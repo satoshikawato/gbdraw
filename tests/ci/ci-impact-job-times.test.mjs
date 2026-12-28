@@ -51,7 +51,7 @@ test('every job of the Tests workflow has its limit, and each run name finds its
   const ids = [...workflow.split('\njobs:\n')[1].matchAll(/^ {2}([a-z0-9-]+):\n/gm)].map(([, id]) => id);
   assert.deepEqual(limits.map(({ id }) => id), ids);
   for (const [name, id, minutes] of [
-    ['Core PR (Python 3.10, part 2/4)', 'core-pr', 35],
+    ['Core PR (Python 3.10, part 2/4)', 'core-pr', 20],
     ['Core (Python 3.12)', 'core', 55],
     ['Playwright functional (shard 2/18)', 'playwright-functional', 45],
     ['recipe acceptance (Python 3.10)', 'acceptance-supported-main', 20],

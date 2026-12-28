@@ -63,8 +63,8 @@ const DATA_SHARES = ['onePassPercent', 'runsPerPullRequest', 'supersededPercent'
 // requests merged into dev, by whether a functional Playwright shard ran.
 export const PR_WINDOW = 20;
 export const PR_TARGETS = [
-  { kind: 'without functional Playwright', functional: false, minutes: 20 },
-  { kind: 'with functional Playwright', functional: true, minutes: 35 }
+  { kind: 'without functional Playwright', functional: false, minutes: 15 },
+  { kind: 'with functional Playwright', functional: true, minutes: 15 }
 ];
 const FUNCTIONAL_JOB = 'Playwright functional';
 
