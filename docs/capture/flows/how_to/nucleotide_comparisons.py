@@ -44,7 +44,8 @@ from config import (
     PYTHON_OPERATION_TIMEOUT_MS,
 )
 from flows.web_capture import (
-    linear_file_add_input,
+    add_linear_files,
+    open_linear_file_cards,
     circular_file_input,
     expect_circular_file_card,
     toggle_disclosure,
@@ -250,11 +251,15 @@ def _load_complete_linear_inputs(page: Page) -> None:
     expect(
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
-    linear_file_add_input(page).set_input_files(
+    add_linear_files(
+        page,
         [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
     )
     selections = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selections).to_have_count(2)
     expect(selections.nth(0)).to_contain_text("NC_001416.gb")
@@ -467,6 +472,7 @@ def capture_gui_tlosatx(
             label="TLOSATX",
             mode_key="tblastx",
         )
+        open_linear_file_cards(page)
         for index in (1, 2):
             record_options = page.get_by_role(
                 "button",

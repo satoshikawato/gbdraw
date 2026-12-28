@@ -125,7 +125,11 @@ the File-level name for a file with several records. The **Add files**
 zone of the chosen input type, such as **Add GenBank/DDBJ files**, sits below
 the Linear File list: choose several files at once, or drop files or a folder
 on it, and each file becomes a File card, in the order the pick or the drop
-gives them, as one step that Undo reverses. With **GFF3 + FASTA**, a GFF3 file
+gives them, as one step that Undo reverses. When the list is only the blank
+File 1, the first new File takes its place. Below the zone, **Files in this
+Session** lists every file of the Session that has one of the zone's kinds, also
+files that the drawing on screen already uses; a file chosen there becomes a new
+File of its own. With **GFF3 + FASTA**, a GFF3 file
 and a FASTA file of the same name before the extension make one card. A dropped
 folder adds its own files of the chosen input type in name order, and a line
 under the zone counts what it skipped. A GenBank file may
@@ -133,15 +137,16 @@ contain several biological records. GFF3 input requires the matching FASTA
 sequence and exact sequence-ID agreement. See [Input formats and TSV
 schemas](input-formats-and-tsv-schemas.md) for the file format.
 
-The **Add files** zone and the **Remove** action in each File card's header
-(not shown on the only, blank File) add or remove whole File cards. Clearing a populated Linear primary uploader
+The **Add files** zone adds File cards, and the **Remove** action in each File
+card's header removes one. A blank File among several is removed at once; a File
+that holds a file asks first (**Empty this slot** or **Remove file**); the only
+File has no **Remove** while it is blank. The only File cannot be removed: its
+dialog offers only **Empty this slot**. Clearing a populated Linear primary uploader
 opens a choice: **Empty this slot** keeps a pristine blank File in the same
 position, while **Remove file**
 removes that File and all records it supplied. Either operation removes its
 record selectors, crop and reverse-complement drafts, labels, Depth file assignments,
-comparison endpoints, and source-derived state as one undoable change. The only
-File cannot be deleted. Removing an empty final File is immediate; removing a
-populated final File asks for confirmation. Cancel and Escape change nothing.
+comparison endpoints, and source-derived state as one undoable change. Cancel and Escape change nothing.
 
 The header line of a Linear File card, which starts with **File N**, folds the
 card to that one line and opens it again: click the line, or focus it and press
@@ -152,8 +157,14 @@ the line names it, for example "genome.gff3 + no FASTA", without the green
 check. A file that could not be read is shown in red with a warning icon, and
 **Gencode required** is shown when a record needs a translation table. After
 **Load Session** or **Load example** the cards that hold their file, or both
-files of a pair, are folded; a card with a file still missing stays open, a card
-you add stays open, and choosing a file does not fold it. Which cards are folded
+files of a pair, are folded; a card with a file still missing stays open. A File added with its
+input complete, from the **Add files** zone or from **Files in this Session**,
+shows folded too: its header reads **File N** with a chip that holds the file
+name, then, when the list has several Files, **Move File N up** and **Move File N
+down**, then **Remove File N**, and a caret. A long name is
+shortened in the middle and keeps its end, and on a narrow sidebar the buttons
+move to a second line. Click the header to open the card. Choosing a file in a
+card's own uploader leaves the card as it is. Which cards are folded
 is not saved in a Session and is not an Undo step: Undo and Redo leave every
 card as it is, and a File that Undo brings back after **Remove file** returns
 folded if it was folded.
@@ -801,11 +812,11 @@ The Circular input is a list of File cards, one per file (or per GFF3 and FASTA
 pair), in drawing order, as the command line takes `--gbk a.gb b.gb`. Above
 the cards, the **Add files** zone of the chosen input type, such as **Add
 GenBank/DDBJ files** with the line *Choose several, or drop files or a folder
-here.* under it, adds cards; with no file yet, it is all that **Input Genomes** shows. While
-the list is empty, its **Files in this Session** list offers the files that
-other drawings of the Session hold, of every kind the input type reads; a file
-chosen there makes a card with the file in the slot of its kind, so a GFF3
-stays the GFF3 whatever its name. Choose several files at once
+here.* under it, adds cards; with no file yet, it is all that **Input Genomes** shows. Its
+**Files in this Session** list, shown also while File cards show, offers every file of the
+Session of the kinds the input type reads, also files that the drawing on
+screen already uses; a file chosen there makes a new card with the file in the
+slot of its kind, so a GFF3 stays the GFF3 whatever its name. Choose several files at once
 in its file picker, or drop them on it: each file becomes a File card, in the
 order the picker or the drop gives them, and the whole pick is one step that
 Undo reverses. A dropped folder adds its own files of the chosen input type,

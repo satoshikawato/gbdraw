@@ -33,10 +33,11 @@ from config import (
     GUI_LOSATN_SCREENSHOT_NAMES,
 )
 from flows.web_capture import (
-    linear_file_add_input,
+    add_linear_files,
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
+    drag_popup_below_app_header,
     show_drawing,
     fit_complete_preview,
     generate_and_inspect,
@@ -70,8 +71,8 @@ def _assert_match_popup(page: Any) -> dict[str, str]:
         "1..21231",
         "20081..41311",
         "99.981",
-        "21232",
-        "39185",
+        "21,232",
+        "39,185",
     ):
         if expected not in popup_text:
             raise AssertionError(f"LOSATN match popup is missing {expected!r}")
@@ -121,11 +122,15 @@ def capture_gui_losatn(
             page.get_by_role("button", name="Set no comparison", exact=True)
         ).to_have_attribute("aria-pressed", "true")
 
-        linear_file_add_input(page).set_input_files(
+        add_linear_files(
+            page,
             [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
         )
         selected_files = page.get_by_role(
-            "group", name="GenBank / DDBJ File selection", exact=True
+            "group",
+            name="GenBank / DDBJ File selection",
+            exact=True,
+            include_hidden=True,
         )
         expect(selected_files).to_have_count(2)
         expect(selected_files.nth(0)).to_contain_text("NC_001416.gb")
@@ -263,8 +268,54 @@ def capture_gui_losatn(
         first_match.press("Enter")
         popup_report = _assert_match_popup(page)
         popup = page.get_by_role("dialog", name="Pairwise match details", exact=True)
-        popup.hover()
-        page.mouse.wheel(0, 420)
+        drag_popup_below_app_header(page, popup)
+        # Scroll the popup body so the Alignment section starts at its top, and
+        # end the body on the last whole section that fits: no row or card is
+        # cut at either edge.
+        popup_trim = popup.evaluate(
+            """
+            (element) => {
+              const body = element.querySelector('.pairwise-match-popup-body');
+              const sections = [...body.querySelectorAll('.pairwise-match-popup-section')];
+              const start = sections.find((section) =>
+                section.textContent.trim().startsWith('Alignment')
+              );
+              if (!start) throw new Error('No Alignment section in the popup.');
+              element.style.height = 'auto';
+              body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
+              const top = body.getBoundingClientRect().top;
+              const limit = body.clientHeight - 24;
+              let fit = 0;
+              for (const section of sections) {
+                const rect = section.getBoundingClientRect();
+                if (rect.top - top >= 0 && rect.bottom - top <= limit) {
+                  fit = Math.max(fit, rect.bottom - top);
+                }
+              }
+              // The body cannot scroll past its end, so a tail of the section
+              // before Alignment may stay in view: cut the body to start at
+              // the Alignment section.
+              const offset = start.getBoundingClientRect().top - top;
+              body.style.height = `${Math.ceil(fit - offset) + 1}px`;
+              body.style.maxHeight = body.style.height;
+              body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
+              const subject = sections.find((section) =>
+                section.textContent.trim().startsWith('Subject')
+              );
+              if (!subject) throw new Error('No Subject section in the popup.');
+              const bodyRect = body.getBoundingClientRect();
+              const subjectRect = subject.getBoundingClientRect();
+              return {
+                subjectInView:
+                  subjectRect.top >= bodyRect.top - 0.5 &&
+                  subjectRect.bottom <= bodyRect.bottom + 0.5,
+              };
+            }
+            """
+        )
+        if not popup_trim["subjectInView"]:
+            raise AssertionError("The Subject section is cut or outside the popup body.")
+        expect(popup).to_be_in_viewport()
         screenshot_bytes["05-match-popup.png"] = capture_screenshot(
             page, output_paths["05-match-popup.png"]
         )

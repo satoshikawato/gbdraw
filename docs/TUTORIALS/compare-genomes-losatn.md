@@ -52,14 +52,16 @@ In the drawing bar, choose the **Linear** tab to make the Linear drawing. On it,
 **No comparison** is pressed in the **Comparison** command group. Under **Input
 Genomes**, keep **GenBank** selected.
 
-1. In the **Add GenBank/DDBJ files** zone below the File list, choose both
-   `NC_001416.gb` and `NC_042057.1.gb` in one pick.
+1. In the **Add GenBank/DDBJ files** zone below the File list, choose
+   `NC_001416.gb`. Then choose `NC_042057.1.gb` in a second pick. Each pick adds
+   a File at the end of the list, so one file per pick gives the order you
+   want; the file dialog sets the order inside one pick.
 
-Each file becomes a File card, so Lambda is first and DE3 second. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
+Each file becomes a File card, so Lambda is **File 1** and DE3 is **File 2**. Leave both **Region** sections unchanged so the inputs remain the complete `NC_001416.1` (48,502 bp) and `NC_042057.1` (42,925 bp) records.
 
-![Two complete GenBank records selected for a Linear diagram](../images/t-gui-03/01-input-ready.png)
+![Two folded File cards, File 1 and File 2, for the Lambda and DE3 GenBank files, with the Add GenBank/DDBJ files zone below them](../images/t-gui-03/01-input-ready.png)
 
-*The two green upload controls confirm the input order: Lambda first, DE3 second.*
+*The folded cards **File 1** and **File 2** show the file names, shortened in the middle when long, and confirm the input order: Lambda first, DE3 second.*
 
 ### Step 2: Generate the map without comparison links
 
@@ -86,13 +88,13 @@ Finally, open **Selected pairs**, open **File name** in the pair from sequence
 | Settings / Performance | Execution | Serial |
 | Settings / Performance | Total threads | 1 |
 | Settings / Performance | Parallel runs | 1 parallel run |
-| Settings / Performance | Threads per run | Fixed at 1 |
+| Settings / Performance | Threads per run | Auto (1), set by Serial |
 | Selected pairs / File name | Raw LOSAT filename | `lambda-de3.losatn.tsv` |
 
 ![LOSATN selected in LOSAT Mode with megablast and result filters](../images/t-gui-03/03-losatn-settings.png)
 
-*The open Settings disclosure shows **LOSAT Mode: LOSATN**, `megablast`, the
-result filters, and **Match height: 120**.*
+*The open Settings disclosure shows **LOSAT Mode: LOSATN**, `megablast`, and the
+result filters.*
 
 ### Step 4: Run LOSATN and download the evidence
 
@@ -113,9 +115,9 @@ The TSV should contain six tab-separated rows. Every query interval falls within
 
 Select the longest comparison ribbon in the preview. The **Pairwise match** popup identifies both records and reports the intervals, identity, alignment length, E-value, bit score, mismatches, and gap opens.
 
-![LOSATN match details popup in the result preview](../images/t-gui-03/05-match-popup.png)
+![LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens), then the Query and Subject sections with their records and intervals](../images/t-gui-03/05-match-popup.png)
 
-*The first match connects Lambda 1..21231 to DE3 20081..41311 and reports 99.981% identity.*
+*The first match connects Lambda 1..21231 to DE3 20081..41311; the popup, scrolled to its Alignment section and ending with the Query and Subject sections, reports 99.981% identity over 21,232 aligned bases and a bit score of 39,185.*
 
 ## On the command line
 

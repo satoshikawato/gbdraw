@@ -89,7 +89,7 @@ fresh-upload run element for element.
 | Tutorial | Operation media | Decision | Required capture state | Status |
 | --- | --- | --- | --- | --- |
 | `hepatoplasmataceae_collinear` | `manual-04-01-default-preview.webp`, `manual-05-04-collinear-preview.webp`, `manual-06-02-identity-preview.webp`, `manual-07-03-collinear-overview.webp` | Add (the last replaces `manual-06-01-collinear-overview.webp`) | Replay through steps 4, 5, 6, 7; SVG at 1370 px in a 1900x1000 viewport; name lines visible | Captured at DSF 3; accepted |
-| `hepatoplasmataceae_collinear` | `manual-03-01-add-sequence.webp` | Add | Replay through step 3 (Session alone); the File 5 card (NZ_CP006932.gb) and the **Add GenBank/DDBJ files** zone, clipped together | Captured at DSF 3; accepted |
+| `hepatoplasmataceae_collinear` | `manual-03-01-add-sequence.webp` | Add | Replay through step 3 (Session alone); the File 5 card folded to its header line (NZ_CP006932.gb in the chip; a Session loads its complete cards folded, the capture tool opens them, and the step folds File 5 again) and the **Add GenBank/DDBJ files** zone, clipped together | Recaptured for the Add files zone (File 5 folded); viewed, accepted |
 | `hepatoplasmataceae_collinear` | `manual-05-01-open-pairwise.webp`, `manual-05-02-collinear-reduction.webp`, `manual-05-03-runtime-reproducibility.webp`, `manual-06-01-orientation-identity.webp`, `manual-07-01-layout-gc-skew-ruler.webp`, `manual-07-02-layout-overview.webp`, `manual-08-01-collinear-block-popup.webp` | Recapture; renamed from `manual-03-01`, `04-01`, `03-02`, `04-02`, `05-01`, `05-02`, `07-01` (the step numbers moved) | Session alone, as before | Captured at DSF 3; accepted |
 | `hepatoplasmataceae_collinear` | `manual-02-01-upload-row-context.webp` | Recapture | Replay through step 2 (Session alone); File 1's card found by its record uid; empty name fields with the inferred name as placeholder | Captured at DSF 3; accepted |
 | `hepatoplasmataceae_collinear` | `manual-01-01-linear-mode.webp`, `post-01-01-feature-popup.webp` | Recapture | Session alone, as before | Captured at DSF 3; accepted |
@@ -685,7 +685,7 @@ the crop.
 | --- | --- | --- | --- | --- |
 | both | `manual-02-01-reference-file.webp` | Add | Replay through step 2; the File 1 card with the reference file and its record names; `visibleText` the file name | Captured at DSF 2; accepted |
 | both | `manual-03-01-reference-preview.webp` | Add | Replay through step 3; the reference row drawn alone; `visibleText` the record ID | Captured; accepted |
-| both | `manual-04-01-other-files.webp` | Add | Replay through step 4; the File 3 card with the draft assembly and its record count; File 2 is named in the step text | Captured; accepted |
+| both | `manual-04-01-other-files.webp` | Add | Replay through step 4; the File 3 card folded to its header line, with the start and the end of the draft assembly name in the file-name chip; File 2 is named in the step text | Recaptured for the Add files zone; viewed, accepted |
 | both | `manual-05-01-region-popup.webp` | Add | Replay through step 5 (Fit, Select region, drag on the reference row); the whole region popup, its header with the selected span and its buttons through **Find in other files** (the popup's dialog element; the first capture cropped only the button list) | Recaptured; accepted |
 | both | `manual-06-01-proposal.webp` | Add | Replay through step 6; the **Find in other files** dialog panel with the proposal for each File and **Create new drawing** (the panel, not the full-page overlay, which the first capture cropped) | Recaptured; accepted |
 | both | `manual-07-01-windows.webp` to `manual-11-01-final.webp` | Add | Replay through steps 7 to 11; the generated preview at 1370 px; `visibleText` the record IDs (steps 7 to 9) or the strain names the rows show from step 10 on | Captured; accepted |
@@ -710,3 +710,12 @@ recipe now finds the first record row by the record's id
 | `hepatoplasmataceae_orthogroup` | `manual-04-02-orthogroup-settings.webp` | Recapture; control checks corrected | LOSATP pressed, Similarity groups, the four result filters, Max hits per protein for groups 5, Execution Auto, and Match height left at its automatic 60 px; the limit and Execution controls are found by their accessible names inside the crop | Recaptured; accepted |
 | `hepatoplasmataceae_orthogroup` | `manual-07-01-orthogroup-overview.webp` | Capture recipe added | The stored Result at 1370 CSS px wide (as the collinear tutorial's `manual-07-03-collinear-overview.webp`): five records with their organism name lines, similarity-group ribbons, GC content and skew, the ruler, and the legend | Captured; accepted |
 | `hepatoplasmataceae_orthogroup` | `manual-08-01-orthogroup-popup.webp` | Recapture; recipe corrected | The og_244 (rpsK) popup beside its highlighted ribbon `comparison1_match331`; the recipe waits for the canvas transition while panning, then clicks a whole-pixel point where that ribbon is topmost, so the click opens og_244 and not a neighbouring ribbon | Recaptured; accepted |
+
+## Linear Add files zone (2026-12-25)
+
+The Linear input below the File list is the shared **Add GenBank/DDBJ files** zone, and each File card has its own Remove button. A complete File card is folded after a pick (File N, a file-name chip, move and remove buttons, a caret). A card is open in an image only where the step text tells the reader to click its header. Steps that add several Files say: one file per pick, in the table order.
+
+| Tutorial | Operation media | Decision | Required capture state | Status |
+| --- | --- | --- | --- | --- |
+| `BGC0000708-BGC0000713` | `manual-03-01-file5-defaults.webp` | Recapture | File 5 open (the step says to click its header) with **Organism / strain**, **Subtitle / title** filled, and the **Add GenBank/DDBJ files** zone | Recaptured; viewed, accepted |
+| `vibrio-harveyi-group-collinear` | `manual-03-01-file2-defaults.webp` | Recapture | File 2 open (the step says to click its header) with **Names for all records in this file** filled, **Number of records: 2**, and the zone | Recaptured; viewed, accepted |

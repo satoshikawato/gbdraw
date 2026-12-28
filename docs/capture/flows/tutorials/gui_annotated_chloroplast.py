@@ -475,6 +475,31 @@ def _dismiss_history_limit_notice(page: Page) -> None:
         expect(notice).to_have_count(0)
 
 
+def _show_input_type_row(page: Page) -> None:
+    """Scroll the panel so the whole GenBank / GFF3 + FASTA / FASTA row is in view."""
+
+    radios = page.get_by_role("radio", name="GenBank", exact=True)
+    radios.evaluate("(radio) => radio.scrollIntoView({ block: 'center' })")
+    box = radios.bounding_box()
+    assert box is not None
+    panel = radios.evaluate(
+        """(radio) => {
+            let owner = radio.parentElement;
+            while (owner && !/(auto|scroll)/.test(getComputedStyle(owner).overflowY)) {
+                owner = owner.parentElement;
+            }
+            if (!owner) return null;
+            const rect = owner.getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+        }"""
+    )
+    assert panel is not None, "The input type row has no scroll container"
+    if box["y"] < panel["top"] or box["y"] + box["height"] > panel["bottom"]:
+        raise AssertionError(
+            f"The input type row is cut at the panel edge: {box} in {panel}"
+        )
+
+
 def capture_gui_annotated_chloroplast(
     browser_type: BrowserType,
     base_url: str,
@@ -511,6 +536,7 @@ def capture_gui_annotated_chloroplast(
         page.get_by_label("Output Prefix", exact=True).fill(
             "annotated_chloroplast_map"
         )
+        _show_input_type_row(page)
         screenshot_bytes[SCREENSHOT_NAMES[0]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[0]]
         )
@@ -521,6 +547,7 @@ def capture_gui_annotated_chloroplast(
             target_zoom="40%",
             pan_left_ratio=0.0,
         )
+        _show_input_type_row(page)
         screenshot_bytes[SCREENSHOT_NAMES[1]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[1]]
         )

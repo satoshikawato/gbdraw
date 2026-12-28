@@ -101,9 +101,9 @@
       "sha256": "d5c7331cc2e03ae7534337c4dcc15f770aab1ea8a31573e8489f3cd3a9475172"
     },
     "gallery/media/BGC0000708-BGC0000713/manual-03-01-file5-defaults.webp": {
-      "asset": "9cc0af6e2dbe-manual-03-01-file5-defaults.webp",
-      "bytes": 81896,
-      "sha256": "9cc0af6e2dbe6b72688edbe662c9d74a0cf735ecccdb563ef89bd7406fc13e86"
+      "asset": "ad4f43e3096b-manual-03-01-file5-defaults.webp",
+      "bytes": 94818,
+      "sha256": "ad4f43e3096be103a0b7631e183479fd3ceabcd35a83eeb1124ad7e7df9e618b"
     },
     "gallery/media/BGC0000708-BGC0000713/manual-04-01-preview-defaults.webp": {
       "asset": "fee3ef79a0a8-manual-04-01-preview-defaults.webp",
@@ -376,9 +376,9 @@
       "sha256": "c62cb737c67f271a383f3b6820d55ddda9ab0c9d0a9451a16c4674531db8d8a4"
     },
     "gallery/media/bacillus_velezensis_fengycin/manual-04-01-other-files.webp": {
-      "asset": "b2e8ef6051b5-manual-04-01-other-files.webp",
-      "bytes": 74730,
-      "sha256": "b2e8ef6051b55005f549519916f5b5cc3972df3ff4613aae6c9957256b83950a"
+      "asset": "83f10568f34d-manual-04-01-other-files.webp",
+      "bytes": 17818,
+      "sha256": "83f10568f34dec13b58120f25e2d84abaff371ab82e2849003788d374817c957"
     },
     "gallery/media/bacillus_velezensis_fengycin/manual-05-01-region-popup.webp": {
       "asset": "9e8ac0563d9c-manual-05-01-region-popup.webp",
@@ -541,9 +541,9 @@
       "sha256": "41c88d3877cda1dd2ca4e50f1314636588b3399c82938f0fd9a34d369d7d2ec6"
     },
     "gallery/media/hepatoplasmataceae_collinear/manual-03-01-add-sequence.webp": {
-      "asset": "747c16f16d8f-manual-03-01-add-sequence.webp",
-      "bytes": 76150,
-      "sha256": "747c16f16d8f3626e24cb8d6e16986949ca8a72180ec3fb84778e036d2c4f763"
+      "asset": "6f6c78474321-manual-03-01-add-sequence.webp",
+      "bytes": 32256,
+      "sha256": "6f6c7847432178a6c201d2e310207c2da333c8b24dbd9a7f6eccbe4a4c07110d"
     },
     "gallery/media/hepatoplasmataceae_collinear/manual-04-01-default-preview.webp": {
       "asset": "da4537d80370-manual-04-01-default-preview.webp",
@@ -846,9 +846,9 @@
       "sha256": "c8fafb278d8ec21a986956adebdcffe62f4ef08de44d8d0f2256ff47a0a6f339"
     },
     "gallery/media/vibrio-harveyi-group-collinear/manual-03-01-file2-defaults.webp": {
-      "asset": "b3f360716ecf-manual-03-01-file2-defaults.webp",
-      "bytes": 87812,
-      "sha256": "b3f360716ecff34eb70f9d52eab1830d168f55ddcc2229c606815d93ccbe4797"
+      "asset": "b9efa39fed8c-manual-03-01-file2-defaults.webp",
+      "bytes": 96416,
+      "sha256": "b9efa39fed8cb2d4fd462c865803161889984435303ee35a0a31da766a61f5d4"
     },
     "gallery/media/vibrio-harveyi-group-collinear/manual-04-01-default-preview.webp": {
       "asset": "a3f77c66566a-manual-04-01-default-preview.webp",
@@ -926,9 +926,9 @@
       "sha256": "dcb0924e214f8367b279bfd1255197b25779c6b930604d23dce3b3957570a66d"
     },
     "gallery/media/vibrio_parahaemolyticus_pva1/manual-04-01-other-files.webp": {
-      "asset": "6916994c5462-manual-04-01-other-files.webp",
-      "bytes": 76356,
-      "sha256": "6916994c5462c561da4eec0c70100ef5091ac7b4170f6ca6283fc23df0cb6851"
+      "asset": "6f34854ea8e5-manual-04-01-other-files.webp",
+      "bytes": 17952,
+      "sha256": "6f34854ea8e543845d54a051a796ad349cd32166f50a4655dec848b14be9d69a"
     },
     "gallery/media/vibrio_parahaemolyticus_pva1/manual-05-01-region-popup.webp": {
       "asset": "f7c7318271cc-manual-05-01-region-popup.webp",

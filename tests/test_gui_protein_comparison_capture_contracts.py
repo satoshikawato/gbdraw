@@ -335,7 +335,7 @@ def test_protein_flows_separate_bgc_groups_from_hepatoplasma_collinear() -> None
         'get_by_role("radio", name="GenBank", exact=True)',
         'name="Set no comparison", exact=True',
         'to_have_attribute("aria-pressed", "true")',
-        "linear_file_add_input(page).set_input_files(",
+        "add_linear_files(",
         "[fixture[0] for fixture in GUI_BGC_FIXTURES]",
         'name=f"Record options for sequence {index}"',
         'f"Organism / strain for sequence {index}"',
@@ -524,15 +524,15 @@ def test_hepatoplasmataceae_collinear_guards_pin_evidence_and_span_fasta() -> No
         'name="Run LOSAT for all adjacent pairs", exact=True',
         'name="Set no comparison", exact=True',
         "_set_source_inputs(page)",
-        "linear_file_add_input(page).set_input_files(",
-        'name=f"Record options for sequence {index}"',
+        "add_linear_files(",
+        "include_hidden=True,",
         'f"Record selector for sequence {index}"',
         "expect(selector).to_be_enabled(timeout=PYTHON_OPERATION_TIMEOUT_MS)",
         "fixture[3], timeout=PYTHON_OPERATION_TIMEOUT_MS",
         "_assert_input_capture_framing(page)",
         'name=re.compile(r"depth tracks? attached for file \\d+$")',
-        '"fourth input", fourth_box',
-        '"fifth input", fifth_box',
+        '"Add files zone"',
+        'headers = linear_file_card_headers(page)',
         '"Selected pairs"',
         'name="Pairs between rows 4 and 5"',
         'expect(final_boundary).to_contain_text("#4 → #5")',
@@ -736,7 +736,7 @@ def test_protein_comparison_tutorials_and_evidence_record_the_complete_recipe() 
         "infer_orthogroups=true",
         "max_target_seqs=unbounded",
         "member_hits_per_protein=5",
-        "input_frame.final_two_uploaders_visible=true",
+        "input_frame.five_folded_files_and_add_zone_visible=true",
         "selected_pairs.boundary_4_to_5_verified=true",
         "baseline_definition_zoom=80%",
         "baseline_definition_records_visible=5",
@@ -786,10 +786,11 @@ def test_protein_comparison_tutorials_and_evidence_record_the_complete_recipe() 
     )
     gallery_input = gallery_chapter["screenshots"][0]
     assert gallery_input["reason"] == (
-        "Confirm the final two uploaders and the end of the five-record input order."
+        "Confirm the five folded File cards and their order."
     )
     assert gallery_input["alt"] == (
-        "Final two Hepatoplasmataceae sequence uploaders"
+        "Five folded File cards for the Hepatoplasmataceae sequences, with the "
+        "Add GenBank/DDBJ files zone below them"
     )
     assert gallery_chapter["screenshots"][2]["alt"] == (
         "LOSATP selected with Collinear blocks and Adjacent pairs evidence"

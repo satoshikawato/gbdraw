@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -25,7 +26,7 @@ from config import (
     GUI_BGC_FIXTURES,
 )
 from flows.web_capture import (
-    linear_file_add_input,
+    add_linear_files,
     toggle_disclosure,
     assert_fixture_identity,
     capture_screenshot,
@@ -133,12 +134,16 @@ def _set_bgc_inputs(page: Page) -> None:
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
 
-    linear_file_add_input(page).set_input_files(
+    add_linear_files(
+        page,
         [fixture[0] for fixture in GUI_BGC_FIXTURES]
     )
 
     selected_files = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selected_files).to_have_count(5)
     for index, fixture in enumerate(GUI_BGC_FIXTURES):
@@ -148,12 +153,14 @@ def _set_bgc_inputs(page: Page) -> None:
         BGC_RECORD_PRESENTATION,
         start=1,
     ):
-        record_options = page.get_by_role(
-            "button",
-            name=f"Record options for sequence {index}",
-            exact=True,
-        )
-        record_options.click()
+        # The cards are folded after a pick. The tutorial text tells the
+        # reader to open each File by clicking its header and to fill its
+        # names there; a one-record File shows both fields on its open card.
+        # Record options are opened only in the File that is reversed.
+        card_header = page.locator(
+            "details.file-card-fold > summary"
+        ).nth(index - 1)
+        card_header.click()
         definition_input = page.get_by_label(
             f"Organism / strain for sequence {index}",
             exact=True,
@@ -166,16 +173,19 @@ def _set_bgc_inputs(page: Page) -> None:
         )
         subtitle_input.fill(subtitle)
         expect(subtitle_input).to_have_value(subtitle)
-        reverse_control = page.get_by_label(
-            f"Reverse complement for sequence {index}",
-            exact=True,
-        )
         if reverse:
+            record_options = page.get_by_role(
+                "button",
+                name=f"Record options for sequence {index}",
+                exact=True,
+            )
+            record_options.click()
+            reverse_control = page.get_by_label(
+                f"Reverse complement for sequence {index}",
+                exact=True,
+            )
             reverse_control.check()
             expect(reverse_control).to_be_checked()
-        else:
-            expect(reverse_control).not_to_be_checked()
-        record_options.click()
 
 
 def _set_gallery_quality_presentation(
@@ -503,6 +513,16 @@ def _verify_direction_reset(page: Page) -> None:
             svg: window.__GBDRAW_APP__.currentResults()[0].content,
             translations: state.linearRecordTranslations.value};
         }""")
+
+    def undo_to(expected: dict[str, Any]) -> None:
+        # Undo is one awaited History restore: the state fields and the Result switch together a few hundred ms
+        # after the click (OV-4822), so wait for the whole snapshot instead of reading it at once.
+        page.get_by_role("button", name="Undo", exact=True).click()
+        deadline = time.monotonic() + 5
+        while (current := snapshot()) != expected:
+            assert time.monotonic() < deadline, sorted(key for key in expected if current[key] != expected[key])
+            page.wait_for_timeout(50)
+
     before = snapshot()
     popup = _open_orthogroup_alignment_target(page, "og_18")
     popup.get_by_role("button", name="Review alignment options…", exact=True).click()
@@ -533,10 +553,8 @@ def _verify_direction_reset(page: Page) -> None:
         restored = snapshot()
         assert restored["plan"] is None and restored["receipt"] is None
         assert restored["directions"] == (before["directions"] if combined else after["directions"])
-        page.get_by_role("button", name="Undo", exact=True).click()
-        assert snapshot() == after
-    page.get_by_role("button", name="Undo", exact=True).click()
-    assert snapshot() == before
+        undo_to(after)
+    undo_to(before)
     page.locator(".right-drawer").get_by_role("button", name="Close editor", exact=True).click()
 
 
@@ -676,23 +694,16 @@ def capture_bgc_losatp(
         page.goto(base_url, wait_until="domcontentloaded")
         wait_for_app_shell(page)
         _set_bgc_inputs(page)
-        if separate_strands is not None:
-            separate_strands_control = page.get_by_label(
-                "Separate Strands", exact=True
-            )
-            if separate_strands:
-                separate_strands_control.check()
-                expect(separate_strands_control).to_be_checked()
-            else:
-                separate_strands_control.uncheck()
-                expect(separate_strands_control).not_to_be_checked()
         if "input" in screenshot_names:
             name = screenshot_names["input"]
             fifth_source = page.get_by_role(
                 "region", name="Linear input file 5", exact=True
             )
             fifth_file = fifth_source.get_by_role(
-                "group", name="GenBank / DDBJ File selection", exact=True
+                "group",
+                name="GenBank / DDBJ File selection",
+                exact=True,
+                include_hidden=True,
             )
             depth_tracks = fifth_source.get_by_role(
                 "button", name=re.compile(r"depth tracks? attached for file 5$")
@@ -707,7 +718,7 @@ def capture_bgc_losatp(
                 name="Record options for sequence 5",
                 exact=True,
             )
-            fifth_options.click()
+            expect(fifth_options.locator("xpath=..")).to_have_attribute("open", "")
             reverse_complement.evaluate(
                 "(element) => element.closest('label').scrollIntoView({ block: 'end' })"
             )
@@ -717,7 +728,6 @@ def capture_bgc_losatp(
             screenshot_bytes[name] = capture_screenshot(
                 page, output_paths[name]
             )
-            fifth_options.click()
 
         if include_plain_result:
             generate_and_inspect(
@@ -728,6 +738,17 @@ def capture_bgc_losatp(
             screenshot_bytes[name] = capture_screenshot(
                 page, output_paths[name]
             )
+
+        if separate_strands is not None:
+            separate_strands_control = page.get_by_label(
+                "Separate Strands", exact=True
+            )
+            if separate_strands:
+                separate_strands_control.check()
+                expect(separate_strands_control).to_be_checked()
+            else:
+                separate_strands_control.uncheck()
+                expect(separate_strands_control).not_to_be_checked()
 
         title = (
             "LOSATP Similarity groups across five whole BGC records"
@@ -743,6 +764,30 @@ def capture_bgc_losatp(
             page,
             mode=mode,
             output_prefix=output_prefix,
+        )
+
+        name = screenshot_names["settings"]
+        losat_mode_group = settings.get_by_role(
+            "group", name="LOSAT Mode", exact=True
+        )
+        losat_mode_group.evaluate(
+            """
+            (element) => {
+              element.scrollIntoView({ block: 'center' });
+              let owner = element.parentElement;
+              while (owner) {
+                owner.scrollLeft = 0;
+                owner = owner.parentElement;
+              }
+              window.scrollTo(0, window.scrollY);
+            }
+            """
+        )
+        expect(losat_mode_group).to_be_in_viewport()
+        # With no drawing yet the header can still show the busy note of the edit just made.
+        expect(page.locator("[data-session-busy-reason]")).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+        screenshot_bytes[name] = capture_screenshot(
+            page, output_paths[name]
         )
 
         validator = assert_final or (
@@ -811,27 +856,6 @@ def capture_bgc_losatp(
 
         set_feature_search_visible(page, visible=False)
         fit_complete_preview(page, target_zoom="40%")
-        name = screenshot_names["settings"]
-        losat_mode_group = settings.get_by_role(
-            "group", name="LOSAT Mode", exact=True
-        )
-        losat_mode_group.evaluate(
-            """
-            (element) => {
-              element.scrollIntoView({ block: 'center' });
-              let owner = element.parentElement;
-              while (owner) {
-                owner.scrollLeft = 0;
-                owner = owner.parentElement;
-              }
-              window.scrollTo(0, window.scrollY);
-            }
-            """
-        )
-        expect(losat_mode_group).to_be_in_viewport()
-        screenshot_bytes[name] = capture_screenshot(
-            page, output_paths[name]
-        )
         if align_orthogroup_id is not None:
             alignment_popup = _open_orthogroup_alignment_target(
                 page, align_orthogroup_id

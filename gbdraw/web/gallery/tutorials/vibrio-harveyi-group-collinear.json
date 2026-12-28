@@ -132,7 +132,7 @@
     },
     {
       "title": "Add the second assembly",
-      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the GCF_000354175.2 GBFF; it becomes File 2. Fill in the names for all its records the same way.",
+      "body": "In the Add GenBank/DDBJ files zone below the File list, choose the GCF_000354175.2 GBFF; it becomes File 2. Click its header (File 2) to open it, then fill in the names for all its records the same way.",
       "table": {
         "columns": [
           "File",

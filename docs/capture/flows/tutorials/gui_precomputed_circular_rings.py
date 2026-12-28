@@ -41,6 +41,7 @@ from flows.web_capture import (
     assert_fixture_identity,
     assert_output_paths,
     capture_screenshot,
+    drag_popup_below_app_header,
     show_drawing,
     generate_and_inspect,
     open_ancestor_details,
@@ -224,6 +225,8 @@ def capture_gui_precomputed_circular_rings(
         expect(track_preset).to_have_value("middle")
         page.get_by_label("Separate Strands", exact=True).uncheck()
         circular_file_card(page, 1).scroll_into_view_if_needed()
+        # No heading stays hovered in the image.
+        page.mouse.move(0, 0)
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[0]] = (
             capture_screenshot(
                 page,
@@ -255,14 +258,15 @@ def capture_gui_precomputed_circular_rings(
         reference_side.select_option("subject")
         expect(reference_side).to_have_value("subject")
 
-        companion_labels = page.locator("label").filter(
+        # Each ring row's "Comparison sequence" caption heads that row's files; its "Add file" input takes the FASTA.
+        companion_rows = page.locator("[data-ring-row-files]").filter(
             has_text="Comparison sequence"
         )
-        expect(companion_labels).to_have_count(3)
+        expect(companion_rows).to_have_count(3)
         for index, (report, label) in enumerate(
             zip(comparison_reports, CIRCULAR_RING_LABELS, strict=True)
         ):
-            companion_labels.nth(index).locator("input[type=file]").set_input_files(
+            companion_rows.nth(index).get_by_label("Add file", exact=True).set_input_files(
                 report["fasta"]
             )
             ring_label = page.get_by_label(
@@ -355,6 +359,25 @@ def capture_gui_precomputed_circular_rings(
         ):
             raise AssertionError("HSP FASTA lacks its comparison-record span")
 
+        drag_popup_below_app_header(page, popup)
+        # End the popup body on the last whole row: no row is cut at its edge.
+        popup.evaluate(
+            """
+            (element) => {
+              const body = element.querySelector('.pairwise-match-popup-body');
+              element.style.height = 'auto';
+              const limit = body.getBoundingClientRect().top + body.clientHeight;
+              const rows = [...body.querySelectorAll('.pairwise-match-popup-row')];
+              const last = rows.filter((row) => row.getBoundingClientRect().bottom <= limit - 4).pop();
+              if (!last) throw new Error('No whole row fits in the popup body.');
+              const lastBottom = last.getBoundingClientRect().bottom;
+              if (rows[rows.length - 1] !== last) {
+                body.style.maxHeight = `${Math.ceil(lastBottom - body.getBoundingClientRect().top) + 2}px`;
+              }
+            }
+            """
+        )
+        expect(popup).to_be_in_viewport()
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[4]] = (
             capture_screenshot(
                 page,
