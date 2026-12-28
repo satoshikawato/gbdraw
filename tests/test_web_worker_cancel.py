@@ -9,6 +9,7 @@ from a fresh cache (an interrupted build is never kept).
 
 from __future__ import annotations
 
+import gzip
 import signal
 import sys
 from pathlib import Path
@@ -175,4 +176,29 @@ def test_a_cold_render_checks_inside_the_long_builds(tmp_path: Path) -> None:
         "interactive_svg_context",
         "_normalized_biological_features",
         "_feature_catalog_item",
+        "blocks",
     } <= sites.sites
+
+
+@pytest.mark.parametrize("compressed", [False, True])
+def test_a_cancel_stops_the_parse_pass_at_its_next_block(tmp_path: Path, compressed: bool) -> None:
+    # The parse of a long input checks once per block it reads, so a Cancel ends it at the next block instead
+    # of after the whole file (OV-4894); the stopped build is not kept.
+    import random
+
+    from gbdraw.io.genome import _read_fasta_records
+
+    sequence = random.Random(3).randbytes(6 << 20).translate(b"ACGT" * 64)
+    text = b">long\n" + b"\n".join(sequence[i: i + 60] for i in range(0, len(sequence), 60)) + b"\n"
+    path = tmp_path / ("long.fa.gz" if compressed else "long.fa")
+    path.write_bytes(gzip.compress(text, compresslevel=1) if compressed else text)
+    identity = PreparedResourceIdentity("record-1", "render-resource-1", path.stat().st_size)
+    stop = _StopAt(stop_at=3)  # the build's own checkpoint, then the parse's first two blocks
+    cache = PreparedBiologicalInputCache(cancel_check=stop)
+    with pytest.raises(KeyboardInterrupt):
+        with cache.transaction(resource_paths={path: identity}, diagnostics=None):
+            get_or_build_parsed_source(
+                ("source", identity), frozenset({identity}), lambda: _read_fasta_records(str(path))
+            )
+    assert stop.calls == 3
+    assert not cache._layers["parsed"]
