@@ -1202,11 +1202,16 @@ export const ruleLegendCaptions = (context) => {
   return (rule, type) => (typeof rule?.rowId === 'string' ? ruleRowId(rule) : ruleRowId(ruleInFills(rule ?? {}, fills, type), type));
 };
 
-// THE rows the captioned rules of `context.rules` draw: each rule that names
-// its selector's row (`rowNamingRules`) once in every fill it draws
+// THE rows the captioned rules of `context.rules` can draw: each rule that
+// names its selector's row (`rowNamingRules`) once in every fill it draws
 // (`typedRowFills`: a rule for every type of the type color value once per
 // drawn type), with the key Generate draws the row under
-// (`ruleLegendCaptions`) and its name, the rule's caption. A reader of a
+// (`ruleLegendCaptions`) and its name, the rule's caption. A rule keeps its
+// row while no feature takes it yet (Python then draws none). A fill has no
+// row where an earlier rule of the same qualifier and value takes every
+// feature of its type first (Python colors a feature by its first matching
+// rule): a rule of that type (a copy a Legend rename writes before a rule for
+// every type, `reviseLegendRowRules`) or one for every type. A reader of a
 // table's rule rows reads them here, never a rule's key without its type
 // (OV-3803). `context.features` is read more than once.
 /**
@@ -1214,10 +1219,17 @@ export const ruleLegendCaptions = (context) => {
  * @returns {{ key: PythonLegendKey, name: string }[]}
  */
 export const captionedRuleRows = (context) => {
-  const captioned = rowNamingRules(context.rules || []).filter((rule) => normalizeText(rule?.cap));
-  if (captioned.length === 0) return [];
+  const naming = rowNamingRules(context.rules || []);
+  if (!naming.some((rule) => normalizeText(rule?.cap))) return [];
   const fills = ruleFillsOf(context);
-  return captioned.flatMap((rule) => typedRowFills(rule, fills)).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
+  /** @type {Set<string>} The selectors of the rules before the one read. */
+  const earlier = new Set();
+  return naming.flatMap((rule) => {
+    const rows = normalizeText(rule?.cap)
+      ? typedRowFills(rule, fills).filter(({ type }) => ![type, '*'].some((feat) => earlier.has(ruleSelectorRowId({ ...rule, feat })))) : [];
+    earlier.add(ruleSelectorRowId(rule));
+    return rows;
+  }).map(({ row }) => ({ key: ruleRowId(row), name: writtenCaption(row.cap) }));
 };
 
 // THE Legend states of the Results of a drawing that its rule rows are keyed

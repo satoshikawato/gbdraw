@@ -1050,3 +1050,71 @@ for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
     assert.deepEqual(requestLegendEditLeaves(state, drawing), expected.leaves, 'the request after a switch back to Result 1 sends the same leaves');
   });
 }
+
+// RV10g F2 (OV-4873), F3, F5 (OV-4942), F8: the Load fold of a CLI Session's Legend names into the rules' captions
+// keeps every other edit on the row Python drew it on and lets the later name of the `--legend_rows` list win on a
+// row, so the next request, Generate and `gbdraw render --session` draw what the CLI drew (the CLI's rows are in the
+// comments). star_hide_numbered_other: the hide of the numbered "X (2)" moves to the `*` rule's tRNA row, which the
+// typed copy no longer numbers (CLI: Y, other proteins, other tRNAs, rRNA). numbered_then_written: the later written
+// name wins on the row the numbered name named first (CLI: W (1), W (2)); written_then_numbered stays (CLI: Z, W).
+// batch_type_id_after, batch_type_two_rules: a rule row whose own name the fold moved into its rule keeps the rule's
+// caption, not the name of a type key that also landed on it (CLI: Z | Y, CDS; Y, Z | Y, CDS). star_hide_written_name_id,
+// star_hide_numbered_self: a name keyed by the id of a row hidden under another key is read into the rule, and the
+// hide stays on that row under its new id (CLI: other proteins, other tRNAs, rRNA; other proteins, X, other tRNAs,
+// rRNA). Each case: records, rules, `--legend_rows`, the expected state, and the shown rows [key, name] of each Result
+// (omitted where the live figure is owned elsewhere: the type's name on a rule row whose rule has another caption).
+const RV10G_RULE_A = ruleRowOf('CDS', '^A$');
+const RV10G_RULE_B = ruleRowOf('CDS', '^B$');
+const RV10G_BATCH_TRNA = [[['CDS', 'A'], ['CDS', 'C']], [['tRNA', 't'], ['CDS', 'D']]];
+for (const [name, records, rules, rows, expected] of /** @type {const} */ ([
+  ['star_hide_numbered_other', MIXED, [STAR_A], [['X (2)', '', 'true'], [starRow('CDS'), 'Y']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'],
+    listed: [[RV10G_RULE_A, RV10G_RULE_A], OTHER_PROTEINS, ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']],
+    deleted: [[starRow('tRNA'), starRow('tRNA')]], dormant: [], leaves: { 'objects.legends.hidden_rows': [starRow('tRNA')] },
+    inventory: [RV10G_RULE_A, 'other proteins', starRow('tRNA'), 'other tRNAs', 'rRNA'],
+    shown: [[[RV10G_RULE_A, 'Y'], OTHER_PROTEINS, ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']]] }],
+  ['numbered_then_written', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [['X (1)', 'Z'], ['X', 'W']], {
+    rules: ['CDS ^A$ #ff0000 W', 'CDS ^B$ #00aa00 W'],
+    listed: [[RV10G_RULE_A, RV10G_RULE_A], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS], deleted: [], dormant: [], leaves: {},
+    inventory: [RV10G_RULE_A, RV10G_RULE_B, 'other proteins'],
+    shown: [[[RV10G_RULE_A, 'W (1)'], [RV10G_RULE_B, 'W (2)'], OTHER_PROTEINS]] }],
+  ['written_then_numbered', FOUR_CDS, [ruleLine('^A$'), ruleLine('^B$', 'X', '#00aa00')], [['X', 'W'], ['X (1)', 'Z']], {
+    rules: ['CDS ^A$ #ff0000 Z', 'CDS ^B$ #00aa00 W'],
+    listed: [[RV10G_RULE_A, RV10G_RULE_A], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS], deleted: [], dormant: [], leaves: {},
+    inventory: [RV10G_RULE_A, RV10G_RULE_B, 'other proteins'],
+    shown: [[[RV10G_RULE_A, 'Z'], [RV10G_RULE_B, 'W'], OTHER_PROTEINS]] }],
+  ['batch_type_id_after', RV10G_BATCH_TRNA, [ruleLine('^A$', 'tRNA')], [['tRNA', 'Y'], [RV10G_RULE_A, 'Z']], {
+    rules: ['CDS ^A$ #ff0000 Z'], listed: [[RV10G_RULE_A, RV10G_RULE_A], OTHER_PROTEINS], deleted: [], dormant: [['tRNA', 'Y']],
+    leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] }, inventory: [RV10G_RULE_A, 'other proteins'] }],
+  ['batch_type_two_rules', [[['CDS', 'A'], ['CDS', 'B'], ['CDS', 'C']], [['tRNA', 't'], ['CDS', 'D']]],
+    [ruleLine('^A$', 'tRNA'), ruleLine('^B$', 'tRNA', '#00aa00')], [['tRNA', 'Y'], [RV10G_RULE_B, 'Z']], {
+      rules: ['CDS ^A$ #ff0000 tRNA', 'CDS ^B$ #00aa00 Z'], listed: [[RV10G_RULE_A, 'Y'], [RV10G_RULE_B, RV10G_RULE_B], OTHER_PROTEINS],
+      deleted: [], dormant: [['tRNA', 'Y']], leaves: { 'objects.legends.row_names': [['tRNA', 'Y']] },
+      inventory: [RV10G_RULE_A, RV10G_RULE_B, 'other proteins'] }],
+  ['star_hide_written_name_id', MIXED, [STAR_A], [['X', '', 'true'], [starRow('CDS'), 'Y']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'],
+    listed: [OTHER_PROTEINS, ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']],
+    deleted: [[RV10G_RULE_A, RV10G_RULE_A], [starRow('tRNA'), starRow('tRNA')]], dormant: [],
+    leaves: { 'objects.legends.hidden_rows': [RV10G_RULE_A, starRow('tRNA')] },
+    inventory: [RV10G_RULE_A, starRow('tRNA'), 'other proteins', 'other tRNAs', 'rRNA'],
+    shown: [[OTHER_PROTEINS, ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']]] }],
+  ['star_hide_numbered_self', MIXED, [STAR_A], [['X (1)', '', 'true'], [starRow('CDS'), 'Y']], {
+    rules: ['CDS ^A$ palette Y', '* ^A$ palette X'],
+    listed: [OTHER_PROTEINS, [starRow('tRNA'), starRow('tRNA')], ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']],
+    deleted: [[RV10G_RULE_A, RV10G_RULE_A]], dormant: [], leaves: { 'objects.legends.hidden_rows': [RV10G_RULE_A] },
+    inventory: [RV10G_RULE_A, 'other proteins', starRow('tRNA'), 'other tRNAs', 'rRNA'],
+    shown: [[OTHER_PROTEINS, [starRow('tRNA'), 'X'], ['other tRNAs', 'other tRNAs'], ['rRNA', 'rRNA']]] }]
+])) {
+  test(`a CLI Session's Legend edits stay on the rows the CLI drew them on when Load folds a rule row's name (${name})`, async () => {
+    const { displayedLegendRows, withTreeSerializer } = await import('./helpers/displayed-legend-rows.mjs');
+    const session = await loadCliRuleRowNames(`gbdraw-rv10g-fold-${name}-`, records, rules, rows);
+    await withTreeSerializer(async () => load(session));
+    const drawing = state.activeDrawing();
+    const { rules: loaded, listed, deleted, dormant, leaves } = ruleRowNameState(drawing);
+    const shownRows = async () => (await displayedLegendRows(state, drawing, { withShown: true })).shown
+      .filter(([, , , , , shown]) => shown).map(([key, shownName]) => [key, shownName]);
+    const { shown: expectedShown, ...expectedState } = expected;
+    assert.deepEqual({ rules: loaded, listed, deleted, dormant, leaves, inventory: [...state.originalLegendOrder.value] }, expectedState);
+    if (expectedShown) assert.deepEqual([await shownRows()], expectedShown, 'the shown figure after Load draws what the CLI drew');
+  });
+}

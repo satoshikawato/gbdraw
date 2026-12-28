@@ -619,31 +619,31 @@ export const editorStateOfLegendEditLeaves = (leaves, svg, otherSvgs = []) => {
   const renamed = landed([...names.keys()].filter((key) => !rows.some((row) => row.key === key) && !hidden.includes(key)));
   const namesDrawnRuleRows = (/** @type {{ key: PythonLegendKey, keys: readonly PythonLegendKey[] }} */ { key, keys }) => keys
     .every((rowKey) => isRuleRowKey(rowKey) && /** @type {string | null | undefined} */ (pythonRowOf(rowKey)?.name) !== key);
-  /** @type {Map<PythonLegendKey, string>} */
-  const ruleRowNames = new Map(renamed.filter(namesDrawnRuleRows).flatMap(({ key, keys }) => keys.map((rowKey) => (
-    /** @type {[PythonLegendKey, string]} */ ([rowKey, names.get(key) ?? key])))));
+  const namedRuleRows = new Set(renamed.filter(namesDrawnRuleRows).flatMap(({ keys }) => keys));
   const dormant = renamed.filter((each) => !namesDrawnRuleRows(each));
   // The name Python drew on each row: every name lands by the rows' names before the edits, the later one of the
-  // list winning on a row (`apply_legend_row_edits`), so a row's own name that a later name of another key reaches
-  // (`rule:A -> Y`, then `X -> Z` on the rows written X) is the later one; the shown Result's reading wins on a row
-  // every Result draws.
+  // list winning on a row (`apply_legend_row_edits`), so a row's own name, or a numbered name's, that a later name of
+  // another key reaches (`rule:A -> Y` or `X (1) -> Y`, then `X -> Z` on the rows written X) is the later one; the
+  // shown Result's reading wins on a row every Result draws.
   const nameLeaves = leaves[LEGEND_EDIT_CONFIG_PATHS.rowNames] ?? [];
   /** @type {Map<string, string>} */
   const drawnNames = new Map([...results].reverse().flatMap(({ pythonRows }) => landedLegendRowKeys(pythonRows, nameLeaves.map(([key]) => key))
     .flatMap((rowKeys, at) => rowKeys.map((rowKey) => /** @type {[string, string]} */ ([rowKey, nameLeaves[at][1]])))));
   /** @param {ResultLegendRow} row @param {PythonLegendKey} key @returns {LeafLegendEntry} */
   const entryOf = (row, key = row.key) => ({
-    caption: (names.has(key) ? drawnNames.get(key) ?? names.get(key) : ruleRowNames.get(key)) ?? key,
+    caption: (names.has(key) || namedRuleRows.has(key) ? drawnNames.get(key) ?? names.get(key) : undefined) ?? key,
     originalCaption: key, xPos: row.xPos, yPos: row.yPos, featureIds: []
   });
   const listed = rows.filter((row) => row.pythonShown && !hiddenKeys.has(row.key));
-  // A rule row's name of a row the shown Result does not list (one only another Result draws) is a rename of that
-  // row by its id, which Load folds into its rules as the listed row's.
+  // A rule row's name of a row the shown Result does not list (one only another Result draws), and a name keyed by a
+  // drawn row's own key that another key hides (`X` hidden, `rule:A -> Y`), is a rename of that row by its id, which
+  // Load folds into its rules as the listed row's.
   const listedKeys = new Set([...listed, ...deleted.map(({ key }) => ({ key }))].map(({ key }) => key));
-  const unlisted = [...ruleRowNames.keys()].filter((rowKey) => !listedKeys.has(rowKey)).flatMap((rowKey) => {
-    const row = results.map((each) => each.rows.find((drawn) => drawn.key === rowKey)).find(Boolean);
-    return row ? [{ key: rowKey, row }] : [];
-  });
+  const unlisted = [...new Set([...namedRuleRows, ...[...names.keys()].filter((key) => hiddenKeys.has(key))])]
+    .filter((rowKey) => !listedKeys.has(rowKey)).flatMap((rowKey) => {
+      const row = results.map((each) => each.rows.find((drawn) => drawn.key === rowKey)).find(Boolean);
+      return row ? [{ key: rowKey, row }] : [];
+    });
   return {
     legend: {
       entries: [
@@ -779,7 +779,8 @@ const NO_LANDED_EDIT_KEYS = Object.freeze({ listed: new Map(), names: new Map(),
 // (`ruleRowNamesFolded`), or under a numbered name Python drew on a row written with such a name (`X (2)`, which the
 // fold may leave unnumbered), each with the rows it landed on at Load, where those are not its own key: Python's
 // landing (`landedLegendRowKeys`) of the edits of its kind over Python's rows of each Result. An edit under a rule
-// row's id the fold changed (`ids`) is read under the new ids, the listed row too.
+// row's id the fold changed (`ids`) is read under the new ids, the listed row too, and so is a row of such an id that
+// an edit landed on by name.
 /**
  * @param {readonly { key: PythonLegendKey, name: string }[]} before @param {readonly { key: PythonLegendKey, name: string }[]} after
  * @param {ReadonlyMap<PythonLegendKey, readonly PythonLegendKey[]>} ids
@@ -806,7 +807,7 @@ const landedEditKeysOfFold = (before, after, ids, legend, pythonRowsByResult) =>
     if (!editKeys.some((key) => names.has(key))) return new Map(movedIds(editKeys));
     const byResult = pythonRowsByResult.map((rows) => landedLegendRowKeys(rows, editKeys));
     return new Map([...editKeys.flatMap((key, at) => {
-      const rows = [...new Set(byResult.flatMap((each) => each[at]))];
+      const rows = [...new Set(byResult.flatMap((each) => each[at]).flatMap((row) => ids.get(row) ?? [row]))];
       return names.has(key) && rows.length > 0 && !(rows.length === 1 && rows[0] === key) ? [/** @type {[string, PythonLegendKey[]]} */ ([key, rows])] : [];
     }), ...movedIds(editKeys)]);
   };
@@ -823,7 +824,7 @@ const landedEditKeysOfFold = (before, after, ids, legend, pythonRowsByResult) =>
 // hidden row whose name moved to its rules named by its key, such a dormant name left out, so the rule's caption is
 // the one carrier; each other edit the fold read under the rows it landed on at Load moved there (a listed row of a
 // moved id to its place), a row's own edit of that kind kept (a dormant name moves onto the listed or hidden row of its
-// row's key).
+// row's key, but not onto a row whose own name moved to its rules, where the rule's caption holds the later name).
 /**
  * @template {LegendEntryInput} E
  * @template S
@@ -848,7 +849,7 @@ export const legendOfFoldedRuleRows = (legend, { keys, rekeys }) => {
   const dormant = legend.dormantEntries.filter((entry) => !keys.has(keyOf(entry)));
   /** @param {readonly E[]} rows @returns {E[]} The rows, each unnamed one of a dormant name's row named by it. */
   const takingDormantNames = (rows) => rows.map((entry) => {
-    const name = text(entry.caption) === keyOf(entry)
+    const name = text(entry.caption) === keyOf(entry) && !keys.has(keyOf(entry))
       && dormant.find((each) => (rekeys.names.get(keyOf(each)) ?? []).includes(keyOf(entry)));
     return name ? { ...entry, caption: name.caption } : entry;
   });
