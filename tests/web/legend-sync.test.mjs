@@ -115,7 +115,7 @@ const sessionLegendSyncSource = resultBinderSource.match(
 )?.[0] || '';
 assert.match(
   sessionLegendSyncSource,
-  /const drawn = !context\.bindingOptions\.isIncrementalEdit\s*\|\| Boolean\(context\.bindingOptions\.replaceGeneratedLegend\);[\s\S]+extractLegendEntries\(\{\s*replaceGeneratedInventory: !selecting && drawn,/
+  /const drawn = !context\.bindingOptions\.isIncrementalEdit\s*\|\| Boolean\(context\.bindingOptions\.replaceGeneratedLegend\);[\s\S]+extractLegendEntries\(\{\s*replaceGeneratedInventory: !selecting && drawn,\s*resultSelection: selecting,/
 );
 assert.doesNotMatch(sessionLegendSyncSource, /initPyodide|addLegendEntry|removeLegendEntry/);
 [appSetupSource, editorIntentSource, resultBinderSource].forEach((source) => assert.doesNotMatch(source, /restoreLoadedSessionLegendEntries/));
@@ -1674,4 +1674,78 @@ const mockLegendEntry = (caption, color, x) => {
   // The next live redraw (the skew hidden too) keeps the row the last one kept.
   hidden = ['GC skew'];
   assert.deepEqual(actions.liveRedrawLegend(state.activeDrawing()).keep, ['GC content', 'GC skew']);
+}
+
+{
+  // OV-4941: a drawing's Legend edits are the drawing's, not the shown Result's. Showing another Result of a batch
+  // keeps the rename of a row only the Result shown before draws, as a draw keeps it (OV-120, `dormantAfterDraw`), so
+  // the next Generate and a Save send it and the row shows it when its Result is shown again. A hide, a color and a
+  // stroke are keyed records the list does not hold, and the edited order of such a row stands where its Result shows
+  // it (`editedLegendRowOrder`); the switch keeps them as they are.
+  const ref = (value) => ({ value });
+  const svg = new MockElement('svg');
+  const legend = new MockElement('g', { id: 'legend' });
+  const featureLegend = new MockElement('g', { id: 'feature_legend' });
+  legend.appendChild(featureLegend);
+  svg.appendChild(legend);
+  const render = (...captions) => {
+    featureLegend.children.forEach(entry => { entry.parentElement = null; });
+    featureLegend.children = [];
+    captions.forEach((caption, index) => featureLegend.appendChild(mockLegendEntry(caption, '#112233', index * 70)));
+  };
+  const state = {
+    results: ref([{ name: 'r1.svg', content: 'unchanged' }, { name: 'r2.svg', content: 'unchanged' }]),
+    selectedResultIndex: ref(1),
+    svgContainer: ref({ querySelector: () => svg }),
+    displayedResultMetadata: () => null, legendKeyIsStale: () => false, extractedFeatures: ref([]),
+    adv: {},
+    legendEntries: ref([]),
+    deletedLegendEntries: ref([{ caption: 'rRNA', originalCaption: 'rRNA' }]),
+    dormantLegendEntries: ref([]),
+    originalLegendOrder: ref([]),
+    originalLegendColors: ref({}),
+    legendStrokeOverrides: { tRNA: { color: '#000000', width: 2 } },
+    legendColorOverrides: { tRNA: '#abcdef' },
+    manualSpecificRules: [],
+    skipCaptureBaseConfig: ref(false)
+  };
+  let identity = 'result-2';
+  const live = ['result-1', 'result-2'];
+  const actions = createLegendEntryActions({
+    state: withDrawings(state), commitActiveResultEdit: () => true, readActiveResultIdentity: () => identity
+  });
+  // Result 2 draws tRNA and CDS; the user renames its tRNA row to Y.
+  render('tRNA', 'CDS');
+  actions.extractLegendEntries({ replaceGeneratedInventory: true, liveResultIdentities: live });
+  state.legendEntries.value = state.legendEntries.value.map((entry) => (
+    legendEntryKey(entry) === 'tRNA' ? { ...entry, caption: 'Y' } : entry));
+  // Result 1, which draws no tRNA, is shown.
+  identity = 'result-1';
+  render('CDS');
+  actions.captureResultInventory(svg, { resultIdentity: 'result-1', liveResultIdentities: live });
+  actions.extractLegendEntries({ resultSelection: true, liveResultIdentities: live });
+  actions.adoptResultInventory('result-1');
+  assert.deepEqual(state.legendEntries.value.map(legendEntryKey), ['CDS']);
+  assert.deepEqual(
+    state.dormantLegendEntries.value.map((entry) => [legendEntryKey(entry), entry.caption]), [['tRNA', 'Y']],
+    'the rename of a row only Result 2 draws stays in the drawing'
+  );
+  const leaves = legendEditConfigLeaves({
+    rules: [], results: { renderedFeaturesByResult: [], palette: {} }, canvasPadding: { top: 0, right: 0, bottom: 0, left: 0 },
+    legendEntries: state.legendEntries.value, deletedLegendEntries: state.deletedLegendEntries.value,
+    dormantLegendEntries: state.dormantLegendEntries.value, originalLegendOrder: state.originalLegendOrder.value,
+    pythonRowKeys: ['CDS', 'tRNA', 'rRNA'], orderEdited: false
+  });
+  assert.deepEqual(leaves['objects.legends.row_names'], [['tRNA', 'Y']], 'the next Generate sends the rename');
+  assert.deepEqual(state.deletedLegendEntries.value.map(legendEntryKey), ['rRNA'], 'the hide stays');
+  assert.equal(state.legendColorOverrides.tRNA, '#abcdef', 'the color stays');
+  assert.deepEqual(state.legendStrokeOverrides.tRNA, { color: '#000000', width: 2 }, 'the stroke stays');
+  // Result 2 shown again lists its row under the rename, which is listed, no longer dormant.
+  identity = 'result-2';
+  render('tRNA', 'CDS');
+  actions.captureResultInventory(svg, { resultIdentity: 'result-2', liveResultIdentities: live });
+  actions.extractLegendEntries({ resultSelection: true, liveResultIdentities: live });
+  actions.adoptResultInventory('result-2');
+  assert.deepEqual(state.legendEntries.value.map((entry) => [legendEntryKey(entry), entry.caption]), [['tRNA', 'Y'], ['CDS', 'CDS']]);
+  assert.deepEqual(state.dormantLegendEntries.value, []);
 }

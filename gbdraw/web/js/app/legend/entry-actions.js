@@ -1175,13 +1175,15 @@ export const createLegendEntryActions = ({
     return { keep: inventory.filter((caption) => hidden.has(caption) || undrawn.has(caption)) };
   };
 
-  // The drawing's Legend list on the displayed Result (`listLegendRows`), and
-  // after a draw the inventory and the dormant renames it leaves.
+  // The drawing's Legend list on the displayed Result (`listLegendRows`), the
+  // dormant renames a draw or a Result selection leaves, and after a draw the
+  // inventory.
   /**
-   * @param {{ replaceGeneratedInventory?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }} [options]
+   * @param {{ replaceGeneratedInventory?: boolean, resultSelection?: boolean, liveRedraw?: LiveRedrawLegend | null, liveResultIdentities?: string[] }} [options]
+   *   `resultSelection`: another Result of the drawing is shown, whose rows replace those of the Result shown before.
    *   `liveRedraw`: the draw is a live redraw, which keeps these rows of the inventory though it stops drawing them.
    */
-  const extractLegendEntries = ({ replaceGeneratedInventory = false, liveRedraw = null, liveResultIdentities = [] } = {}) => {
+  const extractLegendEntries = ({ replaceGeneratedInventory = false, resultSelection = false, liveRedraw = null, liveResultIdentities = [] } = {}) => {
     const drawing = state.activeDrawing();
     readLegendRowNames();
     if (!svgContainer.value) {
@@ -1210,8 +1212,11 @@ export const createLegendEntryActions = ({
     const orderEdited = drawing.legendOrderEdited.value;
     replaceLegendRows(drawing.slices.paint, listedRowsOf(visuallySortedEntries));
     // OV-120: a draw keeps the rename of each row it does not draw; the rename
-    // applies again when a later Generate draws the row.
-    if (replaceGeneratedInventory) {
+    // applies again when a later Generate draws the row. A Result selection
+    // keeps it the same way (OV-4941): the drawing's Legend edits are the
+    // drawing's, so the rename of a row only another Result draws stays for the
+    // next Generate, a Save, and that Result shown again.
+    if (replaceGeneratedInventory || resultSelection) {
       replaceDormantLegendRows(drawing.slices.paint, keptRowsOf(dormantAfterDraw(drawing, {
         previous: [...previousEntries], dormant: [...previousDormant],
         drawn: visuallySortedEntries
