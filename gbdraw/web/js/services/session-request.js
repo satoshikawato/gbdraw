@@ -196,6 +196,7 @@ import { liftLegacyRenderRequest } from './legacy-render-request.js';
 import { LINEAR_WRAP_LENGTH_PATH, wrapFormValue } from './linear-wrap-form.js';
 import { FIGURE_HEIGHT_PATH, FIGURE_WIDTH_PATH, figureLengthFormValue } from './figure-size-form.js';
 import { featureDensityTrackIds, projectFeatureDensityTracks, requestFeatureDensityTracks } from './feature-density-tracks.js';
+import { projectCircularRibbonDraft, requestCircularRibbons } from './circular-ribbons.js';
 import { NO_STORED_READINGS, storedOneRecordIdKey, storedRecordIdOf } from './stored-leaf-readings.js';
 import {
   CANONICAL_REQUEST_SCHEMA,
@@ -5475,6 +5476,11 @@ const projectCanonicalRenderInput = ({
     diagramOptions.keepFullDefinitionWithPlotTitle = Boolean(drawing.adv.keep_full_definition_with_plot_title);
     diagramOptions.species = requestSpecies(drawing.form);
     diagramOptions.strain = String(drawing.form.strain || '').trim() || null;
+    // The ribbons between the records of one circle, each naming its records at their places in `records`.
+    Object.assign(diagramOptions, requestCircularRibbons(drawing.adv, records, (table) => {
+      const file = filesData.c_ribbon_tables?.[table];
+      return file ? resources.addFile(`ribbon-comparison-${table + 1}`, 'nucleotide-blast', file) : null;
+    }));
     const conservationSource = String(
       drawing.circularConservation.source || ''
     ).trim().toLowerCase();
@@ -7919,6 +7925,16 @@ export const projectCanonicalSessionRequest = ({
       ringGenomeIdLists(webMetadata.conservationLosatFastaSources), resources, resolveResourceFile
     );
   }
+  // The ribbons between the records of one circle: their draft (`adv.ribbons`) and their tables, at the places its
+  // rows name (`files.c_ribbon_tables`). A Circular request's records are the request's own (`placedProjectionRecords`).
+  const ribbonProjection = projectCircularRibbonDraft(
+    renderRequest.mode === 'circular' ? options.ribbons : null, renderRequest.records
+  );
+  if (ribbonProjection.tableResourceIds.length > 0) {
+    files.c_ribbon_tables = ribbonProjection.tableResourceIds.map((resourceId) => (resolveResourceFile
+      ? resolveResourceFile(resourceId)
+      : resourceAsLegacyFile(resources, resourceId)));
+  }
   // The tables the request reads, each named as `requestTableFile` names it.
   const requestTableFiles = Object.fromEntries(REQUEST_TABLE_FILE_SLOTS.map((slot) => [slot, files[slot] || null]));
   Object.assign(files, applyWebFileBindings(
@@ -8225,6 +8241,7 @@ export const projectCanonicalSessionRequest = ({
     depth_step_size: options.depthStep ?? null,
     depth_tracks: projectedDepthTracks,
     feature_density_tracks: projectFeatureDensityTracks(options.featureDensityTracks),
+    ribbons: ribbonProjection.draft,
     min_bitscore: options.bitscore ?? sparseComparisonDefaults.bitscore,
     evalue: options.evalue === null || options.evalue === undefined
       ? String(sparseComparisonDefaults.evalue)

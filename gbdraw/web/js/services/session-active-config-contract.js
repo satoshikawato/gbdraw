@@ -8,6 +8,7 @@
 /** @import { CanonicalFeatureDensityTrack, CanonicalLinearLayout, CanonicalLinearRenderRequest, CanonicalSimilarityAlignmentPlan } from '../contracts/request.generated.js' */
 /** @import { FieldLeaf, FieldReading } from '../utils/field-reading.js' */
 /** @import { SeriesBaseline, SeriesStyle } from './config-field-readers.js' */
+/** @import { CircularRibbonDraft } from './circular-ribbons.js' */
 /** @import { LinearWrapFormValue } from './linear-wrap-form.js' */
 /** @import { FigureLengthFormValue } from './figure-size-form.js' */
 import { adoptCurrentSessionResources, createSessionResourceFileView, readSessionResourceBytes } from './session-resource-backing.js';
@@ -130,7 +131,9 @@ export const createDefaultAdv = (mode = 'circular') => ({
   depth_min: null, depth_max: null, depth_normalize: false, depth_show_axis: true, depth_show_ticks: true, depth_axis_labels: SCALAR_AXIS_LABELS.default, depth_large_tick_interval: null,
   depth_small_tick_interval: null, depth_tick_font_size: null,
   // The feature density tracks a Session's request gave the drawing (services/feature-density-tracks.js).
-  feature_density_tracks: /** @type {CanonicalFeatureDensityTrack[]} */ ([]), linear_track_slots_enabled: false, linear_track_slots_schema_version: LINEAR_TRACK_SLOT_SCHEMA_VERSION,
+  feature_density_tracks: /** @type {CanonicalFeatureDensityTrack[]} */ ([]),
+  // The ribbons between the records of one circle a Session's request gave the drawing (services/circular-ribbons.js).
+  ribbons: /** @type {CircularRibbonDraft | null} */ (null), linear_track_slots_enabled: false, linear_track_slots_schema_version: LINEAR_TRACK_SLOT_SCHEMA_VERSION,
   linear_track_slots_axis_index: null, linear_track_slots: createDefaultLinearTrackSlots(), gc_content_mode: 'deviation', gc_content_min_percent: 0,
   gc_content_max_percent: 100, gc_content_show_axis: true, gc_content_show_ticks: true, gc_content_axis_labels: SCALAR_AXIS_LABELS.default, gc_content_tick_interval: 20, gc_content_small_tick_interval: null,
   gc_content_tick_font_size: null,

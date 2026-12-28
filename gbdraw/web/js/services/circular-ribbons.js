@@ -151,7 +151,8 @@ export const projectCircularRibbonDraft = (requested, records) => {
  * @returns {{ ribbons?: CanonicalCircularRibbonOptions }}
  */
 export const requestCircularRibbons = ({ ribbons: draft }, records, tableResource) => {
-  if (draft === null) return {};
+  // Every drawing's draft holds the key (`createDefaultAdv`); `== null` reads a draft built without it as none too.
+  if (draft == null) return {};
   const places = recordPlaces(records);
   const indexOf = new Map(places.map((place, index) => [placeKey(place), index]));
   /** @type {CanonicalNucleotideBlastComparison[]} */

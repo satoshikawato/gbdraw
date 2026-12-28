@@ -21,6 +21,7 @@ import {
   emptyLosatEvidence, losatRowsOnePerKey, projectLosatSearches, validateProteinRawEntryReferences
 } from '../../gbdraw/web/js/services/losat-cache.js';
 import { withArtifactSlotValues } from '../../gbdraw/web/js/services/artifact-slot.js';
+import { readSessionResourceStoredBytes } from '../../gbdraw/web/js/services/session-resource-backing.js';
 
 globalThis.window = {
   Vue: {
@@ -1551,7 +1552,9 @@ const draftRibbons = async (drawing) => {
     });
     const { ribbons } = envelope.renderRequest.diagramOptions;
     if (!ribbons) return ribbons ?? null;
-    const texts = new Map(await Promise.all([...filesByResource].map(async ([id, ref]) => [id, await state.inputFiles.fileOf(ref).text()])));
+    // A loaded table is a view of its Session resource, read as stored; a chosen one is a File.
+    const textOf = async (file) => Buffer.from(await (readSessionResourceStoredBytes(file) ?? file.arrayBuffer())).toString('utf8');
+    const texts = new Map(await Promise.all([...filesByResource].map(async ([id, ref]) => [id, await textOf(state.inputFiles.fileOf(ref))])));
     return ribbonsByTable(ribbons, (id) => texts.get(id));
   } finally {
     globalThis.DOMParser = parser;
@@ -1587,7 +1590,8 @@ test('a Python Session with ribbons keeps them through Load, the Generate reques
   readRibbonCards(state.activeDrawing());
   assert.deepEqual(state.activeDrawing().adv.ribbons, entry.config.adv.ribbons);
   assert.deepEqual(await draftRibbons(state.activeDrawing()), stored);
-  // A Session without ribbons: its draft holds none, its requests have no such key and no ribbon file, as before ribbons.
+  // A Session without ribbons: its draft holds none (Save writes `ribbons: null`, as it writes every draft field), and
+  // its requests have no such key and no ribbon file, as before ribbons.
   const plain = v51File('HmmtDNA-figure-size-180mm.v51-web.gbdraw');
   resetDrawings();
   assert.equal((await load(plain)).status, 'ok');
@@ -1596,7 +1600,7 @@ test('a Python Session with ribbons keeps them through Load, the Generate reques
   assert.equal(await draftRibbons(state.activeDrawing()), null);
   const resaved = await save('no-ribbons');
   assert.equal(JSON.stringify(resaved).includes('c_ribbon_tables'), false);
-  assert.equal(JSON.stringify(resaved.drawings.find(({ id }) => id === 'circular').config.adv).includes('"ribbons"'), false);
+  assert.equal(resaved.drawings.find(({ id }) => id === 'circular').config.adv.ribbons, null);
 });
 
 test('ribbons keep their records when the record order or the layout changes, and wait while a record is not drawn', async () => {

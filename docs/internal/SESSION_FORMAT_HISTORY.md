@@ -568,6 +568,22 @@ version of Session 51 does not change (it has not reached `main`). gbdraw
 0.14.5 and earlier read request schemas up to 9 and refuse a schema-10
 request; their reader also refuses a `diagramOptions` key it does not know.
 
+The Web keeps the ribbons of a loaded request. Each drawing's draft gains
+`config.adv.ribbons`, a Circular row of Session 51
+(`gbdraw/web_support/mode_scoped_settings.py`, `since` 51), and its files gain
+the slot `c_ribbon_tables`, the tables at their places (the Web metadata binds
+it only when it is not empty). The draft is the request's option with each
+record named by its place, `{recordKey, window}`, instead of its index, and each
+table by its place in `c_ribbon_tables`; Save writes `null` for a drawing
+without ribbons. Load fills both from the request
+(`projectCanonicalSessionRequest`), and Generate and Save write the request's
+`ribbons` back from the draft, with each record at its index in the request
+they write (`gbdraw/web/js/services/circular-ribbons.js`), so the ribbons stay
+on their records when the record order changes. A row whose record the request
+does not place (a record turned off, a file whose records are not read yet) is
+left out of the request and kept in the draft. A stored value that is not a
+draft reads as no ribbons.
+
 ## Unreleased: request schema 10 stores feature density tracks
 
 Request schema 10 (not on `main` yet, so its number stays) adds the optional

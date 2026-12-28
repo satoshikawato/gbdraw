@@ -20,6 +20,7 @@ import {
 } from './current-option-values.js';
 import { readDefinitionLineStyles } from './definition-line-style-state.js';
 import { readDepthTracks } from './depth-track-state.js';
+import { readCircularRibbonDraft } from './circular-ribbons.js';
 import { readFeatureDensityTracks } from './feature-density-tracks.js';
 import {
   CIRCULAR_RECORD_LAYOUTS, ONE_CIRCLE_ADV_DEFAULTS, oneCircleGapInRange, oneCircleMinLengthInRange, readOneCircleLeft
@@ -693,6 +694,7 @@ const advRows = (mode) => Object.freeze([
   row('depth_tick_font_size', positiveNumberOrNull),
   { field: 'depth_tracks', read: (value, adv) => readDepthTracks(value, adv), inPlace: true },
   row('feature_density_tracks', readFeatureDensityTracks),
+  row('ribbons', readCircularRibbonDraft),
   row('gc_content_mode', readGcContentMode),
   row('gc_content_show_axis', trueUnlessFalse),
   row('gc_content_show_ticks', trueUnlessFalse),

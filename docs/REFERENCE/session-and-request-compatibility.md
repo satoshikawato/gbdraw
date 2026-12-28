@@ -315,6 +315,13 @@ set, and a request without it has none. The BLAST table rows are stored in the
 Session, so opening it does not read the table file again. `ribbons.thresholds`
 always holds the four thresholds used; `null` there is refused. gbdraw 0.14.5 and
 earlier refuse a schema-10 request; they do not draw it without the ribbons.
+The Web app keeps a loaded Session's ribbons in each Circular drawing's
+`config.adv.ribbons` and their tables in the drawing's `c_ribbon_tables` file
+slot, writes them into the request again at Generate and Save, and saves them.
+Each ribbon follows its two records when the record order changes. While one
+of its records is turned off, or before a file's records are read, the ribbon
+is left out of the request and kept in the drawing, so it is drawn again when
+the record is.
 
 The Python reader (`gbdraw ... --session` and the Python API) checks a
 schema-10 request against `describe_canonical_request()`: it refuses a key

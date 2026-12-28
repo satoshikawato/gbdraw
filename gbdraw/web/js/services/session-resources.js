@@ -500,7 +500,9 @@ const circularBindings = async (binder, { files, circularSources }) => ({
     files.c_conservation_sequence_sources
   ),
   // Only a drawing with ribbon tables writes the slot, so a Session without ribbons keeps the bytes it had before them.
-  ...(files.c_ribbon_tables.length > 0 ? { c_ribbon_tables: await bindFileValue(binder, files.c_ribbon_tables) } : {})
+  // (`files` is the Partial the binder reads: a drawing's files hold the slot, a caller's may leave it out.)
+  ...(files.c_ribbon_tables && files.c_ribbon_tables.length > 0
+    ? { c_ribbon_tables: await bindFileValue(binder, files.c_ribbon_tables) } : {})
 });
 /**
  * One Linear row binding as Save writes it (`webFiles.bindings.linearSeqs[i]`; Python's `WebLinearRowBinding`):
