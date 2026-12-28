@@ -1148,3 +1148,34 @@ test('two rows of one name keep their own Legend edits: fills, strokes, addition
     ['GC skew', '#0000ff', 'translate(22, 31)', 'GC skew (2)']
   ], 'each row takes its own fill and its place in the order');
 });
+
+// OV-4940 (RV10g F6): a rename keyed by a name lands on a rule row by the name the row has where it is drawn, its
+// rule's caption (D-106), not by the name Python wrote under an earlier caption. A batch draws rule A's row as "tRNA"
+// in Result 1; the rule is renamed "Q" there, and the tRNA row of Result 2 is renamed "Y" (dormant in Result 1).
+// Generate draws "Q" in Result 1 (Python lands "tRNA" on no row there); the live figure draws "Q" too.
+test('a rename keyed by a name lands on a rule row by its rule\'s caption on the live figure, as Generate draws it', async () => {
+  const { installSvgDom } = await import('../../tools/svg-dom.mjs');
+  const { reconcileMountedResult } = await import('../../gbdraw/web/js/services/svg-result-ingestion.js');
+  const { legendRowName, pythonLegendRows } = await import('../../gbdraw/web/js/services/legend-svg.js');
+  installSvgDom();
+  const key = 'rule:["CDS","product","^A$"]';
+  const svg = new DOMParser().parseFromString(`<svg viewBox="0 0 100 100"><g id="legend"><g id="feature_legend"><g data-legend-key='${key}' data-legend-name="tRNA"><path fill="#ff0000" transform="translate(0, 7)"/><text transform="translate(22, 7)">tRNA</text></g><g data-legend-key="other proteins"><path fill="#94a3b8" transform="translate(0, 31)"/><text transform="translate(22, 31)">other proteins</text></g></g></g></svg>`).documentElement;
+  const { operationsByResult } = compileDirectEditorMutationPlan({
+    catalogAdmission: admission(),
+    manualSpecificRules: [{ feat: 'CDS', qual: 'product', val: '^A$', color: '#ff0000', cap: 'Q' }],
+    legendEntries: [
+      { caption: key, originalCaption: key, color: '#ff0000' },
+      { caption: 'other proteins', originalCaption: 'other proteins', color: '#94a3b8' }
+    ],
+    dormantLegendEntries: [{ caption: 'Y', originalCaption: 'tRNA', color: '#123456' }],
+    originalLegendOrder: [key, 'other proteins'],
+    livePreview: {
+      drawnTracks: [], domains: ['legendRenames', 'legendDeletes', 'legendAdds', 'legendOrder'], paletteColors: {}, drawnContext: null,
+      features: [], pythonRows: pythonLegendRows(svg)
+    }
+  });
+  reconcileMountedResult(svg, operationsByResult[0]);
+  const row = svg.querySelector('#feature_legend > g');
+  assert.deepEqual([legendRowName(row), row.querySelector('text').textContent], ['Q', 'Q'],
+    'the rule row is drawn as its rule\'s caption, as Generate draws it');
+});

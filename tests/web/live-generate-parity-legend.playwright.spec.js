@@ -1132,8 +1132,8 @@ test('a Legend color and a rename on the row of a rule for every type of the typ
   const renamed = await keys();
   const renamedParity = await expectLiveEqualsGenerate(page, { label: 'a rename of the row of a rule for every type of the type color value' });
   for (const snapshot of [renamedParity.live, renamedParity.generated]) {
-    expect(swatches(snapshot).map(([, fill]) => fill).sort(), 'the rename keeps both swatch colors')
-      .toEqual(['#7b2cbf', '#e63946']);
+    expect(swatches(snapshot), 'the renamed row in its new color, the literal row in its own')
+      .toEqual([['Renamed', '#e63946'], ['Shared', '#7b2cbf']]);
   }
   expect(await keys(), 'Generate adds no row after the rename').toEqual(renamed);
 });
