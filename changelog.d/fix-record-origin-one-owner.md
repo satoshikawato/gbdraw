@@ -85,13 +85,19 @@
 - Fixed: In the Python API, a record given beside windows that were cut from
   another record under the key that record is drawn with is drawn as a record
   of its own, and those windows are drawn as the other record. They were all
-  drawn as windows of one record in one row. Windows cut from the record
-  itself stay its windows in its row, also when the record is given from a
-  copy of its file, under another spelling of its path, or as read into
-  memory, and when the windows ran past its end. A color row that names, under
-  that key, a feature of the windows now drawn apart, given in the request or
-  in a color table file, is refused with a message; a row that names a
-  feature of the record drawn under the key colors it as before.
+  drawn as windows of one record in one row. This holds also for each record
+  of a file input that draws several records, under the key each of them is
+  drawn with, and for a record that `resolve_request()` gave back and that was
+  edited before it was given again. Windows cut from the record itself stay
+  its windows in its row, whatever their order in the request, also when the
+  record is given from a copy of its file, under another spelling of its
+  path, or as read into memory, when the windows ran past its end, and when
+  they were cut from a crop of the record made in memory. A color row that
+  colors a feature of the windows now drawn apart only under that key, whether
+  it names the feature or matches it with a pattern, given in the request or
+  in a color table file, is refused with a message, also when an edit made
+  after the request was built draws the windows apart; a row that colors
+  features of the record drawn under the key colors them as before.
 - Fixed: In the Python API, a record cropped in memory to one window of
   another record, for example by `apply_region_specs()`, and drawn in a Linear
   row with other records is drawn as the same region read from a file is
