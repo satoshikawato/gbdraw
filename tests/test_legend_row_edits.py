@@ -521,3 +521,75 @@ def test_a_saved_session_holds_the_new_config_fields_only_when_set(tmp_path: Pat
     assert edited["objects"]["legends"]["row_names"] == [["CDS", "Genes"]]
     assert edited["objects"]["legends"]["hidden_rows"] == ["tRNA"]
     assert edited["objects"]["legends"]["row_order"] == ["rRNA", "CDS", "tRNA"]
+
+
+def _batch_records(path: Path) -> Path:
+    """Three records drawn as a batch: rules A and B (both captioned "X") draw in record 2, B alone in record 3."""
+
+    from Bio import SeqIO
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+    from Bio.SeqRecord import SeqRecord
+
+    def record(name: str, products: str) -> SeqRecord:
+        rec = SeqRecord(Seq("ATGC" * 1500), id=name, name=name, description="batch")
+        rec.annotations.update(molecule_type="DNA", topology="circular")
+        for index, product in enumerate(products):
+            rec.features.append(SeqFeature(FeatureLocation(100 + 500 * index, 400 + 500 * index, strand=1), type="CDS",
+                                           qualifiers={"product": [product], "locus_tag": [f"{name}_{index}"]}))
+        return rec
+
+    SeqIO.write([record("p1", "CD"), record("p2", "ABD"), record("p3", "BD")], path, "genbank")
+    return path
+
+
+RULE_B = rule_row_id(("CDS", "X", "#00aa00", "product", "^B$"), "CDS")
+
+
+@pytest.mark.parametrize(
+    ("rows_tsv", "expected"),
+    [
+        # A numbered name lands on rule B in Result 2 ("X (2)"); Result 3 draws B alone ("X"), and names it too.
+        ("X (2)\tY\t\t\n", ("Y", None)),
+        ("X (2)\t\ttrue\t\n", ("X", "none")),
+        (f'X (2)\t\ttrue\t\n{rule_row_id(("CDS", "X", "#ff0000", "product", "^A$"), "CDS")}\tY\t\t\n', ("X", "none")),
+    ],
+    ids=["named", "hidden", "hidden-and-another-named"],
+)
+def test_a_cli_key_lands_on_the_rows_it_names_in_every_result_of_a_batch(
+    rows_tsv: str, expected: tuple[str, str | None], tmp_path: Path, monkeypatch, capsys
+) -> None:
+    gbk = _batch_records(tmp_path / "three.gb")
+    colors = tmp_path / "rules.tsv"
+    colors.write_text("CDS\tproduct\t^A$\t#ff0000\tX\nCDS\tproduct\t^B$\t#00aa00\tX\n", encoding="utf-8")
+    rows = _rows_table(tmp_path, "key\tname\thidden\tposition\n" + rows_tsv)
+    session = tmp_path / "out.gbdraw"
+    status, err = _gbdraw(monkeypatch, capsys, "circular", "--gbk", str(gbk), "-t", str(colors), "--legend_rows",
+                          str(rows), "-o", str(tmp_path / "out"), "-f", "svg", "--session_output", str(session))
+    assert status == 0, err
+    second, third = ((tmp_path / f"out_{index}.svg").read_text(encoding="utf-8") for index in (2, 3))
+    row_b = {key: (text, display) for key, display, text in _rows(second)}
+    assert row_b.get(RULE_B, row_b.get("Y")) in {("Y", None), ("X (2)", "none")}
+    drawn_b = {key: (text, display) for key, display, text in _rows(third)}
+    assert drawn_b.get(RULE_B, drawn_b.get("Y")) == expected
+    status, err = _gbdraw(monkeypatch, capsys, "render", "--session", str(session), "-o", str(tmp_path / "replay"),
+                          "-f", "svg")
+    assert status == 0, err
+    for index in (1, 2, 3):
+        assert (tmp_path / f"replay_{index}.svg").read_text(encoding="utf-8") == (
+            tmp_path / f"out_{index}.svg").read_text(encoding="utf-8")
+
+
+def test_a_batch_key_that_lands_on_the_same_rows_in_every_result_draws_each_result_once(tmp_path: Path) -> None:
+    from gbdraw.legend.table import DrawnLegendTable, LegendRowEdits, LegendTable, batch_legend_row_edits
+
+    def table(*names: str) -> LegendTable:
+        legend = LegendTable()
+        for name in names:
+            legend.add(name, {"type": "solid", "fill": "#000000", "stroke": "none", "width": 0})
+        return legend
+
+    edits = LegendRowEdits(names=(("CDS", "Genes"),), hidden=("nowhere",))
+    assert batch_legend_row_edits([DrawnLegendTable(table("CDS"), edits), None, DrawnLegendTable(table("CDS"), edits)]) \
+        == (None, None, None)
+    assert batch_legend_row_edits([DrawnLegendTable(table("CDS"), edits)]) == (None,)

@@ -157,6 +157,7 @@ from ...legend.table import (
     LegendRowEdits,
     LegendTable,
     apply_legend_row_edits,
+    note_drawn_legend_table,
     prepare_legend_table,
     sync_feature_density_legend_entries,
 )
@@ -4927,11 +4928,12 @@ def circular_legend_table(
 ) -> LegendTable:
     """Call the ``legend_table`` stage with the legend-only parts of the drawing settings.
 
-    ``slots`` are the drawing's slots in the Legend's order (``circular_legend_slot_sources``).
+    ``slots`` are the drawing's slots in the Legend's order (``circular_legend_slot_sources``). The table before
+    the request's Legend row edits is noted for a batch (``note_drawn_legend_table``).
     """
 
     conservation = profile.config.objects.conservation
-    return render_stage(
+    legend_table = render_stage(
         "legend_table",
         build_circular_legend_table,
         list(records),
@@ -4949,8 +4951,10 @@ def circular_legend_table(
         conservation_legend=tuple(conservation_legend),
         conservation_colors=(conservation.min_color, conservation.max_color),
         conservation_domain=identity_color_domain(conservation_min_identity, conservation.identity_scale),
-        edits=LegendRowEdits.of_config(profile.config.objects.legends),
+        edits=(edits := LegendRowEdits.of_config(profile.config.objects.legends)),
     )
+    note_drawn_legend_table(legend_table, edits)
+    return legend_table
 
 
 def _assemble_circular_diagram_result(

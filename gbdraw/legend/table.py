@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import functools
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from collections.abc import Callable, Collection, Hashable, Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Iterable, List, NamedTuple, NewType, Optional, Sequence, Set, TypeVar
@@ -188,6 +190,9 @@ class LegendTable(Mapping[LegendRowKey, LegendEntry]):
         self._renamed: dict[LegendRowKey, LegendRowName] = {}
         self._unedited_texts: dict[LegendRowKey, DrawnLegendName] = {}
         self._python_order: tuple[LegendRowKey, ...] | None = None
+        # The table the edits were applied to (``apply_legend_row_edits``), which a batch reads its keys over
+        # (``batch_legend_row_edits``).
+        self._unedited: LegendTable | None = None
         for key, entry in (rows or {}).items():
             self.add(str(key), entry)
 
@@ -491,7 +496,7 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
     ignored. Step 4 runs without edits too: rule rows are never joined by name before it.
     """
 
-    solid = [key for key, row in legend_table._rows.items() if row.swatch[0] == "solid"]
+    solid = _solid_legend_rows(legend_table)
     edited = LegendTable()
     edited._sources = dict(legend_table._sources)
     edited._shared_keys = list(legend_table._shared_keys)
@@ -511,6 +516,7 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
         edited._python_order = tuple(solid)
     edited._rows = rows
     edited._unedited_texts = {key: names.drawn for key, names in legend_table.names().items()}
+    edited._unedited = legend_table
     names: dict[LegendRowKey, LegendRowName] = {}
     for (_, name), landed in zip(edits.names, _landed_legend_rows(legend_table, [key for key, _ in edits.names], solid)):
         names.update(dict.fromkeys(landed, name))
@@ -528,6 +534,99 @@ def apply_legend_row_edits(legend_table: LegendTable, edits: LegendRowEdits) -> 
         else:
             seen[identity] = key
     return edited
+
+
+class DrawnLegendTable(NamedTuple):
+    """A drawn legend's table before the request's Legend row edits, and those edits (``apply_legend_row_edits``)."""
+
+    unedited: LegendTable
+    edits: LegendRowEdits
+
+
+_DRAWN_LEGEND_TABLES: ContextVar[list[DrawnLegendTable] | None] = ContextVar("gbdraw_drawn_legend_tables", default=None)
+
+
+@contextmanager
+def drawn_legend_tables() -> Iterator[list[DrawnLegendTable]]:
+    """The Circular legends drawn in the block (``note_drawn_legend_table``), in the order they are drawn: a batch
+    reads its Legend row edits over their tables (``batch_legend_row_edits``)."""
+
+    tables: list[DrawnLegendTable] = []
+    token = _DRAWN_LEGEND_TABLES.set(tables)
+    try:
+        yield tables
+    finally:
+        _DRAWN_LEGEND_TABLES.reset(token)
+
+
+def note_drawn_legend_table(legend_table: LegendTable, edits: LegendRowEdits) -> None:
+    """Record, for ``drawn_legend_tables``, the table ``edits`` were applied to (``apply_legend_row_edits``) to give
+    ``legend_table``, also when a render stage gives ``legend_table`` back from an earlier build."""
+
+    tables = _DRAWN_LEGEND_TABLES.get()
+    if tables is not None and legend_table._unedited is not None:
+        tables.append(DrawnLegendTable(legend_table._unedited, edits))
+
+
+def batch_legend_row_edits(drawn: Sequence[DrawnLegendTable | None]) -> tuple[LegendRowEdits | None, ...]:
+    """THE batch reading of a request's Legend row edits: each key names, hides or places, in every Result of the
+    batch, every row it lands on in any Result, by row key (the Web's Load reads a batch's edits so).
+
+    ``drawn`` are the records' legends, one request's edits on each (None: a record draws no Legend; every record
+    gets None when the records' edits differ). A record whose rows are
+    already every row its keys land on in any Result gets None (its edits draw what they draw); another gets the
+    edits with each key that lands on a row of its table written as the keys of the rows it lands on there (by
+    ``_landed_legend_rows``) and in the other Results, in the key's place. A key that lands on no row of its table
+    stays as it was, so a single record and a key that lands nowhere draw what the request's edits draw."""
+
+    tables = [None if legend is None else legend.unedited for legend in drawn]
+    requested = {legend.edits for legend in drawn if legend is not None}
+    if len(requested) != 1:
+        return tuple(None for _ in drawn)
+    (edits,) = requested
+    kinds = (
+        [key for key, _ in edits.names],
+        list(edits.hidden),
+        [LegendRowKey(key.strip()) for key in edits.order],
+    )
+    landed = [
+        None
+        if table is None
+        else [_landed_legend_rows(table, keys, _solid_legend_rows(table)) for keys in kinds]
+        for table in tables
+    ]
+    everywhere = [
+        [tuple(dict.fromkeys(row for rows in landed if rows is not None for row in rows[kind][index]))
+         for index in range(len(keys))]
+        for kind, keys in enumerate(kinds)
+    ]
+    batch: list[LegendRowEdits | None] = []
+    for table, record in zip(tables, landed):
+        if table is None or record is None:
+            batch.append(None)
+            continue
+        solid = set(_solid_legend_rows(table))
+        rows = [
+            [here + tuple(row for row in all_rows if row in solid and row not in here)
+             for here, all_rows in zip(record[kind], everywhere[kind])]
+            for kind in range(len(kinds))
+        ]
+        if rows == record:
+            batch.append(None)
+            continue
+        names, hidden, order = ([rows_ or (key,) for key, rows_ in zip(keys, rows[kind])] for kind, keys in enumerate(kinds))
+        batch.append(LegendRowEdits(
+            names=tuple((row, name) for (_, name), keys in zip(edits.names, names) for row in keys),
+            hidden=tuple(row for keys in hidden for row in keys),
+            order=tuple(row for keys in order for row in keys),
+        ))
+    return tuple(batch)
+
+
+def _solid_legend_rows(legend_table: LegendTable) -> list[LegendRowKey]:
+    """The rows the Legend row edits reach (``apply_legend_row_edits``): the solid rows, in the table's order."""
+
+    return [key for key, row in legend_table._rows.items() if row.swatch[0] == "solid"]
 
 
 def saved_rule_caption(caption: str, color: object) -> str:
@@ -1029,6 +1128,10 @@ __all__ = [
     "LegendRowNames",
     "LegendTable",
     "apply_legend_row_edits",
+    "batch_legend_row_edits",
+    "DrawnLegendTable",
+    "drawn_legend_tables",
+    "note_drawn_legend_table",
     "draws_legend",
     "PairwiseIdentityGradient",
     "sync_feature_density_legend_entries",

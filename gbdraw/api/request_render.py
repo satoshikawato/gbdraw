@@ -149,6 +149,8 @@ from gbdraw.labels.filtering import (
 )
 from gbdraw.labels.fit import WARN_SEARCH_SECONDS, LabelFitReport
 from gbdraw.legend.row_facts import LeftOutRecord, cover_records_left_out
+from gbdraw.legend.table import DrawnLegendTable, LegendRowEdits, batch_legend_row_edits, drawn_legend_tables
+from gbdraw.config.models.objects import LEGEND_HIDDEN_ROWS_PATH, LEGEND_ROW_NAMES_PATH, LEGEND_ROW_ORDER_PATH
 from gbdraw.layout.linear_multi_record import drawn_unit_rows, grid_display_pairs, record_key_at
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.layout.record_transform import detected_topology, reads_over_origin, unset_record_transform
@@ -1052,7 +1054,12 @@ class CircularBatchRequestPlan:
 
         preflight_diagram_request_outputs((self.request,))
 
-    def item_plans(self) -> tuple[CircularRequestPlan, ...]:
+    def item_plans(
+        self, legend_row_edits: Sequence[LegendRowEdits | None] = ()
+    ) -> tuple[CircularRequestPlan, ...]:
+        """One single-diagram plan per record; ``legend_row_edits``, by record, the Legend row edits a record draws
+        in place of the request's (None: the request's; ``batch_legend_row_edits``)."""
+
         assert self.resolved_annotations is not None  # filled by __post_init__
         plans: list[CircularRequestPlan] = []
         options = self.request.options
@@ -1086,6 +1093,8 @@ class CircularBatchRequestPlan:
                 grouping="single",
                 file_names=self.request.file_names,
             )
+            if index < len(legend_row_edits) and (edits := legend_row_edits[index]) is not None:
+                item_request = replace(item_request, options=_with_legend_row_edits(item_request.options, edits))
             plans.append(
                 CircularRequestPlan(
                     request=item_request,
@@ -3667,6 +3676,110 @@ def build_request_plan_diagram(
     return prepared
 
 
+def _prepared_circular_batch_items(
+    plan: CircularBatchRequestPlan, label_fit_warn_search_seconds: float
+) -> tuple[PreparedDiagramRequest, ...]:
+    """Draw each record of a Circular batch, the one owner of a batch's drawing (the CLI, the Python API and a
+    Session's replay). A Legend row edit names, hides or places, in every Result, every row it lands on in any
+    Result (``batch_legend_row_edits``): a record whose Legend that changes is drawn again with the edits by row
+    key, from the tables the first drawing noted (``drawn_legend_tables``)."""
+
+    def prepared(item_plan: CircularRequestPlan) -> PreparedDiagramRequest:
+        drawing = cover_records_left_out(
+            item_plan.build(label_fit_warn_search_seconds=label_fit_warn_search_seconds),
+            item_plan.inputs.records_left_out if item_plan.inputs is not None else (),
+        )
+        return PreparedDiagramRequest(
+            mode="circular",
+            request=item_plan.request,
+            records=item_plan.records,
+            drawing=drawing,
+            inputs=item_plan.inputs,
+            transforms=item_plan.transforms,
+            # Filled by CircularRequestPlan.__post_init__.
+            resolved_annotations=cast(ResolvedAnnotationBundle, item_plan.resolved_annotations),
+            input_summary=_plan_input_summary(item_plan, drawing),
+        )
+
+    items: list[PreparedDiagramRequest] = []
+    legends: list[DrawnLegendTable | None] = []
+    logged: list[set[_LogFact]] = []
+    for item_plan in plan.item_plans():
+        with drawn_legend_tables() as drawn, _logged_facts() as facts:
+            items.append(prepared(item_plan))
+        legends.append(drawn[-1] if drawn else None)
+        logged.append(facts)
+    edits = batch_legend_row_edits(legends)
+    if any(item is not None for item in edits):
+        for index, item_plan in enumerate(plan.item_plans(edits)):
+            if edits[index] is not None:
+                # The record's messages were logged by its first drawing.
+                with _without_logged_facts(logged[index]):
+                    items[index] = prepared(item_plan)
+    return tuple(items)
+
+
+# A log message by its logger, level and text.
+_LogFact = tuple[str, int, str]
+_PACKAGE_LOGGER = logging.getLogger("gbdraw")
+
+
+class _LoggedFacts(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__()
+        self.facts: set[_LogFact] = set()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.facts.add((record.name, record.levelno, record.getMessage()))
+
+
+@contextmanager
+def _logged_facts() -> Iterator[set[_LogFact]]:
+    """The messages gbdraw logs in the block."""
+
+    handler = _LoggedFacts()
+    _PACKAGE_LOGGER.addHandler(handler)
+    try:
+        yield handler.facts
+    finally:
+        _PACKAGE_LOGGER.removeHandler(handler)
+
+
+@contextmanager
+def _without_logged_facts(facts: set[_LogFact]) -> Iterator[None]:
+    """Leave out of the log, in the block, the messages of ``facts`` (a drawing done again logs only what is new)."""
+
+    def new(record: logging.LogRecord) -> bool:
+        return (record.name, record.levelno, record.getMessage()) not in facts
+
+    handlers: list[logging.Handler] = []
+    current: logging.Logger | None = _PACKAGE_LOGGER
+    while current is not None:
+        handlers.extend(current.handlers)
+        current = current.parent if current.propagate else None
+    for handler in handlers:
+        handler.addFilter(new)
+    try:
+        yield
+    finally:
+        for handler in handlers:
+            handler.removeFilter(new)
+
+
+def _with_legend_row_edits(options: CircularDiagramOptions, edits: LegendRowEdits) -> CircularDiagramOptions:
+    """``options`` with the Legend row edit leaves (``objects.legends.*``) of ``edits`` that have any edit."""
+
+    leaves = {
+        LEGEND_ROW_NAMES_PATH: [list(pair) for pair in edits.names],
+        LEGEND_HIDDEN_ROWS_PATH: list(edits.hidden),
+        LEGEND_ROW_ORDER_PATH: list(edits.order),
+    }
+    return replace(
+        options,
+        config_overrides={**(options.config_overrides or {}), **{path: value for path, value in leaves.items() if value}},
+    )
+
+
 @_names_given_inputs
 @depth_tables_converted_once()
 def _build_request_plan_diagram(
@@ -3693,25 +3806,7 @@ def _build_request_plan_diagram(
         raise ValidationError("artifacts must be CurrentRequestArtifacts.")
     if isinstance(plan, CircularBatchRequestPlan):
         with _request_render_diagnostic_phase("drawing"):
-            items = tuple(
-                PreparedDiagramRequest(
-                    mode="circular",
-                    request=item_plan.request,
-                    records=item_plan.records,
-                    drawing=(item_drawing := cover_records_left_out(
-                        item_plan.build(label_fit_warn_search_seconds=label_fit_warn_search_seconds),
-                        item_plan.inputs.records_left_out if item_plan.inputs is not None else (),
-                    )),
-                    inputs=item_plan.inputs,
-                    transforms=item_plan.transforms,
-                    # Filled by CircularRequestPlan.__post_init__.
-                    resolved_annotations=cast(
-                        ResolvedAnnotationBundle, item_plan.resolved_annotations
-                    ),
-                    input_summary=_plan_input_summary(item_plan, item_drawing),
-                )
-                for item_plan in plan.item_plans()
-            )
+            items = _prepared_circular_batch_items(plan, label_fit_warn_search_seconds)
         return PreparedCircularBatchRequest(
             request=plan.request,
             records=plan.records,
