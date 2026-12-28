@@ -164,7 +164,6 @@ def _empty_comparison_frame() -> DataFrame:
 def _normalize(frame: DataFrame) -> DataFrame:
     """Type the 12 positional columns of ``frame`` or raise ``_InvalidCell``."""
 
-    frame = frame.reset_index(drop=True)
     first_invalid: tuple[int, int, str, str, str] | None = None
 
     def note(rows: np.ndarray, order: int, column: str, reason: str, detail_for_row) -> None:
@@ -175,7 +174,8 @@ def _normalize(frame: DataFrame) -> DataFrame:
         if first_invalid is None or (row, order) < first_invalid[:2]:
             first_invalid = (row, order, column, reason, detail_for_row(row))
 
-    normalized: dict[str, pd.Series] = {}
+    # Arrays, not Series: a frame made of Series aligns their indexes, a cost each table pays whatever its size.
+    normalized: dict[str, pd.api.extensions.ExtensionArray] = {}
     for order, column in enumerate(COMPARISON_COLUMNS):
         series = frame[column]
         if column in _ID_COLUMNS:
@@ -188,10 +188,15 @@ def _normalize(frame: DataFrame) -> DataFrame:
                 "REQUIRED",
                 lambda _row: "the sequence ID is empty",
             )
-            normalized[column] = series.astype(str)
+            normalized[column] = series.astype(str).array
             continue
         numeric = series if is_numeric_dtype(series) else pd.to_numeric(series, errors="coerce")
-        values = numeric.to_numpy(dtype=float, na_value=np.nan)
+        # Only an extension array holds pd.NA; filling it in costs a pass over the column.
+        values = (
+            numeric.to_numpy(dtype=float)
+            if isinstance(numeric.dtype, np.dtype)
+            else numeric.to_numpy(dtype=float, na_value=np.nan)
+        )
         # Booleans are numeric to pandas but are never BLAST values.
         invalid = np.full(len(values), True) if is_bool_dtype(numeric) else ~np.isfinite(values)
         integer = column in _INTEGER_COLUMNS
@@ -207,12 +212,12 @@ def _normalize(frame: DataFrame) -> DataFrame:
         )
         if integer and numeric.dtype.kind != "i" and not invalid.any():
             numeric = numeric.astype("int64")
-        normalized[column] = numeric
+        normalized[column] = numeric.array
     if first_invalid is not None:
         row, _order, column, reason, detail = first_invalid
         raise _InvalidCell(row, column, reason, detail)
     # ``frame`` is already private to this call, so its columns need no copy.
-    return DataFrame(normalized, columns=list(COMPARISON_COLUMNS), copy=False)
+    return DataFrame(normalized, copy=False)
 
 
 def normalize_comparison_dataframe(dataframe: DataFrame) -> DataFrame:
@@ -228,7 +233,7 @@ def normalize_comparison_dataframe(dataframe: DataFrame) -> DataFrame:
             diagnostic={"code": "COMPARISON_INPUT", "field": "comparison"},
         )
     if set(COMPARISON_COLUMNS).issubset(set(dataframe.columns)):
-        frame = dataframe.loc[:, list(COMPARISON_COLUMNS)]
+        frame = dataframe.loc[:, list(COMPARISON_COLUMNS)].copy()
     elif len(dataframe.columns) >= len(COMPARISON_COLUMNS):
         frame = dataframe.iloc[:, : len(COMPARISON_COLUMNS)].copy()
         frame.columns = list(COMPARISON_COLUMNS)
@@ -456,22 +461,22 @@ def read_comparison_table(
             widest - len(COMPARISON_COLUMNS),
         )
     file_columns = [f"column_{position}" for position in range(max(positions) + 1)]
+    for column, position in zip(COMPARISON_COLUMNS, positions, strict=True):
+        file_columns[position] = column
     try:
         raw = pd.read_csv(
             io.BytesIO(data),
             sep="\t",
             header=None,
             names=file_columns,
-            usecols=[file_columns[position] for position in positions],
-            dtype={file_columns[positions[index]]: str for index in range(len(_ID_COLUMNS))},
+            usecols=list(COMPARISON_COLUMNS),
+            dtype=dict.fromkeys(_ID_COLUMNS, str),
             na_filter=False,
             quoting=csv.QUOTE_NONE,
             skiprows=skipped or None,
             encoding="utf-8-sig",
             **EXACT_FLOAT_READ_OPTIONS,
         )
-        raw = raw.loc[:, [file_columns[position] for position in positions]]
-        raw.columns = list(COMPARISON_COLUMNS)
     except UnicodeError as exc:
         raise table.error(f"the comparison file could not be read: {exc}", _UNREADABLE) from exc
     except pd.errors.ParserError as exc:

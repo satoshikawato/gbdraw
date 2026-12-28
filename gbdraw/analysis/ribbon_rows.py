@@ -35,6 +35,8 @@ _SOURCE = "source"
 
 _Flags: TypeAlias = NDArray[np.bool_]
 _Integers: TypeAlias = NDArray[np.int64]
+# The rows of one table and, for each, the indexes of its query and subject records.
+_Bound: TypeAlias = tuple[DataFrame, _Integers, _Integers]
 
 
 @dataclass(frozen=True)
@@ -134,19 +136,32 @@ def check_ribbon_records(comparisons: Sequence[LinearComparison], record_count: 
             )
 
 
-def _comparison_rows(comparison: LinearComparison) -> DataFrame:
-    endpoints = (comparison.query_record_index, comparison.subject_record_index)
-    return normalize_comparison_dataframe(comparison.matches).assign(**dict(zip(_ENDPOINTS, endpoints, strict=True)))
+def _comparison_rows(comparison: LinearComparison) -> _Bound:
+    frame = normalize_comparison_dataframe(comparison.matches)
+    query, subject = (
+        np.full(len(frame), index, dtype=np.int64)
+        for index in (comparison.query_record_index, comparison.subject_record_index)
+    )
+    return frame, query, subject
 
 
-def _joined(frames: Sequence[DataFrame]) -> DataFrame:
-    """The rows of ``frames`` as one frame, each with the place of its frame as its source."""
+def _joined(bound: Sequence[_Bound]) -> DataFrame:
+    """The rows of ``bound`` as one frame, with their two record indexes and the place of their frame as its source.
 
-    sourced = [frame.assign(**{_SOURCE: source}) for source, frame in enumerate(frames)]
+    The three columns are added once, to the joined rows: added to each frame, they copy every frame again.
+    """
+
     # An empty frame has no column types to give; with no rows at all, any one of them is the result.
-    with_rows = [frame for frame in sourced if len(frame)]
+    with_rows = [frame for frame, _query, _subject in bound if len(frame)]
     if with_rows:
-        return pd.concat(with_rows, ignore_index=True)
+        added = (
+            np.concatenate([query for _frame, query, _subject in bound]),
+            np.concatenate([subject for _frame, _query, subject in bound]),
+            np.repeat(np.arange(len(bound), dtype=np.int64), [len(frame) for frame, _query, _subject in bound]),
+        )
+        return pd.concat(with_rows, ignore_index=True).assign(
+            **dict(zip((*_ENDPOINTS, _SOURCE), added, strict=True))
+        )
     return DataFrame(columns=[*COMPARISON_COLUMNS, *_ENDPOINTS, _SOURCE]).astype({
         column: "int64" for column in ("qstart", "qend", "sstart", "send", *_ENDPOINTS, _SOURCE)
     })
@@ -161,16 +176,14 @@ def _bound_rows(
     """Every row with its two record indexes and its source: the given comparisons, then the tables."""
 
     check_ribbon_records(comparisons, len(records))
-    frames = [_comparison_rows(comparison) for comparison in comparisons]
+    bound = [_comparison_rows(comparison) for comparison in comparisons]
     index = table_id_index([[record.record_id] for record in records] + [[name] for name in left_out_ids])
     for table in tables:
         frame = normalize_comparison_dataframe(table.rows)
         named = _record_indexes(table, frame, index, len(records))
-        frames.append(frame.assign(**{
-            column: frame[side].map(named).astype("int64")
-            for column, side in zip(_ENDPOINTS, ("query", "subject"), strict=True)
-        }))
-    return _joined(frames)
+        query, subject = (frame[side].map(named).to_numpy(dtype=np.int64) for side in ("query", "subject"))
+        bound.append((frame, query, subject))
+    return _joined(bound)
 
 
 @dataclass(frozen=True)
