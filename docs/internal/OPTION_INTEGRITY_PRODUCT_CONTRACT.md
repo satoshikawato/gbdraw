@@ -5886,10 +5886,10 @@ section the revision changes:
 - A change to a record: a `#### Revision #<number>` heading at the end of the
   record, after any receipt the change adds.
 - A new record: the record is numbered after its pull request, as
-  `PD-OI-<number>`, goes at the end of the records, and ends with the same
-  heading. It is not added to the approved decision ID lists in Authority
-  metadata; its entry records its approval. Records `PD-OI-001` to
-  `PD-OI-128` keep their numbers.
+  `PD-OI-<number>`, goes directly after the record whose concern is closest to
+  its own, never last among the records, and ends with the same heading. It is
+  not added to the approved decision ID lists in Authority metadata; its entry
+  records its approval. Records `PD-OI-001` to `PD-OI-128` keep their numbers.
 - A change to several records: an entry at the end of each, saying what
   changes in that record. One of them quotes the approval, and the others
   point to it.
@@ -5916,8 +5916,36 @@ adds a record is open names that record by its concern key, such as
 No line of this contract holds the latest revision, and no two pull requests
 can give a new record the same number, so pull requests that change different
 sections change different lines. Two pull requests that each add a record
-meet only at the end of the records; the one that merges second keeps both.
-The Git history of this file lists every revision in order.
+meet only when both add it after the same record; the one that merges second
+keeps both. The Git history of this file lists every revision in order.
+
+### Revision #2365
+
+A new record goes directly after the record whose concern is closest to its
+own, no longer at the end of the records, as
+[Recording a revision](#recording-a-revision) says, and the norms index lists
+the records in this contract's order. The contract test fails a record
+numbered from this pull request on that is the last record; records of pull
+requests opened earlier may still end the records. Records already in this
+contract keep their places and numbers.
+
+- On `2026-12-26` the Product Decision Owner `satoshikawato` answered 「A」 to
+  the question of the campaign `conflict-hotspots-20261226`
+  (`DECISIONS.md` `OD-01`):
+  「gbdraw の製品契約に新しい記録を足すとき、置き場所を「末尾」から「関係の近い記録の直後」に変えてよいですか？」
+  Its option A read
+  「新しい記録を、関係のいちばん近い記録の直後に置きます。末尾に置くとテストが落ちます。」
+- The same day the Product Decision Owner answered 「推奨通り」 to the same
+  question asked again (`DECISIONS.md` `OD-02`; session board message
+  `34286a19-26e5-4c87-9c5a-51ff3b3e2fd4`):
+  「Q1（前回と同じ問いです）：製品契約（gbdraw の動作について Owner が決めたことの記録）に新しい記録を足すとき、置き場所を「末尾」から「内容のいちばん近い記録の直後」に変えてよいですか？」
+  Its recommended option read
+  「A（推奨）：記録を足す PR 同士がぶつかりにくくなります。」
+- No record, receipt, or outcome is amended or retired.
+- This change is a static Product Contract co-change: the test that fails a
+  new record placed last and the norms index generator, which now lists the
+  records in this contract's order, change with it, and the Review is
+  `REQUIRED`.
 
 ## Cross-surface clauses
 

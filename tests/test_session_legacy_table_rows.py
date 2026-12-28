@@ -11,10 +11,10 @@ from typing import Any, Callable
 
 import pytest
 
-from gbdraw.exceptions import ParseError
 from gbdraw.io.colors import load_default_colors
 from gbdraw.io.table_text import legacy_table_rows, repair_legacy_table_text
 from gbdraw.labels.filtering import read_filter_list_file, read_qualifier_priority_file
+from tests.utils.refusal_kind import refusal_kind
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads(
@@ -31,7 +31,7 @@ def _read(table: str, path: Path) -> Any:
     try:
         return READERS[table](str(path)).to_dict("records")
     except Exception as exc:  # The strict reader's verdict on the repaired rows.
-        return type(exc)
+        return refusal_kind(exc)
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
@@ -49,7 +49,7 @@ def test_a_legacy_table_reads_as_the_current_writer_writes_it(case: dict[str, An
     with legacy_table_rows(True):
         assert _read(case["table"], legacy) == _read(case["table"], repaired)
     # Outside a Session 31-39 the reader stays strict.
-    assert _read(case["table"], legacy) is ParseError
+    assert _read(case["table"], legacy) == "ParseError"
 
 
 def test_a_valid_row_reads_the_same(tmp_path: Path) -> None:
