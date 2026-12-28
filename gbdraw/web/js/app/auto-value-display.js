@@ -69,13 +69,13 @@ const DEFAULTS = Object.freeze({
 });
 
 // The length tiers and divisor of the Auto sliding window, the Depth window rule,
-// the scale tick tiers, the Auto track widths and the scalar-axis tick font rule
+// the scale tick tiers, the Auto track widths, the Auto gap of a Circular row and the scalar-axis tick font rule
 // are Python's (gbdraw/auto_sizes.py), carried by the generated mode-profile data.
 // The size an Auto Circular definition starts at and the Linear definition font are Python's too
 // (gbdraw/mode_profiles.py, gbdraw/data/config.toml).
 const {
   slidingWindow, depthWindow, circularTicks, linearTicks, scalarAxisTickFont, circularDefinitionStartPx,
-  linearDefinitionFontPx
+  linearDefinitionFontPx, circularSlots
 } = MODE_PROFILE_DATA.autoSizes;
 const SLIDING_WINDOW_TIERS = [...slidingWindow.tiers, [Infinity, ...slidingWindow.above]];
 
@@ -317,7 +317,8 @@ const scalarAxisTickFontSize = (mode, thicknessPx) => {
   return Math.max(low, Math.min(high, thicknessPx * scalarAxisTickFont.thicknessFraction[mode]));
 };
 
-const previewSpacingPx = () => Math.max(1.0, 0.01 * DEFAULTS.circular.radiusPx);
+/** The Auto gap on each side of a Circular row that states no gap, at the packaged radius (Python's `circular_auto_gap_px`). */
+const AUTO_GAP_PX = circularSlots.gapPx;
 
 /**
  * @template T
@@ -348,25 +349,6 @@ const circularWidthText = (state, drawing, renderer) => {
 };
 
 /**
- * @param {DrawingState} drawing
- * @param {SizeClass} lengthParam
- */
-const circularFeatureRadius = (drawing, lengthParam) => {
-  const preset = normalizeTrackPreset(drawing?.form?.track_type);
-  const laneWidth = circularWidthForRenderer('features', lengthParam, drawing);
-  const laneCount = drawing?.form?.separate_strands ? 2 : 1;
-  const spacing = previewSpacingPx();
-  const bandWidth = (laneCount * laneWidth) + (Math.max(0, laneCount - 1) * spacing);
-  if (preset === 'tuckin') {
-    return (DEFAULTS.circular.radiusPx - spacing - (bandWidth / 2)) / DEFAULTS.circular.radiusPx;
-  }
-  if (preset === 'spreadout') {
-    return (DEFAULTS.circular.radiusPx + spacing + (bandWidth / 2)) / DEFAULTS.circular.radiusPx;
-  }
-  return 1.0;
-};
-
-/**
  * @param {string} renderer
  * @param {DrawingState} drawing
  * @returns {2 | 3 | 4 | null}
@@ -389,7 +371,6 @@ const circularBuiltinTrackId = (renderer, drawing) => {
  * @param {SizeClass} lengthParam
  */
 const circularRadiusForRenderer = (drawing, renderer, lengthParam) => {
-  if (renderer === 'features') return circularFeatureRadius(drawing, lengthParam);
   const trackId = circularBuiltinTrackId(renderer, drawing);
   if (trackId === null) return null;
   const preset = normalizeTrackPreset(drawing?.form?.track_type);
@@ -656,7 +637,7 @@ const autoTextByKey = (state, drawing, key, context = null) => {
     case 'depthTickFont': return withAuto(formatPx(depthTickFontSize(state, drawing, context)));
     case 'conservationReference': return drawing?.circularConservation?.source === 'losat' ? t('subject') : t('detect side');
     case 'conservationRingWidth': return circularWidthText(state, drawing, 'sequence_conservation');
-    case 'conservationRingGap': return withAuto(formatPx(previewSpacingPx()));
+    case 'conservationRingGap': return withAuto(formatPx(AUTO_GAP_PX));
     case 'plotTitle': return plotTitleText(state, drawing);
     case 'definitionFontSize':
       return String(state?.mode?.value || state?.mode || 'circular') === 'circular'
