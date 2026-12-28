@@ -1698,8 +1698,9 @@ def _unmoved(
     unmoved = default_record_translations(added)
     keys = [translation.record_key for translation in unmoved]
     if layout is not None and layout.record_translations:
-        # A pasted window of a record draws under that record's key (D-50); a record of the drawing with that key
-        # would move with it, and may be another record (OV-4838): the key would not name one record.
+        # A pasted record takes a key no record of the drawing draws under (``fresh_record_keys``), but a translation
+        # may still name that key: the key of a window given back under another record (OV-4838). The pasted record
+        # would move with that window, so the key would not name one record.
         if taken := sorted(set(keys) & {translation.record_key for translation in layout.record_translations}):
             raise ValidationError(
                 f"The pasted region draws under the record key {taken[0]!r}, which a record of the drawing already has; "
