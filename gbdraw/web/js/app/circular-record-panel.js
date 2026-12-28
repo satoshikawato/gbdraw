@@ -12,9 +12,10 @@ import { catalogUnitRecords } from '../services/linear-units.js';
 import { msg, t, tm, tn } from '../utils/i18n.js';
 import { circularRecordLayoutOf } from '../services/one-circle-layout.js';
 import { RECORDS_NOT_INSPECTED_LABEL } from './linear-record-selector.js';
-import { buildDefaultMultiRecordPositions } from './run-analysis.js';
+import { buildDefaultMultiRecordPositions, multiRecordPlacesInRowOrder } from './run-analysis.js';
 /** @import { DiagramMode, DrawingState, SessionBusy, WebState } from '../state.js' */
 /** @import { MultiRecordPosition } from '../services/config.js' */
+/** @import { MultiRecordPlace } from './run-analysis.js' */
 /** @import { ShownRecordName } from './shown-drawing-readers.js' */
 /** @import { RecordNoticeName } from '../services/annotation-warnings.js' */
 
@@ -304,34 +305,57 @@ const circularRecordRowOf = (drawing, position) => {
 /** @param {DrawingState} drawing */
 const sortCircularRecordPositionsByRow = (drawing) => {
   if (!Array.isArray(drawing.adv.multi_record_positions) || drawing.adv.multi_record_positions.length <= 1) return;
-  const sorted = drawing.adv.multi_record_positions
-    .map((/** @type {MultiRecordPosition} */ entry, /** @type {number} */ index) => ({ ...entry, __index: index }))
-    .sort((/** @type {MultiRecordPosition & { __index: number }} */ left, /** @type {MultiRecordPosition & { __index: number }} */ right) => {
-      const leftRow = Number(left.row);
-      const rightRow = Number(right.row);
-      if (leftRow !== rightRow) return leftRow - rightRow;
-      return left.__index - right.__index;
-    })
-    .map((/** @type {MultiRecordPosition & { __index: number }} */ { __index, ...entry }) => entry);
+  const sorted = multiRecordPlacesInRowOrder(drawing.adv.multi_record_positions).map(({ position }) => ({ ...position }));
   drawing.adv.multi_record_positions.splice(0, drawing.adv.multi_record_positions.length, ...sorted);
 };
 
-/** @param {DrawingState} drawing @param {number} index */
-const canMoveCircularRecordOrderUpIn = (drawing, index) => {
-  const idx = Number(index);
-  if (!Number.isInteger(idx) || idx <= 0 || idx >= drawing.adv.multi_record_positions.length) return false;
-  const currentRow = circularRecordRowOf(drawing, drawing.adv.multi_record_positions[idx]);
-  const prevRow = circularRecordRowOf(drawing, drawing.adv.multi_record_positions[idx - 1]);
-  return currentRow === prevRow;
+/**
+ * The places the Record Order list shows, in its order. One circle draws its records in one order, by row, then list
+ * order (`multiRecordPlacesInRowOrder`), and lists them so, with no row; the Canvas lists the stored order, each record
+ * with its row.
+ * @param {DrawingState} drawing @returns {MultiRecordPlace[]}
+ */
+const circularRecordOrderPlacesOf = (drawing) => {
+  /** @type {MultiRecordPosition[]} */
+  const positions = drawing.adv.multi_record_positions;
+  return circularRecordLayoutOf(drawing) === 'one_circle'
+    ? multiRecordPlacesInRowOrder(positions) : positions.map((position, index) => ({ position, index }));
 };
 
-/** @param {DrawingState} drawing @param {number} index */
-const canMoveCircularRecordOrderDownIn = (drawing, index) => {
+/**
+ * The index in `adv.multi_record_positions` of the place whose record an Up (`step` -1) or Down (+1) of the record at
+ * `index` trades places with, or -1. On One circle it is the next place in drawn order, in any row; on the Canvas the
+ * next entry of the list when it is in the same row (each row's left-to-right order).
+ * @param {DrawingState} drawing @param {number} index @param {-1 | 1} step
+ */
+const circularRecordOrderNeighbor = (drawing, index, step) => {
+  /** @type {MultiRecordPosition[]} */
+  const positions = drawing.adv.multi_record_positions;
+  if (!Number.isInteger(index) || index < 0 || index >= positions.length) return -1;
+  if (circularRecordLayoutOf(drawing) === 'one_circle') {
+    const order = multiRecordPlacesInRowOrder(positions).map((place) => place.index);
+    return order[order.indexOf(index) + step] ?? -1;
+  }
+  const other = index + step;
+  return other >= 0 && other < positions.length
+    && circularRecordRowOf(drawing, positions[index]) === circularRecordRowOf(drawing, positions[other]) ? other : -1;
+};
+
+/**
+ * Trades the records of two places of the Record Order list; each place keeps its row, so the Canvas keeps its count
+ * of records per row, and a trade in one row is the trade of the two entries.
+ * @param {DrawingState} drawing @param {number} index @param {-1 | 1} step
+ */
+const moveCircularRecordOrderIn = (drawing, index, step) => {
   const idx = Number(index);
-  if (!Number.isInteger(idx) || idx < 0 || idx >= drawing.adv.multi_record_positions.length - 1) return false;
-  const currentRow = circularRecordRowOf(drawing, drawing.adv.multi_record_positions[idx]);
-  const nextRow = circularRecordRowOf(drawing, drawing.adv.multi_record_positions[idx + 1]);
-  return currentRow === nextRow;
+  const other = circularRecordOrderNeighbor(drawing, idx, step);
+  if (other < 0) return;
+  /** @type {MultiRecordPosition[]} */
+  const positions = drawing.adv.multi_record_positions;
+  const next = [...positions];
+  next[idx] = { ...positions[other], row: positions[idx].row };
+  next[other] = { ...positions[idx], row: positions[other].row };
+  positions.splice(0, positions.length, ...next);
 };
 
 /**
@@ -341,7 +365,8 @@ const canMoveCircularRecordOrderDownIn = (drawing, index) => {
  */
 
 /**
- * The Record Order rows of the shown Circular drawing: each record's row, and its moves within the row.
+ * The Record Order rows of the shown Circular drawing: each record's row, and its moves (within the row on the Canvas,
+ * across rows on One circle).
  * @param {CircularRecordOrderPorts} ports
  */
 export const createCircularRecordOrder = ({ shownAction, shownDrawingOfMode }) => {
@@ -372,46 +397,37 @@ export const createCircularRecordOrder = ({ shownAction, shownDrawingOfMode }) =
     sortCircularRecordPositionsByRow(drawing);
   });
 
+  /** The places the Record Order list shows (`circularRecordOrderPlacesOf`). @returns {MultiRecordPlace[]} */
+  const circularRecordOrderPlaces = () => {
+    const drawing = shownDrawingOfMode('circular');
+    return drawing ? circularRecordOrderPlacesOf(drawing) : [];
+  };
+
   /** @param {number} index */
   const canMoveCircularRecordOrderUp = (index) => {
     const drawing = shownDrawingOfMode('circular');
-    return drawing ? canMoveCircularRecordOrderUpIn(drawing, index) : false;
+    return drawing ? circularRecordOrderNeighbor(drawing, Number(index), -1) >= 0 : false;
   };
 
   /** @param {number} index */
   const canMoveCircularRecordOrderDown = (index) => {
     const drawing = shownDrawingOfMode('circular');
-    return drawing ? canMoveCircularRecordOrderDownIn(drawing, index) : false;
+    return drawing ? circularRecordOrderNeighbor(drawing, Number(index), 1) >= 0 : false;
   };
 
   /** @param {number} index */
-  const moveCircularRecordOrderUp = (index) => shownAction('circular', (drawing) => {
-    const idx = Number(index);
-    if (!canMoveCircularRecordOrderUpIn(drawing, idx)) return;
-    const next = [...drawing.adv.multi_record_positions];
-    const temp = next[idx - 1];
-    next[idx - 1] = next[idx];
-    next[idx] = temp;
-    drawing.adv.multi_record_positions.splice(0, drawing.adv.multi_record_positions.length, ...next);
-  });
+  const moveCircularRecordOrderUp = (index) => shownAction('circular', (drawing) => moveCircularRecordOrderIn(drawing, index, -1));
 
   /** @param {number} index */
-  const moveCircularRecordOrderDown = (index) => shownAction('circular', (drawing) => {
-    const idx = Number(index);
-    if (!canMoveCircularRecordOrderDownIn(drawing, idx)) return;
-    const next = [...drawing.adv.multi_record_positions];
-    const temp = next[idx + 1];
-    next[idx + 1] = next[idx];
-    next[idx] = temp;
-    drawing.adv.multi_record_positions.splice(0, drawing.adv.multi_record_positions.length, ...next);
-  });
+  const moveCircularRecordOrderDown = (index) => shownAction('circular', (drawing) => moveCircularRecordOrderIn(drawing, index, 1));
 
   const resetCircularRecordOrder = () => shownAction('circular', (drawing) => {
     const defaults = buildDefaultCircularRecordPositions(drawing);
     drawing.adv.multi_record_positions.splice(0, drawing.adv.multi_record_positions.length, ...defaults);
   });
   return {
-    getCircularRecordRow, getCircularRecordRowOptions, setCircularRecordRow, canMoveCircularRecordOrderUp,
-    canMoveCircularRecordOrderDown, moveCircularRecordOrderUp, moveCircularRecordOrderDown, resetCircularRecordOrder
+    getCircularRecordRow, getCircularRecordRowOptions, setCircularRecordRow, circularRecordOrderPlaces,
+    canMoveCircularRecordOrderUp, canMoveCircularRecordOrderDown, moveCircularRecordOrderUp, moveCircularRecordOrderDown,
+    resetCircularRecordOrder
   };
 };

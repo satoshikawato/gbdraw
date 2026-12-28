@@ -1019,6 +1019,7 @@ under "Cited ids without a record".
   - `tests/test_circular_reference_order.py`
   - `tests/test_cli_session_render.py`
   - `tests/test_session_io.py`
+  - `tests/web/circular-record-order.test.mjs`
   - `tests/web/session-request.test.mjs`
 
 - [PD-OI-2266](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2266-leave-out-the-legend-rows-of-a-gc-content-or-gc-skew-track-that-draws-nothing): Leave out the Legend rows of a GC content or GC skew track that draws nothing. ACCEPTED, concern `diagram-generation.gc-flat-track-legend`, scenario revision 2.

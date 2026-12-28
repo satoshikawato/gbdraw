@@ -3387,8 +3387,9 @@ export const createAppSetup = () => {
   const circularFileCards = createCircularFileCards({ shownDrawingOfMode, circularRecordDiscoveryState, addCircularSourceFiles, removeCircularSourceCard });
 
   const {
-    getCircularRecordRow, getCircularRecordRowOptions, setCircularRecordRow, canMoveCircularRecordOrderUp,
-    canMoveCircularRecordOrderDown, moveCircularRecordOrderUp, moveCircularRecordOrderDown, resetCircularRecordOrder
+    getCircularRecordRow, getCircularRecordRowOptions, setCircularRecordRow, circularRecordOrderPlaces,
+    canMoveCircularRecordOrderUp, canMoveCircularRecordOrderDown, moveCircularRecordOrderUp, moveCircularRecordOrderDown,
+    resetCircularRecordOrder
   } = createCircularRecordOrder({ shownAction, shownDrawingOfMode });
 
   // The Linear File edits: created once the alignment owner and the comparison plan writer exist.
@@ -4255,6 +4256,7 @@ export const createAppSetup = () => {
     getCircularRecordRow,
     getCircularRecordRowOptions,
     setCircularRecordRow,
+    circularRecordOrderPlaces,
     canMoveCircularRecordOrderUp,
     canMoveCircularRecordOrderDown,
     moveCircularRecordOrderUp,

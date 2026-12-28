@@ -5773,7 +5773,9 @@
                                         <help-tip id="help-one-circle-record-band" :text="t('A band outside the tracks names each record.')"></help-tip>
                                     </label>
                                 </div>
-                                <div v-if="circularRecordLayout === 'grid'" data-capture="multi-record-canvas-controls" data-setting="multi-record-layout" class="field-pairs text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
+                                <!-- The Record Order list is the Canvas's and One circle's; the Canvas adds its four fields. -->
+                                <div v-if="circularRecordLayout !== 'separate'" :data-capture="circularRecordLayout === 'grid' ? 'multi-record-canvas-controls' : null" data-setting="multi-record-layout" class="field-pairs text-[10px] bg-slate-50 p-2 rounded border border-slate-200">
+                                    <template v-if="circularRecordLayout === 'grid'">
                                     <div>
                                         <span class="input-label text-[10px] mb-1">{{ t('Record Size Mode') }} <setting-note id="circular-record-size-mode-timing" setting="multi-record-layout"></setting-note> <help-tip id="help-circular-record-size-mode" :text="t('Scale circles by record length on multi-record canvas.')"></help-tip></span>
                                         <span class="hint-width-field"><span data-hint-width aria-hidden="true"></span><select v-model="adv.multi_record_size_mode" v-hint-width class="form-input py-1 text-xs" :aria-label="t('Record Size Mode')" aria-describedby="help-circular-record-size-mode circular-record-size-mode-timing" :disabled="!semanticMutationAvailable">
@@ -5794,9 +5796,10 @@
                                         <span class="input-label text-[10px] mb-1">{{ t('Row Gap Ratio') }} <help-tip id="help-multi-record-row-gap-ratio" :text="t('Additional visible gap ratio between row content bounds in multi-record canvas. 0 makes rows touch by content bounds. Default: 0.05 (vertical only).')"></help-tip></span>
                                         <input type="number" min="0" step="0.01" v-model.number="adv.multi_record_row_gap_ratio" v-blank-null class="form-input py-1 text-xs" :aria-label="t('Row Gap Ratio')" aria-describedby="help-multi-record-row-gap-ratio" :disabled="!semanticMutationAvailable">
                                     </div>
+                                    </template>
                                     <div class="basis-full" data-capture="multi-record-order">
                                         <div class="flex items-center justify-between mb-1">
-                                            <span class="input-label text-[10px] mb-0">{{ t('Record Order') }} <help-tip id="help-multi-record-record-order" :text="t('Manual order and row assignment for multi-record canvas. Use Up/Down for left-to-right order within each row.')"></help-tip></span>
+                                            <span class="input-label text-[10px] mb-0">{{ t('Record Order') }} <help-tip id="help-multi-record-record-order" :text="circularRecordLayout === 'one_circle' ? t('The order the records are drawn in around the circle. Use Up/Down to move a record.') : t('Manual order and row assignment for multi-record canvas. Use Up/Down for left-to-right order within each row.')"></help-tip></span>
                                             <button
                                                 type="button"
                                                 class="btn btn-secondary text-[10px] py-1 px-2"
@@ -5807,29 +5810,32 @@
                                             </button>
                                         </div>
                                         <div v-if="adv.multi_record_positions.length > 0" class="space-y-1 bg-slate-50 border border-slate-200 rounded p-1.5">
+                                            <!-- One circle lists its records in drawn order, with no row (`circularRecordOrderPlaces`);
+                                                 `index` is the place's entry in adv.multi_record_positions. -->
                                             <div
-                                                v-for="(position, idx) in adv.multi_record_positions"
+                                                v-for="({ position, index }, idx) in circularRecordOrderPlaces()"
                                                 :key="`record-order-${position.selector}-${idx}`"
-                                                class="grid grid-cols-[minmax(0,1fr)_3rem_auto] items-center gap-1.5"
-                                                :class="{ 'opacity-60': !recordSelection.isDrawn('circular', position.selector) }"
+                                                class="grid items-center gap-1.5"
+                                                :class="[circularRecordLayout === 'one_circle' ? 'grid-cols-[minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_3rem_auto]', { 'opacity-60': !recordSelection.isDrawn('circular', position.selector) }]"
                                             >
                                                 <!-- The label wraps between words, never inside one (OV-3021): the record ID and the OFF badge
                                                      stay whole and in view; only a word wider than the row, a long file name, ends in an ellipsis. -->
                                                 <span :id="`cut-record-order-${idx}`" class="min-w-0 overflow-hidden text-ellipsis break-normal text-[10px] text-slate-700" data-cut-text>{{ getCircularRecordOrderLabel(position.selector) }} <span v-if="!recordSelection.isDrawn('circular', position.selector)" data-record-off-badge class="whitespace-nowrap rounded bg-slate-200 px-1 text-[9px]">{{ t('OFF') }}</span></span>
                                                 <select
+                                                    v-if="circularRecordLayout === 'grid'"
                                                     class="form-input py-0.5 px-1 text-[10px]"
                                                     :aria-label="t('Row for {record}', { record: getCircularRecordOrderLabel(position.selector) })"
                                                     :aria-describedby="`cut-record-order-${idx}`"
                                                     :value="getCircularRecordRow(position)"
-                                                    @change="setCircularRecordRow(idx, $event.target.value)"
+                                                    @change="setCircularRecordRow(index, $event.target.value)"
                                                  :disabled="!semanticMutationAvailable">
                                                     <option v-for="rowOption in getCircularRecordRowOptions()" :key="`record-row-${idx}-${rowOption}`" :value="rowOption">
                                                         {{ rowOption }}
                                                     </option>
                                                 </select>
                                                 <div class="flex items-center gap-1 shrink-0">
-                                                    <button type="button" class="btn btn-secondary text-[10px] py-0.5 px-1.5" @click="moveCircularRecordOrderUp(idx)" :disabled="!semanticMutationAvailable || (!canMoveCircularRecordOrderUp(idx))">{{ t('Up') }}</button>
-                                                    <button type="button" class="btn btn-secondary text-[10px] py-0.5 px-1.5" @click="moveCircularRecordOrderDown(idx)" :disabled="!semanticMutationAvailable || (!canMoveCircularRecordOrderDown(idx))">{{ t('Down') }}</button>
+                                                    <button type="button" class="btn btn-secondary text-[10px] py-0.5 px-1.5" @click="moveCircularRecordOrderUp(index)" :disabled="!semanticMutationAvailable || (!canMoveCircularRecordOrderUp(index))">{{ t('Up') }}</button>
+                                                    <button type="button" class="btn btn-secondary text-[10px] py-0.5 px-1.5" @click="moveCircularRecordOrderDown(index)" :disabled="!semanticMutationAvailable || (!canMoveCircularRecordOrderDown(index))">{{ t('Down') }}</button>
                                                 </div>
                                             </div>
                                             <div class="pt-1 border-t border-slate-200 flex justify-end">

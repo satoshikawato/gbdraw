@@ -1645,19 +1645,28 @@ const normalizeMultiRecordPositions = (value, { maxRow = Number.POSITIVE_INFINIT
   });
   return deduped;
 };
+/**
+ * A place of a Record Order list: an entry of `adv.multi_record_positions` and its index there.
+ * @typedef {{ position: MultiRecordPosition, index: number }} MultiRecordPlace
+ */
+/**
+ * The places of a Record Order list by row, then list order: the order the renderer draws the records in
+ * (`resolve_record_row_positions` of gbdraw/layout/record_placement.py sorts by row, then token), on One circle around
+ * the circle and on the Canvas row by row.
+ * @param {readonly MultiRecordPosition[]} positions @returns {MultiRecordPlace[]}
+ */
+export const multiRecordPlacesInRowOrder = (positions) => positions
+  .map((position, index) => ({ position, index }))
+  .sort((left, right) => {
+    const leftRow = Number(left.position.row);
+    const rightRow = Number(right.position.row);
+    if (leftRow !== rightRow) return leftRow - rightRow;
+    return left.index - right.index;
+  });
 /** @param {MultiRecordPosition[]} positions */
-const sortMultiRecordPositionsByRow = (positions) => {
-  if (!Array.isArray(positions)) return [];
-  return positions
-    .map((entry, index) => ({ ...entry, __index: index }))
-    .sort((left, right) => {
-      const leftRow = Number(left.row);
-      const rightRow = Number(right.row);
-      if (leftRow !== rightRow) return leftRow - rightRow;
-      return left.__index - right.__index;
-    })
-    .map(({ __index, ...entry }) => entry);
-};
+const sortMultiRecordPositionsByRow = (positions) => (
+  Array.isArray(positions) ? multiRecordPlacesInRowOrder(positions).map(({ position }) => ({ ...position })) : []
+);
 /**
  * The default Record Order of a Circular source's records: a near-square grid.
  * @param {unknown} selectors
