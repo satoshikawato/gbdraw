@@ -22,6 +22,7 @@
       "app/app-setup.js",
       "app/run-analysis.js",
       "services/feature-metadata-extraction.js",
+      "services/input-preparation.js",
       "services/record-discovery.js"
     ],
     "services/diagram-resource-staging.js": [
