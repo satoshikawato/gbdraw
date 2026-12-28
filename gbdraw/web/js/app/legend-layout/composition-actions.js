@@ -892,6 +892,9 @@ const localPrimaryBounds = (metadata) => translated(
   -metadata.primary.automaticTranslation[1]
 );
 
+// How far an edge rebuilt from x and width can be from Python's.
+const REBUILT_EDGE_ROUNDING = 1e-6;
+
 // The primary box Python planned with (`legendReflow.primaryLocalBounds`,
 // recorded since Z1) while it is still the primary's box: rebuilt from x and
 // width, a max edge can differ from Python's by one ulp. Null for a Result
@@ -905,21 +908,39 @@ const recordedPrimaryBox = (metadata) => {
   if (!recorded) return null;
   const derived = toBox(localPrimaryBounds(metadata));
   const keys = /** @type {const} */ (['minX', 'minY', 'maxX', 'maxY']);
-  return keys.every((key) => Math.abs(recorded[key] - derived[key]) <= 1e-6) ? recorded : null;
+  return keys.every((key) => Math.abs(recorded[key] - derived[key]) <= REBUILT_EDGE_ROUNDING) ? recorded : null;
+};
+
+/** @type {(value: number, low: number, high: number) => number} */
+const withinRounding = (value, low, high) => {
+  if (value < low && low - value <= REBUILT_EDGE_ROUNDING) return low;
+  if (value > high && value - high <= REBUILT_EDGE_ROUNDING) return high;
+  return value;
 };
 
 // The obstacles Python planned with (`overlayObstacleLocalBounds`). A Result
 // written before Python recorded them rebuilds them from the final bounds less
 // the primary's automatic translation, where a max edge can differ from
-// Python's by one ulp (OV-4186).
+// Python's by one ulp (OV-4186). Python planned each inside the primary, which
+// the planner requires, so an edge rebuilt past the primary's by rounding
+// keeps the primary's edge.
 /**
  * @param {CompositionMetadata} metadata
+ * @param {LayoutBox} primary
  * @returns {LayoutBox[]}
  */
-const localObstacleBoxes = (metadata) => {
+const localObstacleBoxes = (metadata, primary) => {
   if (metadata.overlayObstacleLocalBounds) return metadata.overlayObstacleLocalBounds;
   const [dx, dy] = metadata.primary.automaticTranslation;
-  return metadata.overlayObstacles.map((bounds) => toBox(translated(bounds, -dx, -dy)));
+  return metadata.overlayObstacles.map((bounds) => {
+    const box = toBox(translated(bounds, -dx, -dy));
+    return {
+      minX: withinRounding(box.minX, primary.minX, primary.maxX),
+      minY: withinRounding(box.minY, primary.minY, primary.maxY),
+      maxX: withinRounding(box.maxX, primary.minX, primary.maxX),
+      maxY: withinRounding(box.maxY, primary.minY, primary.maxY)
+    };
+  });
 };
 
 /**
@@ -947,9 +968,10 @@ export const replanCompositionMetadata = (
 ) => {
   if (!LEGEND_SIDES.has(legendSide)) fail(`Unknown legend side ${JSON.stringify(legendSide)}.`);
   if (!TITLE_SIDES.has(titleSide)) fail(`Unknown title side ${JSON.stringify(titleSide)}.`);
+  const primaryBox = recordedPrimaryBox(metadata);
   return planComposition({
     primaryBounds: localPrimaryBounds(metadata),
-    primaryBox: recordedPrimaryBox(metadata),
+    primaryBox,
     legendBounds: legendLocalBounds,
     legendBox: legendLocalBox,
     titleBounds: titleLocalBounds,
@@ -958,7 +980,7 @@ export const replanCompositionMetadata = (
     titleSide,
     spacing: metadata.spacing,
     overlayPolicy: metadata.overlayPolicy,
-    overlayObstacleBoxes: localObstacleBoxes(metadata),
+    overlayObstacleBoxes: localObstacleBoxes(metadata, primaryBox ?? toBox(localPrimaryBounds(metadata))),
     requestedCanvas: metadata.requestedCanvas
   });
 };

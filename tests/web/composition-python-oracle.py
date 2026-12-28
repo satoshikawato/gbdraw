@@ -103,6 +103,12 @@ _CORNERS = (
 )
 
 
+def _obstacle_inside(rng: random.Random, min_x: float, min_y: float, max_x: float, max_y: float) -> Aabb:
+    """An obstacle inside the primary, as the Circular assembler's obstacles are (a planner request requires it)."""
+    x, y = rng.uniform(min_x, max_x - 5.0), rng.uniform(min_y, max_y - 5.0)
+    return Aabb(x, y, min(x + rng.uniform(5.0, 200.0), max_x), min(y + rng.uniform(5.0, 200.0), max_y))
+
+
 def _obstacle_edge_requests() -> list[CompositionRequest]:
     """Seeded corner Legends among obstacles whose edges are not integers (OV-4186).
 
@@ -118,8 +124,7 @@ def _obstacle_edge_requests() -> list[CompositionRequest]:
         max_x, max_y = min_x + rng.uniform(100.0, 600.0), min_y + rng.uniform(100.0, 600.0)
         obstacles = []
         for _ in range(rng.randint(1, 6)):
-            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
-            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+            obstacles.append(_obstacle_inside(rng, min_x, min_y, max_x, max_y))
         requests.append(
             CompositionRequest(
                 primary=CompositionItem("primary", Aabb(min_x, min_y, max_x, max_y)),
@@ -153,8 +158,7 @@ def _local_edge_requests() -> list[CompositionRequest]:
         title_x, title_y = rng.uniform(-200.0, 0.0), rng.uniform(-30.0, 0.0)
         obstacles = []
         for _ in range(rng.randint(0, 4)):
-            x, y = rng.uniform(min_x - 80.0, max_x), rng.uniform(min_y - 80.0, max_y)
-            obstacles.append(Aabb(x, y, x + rng.uniform(5.0, 200.0), y + rng.uniform(5.0, 200.0)))
+            obstacles.append(_obstacle_inside(rng, min_x, min_y, max_x, max_y))
         title_side = rng.choice(_TITLE_SIDES)
         requests.append(
             CompositionRequest(
@@ -182,6 +186,7 @@ def main() -> None:
     primary = CompositionItem("primary", Aabb(10.0, 20.0, 110.0, 100.0))
     legend = CompositionItem("legend", Aabb(-2.0, -5.0, 28.0, 15.0))
     title = CompositionItem("title", Aabb(-5.0, -10.0, 55.0, 10.0))
+    fractional_primary = Aabb(46.472264471960884, 24.396888244509327, 934.5771729675101, 395.2363551974866)
     cases = [
         _case(
             "dock",
@@ -224,7 +229,39 @@ def main() -> None:
             ),
         ),
         _case(
-            # The corner Legend grows the canvas upward, onto the title's side.
+            # The corner Legend leaves the primary only as far as the obstacles in its row need (OV-3905).
+            "canvas_growth_partial",
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(0.0, 0.0, 200.0, 120.0)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, 50.0, 30.0)),
+                legend_placement=LegendPlacement.UPPER_RIGHT,
+                overlay_obstacles=(Aabb(40.0, 25.0, 160.0, 95.0), Aabb(150.0, 0.0, 170.0, 10.0)),
+            ),
+        ),
+        _case(
+            # The record box, the only obstacle, has edges that are not integers: the Legend's far edge just past it
+            # rounds one ulp into the clearance, and the Legend steps out of it (OV-4183).
+            "canvas_growth_fractional_edge",
+            CompositionRequest(
+                primary=CompositionItem("primary", fractional_primary),
+                legend=CompositionItem("legend", Aabb(0.0, -10.0, 237.9309648624661, 185.4851617043708)),
+                legend_placement=LegendPlacement.UPPER_LEFT,
+                overlay_obstacles=(fractional_primary,),
+            ),
+        ),
+        _case(
+            # 348.122 - 8 - 54.071 puts the Legend's right edge one ulp into the obstacle's clearance; it slides to
+            # the spot just clear of it, not on to the middle of the primary (OV-4445).
+            "shifted_rounding_edge",
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(0.0, 0.0, 400.0, 300.0)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, 54.071, 40.0)),
+                legend_placement=LegendPlacement.UPPER_RIGHT,
+                overlay_obstacles=(Aabb(370.0, 0.0, 390.0, 20.0), Aabb(348.122, 10.0, 360.0, 30.0)),
+            ),
+        ),
+        _case(
+            # The corner Legend moves sideways at its corner's height, never onto the title's side (PD-OI-2224).
             "canvas_growth_title",
             CompositionRequest(
                 primary=CompositionItem("primary", Aabb(0.0, 0.0, 40.0, 60.0)),
@@ -233,6 +270,17 @@ def main() -> None:
                 legend_placement=LegendPlacement.UPPER_LEFT,
                 title_placement=TitlePlacement.TOP,
                 overlay_obstacles=(Aabb(0.0, 0.0, 40.0, 60.0),),
+            ),
+        ),
+        _case(
+            # A Legend taller than the primary with its corner clear goes beside the primary, never at its corner
+            # (OV-4584).
+            "canvas_growth_oversize",
+            CompositionRequest(
+                primary=CompositionItem("primary", Aabb(0.0, 0.0, 100.0, 100.0)),
+                legend=CompositionItem("legend", Aabb(0.0, 0.0, 20.0, 150.0)),
+                legend_placement=LegendPlacement.UPPER_LEFT,
+                overlay_obstacles=(Aabb(40.0, 0.0, 100.0, 100.0),),
             ),
         ),
         _case(
@@ -248,19 +296,18 @@ def main() -> None:
             ),
         ),
     ]
-    # A Legend shifted off obstacle 4 starts at that obstacle's max x (OV-4186). It pins the recorded obstacle box
+    # A Legend shifted off obstacle 3 starts at that obstacle's max x (OV-4186). It pins the recorded obstacle box
     # at a shifted placement; with Python and JavaScript both from dev it happens to replay exactly, and the seeded
-    # obstacle_edges_* cases below are the ones that fail there.
+    # obstacle_edges_* cases below are the ones that fail there. Obstacles lie inside the primary.
     shifted = CompositionRequest(
         primary=CompositionItem("primary", Aabb(-3.2314574458047645, 49.561465087301684, 377.6112307867917, 366.0705608465016)),
         legend=CompositionItem("legend", Aabb(0.0, 0.0, 121.87060555624524, 69.89232739158498)),
         legend_placement=LegendPlacement.UPPER_LEFT,
         overlay_obstacles=(
-            Aabb(188.58645784991666, -22.882056932939797, 293.9437317204543, 27.314449430838216),
             Aabb(145.5515015833451, 129.83412170306187, 160.26840890742955, 146.86778151508406),
             Aabb(196.0665435399514, 202.44347648463955, 231.719853210834, 235.73255003733732),
             Aabb(4.6276424204137925, 164.5696613976325, 90.22594752017395, 316.5996524768176),
-            Aabb(-80.48636904220189, 114.49023913161662, 111.19129827530921, 261.7688725146745),
+            Aabb(-3.2314574458047645, 114.49023913161662, 111.19129827530921, 261.7688725146745),
         ),
     )
     # A Legend and a title whose own boxes start at non-integer edges (OV-4291): on dev the replay rebuilds the

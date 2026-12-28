@@ -264,7 +264,8 @@ def test_overlay_obstacles_are_recorded_as_the_planner_holds_them() -> None:
     """The metadata carries each obstacle's own edges before the automatic translation, so the Web replan reads them
     instead of rebuilding a max edge from the final x and width, which can move it by an ulp (OV-4186)."""
 
-    obstacles = (Aabb(70.1, 70.3, 90.7, 90.9), Aabb(0.2, 0.4, 30.6, 30.8))
+    # Inside the primary, as every planner request holds them.
+    obstacles = (Aabb(70.1, 70.3, 90.7, 90.9), Aabb(0.4, 0.4, 30.6, 30.8))
     plan = plan_composition(
         CompositionRequest(
             primary=CompositionItem("primary", Aabb(0.3, 0.1, 100.7, 100.9)),
