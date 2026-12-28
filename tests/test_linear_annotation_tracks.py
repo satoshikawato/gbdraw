@@ -2484,6 +2484,34 @@ _REGION_CASES = {
                             (1925, 1940, "tRNA-Pro with a long product name 2", 1), (2050, 2065, "tRNA-Ser long name 3", 1),
                             (3000, 3300, "photosystem II protein D1", 1)),
                            ((1010, 1030, "A long region label here1", {"label_offset": 36}),), 10.0),
+    # "Ra label0" meets the letters of tRNA-Ser long name 0, which moves up a row; its leader then runs under
+    # "Ra label0", which comes in front on its backing, and that backing would cover the tRNA-Ser underline.
+    "letters_then_backing": (((825, 840, "tRNA-Ser long name 0", 1), (2125, 2140, "NADH dehydrogenase subunit 4L 1", 1),
+                              (2300, 2315, "cytochrome b 2", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                             ((790, 810, "Ra label0", {"label_offset": 36}),
+                              (1010, 1030, "A long region label here1", {"label_offset": 45})), 10.0),
+    # "A long region label here1" moves past "Rc2"; a later request moves "NADH dehydrogenase subunit 4L 5" to a row
+    # whose leader runs under that place, so the next figure backs the label there, 1 px into those letters.
+    "past_place_backing": (((675, 690, "cytochrome b 0", -1), (950, 965, "tRNA-Pro with a long product name 1", 1),
+                            (1125, 1140, "cytochrome b 2", 1), (1375, 1390, "NADH dehydrogenase subunit 4L 3", 1),
+                            (1625, 1640, "NADH dehydrogenase subunit 4L 4", 1),
+                            (1675, 1690, "NADH dehydrogenase subunit 4L 5", 1), (1800, 1815, "tRNA-Ser long name 6", -1),
+                            (2250, 2265, "cytochrome b 7", -1), (3000, 3300, "photosystem II protein D1", 1)),
+                           ((2550, 2570, "Region B with a very long label0", {"label_offset": 12}),
+                            (2170, 2190, "A long region label here1", {"label_offset": 60}),
+                            (2080, 2100, "Rc2", {"label_offset": 60}),
+                            (2470, 2490, "A long region label here3", {"label_offset": 60})), 10.0),
+    # "A long region label here1" meets the letters of "NADH dehydrogenase subunit 4L 4" and rests on a leader line;
+    # its backing would meet "photosystem II protein D1" too, but only once that feature label moved off the letters.
+    "letters_before_backing": (((675, 690, "cytochrome b 0", 1), (1125, 1140, "tRNA-Ser long name 1", 1),
+                                (1350, 1365, "NADH dehydrogenase subunit 4L 2", 1),
+                                (1575, 1590, "tRNA-Pro with a long product name 3", 1),
+                                (2550, 2565, "NADH dehydrogenase subunit 4L 4", 1), (3000, 3300, "photosystem II protein D1", 1)),
+                               ((2380, 2400, "Region B with a very long label0", {"label_offset": 24}),
+                                (2710, 2730, "A long region label here1", {"label_offset": 45}),
+                                (2240, 2260, "Rc2", {"label_offset": 12}),
+                                (2300, 2320, "Region B with a very long label3", {"label_offset": 24}),
+                                (2550, 2570, "Rc4", {"label_offset": 36})), 10.0),
 }
 
 
@@ -2567,6 +2595,43 @@ def test_a_region_label_whose_backing_would_cover_a_white_box_moves_that_feature
     assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(280.671, abs=0.01)
     assert plain_messages == [] and label_fit_report(plain) is None
     assert [text.text for _target, _rect, text in _front_labels(plain.tostring())] == ["Region B with a very long label1"]
+
+
+def test_a_feature_label_moved_off_a_region_labels_letters_keeps_off_the_backing_it_draws() -> None:
+    """The region label "Ra label0" meets the letters of tRNA-Ser long name 0. The row that clears its letters puts
+    the tRNA-Ser leader under it, so the figure draws it there in front on its backing, which would cover the
+    tRNA-Ser underline (only leader lines may be behind a backing, RGN-FRONT). The way is measured off that
+    backing, not off the letters alone: tRNA-Ser long name 0 moves to a row clear of the backing (RGN-YIELD-ROW),
+    and the figure is drawn with no overlap and no message."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case("letters_then_backing")
+    svg = drawing.tostring()
+    view_box = re.search(r'viewBox="([^"]+)"', svg)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    assert _region_label_crossings(svg) == []
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(247.834, abs=0.01)
+
+
+@pytest.mark.parametrize(("name", "height"), [("past_place_backing", 412.0165), ("letters_before_backing", 280.6705)])
+def test_a_region_labels_way_is_measured_by_the_backing_the_next_figure_lays(name: str, height: float) -> None:
+    """With no line under the feature labels (``labels.linear.line`` none), a region label that moves past another region label
+    ("past_place_backing") is measured at that place by the backing the next figure may lay there, whose letters'
+    feature label then moves a row (RGN-PAST-RGN); a region label whose letters meet a feature label
+    ("letters_before_backing") has that one move first, then those its backing meets where it still rests on leader
+    lines (RGN-YIELD-ROW). Both figures are drawn with no overlap and no message, no taller than before."""
+
+    from gbdraw.api.diagram import label_fit_report
+
+    drawing, messages = _region_case(name, {"labels.linear.line": "none"})
+    svg = drawing.tostring()
+    view_box = re.search(r'viewBox="([^"]+)"', svg)
+
+    assert messages == [] and label_fit_report(drawing) is None
+    assert _region_label_crossings(svg) == []
+    assert view_box is not None and float(view_box.group(1).split()[3]) == pytest.approx(height, abs=0.01)
 
 
 def test_a_feature_label_two_px_off_a_region_labels_backing_keeps_its_row() -> None:
