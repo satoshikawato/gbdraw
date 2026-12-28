@@ -2082,7 +2082,9 @@ def test_units_beside_their_own_record_read_what_it_was_read_from(
         records=(record, *given), options=LinearDiagramOptions(config_overrides=_TRACKS),
         layout=LinearMultiRecordOptions(), output=_output(tmp_path),
     )
-    assert drawn_record_identities(resolve_request(request).records) == drawn_record_identities(request.records)
+    assert drawn_record_identities(resolve_request(request).records, linear=True) == drawn_record_identities(
+        request.records, linear=True
+    )
     render_request(request)
     live = (tmp_path / "live.svg").read_text()
     slots = re.findall(r'<g [^>]*data-gbdraw-slot-id="features"[^>]*>', live)
@@ -2335,12 +2337,36 @@ def test_pasting_a_window_under_a_key_the_drawing_has_draws_it_under_a_fresh_key
         layout=_translations(w=30.0),
     )
     pasted = paste_region_request(source, [RegionSelection("w", 5001, 15000)], target).request
-    assert drawn_record_identities(pasted.records) == ("w", "w-2")
+    assert drawn_record_identities(pasted.records, linear=True) == ("w", "w-2")
     assert pasted.records[0].source == target.records[0].source
     assert [(moved.record_key, moved.x) for moved in pasted.layout.record_translations or ()] == [("w", 30.0), ("w-2", 0.0)]
     other_key = _units_request([unit], tmp_path)
     pasted = paste_region_request(other_key, [RegionSelection("a", 5001, 15000)], target).request
     assert drawn_record_identities(pasted.records, linear=True) == ("w", "a")
+
+
+def test_pasting_a_record_under_the_key_an_aligned_drawing_moves_a_given_back_window_by_is_refused_with_a_code(
+    tmp_path: Path,
+) -> None:
+    """An aligned drawing of a window of ``w`` given back under its own key ``a`` moves it by ``w``'s translation,
+    the key it draws under while it is still a window of ``w``. A whole record keyed ``w`` (another genome) pasted
+    into it keeps ``w``, which no record of the drawing is given: the translation would then name two records, so
+    the paste is refused with a code (the base refused it without one)."""
+
+    from gbdraw.api.region_drawing import RegionSelection, paste_region_request
+    from gbdraw.api.requests import drawn_record_identities
+    from gbdraw.exceptions import stated_diagnostic
+
+    unit = _unit_planned_apart(_record("src", "linear"), 0, tmp_path)
+    target = _units_request([unit], tmp_path, layout=_translations(w=30.0))
+    assert drawn_record_identities(target.records, linear=True) == ("w",)
+    source = LinearDiagramRequest(
+        records=(RecordInput(InMemoryRecordSource(_record("other", "linear", seed=9)), record_key="w"),),
+        options=LinearDiagramOptions(config_overrides=_TRACKS), output=_output(tmp_path),
+    )
+    with pytest.raises(ValidationError, match="draws under the record key 'w', which a record of the drawing") as refused:
+        paste_region_request(source, [RegionSelection("w", 1, 60000)], target)
+    assert stated_diagnostic(refused.value) == {"code": "INPUT_INVALID", "field": "records"}
 
 
 # Each case: the request, and what its Session does: "replay" draws the live figure, "refuse" is refused at save.
