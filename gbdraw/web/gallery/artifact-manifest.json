@@ -76,9 +76,9 @@
       "sha256": "e8e78be9ece67518f53131ba018e9cb39cf0aa4d5899475a8c52ea8fbd4c7d88"
     },
     "gallery/examples/tobacco-chloroplast.svg": {
-      "asset": "b3fb8acad047-tobacco-chloroplast.svg",
-      "bytes": 1411435,
-      "sha256": "b3fb8acad04731af6c5bd6c7ab7276980e132fd242f6ce17dacaaa7e32e0f974"
+      "asset": "ba085d5f3573-tobacco-chloroplast.svg",
+      "bytes": 1412090,
+      "sha256": "ba085d5f357399c025237c33e6132749defd5b8c408a0c36c372607c078cf7ae"
     },
     "gallery/examples/vibrio-harveyi-group-collinear.svg": {
       "asset": "8e4e0cf32e50-vibrio-harveyi-group-collinear.svg",
@@ -971,19 +971,19 @@
       "sha256": "a409b2cfa218c6ac7bc6ea4f7258aa41127fcf65b9f50f017d07a8527660caea"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "asset": "b5435b9be67e-HmmtDNA_ATskew.gbdraw",
-      "bytes": 48650,
-      "sha256": "b5435b9be67e9810b6474b5412ee3fdd967fea443b7fa874f00de86de72d560e"
+      "asset": "37b912eda8a2-HmmtDNA_ATskew.gbdraw",
+      "bytes": 48648,
+      "sha256": "37b912eda8a2379cc78464e35e3a47f37cd845b71035afa9f07578cd00139717"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "asset": "154469070e7d-HmmtDNA_basic_circular.gbdraw",
-      "bytes": 46758,
-      "sha256": "154469070e7d6b676e6af005f1bc709adf6ae5c52fc6276cae9a74898db3fba3"
+      "asset": "c99aa690dc37-HmmtDNA_basic_circular.gbdraw",
+      "bytes": 46764,
+      "sha256": "c99aa690dc37557913d975bef8bea5a6d2ee50692ba66855a6a630420cdd52b4"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
-      "asset": "e75638f12670-Vnig_TUMSAT-TG-2018.gbdraw",
-      "bytes": 7376065,
-      "sha256": "e75638f1267081f83fdd8c745ea09c27e32bcbe1213291432c86294a57c25216"
+      "asset": "3f2a13d9d013-Vnig_TUMSAT-TG-2018.gbdraw",
+      "bytes": 7376056,
+      "sha256": "3f2a13d9d013c8cb9607d8fc5113f64da611636a296ea8282bf88c80aefa9e7e"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
       "asset": "b7fa7d77946f-bacillus_velezensis_fengycin.gbdraw",
@@ -991,14 +991,14 @@
       "sha256": "b7fa7d77946f0386a3a62e277c07a854bdf63c0d377e928ad1636a8a2a75b204"
     },
     "gallery/sessions/ecoli_o157_sakai_rings.gbdraw": {
-      "asset": "db2c4376497b-ecoli_o157_sakai_rings.gbdraw",
-      "bytes": 12320153,
-      "sha256": "db2c4376497b15c7924e154a177ea2eb4f3126135bc87061434217cfe693de4d"
+      "asset": "c367d17bc4ac-ecoli_o157_sakai_rings.gbdraw",
+      "bytes": 12320151,
+      "sha256": "c367d17bc4ac51e8b821d84fc166f5e3fd3654db982508c0da97617d8dccc2a1"
     },
     "gallery/sessions/hepatoplasma_scabrum_depth.gbdraw": {
-      "asset": "505c86475a46-hepatoplasma_scabrum_depth.gbdraw",
-      "bytes": 719392,
-      "sha256": "505c86475a4624c938bc60eef6a7706ef2eb5e26050041af5375584ace505524"
+      "asset": "a00ae9c00d94-hepatoplasma_scabrum_depth.gbdraw",
+      "bytes": 719403,
+      "sha256": "a00ae9c00d94f33ed9fb24aecac70aae9800c9f3275351b9aaf15d5578c7ad54"
     },
     "gallery/sessions/hepatoplasmataceae_collinear.gbdraw": {
       "asset": "1a21ee18ccdd-hepatoplasmataceae_collinear.gbdraw",
@@ -1021,9 +1021,9 @@
       "sha256": "6ad47ad21e4b64dd3e742ba348848d10867a18bf64a3d2a245e72ba5cd688ab1"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "asset": "a3b12d222bbb-tobacco-chloroplast.gbdraw",
-      "bytes": 195458,
-      "sha256": "a3b12d222bbbd6836ce46f9faf6c80837ea8fce8c9b4a19b2aa79d143784fbf2"
+      "asset": "4d7bfd0504d2-tobacco-chloroplast.gbdraw",
+      "bytes": 195657,
+      "sha256": "4d7bfd0504d20b6ff8db68a7fb76d610d61f54bc39aaa8b4545e9d046d76f94e"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "asset": "efed48df625a-vibrio-harveyi-group-collinear.gbdraw",
@@ -1091,9 +1091,9 @@
       "sha256": "a2d71bc6b3091fb7cb448a21c2fe7b9064d64a3def3ce33d131f47e728c78d30"
     },
     "gallery/sources/tobacco-chloroplast.svg": {
-      "asset": "cf66e10b114d-tobacco-chloroplast.svg",
-      "bytes": 234911,
-      "sha256": "cf66e10b114dfe0ee59d6c76321208e9d1919b736bdf10fd498d186ecc172e62"
+      "asset": "e0fbf4902453-tobacco-chloroplast.svg",
+      "bytes": 235566,
+      "sha256": "e0fbf49024536ab9987b93638115093c5bce035753d1c3bad40977a783207f39"
     },
     "gallery/sources/vibrio-harveyi-group-collinear.svg": {
       "asset": "eba50195ce28-vibrio-harveyi-group-collinear.svg",
@@ -1150,8 +1150,8 @@
       "sha256": "bb9b788d85156e5a1ff110b53cd03dbb40329c7a01c0c7adcf2b999211b7ca83"
     },
     "gallery/thumbnails/tobacco-chloroplast.webp": {
-      "bytes": 20674,
-      "sha256": "f2abd5bf5d9a0ebd0687cb3f43192ffa13284e2aaf65b5e484825d0bcc7d6494"
+      "bytes": 20666,
+      "sha256": "82a192dedbf72a514fb2265357b04470942a30eded8032a97825e7112284787c"
     },
     "gallery/thumbnails/vibrio-harveyi-group-collinear.webp": {
       "bytes": 7740,
