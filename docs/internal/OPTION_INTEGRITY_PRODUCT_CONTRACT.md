@@ -11583,7 +11583,8 @@ this record:
   that waits for a file is open.
 - 「畳んだ行には File の番号、ファイル名、上下の移動ボタンが出る。」 now reads, as
   its receipt's Choice says, with 「各 File の見出しに Circular と同じ取り除くボタンを置く」:
-  the folded header also has the remove button.
+  the folded header also has the remove button, except on a lone File with
+  nothing in it.
 - 「カードを 1 行に畳み」 now reads, as its receipt's Choice says: 「たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。」
   A narrow folded header takes two lines.
 
@@ -11591,7 +11592,12 @@ What stays: a File waiting for a file is open; choosing a file in a card's own
 uploader does not fold it; the folded state is not saved in a Session and is not
 in Undo or the drawing; every other term of this record.
 
-The Revision #2366 entry of `PD-OI-2366` records the Owner's approval. The receipt above keeps its text and its SHA-256.
+The narrowing rests on the receipt's Choice and on the Owner's answer
+「推奨通り」 (2026-12-28 14:47 JST, session board, record
+`db90e5ad-2f61-40c0-bbe0-f244b71852cf`) to the question
+「Q2. PD-OI-094 (2026-10-13) and today's receipt conflict. Which do you want?」,
+which chose A. The Revision #2366 entry of `PD-OI-2366` quotes the question and
+its option. The receipt above keeps its text and its SHA-256.
 
 ### PD-OI-095: One naming rule for Legend rows that share a name
 
@@ -17161,7 +17167,7 @@ Owner `satoshikawato`:
 - Concern key: `input.add-files-and-folders`
 - Scenario revision: `1`
 - Supersedes: none. It narrows terms of `PD-OI-094`, as its Choice says; the
-  Revision #2366 entry of that record records this. Its receipt keeps its text
+  Revision #2366 entry of that record records this. That record's receipt keeps its text
   and its SHA-256. Item 2 of the scenario revision `3` outcome of
   `PD-OI-018` (one input file is one File, a file of several records
   included) stays, as the receipt's Must preserve says; every term of
@@ -17224,13 +17230,12 @@ Decision date: 2026-12-28
 #### Revision #2366
 
 `PD-OI-2366` is added (`B / ADD-FILES-ZONE-FOLDER-DROP`, concern
-`input.add-files-and-folders`). It comes from two replies of the Product
+`input.add-files-and-folders`). It comes from three replies of the Product
 Decision Owner `satoshikawato`:
 
 - Choice (`2026-12-24`). The Claude Code session `f527e927` of the campaign
   `user-report-session-load-20261215`, after a gbdraw.app user asked to read
-  a whole folder, asked on a decision page (its report asked the same question
-  on the board with the sentence 「Q（F3）: Linear にファイルをまとめて追加する方法を、次のどれにしますか。」, with options A to D, B recommended, and the same answer template)
+  a whole folder, asked on a decision page
   「F3：Linear に複数ファイルをまとめて追加する／フォルダを取り込む」 with the situation
   「利用者は「フォルダごと読み込みたい」と書いていました。今の Linear は「Add sequence」で 1 ファイルずつカードを足す方式です。Circular はすでに「Add GenBank/DDBJ files」欄で複数ファイルを一度に選ぶ・ドロップすることができ、1 ファイルごとに File カードができます。」
   and four options: A
@@ -17240,7 +17245,9 @@ Decision Owner `satoshikawato`:
   C 「B に加えて「Choose folder」ボタン。」 and D 「今のまま（変更なし）。」 It
   recommended B:
   「推奨は B です。利用者の頼み（フォルダごと）にエクスプローラーからのドロップで応え、ボタンも確認画面も増やさず、Linear と Circular を同じ部品 1 つにそろえられます。」
-  The Owner answered 「推奨通り」 from the session board (00:55 JST, board
+  The session's report asked the same question on the board with the sentence
+  「Q（F3）: Linear にファイルをまとめて追加する方法を、次のどれにしますか。」, with options A to D, B recommended, and the same answer
+  template. The Owner answered 「推奨通り」 from the session board (00:55 JST, board
   record `1ef5765d-c137-42b7-8e11-e9d3116221aa`) to the page's answer
   template 「F3=B」, which chose B and did not approve a receipt text.
 - Receipt (`2026-12-28`). The session `16f9b31c` of the campaign
@@ -17248,7 +17255,8 @@ Decision Owner `satoshikawato`:
   with `Decision date: <approval date>`, on a page with Before and After
   images of the change, which asked
   「下の receipt の全文を承認いただいたら、その文面のとおりに Product Contract の記録を別の PR で加える。答え方は「receipt 承認」、または直したい行。」
-  (the session's report asked it on the board with the sentence 「Q1（前回の報告と同じ質問です）：Linear のファイル追加についての receipt を承認してください。」 and linked the page)
+  The session's report linked the page and asked the same question on the board
+  with the sentence 「Q1（前回の報告と同じ質問です）：Linear のファイル追加についての receipt を承認してください。」.
   The Owner answered 「receipt 承認」 from the session board (13:42 JST, board
   record `b3662a58-405b-4bba-822f-f26c974abf27`), which approved it; its
   Decision date is the date of that answer.
@@ -17256,11 +17264,24 @@ Decision Owner `satoshikawato`:
   narrows terms of `PD-OI-094`, as the Revision #2366 entry of that record
   says. No other record is amended or retired: `PD-OI-018` and the records the
   receipt cites (`PD-OI-104`) keep their terms. What the receipt's May retire
-  names, the Linear Add sequence and Remove row, is a control, not a record;
-  the narrowing of `PD-OI-094` rests on the receipt's Choice, as the
-  narrowing of `PD-OI-121` rested on the Choice of `PD-OI-2356`.
+  names, the Linear Add sequence and Remove row, is a control, not a record,
+  and the receipt does not name `PD-OI-094`; the narrowing rests on the
+  receipt's Choice and on the Owner's answer to the question of the third
+  reply, which approved it.
+- Narrowing (`2026-12-28`). The session `16f9b31c` of the campaign
+  `linear-add-files-20261224` asked on the session board (14:40 JST, in its
+  report)
+  「Q2. PD-OI-094 (2026-10-13) and today's receipt conflict. Which do you want?」
+  and recommended option A:
+  「A (recommended): write into the Contract that today's record narrows PD-OI-094, so dev stays as it is now. Added Files fold once their file has loaded, and the header has Remove and can wrap to two lines. PD-OI-094 keeps its other terms: a File still waiting for a file stays open, picking a file from a card's own file picker does not fold it, and fold state is not saved in the Session or in Undo.」
+  Option B, not chosen, restored `PD-OI-094` in the product. The Owner answered
+  「推奨通り」 from the session board (14:47 JST, board record
+  `db90e5ad-2f61-40c0-bbe0-f244b71852cf`), which chose A and approved that
+  this record narrows the three terms of `PD-OI-094` and that dev keeps its
+  behavior.
 - This change is an authority-only Product Contract change: this pull request
-  adds this record and changes no runtime. The runtime and tests that
+  adds this record and the Revision #2366 entry of `PD-OI-094` and changes no
+  runtime. The runtime and tests that
   implement the receipt merged into dev in pull request #2312 on
   `2026-12-28`, before this record, while the receipt waited for the
   Owner's approval of its full text.
