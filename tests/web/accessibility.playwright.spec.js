@@ -537,7 +537,8 @@ for (const mode of ['circular', 'linear']) {
     await expect(select).toHaveCount(1);
     await expect(select).toBeVisible();
     await expect(select).toHaveAccessibleDescription(/Stretch the overlay from its anchor to this slot/);
-    const field = select.locator('xpath=..');
+    // The select's cell: the select sits in its own width box (.hint-width-field) under the cell's caption.
+    const field = select.locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " track-slot-field ")][1]');
     await expect(field.locator('.track-slot-field-label')).toHaveText(/^\s*Extend to/);
     await expect(field.getByRole('button', { name: /^Help: .*Extend to$/ })).toHaveCount(1);
     const audit = await auditPage(page);

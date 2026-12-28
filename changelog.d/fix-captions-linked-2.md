@@ -22,3 +22,6 @@
 - Fixed: In the Web app's Custom Track Slots, a field that holds a value (a Linear row's height or spacing, a
   Circular row's inner gap or outer gap) no longer refers screen readers to the automatic value, which is shown only
   while the field is empty.
+- Fixed: In the Web app's Custom Track Slots, the menus of an Annotations row (annotation set, placement, anchor,
+  layer, overflow behavior and Extend to) show their choice whole in every language; a menu too wide to share a line
+  with the next takes a line of its own.

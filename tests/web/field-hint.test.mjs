@@ -208,6 +208,15 @@ globalThis.MutationObserver = class {
 };
 /** The tooltip elements shown so far (`document.body.append` also receives the button-room probes). */
 const appended = [];
+/** The one canvas context the module measures its texts with. */
+const canvasContext = {
+  font: '',
+  fontKerning: 'auto',
+  measureText: (text) => ({
+    width: [...text].reduce((width, character) => width
+      + (canvasContext.font.endsWith(WIDE_FAMILY) && /\d/.test(character) ? 2 : 1) * CHARACTER_WIDTH, 0)
+  })
+};
 globalThis.window = { innerWidth: 1000 };
 globalThis.document = {
   documentElement: {},
@@ -224,16 +233,7 @@ globalThis.document = {
     }
   },
   createElement: (tag) => {
-    if (tag === 'canvas') {
-      const context = {
-        font: '',
-        measureText: (text) => ({
-          width: [...text].reduce((width, character) => width
-            + (context.font.endsWith(WIDE_FAMILY) && /\d/.test(character) ? 2 : 1) * CHARACTER_WIDTH, 0)
-        })
-      };
-      return { getContext: () => context };
-    }
+    if (tag === 'canvas') return { getContext: () => canvasContext };
     if (tag === 'div') {
       return {
         style: {}, offsetHeight: 20, textContent: '', removed: false,
@@ -277,6 +277,14 @@ for (const paddingInClientWidth of [true, false]) {
     assert.equal(focusTooltip(new FakeInput({ type: 'text', offsetWidth: 49, paddingInClientWidth })), 'Standard');
   });
 }
+
+// The page kerns its text (font-kerning: auto), while a canvas left at `auto` kerns no longer text in Chromium: a
+// Japanese option that its select held whole measured a pixel wider than its room.
+test('a text is measured kerned, as the page lays it out', () => {
+  canvasContext.fontKerning = 'auto';
+  focusTooltip(new FakeInput({ type: 'text', offsetWidth: 50, paddingInClientWidth: true }));
+  assert.equal(canvasContext.fontKerning, 'normal');
+});
 
 test("a search field's hint is judged without its clear button's room", () => {
   // Room 62 - 2 - 8 - 12 = 40 px: fits; 61 px leaves 39 px: cut.

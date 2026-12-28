@@ -1040,6 +1040,23 @@ test('no shown catalog text is cut, and a cut user text shows whole, in every la
     // The custom track stack with the series' Depth row, so its captions are judged too (OV-4845).
     await showTrackSlots(page, mode === 'Circular' ? 'circular' : 'linear');
     await expect(page.locator(`#${mode.toLowerCase()}-custom-track-slots-panel [id$="-depth-legend-label"]`)).toHaveCount(1);
+    // Two Annotations rows on the axis, so their selects show their longest catalog options (OV-4848): one with no set
+    // or anchor chosen and Error on overflow, one whose anchor and Extend to name a slot that is gone, with Clip.
+    await page.evaluate(async (diagramMode) => {
+      const app = window.__GBDRAW_APP__;
+      app.addAnnotationSet();
+      const set = app.annotationSets.at(-1).id;
+      const geometry = diagramMode === 'circular'
+        ? { width: null, radius: null, inner_gap_px: null, outer_gap_px: null }
+        : { height: '', spacing: '' };
+      app.adv[`${diagramMode}_track_slots`].push(
+        { id: 'ann_unset', renderer: 'annotations', enabled: true, side: 'overlay', z: -1, ...geometry,
+          params: { set_id: '', anchor_slot: '', layer: 'underlay', overflow: 'error' } },
+        { id: 'ann_gone', renderer: 'annotations', enabled: true, side: 'overlay', z: -1, ...geometry,
+          params: { set_id: set, anchor_slot: 'gone', layer: 'underlay', overflow: 'clip', to_slot: 'gone' } });
+      await window.Vue.nextTick();
+    }, mode.toLowerCase());
+    await expect(page.getByRole('combobox', { name: new RegExp(`^${mode} track slot ann_(unset|gone) Overflow behavior$`) })).toHaveCount(2);
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
