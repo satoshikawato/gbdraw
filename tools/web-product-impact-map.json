@@ -151,7 +151,7 @@
     },
     {
       "key": "product.saved-session-regeneration-continuity",
-      "scenarioRevision": 2,
+      "scenarioRevision": 3,
       "title": "Saved Session regeneration continuity",
       "layer": "STATE",
       "journeys": [
@@ -244,7 +244,7 @@
         {
           "id": "EFF-REGEN-SAVED-PREVIEW-LAZY",
           "checkpointRef": "JRN-REGEN-001:saved-preview",
-          "statement": "The saved preview becomes interactive without constructing the diagram Worker."
+          "statement": "The saved preview becomes interactive before, and without waiting for, the diagram Worker."
         }
       ],
       "options": [
