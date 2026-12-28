@@ -61,7 +61,7 @@ test('the definition font Auto text shows the size an Auto definition is drawn a
 test('clearing a set definition font draws the Auto size live, as a Generate does', async ({ page }) => {
   test.setTimeout(300_000);
   await openWithGenBank(page, HMMT, () => { window.__GBDRAW_APP__.form.figure_width = '130mm'; });
-  const input = page.locator('input[aria-label="Default font size"]');
+  const input = page.locator('#title-default-font-size');
   await reveal(input);
   await input.fill('18');
   await input.press('Tab');
