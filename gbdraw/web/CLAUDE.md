@@ -46,7 +46,7 @@ behavior before choosing its implementation location. Preserve every jointly
 required contribution; matching a high-level option ID alone is not evidence
 of preservation.
 
-The application has one Pyodide runtime, owned by the lazy diagram Worker.
+The application has one Pyodide runtime, owned by the diagram Worker.
 Typed helper operations, generation-time feature extraction, and diagram
 rendering share that runtime; Python must not return to the main thread.
 The Worker may retain a bounded cache of parsed biological sources, resolved
@@ -67,7 +67,8 @@ resource bytes and their key) when it ends, also when its render fails, unless
 the request changed them; it publishes resolved records and render-stage
 results only after the full render succeeds. The blastp protein extraction
 helper, the Circular ring search-frame helper
-(`convertRingTablesToSearchFrame`) and the sequence reads
+(`convertRingTablesToSearchFrame`), the input preparation (`prepareInput`, `PD-OI-2356`)
+and the sequence reads
 (`readFeatureSequences`, `readMatchSequences`, `readEmbedSequences`) also
 publish, when they end, the decoded
 resources and parsed sources they built for the files they staged, unless they
@@ -113,9 +114,15 @@ read a returned one.
 
 App-shell readiness means Vue is mounted and required local UI assets and
 palette definitions are available. It is independent of diagram-Worker
-readiness. Loading a saved preview that needs no Python must leave the Worker
-unconstructed. The first Python-backed helper or render operation constructs
-and initializes the Worker, and later operations reuse it. Callers await their
+readiness. Loading a saved preview shows it before, and independent of, the
+Worker (`PD-OI-2356`). Choosing a sequence input or loading a Session that
+holds one starts its input preparation (`js/services/input-preparation.js`),
+which constructs and initializes the Worker; a Session without sequence inputs
+starts none. Any other Python-backed helper or render operation constructs the
+Worker when there is none; later operations reuse it. While that module is not
+in the tree, no preparation runs, and a Load that asks Python about the stored
+request (`withSavedProteinResults` and `checkUnmanagedConfigOverrides` in
+`js/services/config.js`) shows its figure only after the answer. Callers await their
 own explicit success, error, or canceled result. Tests and capture tools start
 the operation they need and await its settlement; they never wait for a global
 Worker-ready flag.
@@ -195,8 +202,10 @@ in the same change.
 | Web UI text translation (`t`, `tn`, `tx`, `<i18n-text>`, locale catalogs, the shown UI locale); user-facing error wording stays with `normalizeUserFacingError` (R6) and is translated from its output, never by matching message text | `js/utils/i18n.js`, `js/utils/i18n-catalogs/` |
 | The slot renderer names and ids by which the Web app finds drawn groups of a Result (scale, Linear length bar, dinucleotide and depth tracks, plot title; Python writes them) | `js/services/drawn-groups.js` (`TICK_GROUPS`, `DINUCLEOTIDE_CONTENT_GROUPS`, `DINUCLEOTIDE_SKEW_GROUPS`, `DEPTH_GROUPS`, `LENGTH_BAR_ID`, `PLOT_TITLE_ID`, `findTrackGroups`, `trackGroupSelector`) |
 | Fold state of the Linear File cards | `js/services/linear-sources.js` (`setLinearSourceFolded`, `restoreFoldedLinearSources`); the set is `linearFoldedSources` in `js/state.js` |
-| The File card shell that the Linear and the Circular input lists share: the card, its fold to one header line, the file chip, the moves and Remove, and what the header line says of a card's files | `js/app/file-card.js` (`FileCard`, `fileCardLine`, `chosenFileName`) |
-| The Circular File cards: their list, the Add files zone (several files of one pick or drop become cards), the card header and records lines, replace, remove and reorder as the user sees them, the fold state, and the read error that names its card | `js/app/circular-file-cards.js` (`createCircularFileCards`); the edits are the source card writers of `js/app/circular-record-controls.js`, passed in as ports |
+| The File card shell that the Linear and the Circular input lists share: the card, its fold to one header line, the file chip, the moves and Remove, what the header line says of a card's files, and the Add files zone both lists show (its label, picker filter, file names and Session file kinds for the list's input type) | `js/app/file-card.js` (`FileCard`, `fileCardLine`, `chosenFileName`, `addFilesZone`, `shownAddFilesZone`, `slotAccept`) |
+| The Circular File cards: their list, the card header and records lines, replace, remove and reorder as the user sees them, the fold state, and the read error that names its card | `js/app/circular-file-cards.js` (`createCircularFileCards`); the edits are the source card writers of `js/app/circular-record-controls.js`, passed in as ports |
+| The Linear File cards: their list (one card per source), the card header line, whether a card holds the files its input type reads, the fold, whether the header has Remove, the File removal dialog's target, and the Add files zone below the cards (several files of one pick, drop or Session file choice become new Files, one History step) | `js/app/linear-file-cards.js` (`createLinearFileCards`, `createLinearAddFiles`); the writes stay in `js/app/linear-source-edits.js`, passed in as ports |
+| The files of one drop on an Add files zone: a dropped folder's files of the zone's kind, top level only, in name order (its subfolders, other kinds and names starting with `.` are skipped, the first two counted for the zone's notice line), and a loose dropped file whatever its name | `js/services/dropped-files.js` (`droppedItems`, `filesOfDrop`); the uploader in `js/components.js` calls it |
 | A Linear File card's windows: the one list its Region block and Windows list edit, the card's orientation (`orientLinearCard`), and the span that a Start, End and "Across the origin" give | `js/services/linear-card-windows.js` (`cardWindowList`, `orientLinearCard`, `windowSpanOf`) |
 | What the card and Record Layout show of the shown drawing's windows: each window's fields, its circled number, the length across the origin and the bases left out between two windows (the numbers are Python's) | `js/app/linear-card-window-readers.js`; the Worker helper `planCardWindows` and its typed request and answer are `js/contracts/card-windows.generated.js`, written by `tools/generate_web_contracts.py` from `describe_card_window_plan()` in `gbdraw/web_support/linear_units.py` |
 | What a text, number or color field shows while the user types and when a commit ends (the directive `v-committed-value`, written in place of `:value` on every typed field) | `js/app/committed-value.js` (`settleCommittedField`) |

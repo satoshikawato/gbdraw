@@ -80,7 +80,8 @@ const actionState = {
   }),
   labelReflowProcessing: ref(false),
   errorLog: ref(null),
-  labelReflowLastError: ref(null)
+  labelReflowLastError: ref(null),
+  manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
 };
 const actions = createFeatureVisibilityActions({
   state: withDrawings(actionState),
@@ -323,7 +324,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
     errorLog: ref(null),
-    labelReflowLastError: ref(null)
+    labelReflowLastError: ref(null),
+    manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const productPreparation = rulePreparationFor(productState);
   const productActions = createFeatureVisibilityActions({
@@ -384,7 +386,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
     errorLog: ref(null),
-    labelReflowLastError: ref(null)
+    labelReflowLastError: ref(null),
+    manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const panel = createFeatureVisibilityActions({
     state: withDrawings(panelState),
@@ -484,7 +487,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     labelReflowProcessing: ref(false),
     errorLog: ref(null),
-    labelReflowLastError: ref(null)
+    labelReflowLastError: ref(null),
+    manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const ports = {};
   const owner = createFeatureVisibilityActions({
@@ -592,7 +596,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     errorLog: ref(null),
-    labelReflowLastError: ref(null)
+    labelReflowLastError: ref(null),
+    manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   const owner = createFeatureVisibilityActions({
     state: withDrawings(rerenderState),
@@ -716,7 +721,8 @@ assert.equal(appliedPreviewChanges.length, previewChangeCountBeforeStaleApply);
     biologicalFeatures: ref([]), svgResultIdentity: ref(null), mode: 'circular',
     svgContainer: ref({ querySelector: (selector) => (selector === 'svg' ? {} : null) }),
     errorLog: ref(null),
-    labelReflowLastError: ref(null)
+    labelReflowLastError: ref(null),
+    manualSpecificRules: [], legendEntries: ref([]), legendColorOverrides: {}, legendStrokeOverrides: {}, featureColorOverrides: {}
   };
   // Python's rule matches are evaluated over the catalog's biological features.
   displayState.biologicalFeatures = ref(resultCatalogFeatures(displayState, 'circular').biological);

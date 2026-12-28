@@ -106,9 +106,10 @@ class LinearCanvasConfigurator:
     configured_track_spacing (float): Default spacing between linear data tracks.
     comparison_height (float): Height for comparison tracks.
     definition_gap (float): Minimum gap between definition text and what the record draws left of its
-        axis (the left-facing scalar axis tick labels, or the axis line).
+        axis (the left-facing scalar axis tick labels, a windowed row's marks, or the axis line).
     definition_column_gap (float): Distance from a record's axis start to its definition column:
-        ``definition_gap`` plus the tick labels' room (``configure_definition_column_gap``).
+        ``definition_gap`` plus the room the records draw left of their axis start
+        (``configure_definition_column_gap``).
     default_cds_height (float): Default height for coding sequences.
     default_gc_height (float): Default height for GC content.
     show_gc (bool): Flag to display GC content.
@@ -392,11 +393,12 @@ class LinearCanvasConfigurator:
             normalize_length=self.normalize_length,
         )
 
-    def configure_definition_column_gap(self, tick_label_room: float) -> None:
-        """Set the definition column ``definition_gap`` past the records' left-facing scalar axis tick
-        labels, which reach ``tick_label_room`` left of the axis start (0 without any) (LP-D122)."""
+    def configure_definition_column_gap(self, left_room: float) -> None:
+        """Set the definition column ``definition_gap`` past what the records draw left of their axis start,
+        which reaches ``left_room`` (0 without anything): left-facing scalar axis tick labels (LP-D122) or a
+        windowed row's marks at its first window."""
 
-        self.definition_column_gap = float(self.definition_gap) + max(0.0, float(tick_label_room))
+        self.definition_column_gap = float(self.definition_gap) + max(0.0, float(left_room))
 
     def configure_plot_width(self, definition_reserve_width: float) -> None:
         """Resolve the legend-independent horizontal plot-space origin."""

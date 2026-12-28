@@ -599,8 +599,8 @@ def _add_depth_track_series_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--depth_track_baseline',
         metavar='VALUE',
-        help='The value each depth track is drawn from: auto (0, or the bottom of a range above 0), mean, or a '
-        f'number. Default: auto. {each}',
+        help='The value each depth track is drawn from: auto (0, or the bottom of the range when the '
+        f'range lies wholly above or below 0), mean, or a number. Default: auto. {each}',
         type=str,
         nargs='+')
     parser.add_argument(

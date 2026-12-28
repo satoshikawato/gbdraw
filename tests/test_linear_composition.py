@@ -252,7 +252,7 @@ def test_linear_legend_side_does_not_change_record_local_geometry() -> None:
         assert len(translations) >= 2
         snapshots.append(
             (
-                applied_composition_plan(drawing).primary_local_bounds,
+                applied_composition_plan(drawing).placement_for("primary").local_bounds,
                 translations[1:],
                 paths,
             )

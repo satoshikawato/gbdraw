@@ -69,9 +69,9 @@ const openLinear = async (page) => {
 // Uploads a File into card `index` (or a new File card) as the file input does.
 const uploadLinear = (page, name, text, { newFile = false, index = 0 } = {}) => evaluateWithRetainedPromise(page, async (args) => {
   const app = window.__GBDRAW_APP__;
-  if (args.newFile) app.addLinearSeq();
-  const target = args.newFile ? app.linearSeqs.length - 1 : args.index;
-  app.setLinearSeqPrimaryFile(target, 'gb', new File([args.text], args.name, { type: 'text/plain', lastModified: 1 }));
+  const file = new File([args.text], args.name, { type: 'text/plain', lastModified: 1 });
+  if (args.newFile) await app.addLinearSourceFiles([file]);
+  else app.setLinearSeqPrimaryFile(args.index, 'gb', file);
   await app.refreshLinearRecordSelectors();
 }, { name, text, newFile, index });
 const linearState = (page) => page.evaluate(() => {

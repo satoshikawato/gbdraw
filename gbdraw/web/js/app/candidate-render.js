@@ -22,7 +22,10 @@ import { ruleMatcher } from '../services/rule-matchers.js';
 import { drawnFeatureRowKeys, drawnRuleMatches, featureColorEditColor, inRuleGroup, legendRowType, resultLegendRowContexts, resultsRuleRowKeys, ruleLegendCaptions, ruleRowFills } from '../services/specific-color-rules.js';
 import { trackLegendRows, trackRowColor } from '../services/track-legend-rows.js';
 import { recordStructuralMetric } from '../services/runtime-test-hooks.js';
-import { displayedLegendRowContext, resolveFeatureDrawn } from '../services/feature-visibility.js';
+import { computed } from '../utils/reactivity.js';
+import {
+  displayedLegendRowContext, displayedRenderedIds, displayedSharedLegendKeys, drawnFeaturesOf, resolveFeatureDrawn
+} from '../services/feature-visibility.js';
 import {
   admitCurrentGeneratedResults
 } from '../services/svg-result-ingestion.js';
@@ -437,13 +440,13 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
  *   => SwatchColor | UserLegendColor | undefined} LegendRowColorOf
  */
 /**
- * The colors the rows of a drawing's Legend lists show on the displayed Result (`displayedLegendRowColors`).
+ * The colors the rows of a drawing's Legend lists show on the displayed Result (`createShownLegendRowColors`).
  * @typedef {{ listed: LegendRowColorOf, deleted: LegendRowColorOf }} LegendRowColors
  */
 /**
  * The composition root's reader of the colors a drawing's Legend rows show: the one reader of the
  * color a Legend row shows for the owners that compare, offer or restore it. Only the shown drawing
- * has a displayed Result, so only its rows can show a derived color (`displayedLegendRowColors`, the
+ * has a displayed Result, so only its rows can show a derived color (`createShownLegendRowColors`, the
  * cached computed of the Legend panel); the rows of a drawing that is not shown show the colors of
  * the owners its kept Result has (`keptLegendRowColors`).
  * @typedef {(drawing: DrawingState) => LegendRowColors} ReadLegendRowColorsPort
@@ -455,26 +458,99 @@ export const draftLegendPanelColors = ({ legendColorOverrides, rules, pythonRows
 // and the OV-644 conflict test, and Restore read it. No palette edit writes a
 // row's color, and no row holds Python's swatch.
 /**
- * @param {DisplayedLegendState & Parameters<typeof appliedFeatureColors>[0] & Pick<WebState, 'svgContent' | 'originalLegendOrder' | 'originalLegendColors'>} state
- * @param {Parameters<typeof displayedLegendRowContext>[1] & Pick<DrawingState,
- *   'legendEntries' | 'deletedLegendEntries' | 'dormantLegendEntries' | 'legendColorOverrides'>} drawing
- * @param {readonly DrawnTrack[]} drawnTracks The tracks of the request that drew the displayed Result.
- * @returns {LegendRowColors}
+ * @typedef {DisplayedLegendState & Parameters<typeof appliedFeatureColors>[0]
+ *   & Pick<WebState, 'svgContent' | 'originalLegendOrder' | 'originalLegendColors'>} LegendRowColorState
+ * @typedef {Parameters<typeof displayedLegendRowContext>[1] & Pick<DrawingState,
+ *   'legendEntries' | 'deletedLegendEntries' | 'dormantLegendEntries' | 'legendColorOverrides'>} LegendRowColorDrawing
  */
-export const displayedLegendRowColors = (state, drawing, drawnTracks) => {
-  const context = state.svgContent.value ? displayedLegendRowContext(state, drawing) : null;
-  const colors = context ? draftLegendPanelColors({
-    ...context, originalLegendOrder: [...context.originalLegendOrder],
-    legendEntries: drawing.legendEntries.value, deletedLegendEntries: drawing.deletedLegendEntries.value,
-    dormantLegendEntries: drawing.dormantLegendEntries.value, legendColorOverrides: drawing.legendColorOverrides,
-    paletteColors: appliedFeatureColors(state), drawnTracks
-  }) : { listed: new Map(), deleted: new Map() };
-  const sources = {
-    overrides: drawing.legendColorOverrides,
-    ...legendRowResult({ originalOrder: state.originalLegendOrder.value, originalColors: state.originalLegendColors.value })
+/**
+ * What the colors of the displayed Result's Legend rows are derived from, read once: the drawing, the parts
+ * the displayed Result gives (each value-stable in its owner, so `sameLegendRowInputs` compares them by
+ * identity), and the values copied out of the app state, whose JSON `values` holds. The derivation reads the
+ * drawing's rules and user Legend colors itself.
+ * @typedef {object} LegendRowColorInputs
+ * @property {LegendRowColorDrawing} drawing
+ * @property {DisplayedLegendRowParts} parts
+ * @property {Pick<EditorPlanOptions, 'legendEntries' | 'deletedLegendEntries' | 'dormantLegendEntries'> & {
+ *   paletteColors: Record<string, string> } | null} result With a displayed Result: the applied palette and the
+ *   drawing's Legend lists; null: none.
+ * @property {readonly DrawnTrack[]} drawnTracks
+ * @property {readonly PythonLegendKey[]} originalOrder The displayed Result's Legend inventory (`originalLegendOrder`).
+ * @property {Readonly<Record<string, string>>} originalColors Python's swatches of its rows.
+ * @property {string} values The JSON of `result`, `drawnTracks`, `originalOrder` and `originalColors` when they were read.
+ */
+/**
+ * What the displayed Result gives the Legend row colors, each read by its owner in
+ * services/feature-visibility.js: the features it draws (`drawnFeaturesOf`), Python's rows of its mounted
+ * Legend (`state.displayedPythonLegendRows`, `createDisplayedPythonLegendRows`) and the keys no row draws
+ * (`displayedSharedLegendKeys`); null: no Result is shown.
+ * @typedef {{ features: readonly LegendRowFeature[], pythonRows: ReadonlyMap<PythonLegendKey, PythonLegendRow>,
+ *   sharedLegendKeys: ReadonlySet<PythonLegendKey> } | null} DisplayedLegendRowParts
+ */
+/**
+ * @param {LegendRowColorState} state
+ * @param {LegendRowColorDrawing} drawing
+ * @param {readonly DrawnTrack[]} drawnTracks The tracks of the request that drew the displayed Result.
+ * @param {DisplayedLegendRowParts} parts
+ * @returns {LegendRowColorInputs}
+ */
+const legendRowInputsOf = (state, drawing, drawnTracks, parts) => {
+  const result = parts && {
+    paletteColors: appliedFeatureColors(state), legendEntries: drawing.legendEntries.value,
+    deletedLegendEntries: drawing.deletedLegendEntries.value, dormantLegendEntries: drawing.dormantLegendEntries.value
   };
+  const originalOrder = state.originalLegendOrder.value;
+  const originalColors = state.originalLegendColors.value;
+  const values = JSON.stringify([result, drawnTracks, originalOrder, originalColors]);
+  return { drawing, parts, result, drawnTracks, originalOrder, originalColors, values };
+};
+/** @param {LegendRowColorInputs} previous @param {LegendRowColorInputs} next */
+const sameLegendRowInputs = ({ drawing, parts, values }, next) => drawing === next.drawing && values === next.values
+  && (parts && next.parts ? parts.features === next.parts.features && parts.pythonRows === next.parts.pythonRows
+    && parts.sharedLegendKeys === next.parts.sharedLegendKeys : parts === next.parts);
+/** @param {LegendRowColorInputs} inputs @returns {LegendRowColors} */
+const legendRowColorsOf = ({ drawing, parts, result, drawnTracks, originalOrder, originalColors }) => {
+  const colors = parts && result ? draftLegendPanelColors({
+    ...parts, ...result, originalLegendOrder: [...originalOrder], rules: drawing.manualSpecificRules,
+    legendColorOverrides: drawing.legendColorOverrides, drawnTracks
+  }) : { listed: new Map(), deleted: new Map() };
+  const sources = { overrides: drawing.legendColorOverrides, ...legendRowResult({ originalOrder, originalColors }) };
   return { listed: legendRowColorOf(colors.listed, sources), deleted: legendRowColorOf(colors.deleted, sources) };
 };
+
+// OV-3738: the colors of the shown drawing's Legend rows, cached: the one derivation the Legend panel and
+// `readLegendRowColors` read (without Vue, `computed` derives on every read, so a new one is uncached). A new Result often holds the same Legend: a label edit, its
+// Undo and Redo give new Result text, a new mounted root and metadata, and rewrite the Legend lists with
+// equal rows. The inputs are read again on each of those, and the colors are derived again only when an
+// input changed (`sameLegendRowInputs`): the parts each keep their value while it is equal (the features and
+// the keys no row draws here, Python's rows in `createDisplayedPythonLegendRows`), so they are compared by
+// identity; what the derivation reads of the rules and the user's Legend colors it reads itself, so a change
+// of one derives the colors again.
+/**
+ * @param {{ state: LegendRowColorState & { activeDrawing: () => LegendRowColorDrawing },
+ *   readDrawnTracks: () => readonly DrawnTrack[] }} ports
+ * @returns {{ readonly value: LegendRowColors }}
+ */
+export const createShownLegendRowColors = ({ state, readDrawnTracks }) => {
+  const shown = computed(() => Boolean(state.svgContent.value));
+  const renderedIds = computed(() => displayedRenderedIds(state));
+  const features = computed((/** @type {readonly LegendRowFeature[] | undefined} */ previous) => {
+    const next = shown.value ? [...drawnFeaturesOf(state.extractedFeatures.value, renderedIds.value, state.activeDrawing())] : [];
+    return previous && sameItems(previous, next) ? previous : next;
+  });
+  const sharedLegendKeys = computed((/** @type {ReadonlySet<PythonLegendKey> | undefined} */ previous) => {
+    const next = displayedSharedLegendKeys(state);
+    return previous && sameItems([...previous], [...next]) ? previous : next;
+  });
+  const inputs = computed((/** @type {LegendRowColorInputs | undefined} */ previous) => {
+    const next = legendRowInputsOf(state, state.activeDrawing(), readDrawnTracks(), shown.value
+      ? { features: features.value, pythonRows: state.displayedPythonLegendRows.value, sharedLegendKeys: sharedLegendKeys.value } : null);
+    return previous && sameLegendRowInputs(previous, next) ? previous : next;
+  });
+  return computed(() => legendRowColorsOf(inputs.value));
+};
+/** @template T @param {readonly T[]} previous @param {readonly T[]} next */
+const sameItems = (previous, next) => previous.length === next.length && previous.every((item, index) => item === next[index]);
 /**
  * The Legend inventory of the Result a drawing shows or keeps, and Python's swatch of each of its rows
  * (`ShownSetLegend` of services/artifact-slot.js, as the shown drawing's refs or its kept slot hold it).

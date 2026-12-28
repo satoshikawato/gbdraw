@@ -630,9 +630,9 @@ export const createFeatureSelection = ({
     const clickedGeometry = geometries.find((entry) => entry.id === clickedId);
     if (!anchorGeometry || !clickedGeometry) return false;
 
-    // The record's axis orders the features as their bases are drawn (OV-2481), a join drawn as one block over the
-    // origin at that block (OV-3865). A Result saved before Python wrote the axis keeps the estimate from the drawn
-    // shapes until its next Generate, and one saved before it listed the joins over the origin reads them as written.
+    // The record's axis orders the features as their bases are drawn (OV-2481), a feature of several parts at the
+    // middle Python draws it at (`drawnMiddles`, OV-3865, OV-4229, OV-4230). A Result saved before Python wrote the
+    // axis keeps the estimate from the drawn shapes until its next Generate.
     const axisRecord = typeof anchor.record_key === 'string' ? axisRecordOf(anchor.record_key) : null;
     /** @type {string[]} */
     let rangeIds = [];

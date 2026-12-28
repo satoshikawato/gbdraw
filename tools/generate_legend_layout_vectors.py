@@ -183,6 +183,10 @@ def _box_from_payload(payload: dict[str, float]) -> list[float]:
     return [payload["x"], payload["y"], payload["x"] + payload["width"], payload["y"] + payload["height"]]
 
 
+def _corners(payload: dict[str, float]) -> list[float]:
+    return [payload["minX"], payload["minY"], payload["maxX"], payload["maxY"]]
+
+
 def _gallery_cases() -> list[dict[str, Any]]:
     cases = []
     for path in sorted(GALLERY_SESSIONS.iterdir()):
@@ -218,8 +222,7 @@ def _gallery_cases() -> list[dict[str, Any]]:
                 if reflow["fontFile"] != _font_file(family):
                     raise SystemExit(f"{path.name}#{index}: legendReflow.fontFile {reflow['fontFile']!r} "
                                      f"is not the face of {family!r}")
-                recorded = reflow["primaryLocalBounds"]
-                primary = [recorded["minX"], recorded["minY"], recorded["maxX"], recorded["maxY"]]
+                primary = _corners(reflow["primaryLocalBounds"])
                 wrap_width, size = reflow["wrapWidth"], reflow["fontSize"]
             else:
                 # A Result written before Python recorded them: the Web's fallbacks.
@@ -239,12 +242,24 @@ def _gallery_cases() -> list[dict[str, Any]]:
                 },
                 "composition": {
                     "primary": primary,
-                    "title": _box_from_payload(title["localBounds"]) if title else None,
+                    # The title's box Python placed (`titleLocalBounds`), or for a Result written before
+                    # Python recorded it, the Web's fallback.
+                    "title": (
+                        None if not title
+                        else _corners(meta["titleLocalBounds"]) if "titleLocalBounds" in meta
+                        else _box_from_payload(title["localBounds"])
+                    ),
                     "titleSide": meta.get("titleSide", "none") if title else "none",
-                    "overlayObstacles": [
-                        [o["x"] - auto[0], o["y"] - auto[1], o["x"] - auto[0] + o["width"], o["y"] - auto[1] + o["height"]]
-                        for o in meta.get("overlayObstacles", [])
-                    ],
+                    # The obstacles Python planned with (`overlayObstacleLocalBounds`), or for a Result written
+                    # before Python recorded them, the Web's fallback.
+                    "overlayObstacles": (
+                        [_corners(o) for o in meta["overlayObstacleLocalBounds"]]
+                        if "overlayObstacleLocalBounds" in meta
+                        else [
+                            [o["x"] - auto[0], o["y"] - auto[1], o["x"] - auto[0] + o["width"], o["y"] - auto[1] + o["height"]]
+                            for o in meta.get("overlayObstacles", [])
+                        ]
+                    ),
                     "spacing": meta["spacing"],
                 },
             })

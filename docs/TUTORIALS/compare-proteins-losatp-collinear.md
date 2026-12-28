@@ -61,21 +61,20 @@ In the drawing bar, choose the **Linear** tab to make the Linear drawing. Under
 **Input Genomes**, keep **GenBank** selected and confirm that **No comparison**
 is pressed in the **Comparison** command group.
 
-1. In the first **GenBank / DDBJ File** control, choose `AP027078.gb`.
-2. Select **Add sequence** below the File list, then choose
-   `AP027131.gb` in the new card.
-3. Repeat the **Add sequence** action for `AP027133.gb`, `AP027132.gb`, and
-   `NZ_CP006932.gb`, in that order.
+1. In the **Add GenBank/DDBJ files** zone below the File list, choose
+   `AP027078.gb`, `AP027131.gb`, `AP027133.gb`, `AP027132.gb`, and
+   `NZ_CP006932.gb`, one file per pick, in that order. Each pick adds a File at
+   the end of the list, and the file dialog sets the order inside one pick.
 
 Keep all optional regions empty so every row uses its complete record. Confirm
-that the five green file controls show the filenames in the same order as the
-source table.
+that the five folded File cards, **File 1** to **File 5**, show the filenames
+in the same order as the source table.
 
-![Final two Hepatoplasmataceae sequence uploaders](../images/t-gui-08/01-input-ready.png)
+![Five folded File cards for the Hepatoplasmataceae sequences, with the Add GenBank/DDBJ files zone below them](../images/t-gui-08/01-input-ready.png)
 
-*The fourth and fifth uploaders confirm the end of the input order:
-`AP027132.gb` precedes `NZ_CP006932.gb`. Pair boundaries are inspected later
-under **Selected pairs**.*
+*The five File cards confirm the input order, and the fourth and fifth show its
+end: `AP027132.gb` precedes `NZ_CP006932.gb`. Pair boundaries are inspected
+later under **Selected pairs**.*
 
 ### Step 2: Generate the five-record baseline
 

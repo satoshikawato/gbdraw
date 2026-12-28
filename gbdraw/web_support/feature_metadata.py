@@ -517,10 +517,12 @@ def extract_features_from_records_payload(
 def _features_that_fit(records: list[SeqRecord]) -> list[SeqRecord]:
     """``records`` without the features that do not fit in them, by the planner's owner (``fit_features_to_record``),
     so a crop or a reversal reads no feature outside its record. A part past a record's end is kept as Circular draws
-    every record (the listing does not know the mode): the listing holds every feature a drawing may draw."""
-    from gbdraw.io.record_fit import fit_features_to_record
+    every record, and a part one turn on as a record drawn circular reads it (the listing knows neither the mode nor
+    the card's topology): the listing holds every feature a drawing may draw."""
+    from gbdraw.io.record_fit import PastEndReading, fit_features_to_record
 
-    return [fit_features_to_record(record, over_origin=True).record for record in records]
+    reading = PastEndReading(over_origin=True, circular=True)
+    return [fit_features_to_record(record, reading=reading).record for record in records]
 
 
 def _crop_then_reverse(

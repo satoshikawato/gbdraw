@@ -2770,13 +2770,13 @@ def test_every_gallery_session_writer_writes_one_number_text(tmp_path: Path) -> 
 
 
 def _losat_result(query: str, subject: str, runtime: dict[str, object], text: str) -> dict[str, object]:
-    from gbdraw.comparisons.losat_jobs import losat_fasta_text, sha256_text
+    from gbdraw.comparisons.losat_fasta import losat_fasta
 
     return {
         "kind": "raw-losat", "identityKind": "nucleotide", "program": "blastn", "flow": "circular-conservation",
         "outfmt": "6", "args": ["--task", "megablast"], "key": f"{query[:4]}-{subject[:4]}", "text": text,
-        "queryCanonicalHash": sha256_text(losat_fasta_text("q1", query)),
-        "subjectCanonicalHash": sha256_text(losat_fasta_text("s1", subject)),
+        "queryCanonicalHash": losat_fasta("q1", query).digest(),
+        "subjectCanonicalHash": losat_fasta("s1", subject).digest(),
         "runtime": runtime,
     }
 

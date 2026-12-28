@@ -57,7 +57,9 @@ const RENDER_RESOURCE_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // A resource's token names its bytes (`contentTokenOfBytes` in services/file-content-cache.js).
 const RENDER_RESOURCE_TOKEN_RE = /^[0-9a-f]{64}$/;
 // The resources the Worker holds, by token: the current request's and those
-// the page's drawings have committed (`retainedResourceTokens`).
+// the page's drawings have committed (`retainedResourceTokens`). Each is a
+// WORKERFS file node over the Blob the page sent (`placeInputBlob`).
+/** @type {Map<string, { path: string, size: number, node: InputBlobNode }>} */
 const cachedRenderResources = new Map();
 
 export const buildPreparedResourceIdentityMap = (resourceManifest) => {
@@ -620,24 +622,71 @@ const withRequestWorkspace = async (pyodide, requestId, kind, callback) => {
 };
 
 /**
- * The bytes of an input the page sent as a Blob (OV-2749): an input's copy, its
- * File, or bytes the page read. The Worker reads it whole, once, into memory it
- * then gives MEMFS: Python reads MEMFS line by line about 14 times faster than
- * a WORKERFS mount of the Blob, which reads the Blob anew on every call.
- * A read the browser refuses (the file was deleted, moved, or changed) and one
- * that finds no memory for the bytes both reject; a one-byte read tells them apart.
- * @param {Blob} blob
- * @returns {Promise<Uint8Array>}
+ * The part of Emscripten's WORKERFS (`pyodide.FS.filesystems.WORKERFS`) that places an input: a file node of
+ * it reads its Blob (`contents`) at each read, a FileReaderSync read of the range asked for, and keeps none
+ * of its bytes.
+ * @typedef {{ contents: Blob, size: number, stream_ops: InputStreamOps }} InputBlobNode
+ * @typedef {{ read(stream: unknown, buffer: Uint8Array, offset: number, length: number, position: number): number }} InputStreamOps
+ * @typedef {{
+ *   FILE_MODE: number,
+ *   reader: FileReaderSync | null,
+ *   stream_ops: InputStreamOps,
+ *   createNode(parent: unknown, name: string, mode: number, dev: number, contents: Blob): InputBlobNode
+ * }} WorkerFsNodes
+ * @typedef {{
+ *   filesystems: { WORKERFS: WorkerFsNodes },
+ *   lookupPath(path: string): { node: unknown },
+ *   ErrnoError: new (errno: number) => Error
+ * }} InputFs The part of Emscripten's `FS` that places an input.
  */
-const readInputBlob = async (blob) => {
-  try {
-    return new Uint8Array(await blob.arrayBuffer());
-  } catch {
-    const readable = await blob.slice(0, 1).arrayBuffer().then(() => true, () => false);
-    throw readable
-      ? { code: 'RESOURCE_INVALID', stage: 'resource-staging', context: { reason: 'INPUT_MEMORY' } }
-      : { code: 'INPUT_UNREADABLE', stage: 'resource-staging' };
+
+/**
+ * Checks that the browser reads an input the page sent as a Blob (OV-2749): an input's copy, its File, or
+ * bytes the page read. A Blob it refuses (the file was deleted, moved, or changed) rejects with
+ * `INPUT_UNREADABLE`; a one-byte read tells, and the Worker reads no other byte of it here.
+ * @param {Blob} blob
+ * @returns {Promise<void>}
+ */
+const checkInputBlob = async (blob) => {
+  const readable = await blob.slice(0, 1).arrayBuffer().then(() => true, () => false);
+  if (!readable) throw { code: 'INPUT_UNREADABLE', stage: 'resource-staging' };
+};
+
+// WORKERFS's reads, with a read the browser refuses as an I/O error (EIO): Python raises an OSError, and the
+// runtime lives on, where a JavaScript error inside a read would end it.
+/** @type {WeakMap<object, InputStreamOps>} */
+const inputStreamOps = new WeakMap();
+
+/**
+ * Places `blob` at `<directory>/<name>` as a WORKERFS file node: Python reads the input where it lies, each
+ * range it asks for, so no copy of the input sits in this Worker's memory. The node sits
+ * in a MEMFS directory, so `FS.unlink` removes it as it removes any file.
+ * @param {{ FS: InputFs }} pyodide
+ * @param {string} directory
+ * @param {string} name
+ * @param {Blob} blob
+ * @returns {InputBlobNode}
+ */
+const placeInputBlob = (pyodide, directory, name, blob) => {
+  const { FS } = pyodide;
+  const workerfs = FS.filesystems.WORKERFS;
+  workerfs.reader ??= new FileReaderSync();
+  if (!inputStreamOps.has(FS)) {
+    inputStreamOps.set(FS, {
+      ...workerfs.stream_ops,
+      read(...args) {
+        try {
+          return workerfs.stream_ops.read(...args);
+        } catch (error) {
+          if (error instanceof FS.ErrnoError) throw error;
+          throw new FS.ErrnoError(29);
+        }
+      }
+    });
   }
+  const node = workerfs.createNode(FS.lookupPath(directory).node, name, workerfs.FILE_MODE, 0, blob);
+  node.stream_ops = /** @type {InputStreamOps} */ (inputStreamOps.get(FS));
+  return node;
 };
 
 // A role named `<role>[]` takes several files in order (the files of one
@@ -659,12 +708,11 @@ const stageHelperFiles = async (pyodide, workspace, files, allowedRoles) => {
       throw new TypeError(`Diagram helper file '${role}' requires a Blob.`);
     }
     const placed = listed ? (paths.get(role) || []) : null;
-    const path = placed
-      ? `${workspace}/${placed.length + 1}-${HELPER_FILE_NAMES[role]}`
-      : `${workspace}/${HELPER_FILE_NAMES[role]}`;
+    const name = placed ? `${placed.length + 1}-${HELPER_FILE_NAMES[role]}` : HELPER_FILE_NAMES[role];
+    const path = `${workspace}/${name}`;
     paths.set(role, placed ? [...placed, path] : path);
-    // MEMFS keeps the bytes it is given: the Worker read them for this file alone.
-    pyodide.FS.writeFile(path, await readInputBlob(file.blob), { canOwn: true });
+    await checkInputBlob(file.blob);
+    placeInputBlob(pyodide, workspace, name, file.blob);
   }
   return paths;
 };
@@ -689,8 +737,8 @@ const ensureRenderResourceCache = (pyodide) => {
 };
 
 /**
- * Link the manifest's resources into the request workspace, writing the staged
- * bytes into the cache first; then release every cached resource that neither
+ * Link the manifest's resources into the request workspace, placing each staged
+ * Blob in the cache first; then release every cached resource that neither
  * the manifest nor `retainedResourceTokens` names when `prune` is set (a render).
  */
 const stageRenderResources = async (
@@ -756,26 +804,17 @@ const stageRenderResources = async (
         resourceId,
         bytes: size
       });
-      // The token names the bytes, so a file cached under it at this size already holds them. It
-      // stays: records read from it keep reading it, and Python refuses a file replaced under them.
-      if (!cached || cached.size !== size || !pyodide.FS.analyzePath(cached.path).exists) {
+      await checkInputBlob(staged.blob);
+      // The token names the bytes, so a file cached under it at this size reads them already. It stays:
+      // records read from it keep reading it, and Python refuses a file replaced under them. It reads the
+      // Blob the page sent last, which the page keeps readable while it holds the token (PD-OI-121).
+      if (cached && cached.size === size && pyodide.FS.analyzePath(cached.path).exists) {
+        cached.node.contents = staged.blob;
+      } else {
         const cachePath = `${RENDER_RESOURCE_CACHE}/${cacheToken}.bin`;
-        if (typeof pyodide.FS.createDataFile !== 'function') {
-          throw new Error('Pyodide render resource ownership transfer is unavailable.');
-        }
-        // The cache owns the bytes it read (canOwn): it holds them, not the Blob, so a copy
-        // deleted later (PD-OI-121) leaves the resources a later Generate reuses intact.
-        const bytes = await readInputBlob(staged.blob);
         if (pyodide.FS.analyzePath(cachePath).exists) pyodide.FS.unlink(cachePath);
-        pyodide.FS.createDataFile(
-          RENDER_RESOURCE_CACHE,
-          `${cacheToken}.bin`,
-          bytes,
-          true,
-          true,
-          true
-        );
-        cached = { path: cachePath, size };
+        const node = placeInputBlob(pyodide, RENDER_RESOURCE_CACHE, `${cacheToken}.bin`, staged.blob);
+        cached = { path: cachePath, size, node };
         cachedRenderResources.set(cacheToken, cached);
       }
       staged.blob = null;

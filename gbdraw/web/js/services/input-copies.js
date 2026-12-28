@@ -50,7 +50,28 @@ const lockNameOf = (folder) => `${COPY_ROOT}/${folder}`;
  */
 /** @typedef {{ written: number, buffer?: ArrayBuffer }} InputCopyWorkerResult */
 /** @typedef {{ keys: () => AsyncIterable<string> }} ListedFolder */
+/**
+ * Told the content token of each copy the page deletes once no File uses it (`InputCopy.release`): a Blob of that
+ * copy no longer reads, so whoever reads the content through such a Blob (the diagram Worker's held resources)
+ * takes a new one.
+ * @callback InputCopyDeletionListener
+ * @param {string} token
+ * @returns {void}
+ */
 /** @typedef {{ base: FileSystemDirectoryHandle, folder: FileSystemDirectoryHandle }} CopyFolders */
+
+/** @type {Set<InputCopyDeletionListener>} */
+const deletionListeners = new Set();
+
+/**
+ * Tells `listener` the token of each copy deleted after its last use, from now on.
+ * @param {InputCopyDeletionListener} listener
+ * @returns {() => void} Stops telling it.
+ */
+export const watchInputCopyDeletions = (listener) => {
+  deletionListeners.add(listener);
+  return () => { deletionListeners.delete(listener); };
+};
 
 /**
  * Starts a Worker and returns its call; a crashed Worker rejects every pending call and the next call starts another.
@@ -194,6 +215,7 @@ export const createBrowserInputCopyStore = ({
         if (entry.uses > 0) return;
         if (byToken.get(token) === entry) byToken.delete(token);
         folder.removeEntry(entry.name).catch(() => {});
+        for (const listener of [...deletionListeners]) listener(token);
       }
     };
   };

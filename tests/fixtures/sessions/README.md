@@ -67,8 +67,9 @@ compressed with `gzip -n -9`. Its decompressed SHA-256 is
 `cli-linear-protein.v30.gbdraw-session.json.gz` (see its `.provenance.json`) with
 `gbdraw linear --session ... -o replay -f svg` before the LOSATP option rename. The
 rename must not change it. It was redrawn when the Legend took the drawn text width
-(Owner V-D03, 2026-10-24; only the Legend moved) and again for the OV-165 labels, ticks, definition and canvas change. SHA-256:
-`d10b2c96e88477a1b1ae6b53988591fb143a7c86eced9129dcab132517370e55`.
+(Owner V-D03, 2026-10-24; only the Legend moved) and again for the OV-165 labels, ticks, definition and canvas change, and when the
+composition metadata recorded the Legend's planner box (`legendLocalBounds`; nothing drawn moved). SHA-256:
+`771d16751dc1c29f7139ac15966e25f48a74d5ceb67dc645597921fcf01817e6`.
 
 `conservation-fasta.v39.gbdraw-session.json.gz` is a version 39 Circular CLI
 session written by first-parent `main` commit
@@ -206,7 +207,11 @@ values Session 46 Load gives the pointers the split leaves absent. `loadExpect`
 drawing read rather than the stored one (a carried field, such as `"20"` read
 as `20`); `loadExpectAbsent` (node only) lists the `expect` pointers that Web Load
 does not send Python (a Python Legend row's copy of its user color, which
-`colorOverrides` holds); the Python split of the stored draft keeps `expect`. A Session
+`colorOverrides` holds); the Python split of the stored draft keeps `expect`.
+`loadResolved` (node only) lists the values Web Load resolves by the file's own
+version for a drawing without a request, where a Load of Python's Session 51 of
+the file installs them as saved: 0.14.5's values, with the record IDs a Load makes
+renamed (`runtime-identity-1`). A Session
 27–39 case has no `expectedModes`: Web Load reads such a Session's settings from
 its request, which the Python split does not.
 
@@ -344,7 +349,7 @@ added white boxes to its turned labels, whose text is unchanged, once more for f
 owner placed the Linear records, when `above_feature` labels kept their row gap, and when the
 gradient Legend block took its title's width and the plot title its painted width, and both
 replays when the composition metadata recorded the Linear scale bounds and when the
-Legend took the drawn text width and once more for the OV-165 labels, ticks, definition and canvas change, and the BGC replay when partial feature ends were drawn open and when their open outlines lost the trailing space of their path data (`.v47.provenance.json`), and `tests/test_api_session.py`
+Legend took the drawn text width and once more for the OV-165 labels, ticks, definition and canvas change, and the BGC replay when partial feature ends were drawn open and when their open outlines lost the trailing space of their path data, and both replays when the composition metadata recorded the Legend's (and the BGC title's) planner box (`.v47.provenance.json`), and `tests/test_api_session.py`
 upgrades and re-saves the BGC Session.
 
 `BGC0000708-BGC0000709-rc.v39.gbdraw-session.json.gz` and

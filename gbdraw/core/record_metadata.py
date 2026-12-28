@@ -454,6 +454,19 @@ def _mapped_feature_location_parts(
     return tuple(parts)
 
 
+def source_part_count(feature: object, record: object) -> int:
+    """How many parts ``feature``, of the drawn ``record``, has in the record's source: one per part, and two for a
+    part that a crop across the origin draws across the source's origin (``_source_intervals``). The feature
+    catalog writes these parts for the feature (``location_parts``)."""
+
+    coord_base, coord_step = _read_coord_map(record)
+    return len(
+        _mapped_feature_location_parts(
+            feature, coord_base=coord_base, coord_step=coord_step, period=_source_period(record)
+        )
+    )
+
+
 def _copy_source_feature_identity(
     source: object,
     target: object,
@@ -725,30 +738,62 @@ def _part_fits(start: int, end: int, length: int, over_origin: bool) -> bool:
     return 0 <= start and (end <= length or over_origin and start < length and end - start <= length)
 
 
-def location_fits_record(parts: Iterable[Location], length: int, *, over_origin: bool) -> bool:
+def _on_one_turn(start: int, end: int, length: int) -> tuple[int, tuple[tuple[int, int], ...]]:
+    """The one rule that reads a part ``start..end`` (0-based, half-open) of a feature on a circular record of
+    ``length`` bases on the record's own turn: the shift, ``-length`` for a part that holds bases only past the end
+    (as NCBI writes a part of a feature over the origin one turn on so the location stays in increasing order:
+    ``121..130`` for ``21..30`` on 100 bp; OV-4798), ``length`` for a part that starts before the origin (a part
+    once reversed), ``2 * length`` for a part that runs from before minus one turn into it (a span over the origin
+    written one turn on, once reversed), else 0; and the part's pieces on that turn in increasing order, itself or, where it runs past the
+    end, the piece up to the end and the piece from the start. An empty part at the end (``[100:100]``, GenBank's
+    ``100^1``) holds no base past it and stays. Up to one turn: a part further out stays outside the turn."""
+
+    shift = -length if start >= length and end > length else 2 * length if start < -length < end else length if start < 0 else 0
+    low, high = start + shift, end + shift
+    return shift, ((low, high),) if high <= length else ((low, length), (0, high - length))
+
+
+def location_fits_record(parts: Iterable[Location], length: int, *, over_origin: bool, circular: bool) -> bool:
     """Whether a location fits in a record of ``length`` bases (OV-3678, OV-3724).
 
     Each part lies in the record. On a record drawn as a circle (``over_origin``) a part may also start in the
     record and run past its end, covering at most all of it: the GFF3 way to write a span over the origin, which
     :func:`location_over_origin` writes as the join it is; or, the location once reversed (a reversal writes
     ``81..110`` on 100 bp as ``[-10:20]``), every part may start before the origin and end in the record, so a
-    reversed record fits as the record it was reversed from (OV-4143). A part that starts outside the record
-    otherwise, is longer than it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
+    reversed record fits as the record it was reversed from (OV-4143). On a record that is itself circular
+    (``circular``, which implies ``over_origin``) a part one turn on, or once reversed one turn before the origin,
+    is the same bases one turn back (:func:`_on_one_turn`, OV-4798), as long as the location from its first base to
+    its last covers at most one turn (``join(1..80,101..160)`` on 100 bp covers 160 bases and does not fit); on any
+    other record it lies outside, as D-199 leaves a feature that does not fit its record out. A part of another
+    sequence (``ref``) lies on no turn of this one. A part that starts outside the record otherwise, is longer than
+    it, or runs past the end of a record not drawn as a circle cannot be drawn on it.
     """
 
-    spans = [(int(part.start), int(part.end)) for part in parts]
-    return all(_part_fits(start, end, length, over_origin) for start, end in spans) or over_origin and all(
-        _part_fits(length - end, length - start, length, True) for start, end in spans
+    spans = [(int(part.start), int(part.end), bool(getattr(part, "ref", None))) for part in parts]
+    if all(0 <= start and end <= length for start, end, _ref in spans):
+        return True
+    own = [(start, end) for start, end, ref in spans if not ref]
+    if not circular or not any(start >= length or end <= 0 for start, end in own):
+        turned = [(start, end) for start, end, _ref in spans]
+    elif max(end for _start, end in own) - min(start for start, _end in own) > length:
+        return False
+    else:
+        turned = [
+            (start, end) if ref else (start + (shift := _on_one_turn(start, end, length)[0]), end + shift)
+            for start, end, ref in spans
+        ]
+    return all(_part_fits(start, end, length, over_origin) for start, end in turned) or over_origin and all(
+        _part_fits(length - end, length - start, length, True) for start, end in turned
     )
 
 
 def location_on_one_turn(location: Location, length: int) -> Location:
     """``location``, read round a circle of ``length`` bases from a place up to one turn past its origin (or before
-    it), on one turn: a part past the origin moves one turn, and a part across it is split there
-    (``_source_intervals``) into the part up to the end and the part from the start, in biological order. The cut
-    points at the origin are exact; the part's own ends keep their kind and fuzz. ``location`` itself when every
-    part lies on the turn. The inverse of ``gbdraw.io.regions._unwrapped_location``, which reads a crop across the
-    origin on two turns.
+    it), on one turn (:func:`_on_one_turn`): a part past the end moves one turn, and a part across the end is split
+    there into the part up to the end and the part from the start, in biological order. The cut points at the
+    origin are exact; the part's own ends keep their kind and fuzz. ``location`` itself when every part lies on the
+    turn. The inverse of ``gbdraw.io.regions._unwrapped_location``, which reads a crop across the origin on two
+    turns.
 
     It moves any part, so it reads only a place known to lie on two turns (a crop across the origin); a feature's
     location goes through :func:`location_over_origin`, which first checks that it fits."""
@@ -757,18 +802,17 @@ def location_on_one_turn(location: Location, length: int) -> Location:
         return location
     parts: list[Location] = []
     for part in location.parts:
-        start = int(part.start)
-        intervals = _source_intervals(start, int(part.end), 1, 1, length)
+        shift, pieces = _on_one_turn(int(part.start), int(part.end), length)
         # A position plus an offset keeps its kind and fuzz (minus gives a plain int).
-        shifted = part if intervals[0][0] == start else part._shift(intervals[0][0] - start)
-        if len(intervals) == 1:
+        shifted = part._shift(shift) if shift else part
+        if len(pieces) == 1:
             parts.append(shifted)
             continue
-        pieces = [
+        cut = [
             SimpleLocation(shifted.start, ExactPosition(length), strand=part.strand),
             SimpleLocation(ExactPosition(0), shifted.end + (-length), strand=part.strand),
         ]
-        parts.extend(reversed(pieces) if part.strand == -1 else pieces)
+        parts.extend(reversed(cut) if part.strand == -1 else cut)
     if len(parts) == 1:
         return parts[0]
     return CompoundLocation(parts, operator=getattr(location, "operator", None) or "join")
@@ -778,12 +822,15 @@ def location_over_origin(location: Location, length: int) -> Location:
     """A feature's ``location`` on a circular record of ``length`` bases: a part that starts in the record and runs
     past its end (at most one turn) is split at the origin into the part up to the end and the part from the start,
     in biological order, as a GenBank file writes ``join(81..100,1..10)`` for GFF3's ``81..110`` on 100 bp; once
-    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`). The cut points at the origin are exact; the part's
-    own ends keep their kind and fuzz.
+    reversed (``[-10:20]``) alike (:func:`location_on_one_turn`); a part one turn on reads one turn back
+    (``101..110`` is ``1..10``, OV-4798). The cut points at the origin are exact; the part's own ends keep their kind
+    and fuzz.
 
-    Only a location that fits the record over its origin (:func:`location_fits_record` with ``over_origin``, as
-    written or as reversed) is read so; any other location, one that lies in the record or one that does not fit it,
-    is returned as it is, so no reader moves a feature outside its record to a place modulo its length (D-199).
+    Only a location that fits the record over its origin (:func:`location_fits_record` with ``over_origin`` and
+    ``circular``, as written or as reversed) is read so; any other location, one that lies in the record or one that
+    does not fit it, is returned as it is, so no reader moves a feature outside its record to a place modulo its
+    length (D-199). It reads a feature the fit kept: the fit (``gbdraw.io.record_fit.fit_features_to_record``) leaves
+    a part one turn on out of a record that is not itself circular.
 
     The one owner of reading a part past a record's origin as its join (OV-3724): crops, the Linear axis, display
     projection, feature density and protein extraction read such a part through it. The feature keeps the location
@@ -792,7 +839,7 @@ def location_over_origin(location: Location, length: int) -> Location:
 
     spans = [(int(part.start), int(part.end)) for part in location.parts]
     if all(0 <= start and end <= length for start, end in spans) or not location_fits_record(
-        location.parts, length, over_origin=True,
+        location.parts, length, over_origin=True, circular=True,
     ):
         return location
     return location_on_one_turn(location, length)

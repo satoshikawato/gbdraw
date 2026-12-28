@@ -560,7 +560,8 @@ def _validate_common_options(options: _CommonOptions) -> None:
             )
     if options.preset is not None and options.preset not in OVERVIEW_PRESET_NAMES:
         raise ValidationError(
-            f"preset must be one of: {', '.join(OVERVIEW_PRESET_NAMES)}; got {options.preset!r}."
+            f"preset must be one of: {', '.join(OVERVIEW_PRESET_NAMES)}; got {options.preset!r}.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "CHOICE"},
         )
     if (
         isinstance(options.depth_tracks, (str, bytes))

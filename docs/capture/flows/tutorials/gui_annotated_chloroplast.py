@@ -263,7 +263,7 @@ def _configure_feature_types(page: Page) -> None:
     toggle_disclosure(page.get_by_label("Features", exact=True))
 
 
-def _configure_gallery_presentation(page: Page) -> None:
+def _configure_gallery_presentation(page: Page, *, result_shown: bool) -> None:
     page.get_by_label("Output Prefix", exact=True).fill("annotated_chloroplast_map")
     page.get_by_label("Species", exact=True).fill("<i>Nicotiana tabacum</i>")
     preset = open_ancestor_details(page.get_by_label("Track Preset", exact=True))
@@ -284,7 +284,7 @@ def _configure_gallery_presentation(page: Page) -> None:
         "(count) => window.__GBDRAW_APP__?.manualSpecificRules?.length === count",
         arg=PLASTID_RULE_COUNT,
     )
-    _dismiss_unseen_rules_notice(page)
+    _dismiss_unseen_rules_notice(page, result_shown=result_shown)
     toggle_disclosure(colors)
 
     labels = page.get_by_label("Labels", exact=True)
@@ -449,11 +449,17 @@ UNSEEN_PRESET_RULES = (
 )
 
 
-def _dismiss_unseen_rules_notice(page: Page) -> None:
+def _dismiss_unseen_rules_notice(page: Page, *, result_shown: bool) -> None:
     """Check the notice the plastid preset raises for its rows that color no drawn feature, then keep it out of the
-    captures."""
+    captures. The notice reads the features the shown Result draws, so without a Result the preset raises none."""
 
     notice = page.locator("[data-app-notice]").filter(has_text="color no drawn feature")
+    if not result_shown:
+        # The preset's write shows its notice before it ends, and its button reads "Applying..." until it ends: once
+        # the button reads Apply preset again, a notice raised by this preset would be showing.
+        expect(page.get_by_role("button", name="Apply preset", exact=True)).to_be_visible()
+        expect(notice).to_have_count(0)
+        return
     expect(notice).to_have_count(1)
     expect(notice.locator("li")).to_have_text(list(UNSEEN_PRESET_RULES))
     notice.get_by_role("button", name="Dismiss notice").click()
@@ -467,6 +473,31 @@ def _dismiss_history_limit_notice(page: Page) -> None:
     if notice.count() and notice.first.is_visible():
         notice.first.get_by_role("button", name="Dismiss notice").click()
         expect(notice).to_have_count(0)
+
+
+def _show_input_type_row(page: Page) -> None:
+    """Scroll the panel so the whole GenBank / GFF3 + FASTA / FASTA row is in view."""
+
+    radios = page.get_by_role("radio", name="GenBank", exact=True)
+    radios.evaluate("(radio) => radio.scrollIntoView({ block: 'center' })")
+    box = radios.bounding_box()
+    assert box is not None
+    panel = radios.evaluate(
+        """(radio) => {
+            let owner = radio.parentElement;
+            while (owner && !/(auto|scroll)/.test(getComputedStyle(owner).overflowY)) {
+                owner = owner.parentElement;
+            }
+            if (!owner) return null;
+            const rect = owner.getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+        }"""
+    )
+    assert panel is not None, "The input type row has no scroll container"
+    if box["y"] < panel["top"] or box["y"] + box["height"] > panel["bottom"]:
+        raise AssertionError(
+            f"The input type row is cut at the panel edge: {box} in {panel}"
+        )
 
 
 def capture_gui_annotated_chloroplast(
@@ -505,6 +536,7 @@ def capture_gui_annotated_chloroplast(
         page.get_by_label("Output Prefix", exact=True).fill(
             "annotated_chloroplast_map"
         )
+        _show_input_type_row(page)
         screenshot_bytes[SCREENSHOT_NAMES[0]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[0]]
         )
@@ -515,11 +547,12 @@ def capture_gui_annotated_chloroplast(
             target_zoom="40%",
             pan_left_ratio=0.0,
         )
+        _show_input_type_row(page)
         screenshot_bytes[SCREENSHOT_NAMES[1]] = capture_screenshot(
             page, output_paths[SCREENSHOT_NAMES[1]]
         )
 
-        _configure_gallery_presentation(page)
+        _configure_gallery_presentation(page, result_shown=True)
         _fit_circular_preview(
             page,
             target_zoom="40%",

@@ -44,6 +44,8 @@ from config import (
     PYTHON_OPERATION_TIMEOUT_MS,
 )
 from flows.web_capture import (
+    add_linear_files,
+    open_linear_file_cards,
     circular_file_input,
     expect_circular_file_card,
     toggle_disclosure,
@@ -249,17 +251,15 @@ def _load_complete_linear_inputs(page: Page) -> None:
     expect(
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
-    add_sequence = page.get_by_role(
-        "button", name="Add sequence", exact=True
-    )
-    expect(add_sequence).to_have_count(1)
-    add_sequence.click()
-    page.get_by_test_id("linear-genbank-1").set_input_files(FIRST_LINEAR_FIXTURE_PATH)
-    page.get_by_test_id("linear-genbank-2").set_input_files(
-        GUI_LOSATN_DE3_FIXTURE_PATH
+    add_linear_files(
+        page,
+        [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
     )
     selections = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selections).to_have_count(2)
     expect(selections.nth(0)).to_contain_text("NC_001416.gb")
@@ -472,6 +472,7 @@ def capture_gui_tlosatx(
             label="TLOSATX",
             mode_key="tblastx",
         )
+        open_linear_file_cards(page)
         for index in (1, 2):
             record_options = page.get_by_role(
                 "button",

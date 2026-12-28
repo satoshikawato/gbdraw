@@ -304,3 +304,61 @@ test('the Linear record picker names each window of a record drawn in two window
     state.activeDrawingId.value = shownBefore;
   }
 });
+
+// The Worker reads a feature extraction's inputs from the Blobs the page sends, where they lie: a File's Blob is its
+// copy file (PD-OI-121), so the request holds the copies of its GFF3 and FASTA until it ends, also when the input
+// store lets the Files go meanwhile.
+test('a feature extraction holds the copies of its inputs until the Worker answers', async () => {
+  const cache = await import('../../gbdraw/web/js/services/file-content-cache.js');
+  const { readFeatureExtractionData } = await import('../../gbdraw/web/js/services/feature-metadata-extraction.js');
+  /** @type {{ name: string, deleted: boolean }[]} */
+  const copies = [];
+  cache.useInputCopyStore({
+    openWriter: async () => {
+      /** @type {Uint8Array[]} */
+      const pieces = [];
+      return {
+        write: async (buffer) => { pieces.push(new Uint8Array(buffer.slice(0))); return buffer; },
+        finish: async () => {
+          const copy = { name: `copy-${copies.length + 1}`, file: new File(pieces, 'copy.bin'), deleted: false };
+          copies.push(copy);
+          return {
+            read: async () => new Uint8Array(await copy.file.arrayBuffer()),
+            blob: async () => copy.file,
+            release: () => { copy.deleted = true; }
+          };
+        },
+        abort: () => {}
+      };
+    }
+  });
+  try {
+    const gff = new File(['##gff-version 3\n'], 'held.gff3');
+    const fasta = new File(['>held\nACGT\n'], 'held.fasta');
+    for (const file of [gff, fasta]) {
+      cache.keepFileCopy(file);
+      await cache.readFileContentFacts(file);
+      assert.equal(await cache.keepsInputCopy(file), true, 'the first read wrote the copy');
+    }
+    assert.equal(copies.length, 2);
+    /** @type {boolean[]} */
+    let deletedWhileRunning = [];
+    await readFeatureExtractionData({
+      path: '/inputs/held.gff3', file: gff, format: 'gff', fastaPath: '/inputs/held.fasta', fastaFile: fasta,
+      runFeatureExtractionImpl: async ({ files }) => {
+        assert.deepEqual(files.map(({ blob }) => blob), copies.map(({ file }) => file), 'the copy files are sent');
+        // The user removes both files while the Worker reads them.
+        cache.releaseFileCopy(gff);
+        cache.releaseFileCopy(fasta);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        deletedWhileRunning = copies.map(({ deleted }) => deleted);
+        return { features: [], record_ids: [] };
+      }
+    });
+    assert.deepEqual(deletedWhileRunning, [false, false], 'no copy the Worker reads is deleted while it reads');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(copies.map(({ deleted }) => deleted), [true, true], 'the copies go once the request ends');
+  } finally {
+    cache.useInputCopyStore(null);
+  }
+});

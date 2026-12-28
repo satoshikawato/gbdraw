@@ -30,6 +30,33 @@ export const INPUT_TYPES = Object.freeze({
 export const normalizeInputType = (value) => (value === 'gff' || value === 'fasta' ? value : 'gb');
 /** @param {unknown} inputType */
 export const inputTypeSpec = (inputType) => INPUT_TYPES[normalizeInputType(inputType)];
+/** @param {Readonly<InputTypeSpec>} spec @returns {InputSlot[]} the slots it reads: its primary file, then a GFF3 file's FASTA */
+const specSlots = ({ primary, paired }) => (paired ? [primary, paired] : [primary]);
+/** @param {unknown} inputType @returns {InputSlot[]} the slots an input type reads, primary first */
+export const inputTypeSlots = (inputType) => specSlots(inputTypeSpec(inputType));
+/**
+ * The file names each slot reads, by their ends: a file of a dropped folder is
+ * added only when its name ends with one of the names of a slot its input type
+ * reads (`.gz` after it too, any letter case). The one table of slot file
+ * names; an Add files zone lists them in its picker filter.
+ * @type {Readonly<Record<InputSlot, readonly string[]>>}
+ */
+export const SLOT_FILE_NAMES = Object.freeze({
+  gb: Object.freeze(['.gb', '.gbk', '.gbff', '.genbank', '.ddbj', '.embl', '.emb']),
+  gff: Object.freeze(['.gff', '.gff3']),
+  fasta: Object.freeze(['.fa', '.fas', '.fasta', '.fna', '.ffn'])
+});
+/** @param {unknown} inputType @returns {string[]} the file names of the slots the input type reads (`SLOT_FILE_NAMES`) */
+export const inputTypeFileNames = (inputType) => inputTypeSlots(inputType).flatMap((slot) => SLOT_FILE_NAMES[slot]);
+const COMPRESSED_NAME = /\.gz$/i;
+/**
+ * Whether a file name ends with one of `names`, also before a `.gz`, in any letter case.
+ * @param {string} name @param {readonly string[]} names Lower-case name ends (`SLOT_FILE_NAMES`).
+ */
+export const matchesFileNames = (name, names) => {
+  const plain = name.replace(COMPRESSED_NAME, '').toLowerCase();
+  return names.some((end) => plain.endsWith(end));
+};
 /** @param {unknown} sourceKind A record source kind. @returns {InputType} the input type that projects it (GenBank when none does) */
 export const inputTypeOfSourceKind = (sourceKind) => normalizeInputType(
   /** @type {InputType[]} */ (Object.keys(INPUT_TYPES)).find((inputType) => INPUT_TYPES[inputType].sourceKind === sourceKind)
@@ -71,9 +98,10 @@ export const inputSequenceSource = (inputType) => {
  * @typedef {(typeof RECORD_SOURCE_FILES)[RecordSourceKind][number] & { slot: InputSlot }} SourceSlotFile
  */
 /** @param {Readonly<InputTypeSpec>} spec @returns {readonly SourceSlotFile[]} */
-const sourceSlotFiles = ({ primary, paired, sourceKind }) => {
+const sourceSlotFiles = (spec) => {
+  const { sourceKind } = spec;
   // A record source names its files in this order: the primary file, then a GFF3 file's FASTA.
-  const slots = paired ? [primary, paired] : [primary];
+  const slots = specSlots(spec);
   /** @type {readonly (typeof RECORD_SOURCE_FILES)[RecordSourceKind][number][]} */
   const files = RECORD_SOURCE_FILES[sourceKind];
   if (files.length !== slots.length) throw new TypeError(`Record source kind '${sourceKind}' names ${files.length} files.`);
@@ -191,9 +219,6 @@ export const circularInputComplete = (inputs) => inputs.length > 0 && inputs.eve
  * @template F
  * @typedef {Partial<Record<InputSlot, F>>} PickedCardFiles
  */
-// A GFF3 file of a pick is one named `.gff` or `.gff3`, also with `.gz`; any other is its FASTA.
-const GFF3_NAME = /\.gff3?$/i;
-const COMPRESSED_NAME = /\.gz$/i;
 /** @param {string} name A file name without its `.gz`. The name to its last dot, in lower case: `NC_1.GFF3` and `nc_1.fasta` share one. */
 const fileNameStem = (name) => (name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : name).toLowerCase();
 /**
@@ -224,7 +249,8 @@ export const pickedFileCards = (inputType, files, knownSlot = () => null) => {
       continue;
     }
     const name = String(file?.name || '').replace(COMPRESSED_NAME, '');
-    const slot = GFF3_NAME.test(name) ? spec.primary : paired;
+    // A file of the primary slot's names (a GFF3, `.gff` or `.gff3`) is the primary file; any other is its FASTA.
+    const slot = matchesFileNames(name, SLOT_FILE_NAMES[spec.primary]) ? spec.primary : paired;
     const stem = fileNameStem(name);
     const partner = cards.find((card) => card.stem === stem && !card.slots[slot]);
     if (partner) partner.slots[slot] = file;

@@ -16,8 +16,14 @@ with its cap), and nothing of it is written: the pass keeps a point of the expan
 every ``_POINT_BYTES`` expanded bytes, and a read at an offset expands from the
 point before it, or goes on from where the last read of that file stopped. The pass
 counts bytes itself and never asks the file for its position, and every read below
-a record sequence goes through ``_SequenceFile.read_at``, the one reader, so the
-Web can put its own range reader there.
+a record sequence goes through ``_SequenceFile.read_at``, the one reader, which
+reads the file at an offset through one range read (``_read_range``): a seek and a
+read here; the Web Worker puts its own there (``use_range_reader``), since Python's
+own seek refuses an offset past 2 GiB in Pyodide.
+
+The parse pass calls one hook for each block it reads (``use_parse_block_hook``): the
+prepared-input cache puts its cancel checkpoint there, so a Cancel stops a long
+parse at its next block.
 
 The sequence lines are checked in runs of lines of one length. A run laid out as
 writers lay out sequence lines (coordinates, then letters and spaces) is read
@@ -80,6 +86,7 @@ from ..core.base_counts import (
 )
 from ..core.sequence_spans import sequence_spans
 from ..exceptions import InputFileError
+from .filenames import FileInputError, UnreadableFileError
 from . import input_text
 from .input_text import (
     GZIP_ERRORS,
@@ -200,6 +207,37 @@ _FILE_KEYS = iter(range(1, 1 << 62))
 _Stamp = tuple[int, int, int]
 
 
+# ``size`` bytes of an open input file from ``offset`` (fewer only at its end); the one read at an offset.
+RangeReader = Callable[[IO[bytes], int, int], bytes]
+
+
+def _seek_and_read(handle: IO[bytes], offset: int, size: int) -> bytes:
+    handle.seek(offset)
+    return handle.read(size)
+
+
+def _no_hook() -> None:
+    pass
+
+
+_read_range: RangeReader = _seek_and_read
+_parse_block_hook: Callable[[], None] = _no_hook
+
+
+def use_range_reader(read: RangeReader) -> None:
+    """Read every input at its offsets with ``read`` from now on (the Web Worker's, at its start)."""
+
+    global _read_range
+    _read_range = read
+
+
+def use_parse_block_hook(hook: Callable[[], None]) -> None:
+    """Call ``hook`` for each block a parse pass reads, before the pass reads on; what it raises stops the pass."""
+
+    global _parse_block_hook
+    _parse_block_hook = hook
+
+
 def _stamp(handle: IO[bytes]) -> _Stamp:
     return _stamp_of(os.fstat(handle.fileno()))
 
@@ -231,13 +269,11 @@ class _Reader:
         source = self._source()
         assert source is not None  # the record reading holds its input
         if not source.gzip:
-            self.handle.seek(offset)
-            return self.handle.read(size)
+            return _read_range(self.handle, offset, size)
         points = source.points
         point = points[bisect.bisect_right(points, offset, key=_expanded_at) - 1]
         if self._expansion is None or not (self._at <= offset and point.expanded <= self._at + len(self._block)):
-            self.handle.seek(point.compressed)
-            self._expansion = GzipExpansion(self.handle.read, source.name, start=point, verify=False)
+            self._expansion = GzipExpansion(self._compressed_from(point.compressed), source.name, start=point, verify=False)
             self._at, self._block = point.expanded, b""
         pieces: list[bytes] = []
         position, end = offset, offset + size
@@ -252,8 +288,26 @@ class _Reader:
                 break  # the file ends before the bytes indexed: the caller refuses it
         return pieces[0] if len(pieces) == 1 else b"".join(pieces)
 
+    def _compressed_from(self, offset: int) -> Callable[[int], bytes]:
+        """The compressed bytes from ``offset`` on, in order, each read a range read."""
+
+        position = offset
+
+        def read(size: int) -> bytes:
+            nonlocal position
+            data = _read_range(self.handle, position, size)
+            position += len(data)
+            return data
+
+        return read
+
     def close(self) -> None:
         self.handle.close()
+
+
+def _plain_blocks(handle: IO[bytes]) -> Generator[bytes, None, None]:
+    while block := handle.read(_BLOCK_BYTES):
+        yield block
 
 
 def _expanded_at(point: GzipPoint) -> int:
@@ -442,7 +496,10 @@ class _SequenceFile:
         self.encoding = "utf-8"
         self.key = next(_FILE_KEYS)
         self.stamp: _Stamp | None = None
-        self.gzip = is_gzip_file(self.path)
+        try:
+            self.gzip = is_gzip_file(self.path)
+        except OSError as error:  # the file does not read (a Web copy deleted under the page before its parse)
+            raise self.unreadable(error) from error
         # Where a read of a gzip input may start expanding, in expanded order: the start, then a point at least
         # every ``_POINT_BYTES`` the parse pass expanded.
         self.points: list[GzipPoint] = [GZIP_START]
@@ -469,15 +526,19 @@ class _SequenceFile:
                 self.stamp = stamp
             elif stamp != self.stamp:
                 raise self.changed()
-            if self.gzip:
-                yield from self._expanded(handle)
-            else:
-                while block := handle.read(_BLOCK_BYTES):
-                    yield block
+            try:
+                with contextlib.closing(self._expanded(handle) if self.gzip else _plain_blocks(handle)) as blocks:
+                    for block in blocks:
+                        _parse_block_hook()
+                        yield block
+            except GZIP_ERRORS:
+                raise
+            except OSError as error:  # the file stopped reading under the pass (a Web copy deleted under the page)
+                raise self.unreadable(error) from error
             if _stamp(handle) != self.stamp:
                 raise self.changed()
 
-    def _expanded(self, handle: IO[bytes]) -> Iterator[bytes]:
+    def _expanded(self, handle: IO[bytes]) -> Generator[bytes, None, None]:
         """A gzip input's expansion, a point of it kept every ``_POINT_BYTES`` (the points of a later pass replace
         those of an earlier one)."""
 
@@ -506,11 +567,16 @@ class _SequenceFile:
         except OSError:
             return False
 
-    def changed(self) -> InputFileError:
-        return InputFileError(
-            f"{self.name} changed after gbdraw read it, so its sequence can no longer be read from it. "
-            "Read the file again.",
-            diagnostic={"code": "INPUT_UNREADABLE"},
+    def changed(self) -> FileInputError:
+        return UnreadableFileError(
+            "{file} changed after gbdraw read it, so its sequence can no longer be read from it. Read the file again.",
+            self.name,
+        )
+
+    def unreadable(self, error: OSError) -> FileInputError:
+        return UnreadableFileError(
+            "gbdraw could not read {file} ({reason}). Read the file again.",
+            self.name, reason=str(error.strerror or error),
         )
 
 

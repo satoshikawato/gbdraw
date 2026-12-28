@@ -1040,11 +1040,8 @@ test('a This feature only fill colors one of two Linear cards of the same file, 
   await evaluateWithRetainedPromise(page, async (text) => {
     const app = window.__GBDRAW_APP__;
     app.lInputType = 'gb';
-    for (const index of [0, 1]) {
-      if (index) app.addLinearSeq();
-      app.setLinearSeqPrimaryFile(index, 'gb', new File([text], 'forced.gb', { type: 'text/plain', lastModified: 1 }));
-      await app.refreshLinearRecordSelectors();
-    }
+    await app.addLinearSourceFiles([0, 1].map(() => new File([text], 'forced.gb', { type: 'text/plain', lastModified: 1 })));
+    await app.refreshLinearRecordSelectors();
   }, genbank);
   await generateAndWaitForResult(page);
   await settle(page);

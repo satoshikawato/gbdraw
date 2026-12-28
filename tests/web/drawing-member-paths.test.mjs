@@ -181,8 +181,9 @@ const bindRows = async (drawing) => {
   await history.runUndoable('Change uploaded file', async () => {
     for (let index = 0; index < 2; index += 1) {
       if (drawing.linearSeqs[index]?.gb) continue;
-      if (!drawing.linearSeqs[index]) await app.addLinearSeq();
-      await app.setLinearSeqPrimaryFile(index, 'gb', state.inputFiles.registerFile(genbankFile(`rows-${index}.gb`, [`ROW_${index}`])));
+      const file = state.inputFiles.registerFile(genbankFile(`rows-${index}.gb`, [`ROW_${index}`]));
+      if (!drawing.linearSeqs[index]) await app.addLinearSourceFiles([file]);
+      else await app.setLinearSeqPrimaryFile(index, 'gb', file);
     }
   });
   await settle();

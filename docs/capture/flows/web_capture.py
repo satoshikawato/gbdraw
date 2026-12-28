@@ -265,6 +265,66 @@ CIRCULAR_ADD_ZONE_NAMES = {
 }
 
 
+# The name (its visible label) of the Linear Add files zone of each input type.
+LINEAR_ADD_ZONE_NAMES = {
+    "gb": "Add GenBank/DDBJ files",
+    "gff": "Add GFF3 and FASTA files",
+    "fasta": "Add FASTA files",
+}
+
+
+def linear_file_add_input(page: Page, slot: str = "gb") -> Locator:
+    """Return the file input of the Linear Add files zone below the File list.
+
+    It is found by the zone's accessible name for the input type `slot` ("gb",
+    "gff" or "fasta"), as the Circular zone is. One `set_input_files` call with
+    all files makes one File card per file, in the given order.
+    """
+
+    zone = page.get_by_role("button", name=LINEAR_ADD_ZONE_NAMES[slot], exact=True, include_hidden=True)
+    return zone.locator("input[type=file]").first
+
+
+def add_linear_files(page: Page, paths: list[Path]) -> None:
+    """Pick `paths` in the Linear Add files zone, one pick per file, in order.
+
+    Each pick appends a File at the end, so the File order is the order of
+    `paths`. The complete cards stay folded, as they are for a user.
+    """
+
+    folds = page.locator("details.file-card-fold")
+    # A first pick fills the blank File 1 instead of appending a card.
+    cards = folds.count() - folds.filter(has_text="No file").count()
+    for path in paths:
+        linear_file_add_input(page).set_input_files(path)
+        cards += 1
+        expect(folds).to_have_count(cards)
+        expect(folds.filter(has_text="No file")).to_have_count(0)
+
+
+def linear_file_card_headers(page: Page) -> Locator:
+    """Return the header (summary) of every Linear File card, in order."""
+
+    return page.locator("details.file-card-fold > summary")
+
+
+def linear_add_files_zone(page: Page) -> Locator:
+    """Return the Linear Add files zone below the File list."""
+
+    return page.locator("[data-linear-file-add]").first
+
+
+def open_linear_file_cards(page: Page) -> None:
+    """Open every folded File card, as a user does by clicking its header.
+
+    A flow calls this only where it needs a field inside the cards.
+    """
+
+    closed = page.locator("details.file-card-fold:not([open]) > summary")
+    while closed.count():
+        closed.first.click()
+
+
 def circular_file_input(page: Page, slot: str = "gb") -> Locator:
     """Return the file input that chooses File 1's file of `slot` ("gb", "gff" or "fasta").
 
@@ -365,7 +425,10 @@ def linear_pair(page: Page, query_index: int, subject_index: int) -> Locator:
     endpoint_uids = []
     for index in (query_index, subject_index):
         record = page.get_by_role(
-            "group", name=f"Linear sequence {index}", exact=True
+            "group",
+            name=f"Linear sequence {index}",
+            exact=True,
+            include_hidden=True,
         )
         uid = record.get_attribute("data-linear-record-uid")
         if not uid:
@@ -811,6 +874,40 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
         arg=kind,
         timeout=ACTION_TIMEOUT_MS,
     )
+
+
+def drag_popup_below_app_header(page: Page, popup: Locator) -> None:
+    """Drag a popup up by its header as a user would, then assert it lies below the app header.
+
+    The app stops the popup below `header.app-header` and raises its maximum
+    height, so the popup body shows as much as the viewport allows.
+    """
+
+    top_before = popup.bounding_box()
+    assert top_before is not None
+    header_box = popup.locator("[data-popup-header]").bounding_box()
+    assert header_box is not None
+    grab_x = header_box["x"] + header_box["width"] / 2
+    grab_y = header_box["y"] + header_box["height"] / 2
+    page.mouse.move(grab_x, grab_y)
+    page.mouse.down()
+    page.mouse.move(grab_x, grab_y - 400, steps=12)
+    page.mouse.up()
+    app_header_box = page.locator("header.app-header").bounding_box()
+    popup_box = popup.bounding_box()
+    assert app_header_box is not None and popup_box is not None
+    app_header_bottom = app_header_box["y"] + app_header_box["height"]
+    if popup_box["y"] > top_before["y"] - 1 and popup_box["y"] > app_header_bottom + 13:
+        raise AssertionError(
+            "The popup did not move up: "
+            f"top {top_before['y']} before, {popup_box['y']} after, "
+            f"header bottom {app_header_bottom}."
+        )
+    if popup_box["y"] < app_header_bottom - 0.5:
+        raise AssertionError(
+            "The popup lies over the app header: "
+            f"top {popup_box['y']}, header bottom {app_header_bottom}."
+        )
 
 
 def capture_screenshot(page: Page, path: Path) -> int:

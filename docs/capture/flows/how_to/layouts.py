@@ -40,6 +40,8 @@ from config import (
     PYTHON_OPERATION_TIMEOUT_MS,
 )
 from flows.web_capture import (
+    add_linear_files,
+    open_linear_file_cards,
     circular_file_input,
     expect_circular_file_card,
     toggle_disclosure,
@@ -475,17 +477,11 @@ def capture_gui_linear_layout(
         expect(
             page.get_by_role("button", name="Set no comparison", exact=True)
         ).to_have_attribute("aria-pressed", "true")
-        add_sequence = page.get_by_role(
-            "button", name="Add sequence", exact=True
+        add_linear_files(
+            page,
+            [FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]
         )
-        expect(add_sequence).to_have_count(1)
-        add_sequence.click()
-        page.get_by_test_id("linear-genbank-1").set_input_files(
-            FIRST_LINEAR_FIXTURE_PATH
-        )
-        page.get_by_test_id("linear-genbank-2").set_input_files(
-            GUI_LOSATN_DE3_FIXTURE_PATH
-        )
+        open_linear_file_cards(page)
 
         definitions = (
             (1, "Enterobacteria phage lambda", 48_502, False),

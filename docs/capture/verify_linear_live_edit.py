@@ -18,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "docs" / "capture"))
 from config import FIRST_LINEAR_LABEL_RULE_PATH, GENERATION_TIMEOUT_MS  # noqa: E402
 from flows.web_capture import (  # noqa: E402
+    add_linear_files,
+    open_linear_file_cards,
     assert_fixture_identity,
     fit_complete_preview,
     generate_and_wait_for_result,
@@ -25,6 +27,11 @@ from flows.web_capture import (  # noqa: E402
     set_feature_search_visible,
     show_drawing,
     wait_for_app_shell,
+)
+from gbdraw.session_container import read_session_container  # noqa: E402
+from gbdraw.session_drawings import (  # noqa: E402
+    active_session_drawing,
+    read_session_drawings,
 )
 from flows.how_to.interactive_sessions import (  # noqa: E402
     _load_current_session,
@@ -103,12 +110,30 @@ def source_fixtures(output):
         yield path
 
 
-def export_svg(page, output, name):
+def assert_export_is_mounted(page, output, name, shown):
+    """Export SVG and check that it writes the mounted Result ``shown``."""
     with page.expect_download() as pending:
         page.get_by_role("button", name="SVG", exact=True).click()
     path = output / f"{name}.svg"
     pending.value.save_as(path)
-    return path.read_text()
+    # The export leaves out what only the page keeps: a renamed label's
+    # source-text record and the paint bases (export.js getCurrentSvgClone,
+    # 74fa06e93; OV-4706). It strips them with the app's own owners; the rest
+    # is the mounted Result. Both sides are parsed and written by one serializer.
+    mounted_as_export, exported_as_read = page.evaluate(
+        """async ([mounted, exported]) => {
+          const { stripLabelSourceRecords } = await import('./js/services/preview-affordances.js');
+          const { stripResultBaseAttributes } = await import('./js/services/result-paint-bases.js');
+          const read = (text) => new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+          const svg = read(mounted);
+          stripResultBaseAttributes(svg);
+          stripLabelSourceRecords(svg);
+          const write = (root) => new XMLSerializer().serializeToString(root);
+          return [write(svg), write(read(exported))];
+        }""",
+        [shown["mounted"], path.read_text()],
+    )
+    assert mounted_as_export == exported_as_read
 
 
 def main():
@@ -142,9 +167,8 @@ def main():
             expect(length).to_have_value("auto")
             page.get_by_label("Default font size", exact=True).fill("24")
             titles.click()
-            page.get_by_role("button", name="Add sequence", exact=True).click()
-            for i, path in enumerate(paths, 1):
-                page.get_by_test_id(f"linear-genbank-{i}").set_input_files(path)
+            add_linear_files(page, list(paths))
+            open_linear_file_cards(page)
             page.get_by_label("Advanced comparison and layout", exact=True).click()
             rows = page.get_by_label("Arrange in rows", exact=True)
             rows.check()
@@ -175,13 +199,15 @@ def main():
             checkpoint(page, "03-lock-off", args.output)
             lock.check()
             expect(lock).to_be_checked()
-            page.get_by_label("Labels", exact=True).click()
+            # Enter toggles the summary; a click at its center can land on its help tip.
+            page.get_by_label("Labels", exact=True).press("Enter")
             page.get_by_label("Show Labels", exact=True).select_option("all")
             page.get_by_label("Label Font Size", exact=True).fill("24")
             page.get_by_label("Priority File (TSV)", exact=True).set_input_files(
                 FIRST_LINEAR_LABEL_RULE_PATH
             )
-            page.get_by_label("Labels", exact=True).click()
+            # Enter toggles the summary; a click at its center can land on its help tip.
+            page.get_by_label("Labels", exact=True).press("Enter")
             page.get_by_role(
                 "button", name="Run LOSAT for all adjacent pairs", exact=True
             ).click()
@@ -242,22 +268,26 @@ def main():
             saved_path = _save_current_session(
                 page, args.output, title="lambda_de3_pending"
             )
-            saved = json.loads(gzip.decompress(saved_path.read_bytes()))
+            saved = read_session_container(saved_path)
+            saved_drawing = active_session_drawing(
+                saved.document, read_session_drawings(saved.document)
+            )
+            assert saved_drawing is not None
             after_save = checkpoint(page, "07-saved", args.output)
             same_artifact(edited, after_save)
-            # Naming the saved Session changes only its existing document metadata.
+            # Naming the Session in the Save dialog is one project step (PD-OI-090,
+            # OV-4898). The title is a Session-level value: the drawing's intent
+            # keeps no copy of it, and the saved document holds it at its top.
             assert after_save["history"] == [edited["history"][0] + 1, 0]
-            named_intent = json.loads(json.dumps(edited["intent"]))
-            named_intent["ui"]["title"] = "lambda_de3_pending"
-            assert after_save["intent"] == named_intent
+            assert after_save["historyLabel"] == "Rename Session"
+            assert after_save["intent"] == edited["intent"]
+            assert isinstance(saved.document, dict)
+            assert saved.document.get("title") == "lambda_de3_pending"
+            resource_hashes = []
+            for resource_id in saved.resource_ids():
+                with saved.resource(resource_id).open_bytes() as stream:
+                    resource_hashes.append(hashlib.sha256(stream.read()).hexdigest())
             for receipt in json.loads(SOURCE_RECEIPT.read_text()):
-                import base64
-
-                resource_hashes = [
-                    hashlib.sha256(base64.b64decode(r["data"])).hexdigest()
-                    for r in saved["resources"].values()
-                    if "data" in r
-                ]
                 assert receipt["sourceSha256"] in resource_hashes
             fresh_capture = open_browser_capture(pw.chromium, server.base_url)
             fresh = fresh_capture.page
@@ -267,14 +297,13 @@ def main():
             loaded = checkpoint(fresh, "08-loaded", args.output)
             admitted = fresh.evaluate(
                 """async text => (await import('./js/services/svg-sanitization.js')).sanitizeSvgContent(text)""",
-                saved["results"][0]["content"],
+                saved_drawing.results[0]["content"],
             )
             assert loaded["result"] == admitted
             assert loaded["request"] == edited["request"]
             assert loaded["identity"] == edited["identity"]
             assert loaded["draft"]["adv"]["scale_font_size"] == 19
-            exported = export_svg(fresh, args.output, "current-result")
-            assert exported == loaded["mounted"]
+            assert_export_is_mounted(fresh, args.output, "current-result", loaded)
             same_artifact(loaded, checkpoint(fresh, "09-exported", args.output))
             generate_and_wait_for_result(fresh)
             final = checkpoint(fresh, "10-regenerated", args.output)
@@ -293,10 +322,7 @@ def main():
                 redone["result"] == final["result"]
                 and redone["request"] == final["request"]
             )
-            assert (
-                export_svg(fresh, args.output, "regenerated-result")
-                == redone["mounted"]
-            )
+            assert_export_is_mounted(fresh, args.output, "regenerated-result", redone)
             capture.assert_clean()
             fresh_capture.assert_clean()
             if args.capture:

@@ -25,6 +25,9 @@ from config import (
     PYTHON_OPERATION_TIMEOUT_MS,
 )
 from flows.web_capture import (
+    add_linear_files,
+    linear_add_files_zone,
+    linear_file_card_headers,
     toggle_disclosure,
     assert_fixture_identity,
     capture_screenshot,
@@ -104,30 +107,22 @@ def _set_source_inputs(page: Page) -> None:
         page.get_by_role("button", name="Set no comparison", exact=True)
     ).to_have_attribute("aria-pressed", "true")
 
-    first_fixture = GUI_HEPATOPLASMATACEAE_FIXTURES[0]
-    page.get_by_test_id("linear-genbank-1").set_input_files(first_fixture[0])
-    add_sequence = page.get_by_role("button", name="Add sequence", exact=True)
-    expect(add_sequence).to_have_count(1)
-    for index, fixture in enumerate(
-        GUI_HEPATOPLASMATACEAE_FIXTURES[1:], start=2
-    ):
-        add_sequence.click()
-        page.get_by_test_id(f"linear-genbank-{index}").set_input_files(fixture[0])
+    add_linear_files(
+        page,
+        [fixture[0] for fixture in GUI_HEPATOPLASMATACEAE_FIXTURES]
+    )
 
     selected_files = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
+        "group",
+        name="GenBank / DDBJ File selection",
+        exact=True,
+        include_hidden=True,
     )
     expect(selected_files).to_have_count(5)
     for index, fixture in enumerate(GUI_HEPATOPLASMATACEAE_FIXTURES):
         expect(selected_files.nth(index)).to_contain_text(fixture[0].name)
 
     for index, fixture in enumerate(GUI_HEPATOPLASMATACEAE_FIXTURES, start=1):
-        record_options = page.get_by_role(
-            "button",
-            name=f"Record options for sequence {index}",
-            exact=True,
-        )
-        record_options.click()
         selector = page.get_by_label(
             f"Record selector for sequence {index}", exact=True
         )
@@ -149,7 +144,6 @@ def _set_source_inputs(page: Page) -> None:
                 f"Reverse complement for sequence {index}", exact=True
             )
         ).not_to_be_checked()
-        record_options.click()
 
 
 def _set_presentation(page: Page, *, title: str) -> None:
@@ -570,22 +564,26 @@ def _assert_input_capture_framing(page: Page) -> None:
             "(summary) => Boolean(summary.closest('details')?.open)"
         ):
             disclosure.click()
-    selected_files = page.get_by_role(
-        "group", name="GenBank / DDBJ File selection", exact=True
-    )
-    expect(selected_files).to_have_count(5)
-    settings_pane = _center_span_in_scroll_pane(
-        selected_files.nth(3), selected_files.nth(4)
-    )
-    fourth_box = _require_bounding_box(selected_files.nth(3), "fourth input")
-    fifth_box = _require_bounding_box(selected_files.nth(4), "fifth input")
-    for name, box in (("fourth input", fourth_box), ("fifth input", fifth_box)):
+    # The five complete cards are folded, as they are after a pick: frame
+    # File 1's header through the Add files zone.
+    headers = linear_file_card_headers(page)
+    expect(headers).to_have_count(5)
+    add_zone = linear_add_files_zone(page)
+    settings_pane = _center_span_in_scroll_pane(headers.nth(0), add_zone)
+    boxes = [
+        _require_bounding_box(headers.nth(index), f"File {index + 1} header")
+        for index in range(5)
+    ]
+    boxes.append(_require_bounding_box(add_zone, "Add files zone"))
+    names = [f"File {index} header" for index in range(1, 6)] + ["Add files zone"]
+    for name, box in zip(names, boxes):
         _assert_box_unclipped(name, box, settings_pane)
-    if fourth_box["y"] + fourth_box["height"] > fifth_box["y"]:
-        raise AssertionError(
-            "The fourth and fifth input uploaders are not visibly ordered in "
-            "the capture frame"
-        )
+    for upper, lower in zip(boxes, boxes[1:]):
+        if upper["y"] + upper["height"] > lower["y"]:
+            raise AssertionError(
+                "The folded File cards and the Add files zone are not visibly "
+                "ordered in the capture frame"
+            )
 
 
 def _frame_collinear_settings(settings: Any) -> None:

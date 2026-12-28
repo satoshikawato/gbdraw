@@ -552,12 +552,18 @@ under "Cited ids without a record".
 - [PD-OI-077](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-077-outfmt-6-tables-with-extra-columns): outfmt 6 tables with extra columns. ACCEPTED, concern `comparison.outfmt6-extra-columns`, scenario revision 1.
   - `tests/test_comparison_tables.py`
 
-- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 3, supersedes scenario revision 2.
+- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 4, supersedes scenario revision 3.
+  - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
+  - `tests/test_circular_label_packer.py`
   - `tests/test_circular_track_narrowing.py`
+  - `tests/test_figure_size.py`
   - `tests/test_session_resources.py`
+  - `tests/web/circular-auto-definition-font.playwright.spec.js`
+  - `tests/web/label-fit.playwright.spec.js`
   - `tests/web/run-info.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
+  - `tests/web/size-class.test.mjs`
 
 - [PD-OI-079](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-079-generate-before-saving-a-legacy-session): Generate before saving a legacy Session. ACCEPTED, concern `web.session.legacy-save`, scenario revision 1.
   - `tests/web/drawing-list.test.mjs`
@@ -657,6 +663,7 @@ under "Cited ids without a record".
   - `tests/web/scale-visibility.playwright.spec.js`
   - `tests/web/session-active-mode.playwright.spec.js`
   - `tests/web/session-loading-feedback.playwright.spec.js`
+  - `tests/web/session-save-lifecycle.playwright.spec.js`
   - `tests/web/setting-application.test.mjs`
   - `tests/web/settings-only-session.playwright.spec.js`
   - `tests/web/similarity-alignment-actions.test.mjs`
@@ -772,7 +779,7 @@ under "Cited ids without a record".
 - [PD-OI-105](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-105-a-click-on-a-drawn-element-shows-its-settings-in-a-popup): A click on a drawn element shows its settings in a popup. ACCEPTED, concern `web.result.element-settings-entry`, scenario revision 1.
   - `tests/web/legacy-session-load.test.mjs`
 
-- [PD-OI-106](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-106-web-ui-language): Web UI language. ACCEPTED, concern `product.web-ui-language`, scenario revision 9, supersedes scenario revision 8.
+- [PD-OI-106](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-106-web-ui-language): Web UI language. ACCEPTED, concern `product.web-ui-language`, scenario revision 10, supersedes scenario revision 9.
   - `tests/web/browser-preferences.test.mjs`
   - `tests/web/i18n-catalogs.test.mjs`
   - `tests/web/physical-sides.test.mjs`
@@ -912,9 +919,11 @@ under "Cited ids without a record".
   - `tests/test_gui_server.py`
   - `tests/web/auxiliary-file-import-retry.test.mjs`
   - `tests/web/circular-ring-evalue-scale.playwright.spec.js`
+  - `tests/web/diagram-helper-bounded.test.mjs`
   - `tests/web/diagram-resource-recovery.test.mjs`
   - `tests/web/diagram-resource-staging.test.mjs`
   - `tests/web/feature-label-visual-unit.test.mjs`
+  - `tests/web/feature-record-filter.test.mjs`
   - `tests/web/file-content-token.test.mjs`
   - `tests/web/history-file-budget.test.mjs`
   - `tests/web/input-copies.playwright.spec.js`
@@ -988,12 +997,6 @@ under "Cited ids without a record".
 - [PD-OI-2173](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2173-record-captions-that-would-overlap-in-a-linear-row): Record captions that would overlap in a Linear row. ACCEPTED, concern `diagram-generation.linear-row-record-captions`, scenario revision 1.
   - `tests/test_linear_row_record_captions.py`
 
-- [PD-OI-2189](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2189-feature-edits-move-to-the-same-feature-of-a-records-new-version): Feature edits move to the same feature of a record's new version. ACCEPTED, concern `web.feature-edits.record-version-continuation`, scenario revision 1.
-  - `tests/test_continued_feature_ids.py`
-  - `tests/web/record-identity-moves.test.mjs`
-  - `tests/web/replace-follows-record-id.playwright.spec.js`
-  - `tests/web/stored-record-id-places.test.mjs`
-
 - [PD-OI-2193](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2193-load-drops-a-session-27-50-circular-requests-linear-comparisons-with-one-dialog-line): Load drops a Session 27-50 Circular request's Linear comparisons with one dialog line. ACCEPTED, concern `web.session.legacy-circular-linear-comparisons`, scenario revision 1.
 
 - [PD-OI-2194](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2194-leave-out-a-feature-density-track-that-no-feature-matches): Leave out a feature density track that no feature matches. ACCEPTED, concern `diagram-generation.feature-density-empty-track`, scenario revision 1.
@@ -1003,6 +1006,12 @@ under "Cited ids without a record".
   - `tests/web/specific-color-actions.test.mjs`
 
 - [PD-OI-2203](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2203-use-custom-stack-rebuilds-a-track-stack-nobody-touched-a-loaded-one-included): Use custom stack rebuilds a track stack nobody touched, a loaded one included. ACCEPTED, concern `web.track-stack.rebuild-untouched-stack`, scenario revision 1.
+
+- [PD-OI-2189](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2189-feature-edits-move-to-the-same-feature-of-a-records-new-version): Feature edits move to the same feature of a record's new version. ACCEPTED, concern `web.feature-edits.record-version-continuation`, scenario revision 1.
+  - `tests/test_continued_feature_ids.py`
+  - `tests/web/record-identity-moves.test.mjs`
+  - `tests/web/replace-follows-record-id.playwright.spec.js`
+  - `tests/web/stored-record-id-places.test.mjs`
 
 - [PD-OI-2242](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2242-order-and-orient-the-records-of-a-circular-figure-by-length-or-by-a-reference-genome-resolved-once): Order and orient the records of a Circular figure by length or by a reference genome, resolved once. ACCEPTED, concern `diagram-generation.circular-record-order`, scenario revision 1.
   - `tests/test_circular_reference_order.py`
@@ -1014,11 +1023,15 @@ under "Cited ids without a record".
   - `tests/test_gc_flat_legend_rows.py`
   - `tests/test_gc_series_style.py`
 
+- [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
+  - `tests/web/setting-application.test.mjs`
+
 - [PD-OI-2272](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2272-the-overview-preset-for-chromosome-scale-figures): The Overview preset for chromosome-scale figures. ACCEPTED, concern `diagram-generation.overview-preset`, scenario revision 1.
   - `tests/web/overview-preset.test.mjs`
 
-- [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
-  - `tests/web/setting-application.test.mjs`
+- [PD-OI-2292](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2292-the-web-replans-a-legend-with-the-boxes-python-placed-it-with): The Web replans a Legend with the boxes Python placed it with. ACCEPTED, concern `web.composition-replan-exact-boxes`, scenario revision 1.
+
+- [PD-OI-2356](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2356-prepare-the-inputs-for-generate-when-a-file-is-chosen-and-when-a-session-loads): Prepare the inputs for Generate when a file is chosen and when a Session loads. ACCEPTED, concern `web.input-preparation.at-choice`, scenario revision 1.
 
 ### Cited ids without a record
 

@@ -140,8 +140,8 @@ CIRCULAR_SCREENSHOTS = {
     "05-export-svg.png": "SVG download button below the finished result preview",
 }
 LINEAR_SCREENSHOTS = {
-    "01-input-ready.png": "Linear GenBank input showing NC_001416.gb selected",
-    "02-first-diagram.png": "First linear Lambda genome diagram",
+    "01-input-ready.png": "Linear GenBank input: File 1 open with NC_001416.gb chosen and the Add GenBank/DDBJ files zone below it",
+    "02-first-diagram.png": "First linear Lambda genome diagram with File 1 and the Add GenBank/DDBJ files zone in the sidebar",
     "03-layout-settings.png": "Linear layout controls configured for labels and a ruler",
     "04-finished-diagram.png": (
         "Finished linear Lambda genome diagram with labels and ruler"
@@ -153,7 +153,7 @@ GUI_INPUTS_SCREENSHOTS = {
     "id-error.png": "GFF3 and FASTA record-ID validation error",
 }
 GUI_LOSATN_SCREENSHOTS = {
-    "01-input-ready.png": "Two complete GenBank records selected for a Linear diagram",
+    "01-input-ready.png": "Two folded File cards, File 1 and File 2, for the Lambda and DE3 GenBank files, with the Add GenBank/DDBJ files zone below them",
     "02-first-diagram.png": "Two complete records in a plain linear diagram",
     "03-losatn-settings.png": (
         "LOSATN selected in LOSAT Mode with megablast and result filters"
@@ -161,7 +161,9 @@ GUI_LOSATN_SCREENSHOTS = {
     "04-comparison-result.png": (
         "Linear genome comparison with nucleotide similarity links"
     ),
-    "05-match-popup.png": "LOSATN match details popup in the result preview",
+    "05-match-popup.png": (
+        "LOSATN match details popup showing the Alignment section (identity 99.981, alignment length 21,232, E-value, bit score 39,185, mismatches, gap opens), then the Query and Subject sections with their records and intervals"
+    ),
 }
 GUI_CIRCULAR_LAYOUT_SCREENSHOTS = {
     "grid-settings.png": "Circular multi-record grid settings",
@@ -183,6 +185,28 @@ def test_capture_semantics_parse_translation_only_chains() -> None:
         "g", {"transform": "translate(16,68) translate(104.5,-20)"}
     )
     assert parse_translate_chain(element.attrib["transform"]) == [120.5, 48.0]
+
+
+def test_first_circular_semantics_find_track_groups_by_their_slot_tags(tmp_path: Path) -> None:
+    """The first Circular check finds the GC content, GC skew and tick groups by the slot tags gbdraw writes."""
+
+    from docs.capture.assertions.svg_semantics import (
+        assert_first_circular_svg,
+        inspect_svg_file,
+    )
+    from gbdraw import draw_circular, read_genbank
+
+    svg_path = tmp_path / "first.svg"
+    svg_path.write_text(
+        draw_circular(read_genbank(CIRCULAR_FIXTURE_PATH)).to_svg(), encoding="utf-8"
+    )
+    report = inspect_svg_file(svg_path)
+
+    assert_first_circular_svg(report)
+    for slot in ("gc_content", "gc_skew", "ticks"):
+        slotless = {**report, "slots": [s for s in report["slots"] if s["slot"] != slot]}
+        with pytest.raises(AssertionError, match=f"Missing SVG track slot: {slot}"):
+            assert_first_circular_svg(slotless)
 
 
 def test_capture_environment_is_pinned_and_loopback_only() -> None:
@@ -619,7 +643,7 @@ def test_gui_inputs_flow_uses_whole_files_real_actions_and_actual_error() -> Non
         'to_have_attribute("aria-pressed", "true")',
         'get_by_label("GenBank / DDBJ File", exact=True).set_input_files',
         'get_by_label("GFF3", exact=True).set_input_files',
-        'get_by_label("FASTA", exact=True).set_input_files',
+        'get_by_role("button", name="Choose FASTA", exact=True).get_by_label("FASTA", exact=True).set_input_files',
         'get_by_role("button", name="SVG", exact=True)',
         'get_by_role("alert", name="Generation Error", exact=True)',
         "page.expect_download",
@@ -741,11 +765,8 @@ def test_gui_losatn_flow_runs_the_real_serial_one_thread_journey() -> None:
         'show_drawing(page, "linear")',
         'name="Set no comparison", exact=True',
         'to_have_attribute("aria-pressed", "true")',
-        '"button", name="Add sequence", exact=True',
-        'expect(add_sequence).to_have_count(1)',
-        'add_sequence.click()',
-        'get_by_test_id("linear-genbank-1").set_input_files',
-        'get_by_test_id("linear-genbank-2").set_input_files',
+        "add_linear_files(",
+        "[FIRST_LINEAR_FIXTURE_PATH, GUI_LOSATN_DE3_FIXTURE_PATH]",
         'name="Set all adjacent comparisons", exact=True',
         'name="Run LOSAT for all adjacent pairs", exact=True',
         '"Comparison Settings"',
@@ -1000,7 +1021,6 @@ def test_complex_svg_raster_cases_cover_the_documented_noisy_images() -> None:
         ("T-GUI-06", "02-first-diagram.png"),
         ("T-GUI-10", "presentation-result.png"),
         ("T-GUI-12", "track-result.png"),
-        ("H-GUI-07", "group-settings.png"),
         ("H-GUI-11", "style-result.png"),
         ("H-GUI-15", "exported-result.png"),
     }
@@ -1361,7 +1381,7 @@ def test_gui_losatn_tutorial_preserves_the_approved_five_step_journey() -> None:
         "| Settings / Performance | Execution | Serial |",
         "| Settings / Performance | Total threads | 1 |",
         "| Settings / Performance | Parallel runs | 1 parallel run |",
-        "| Settings / Performance | Threads per run | Fixed at 1 |",
+        "| Settings / Performance | Threads per run | Auto (1), set by Serial |",
         "| Settings | LOSAT Mode | LOSATN |",
         "| Settings | LOSATN task | `megablast` |",
         "| Settings / Comparison appearance | Match height | `120` |",

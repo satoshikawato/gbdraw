@@ -2893,11 +2893,7 @@ def _linear_depth_data(
     track_inputs: LinearTrackInputs,
     tracks: _LinearTrackPlan,
 ) -> _LinearDepthData:
-    """Build each record's depth frames and measure its scalar axes' left room.
-
-    Sets the canvas's definition column gap from the widest tick labels: the
-    definition column keeps its gap from them (LP-D122, OV-1399).
-    """
+    """Build each record's depth frames and measure its scalar axes' left room (LP-D122, OV-1399)."""
 
     records = record_inputs.records
     gc_config = configurators.gc
@@ -2959,9 +2955,6 @@ def _linear_depth_data(
         )
         for depth_by_index in record_depth_by_index
     ]
-    canvas_config.configure_definition_column_gap(
-        max((room.tick_labels_px for room in record_scalar_axis_rooms), default=0.0)
-    )
     return _LinearDepthData(
         record_depth_by_index=record_depth_by_index,
         representative_depth_data=representative_depth_data,
@@ -2987,14 +2980,16 @@ def _linear_horizontal_frame(
     frame: _LinearRowFrame,
     tracks: _LinearTrackPlan,
     definitions: _LinearDefinitionMetrics,
+    depth: _LinearDepthData,
 ) -> _LinearHorizontalFrame:
-    """Each record's final translation, the definition column's left (the leftmost translated record), and the
-    definition boxes its feature labels keep clear of (OV-1395) in their coordinates.
+    """Each record's final translation, the definition column's left (where the column gap is measured from, so
+    every record keeps its own room), and the definition boxes its feature labels keep clear of (OV-1395) in their
+    coordinates.
 
     They read only the records' horizontal places, which the labels do not
-    move, so the drawing and the fit count read the same values. Reads the
-    definition column gap the depth data set; refuses a feature anchor that
-    would move a wrapped record.
+    move, so the drawing and the fit count read the same values. Sets the
+    definition column gap; refuses a feature anchor that would move a wrapped
+    record.
     """
 
     cfg = canvas_config.profile.config
@@ -3002,6 +2997,15 @@ def _linear_horizontal_frame(
     record_transforms = record_inputs.record_transforms
     feature_anchor = alignment.feature_anchor
     placements = frame.horizontal_placements
+    # Each record's room left of its axis start: the wider of the left-facing scalar axis tick labels, measured over
+    # every record (LP-D122, OV-1399), and its own marks at a window's left edge (its left inset,
+    # ``row_window_insets``; OV-4923). The definition column gap keeps the widest room of the records that start a
+    # row, so a centred definition clears its row's first window; a left-aligned column stands clear of every
+    # record's own room.
+    tick_label_room = max((room.tick_labels_px for room in depth.record_scalar_axis_rooms), default=0.0)
+    left_rooms = [max(tick_label_room, placements[index].left_inset) for index in range(len(records))]
+    left_room = max((room for index, room in enumerate(left_rooms) if placements[index].column == 0), default=0.0)
+    canvas_config.configure_definition_column_gap(left_room)
     translations = _final_record_translations(
         # The record each unit draws: the windows of a record move as one (D-50).
         record_keys=[unit.record_key for unit in frame.units],
@@ -3019,8 +3023,7 @@ def _linear_horizontal_frame(
             [str(record.id) for record in records],
         )
     record_xs = [placements[index].x + translations[index][0] for index in range(len(records))]
-    # The definition column keeps its gap from a window's marks too (its left inset).
-    column_left = min((x - placements[index].left_inset for index, x in enumerate(record_xs)), default=0.0)
+    column_left = min((x + (left_room - room) for x, room in zip(record_xs, left_rooms)), default=0.0)
     keep_clear = [
         _definition_label_boxes(
             _record_definition_bands(
@@ -4642,6 +4645,7 @@ def _attach_linear_facts(
         record_axes=RecordAxisInput.of_records(
             record_inputs.records, plan.frame.record_keys,
             bind_record_transforms(record_inputs.records, record_inputs.record_transforms),
+            [layers.drawn_middles for layers in plan.tracks.record_feature_layers],
         ),
         units=plan.frame.units,
         layout=plan.tracks.linear_track_layout,
@@ -4723,7 +4727,7 @@ def assemble_linear_diagram(
     )
     definitions = _linear_definition_metrics(canvas_config, record_inputs, frame)
     depth = _linear_depth_data(canvas_config, configurators, record_inputs, track_inputs, tracks)
-    horizontal = _linear_horizontal_frame(canvas_config, record_inputs, alignment, frame, tracks, definitions)
+    horizontal = _linear_horizontal_frame(canvas_config, record_inputs, alignment, frame, tracks, definitions, depth)
     definitions = _keep_record_captions_apart(canvas_config, frame, horizontal, definitions)
     feature_labels = _linear_feature_labels(
         canvas_config, configurators, record_inputs, frame, comparisons, tracks, horizontal, feature_label_rows

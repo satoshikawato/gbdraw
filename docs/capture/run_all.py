@@ -139,7 +139,6 @@ COMPLEX_SVG_DIAGRAM_REGION = (650, 100, 1430, 720)
 COMPLEX_SVG_CANVAS_REGION = (357, 185, 1424, 784)
 COMPLEX_SVG_RASTER_CASES = {
     ("T-GUI-05", "02-first-diagram.png"): COMPLEX_SVG_DIAGRAM_REGION,
-    ("H-GUI-07", "group-settings.png"): COMPLEX_SVG_DIAGRAM_REGION,
     ("T-GUI-06", "02-first-diagram.png"): COMPLEX_SVG_CANVAS_REGION,
     ("T-GUI-10", "presentation-result.png"): COMPLEX_SVG_CANVAS_REGION,
     ("T-GUI-12", "track-result.png"): COMPLEX_SVG_CANVAS_REGION,

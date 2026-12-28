@@ -4,7 +4,9 @@ nothing renames a summary, a refusal or a warning after the render."""
 
 from __future__ import annotations
 
+import errno
 import gzip
+import io
 import logging
 import shutil
 from dataclasses import replace
@@ -26,7 +28,7 @@ from gbdraw.api.prepared import PreparedBiologicalInputCache
 from gbdraw.api.request_render import plan_circular_request, plan_linear_request, render_request
 from gbdraw.api.requests import RecordCardinality
 from gbdraw.exceptions import InputFileError
-from gbdraw.io import input_text
+from gbdraw.io import input_text, record_sequences
 from gbdraw.session_request_codec import decode_canonical_request, encode_canonical_request
 from gbdraw.web_support.error_adapter import serialize_web_error
 from gbdraw.web_support.request_render import (
@@ -188,3 +190,82 @@ def test_the_web_ring_planner_refuses_a_reference_past_the_cap_by_the_name_the_p
         )
     assert str(caught.value).startswith("PRIVATE genome.gbff.gz: this gzip file expands to more than")
     assert serialize_web_error(caught.value, operation="generate", stage="render")["context"]["inputName"] == "PRIVATE genome.gbff.gz"
+
+
+class _StopsReading(io.FileIO):
+    """An input whose reads stop after its first ``READS``, as a Web copy deleted under the page stops (EIO, the
+    Worker's placed input) or a disk that fails."""
+
+    READS = 1
+    reads = 0
+
+    def read(self, size: int = -1) -> bytes:
+        self.reads += 1
+        if self.reads > self.READS:
+            raise OSError(errno.EIO, "I/O error")
+        return super().read(size)
+
+
+class _GoneBeforeItsFirstRead(_StopsReading):
+    """An input whose copy is gone before gbdraw reads it: it opens, and its first read fails."""
+
+    READS = 0
+
+
+@pytest.mark.parametrize("when", ["during the parse", "before its first read"])
+@pytest.mark.parametrize(
+    "case", ["genbank", "fasta", "fasta.gz", "gff3 of a pair", "fasta of a pair", "a helper's genbank"]
+)
+def test_a_file_that_stops_reading_during_the_parse_is_unreadable_by_the_name_it_was_given(
+    case: str, when: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every loader Generate and the helpers use refuses a file that stops reading during its parse, or whose
+    first read fails, as ``INPUT_UNREADABLE``, naming it ``inputName`` by the name the request gave its copy, never
+    ``RENDER_FAILED``."""
+
+    from gbdraw.io.filenames import given_input_names
+    from gbdraw.io.genome import load_fasta, load_gbks, load_gff_fasta, read_sequence_file_records
+
+    copies = {"genbank": "NC_001416.gb", "fasta": "NC_013668.fasta", "gff3": "NC_013668.gff3"}
+    staged = {kind: tmp_path / f"{kind}.bin" for kind in copies}
+    for kind, name in copies.items():
+        shutil.copyfile(INPUTS / name, staged[kind])
+    gzipped = tmp_path / "fasta-gz.bin"
+    gzipped.write_bytes(gzip.compress((INPUTS / "NC_013668.fasta").read_bytes()))
+    given = {str(staged[kind]): f"PRIVATE {name}" for kind, name in copies.items()} | {
+        str(gzipped): "PRIVATE NC_013668.fasta.gz"
+    }
+    dying = {
+        "genbank": staged["genbank"], "fasta": staged["fasta"], "fasta.gz": gzipped, "gff3 of a pair": staged["gff3"],
+        "fasta of a pair": staged["fasta"], "a helper's genbank": staged["genbank"],
+    }[case]
+    if when == "during the parse":
+        opener = record_sequences.open_input_bytes
+        monkeypatch.setattr(
+            record_sequences, "open_input_bytes",
+            lambda path: _StopsReading(path) if Path(path) == dying else opener(path),
+        )
+    else:
+        # Every read of the file's bytes fails, also the one that tells whether it is gzip.
+        def opened(path: object, mode: str = "r", *args: object, **kwargs: object) -> object:
+            if "b" in mode and Path(str(path)) == dying:
+                return _GoneBeforeItsFirstRead(str(path))
+            return open(path, mode, *args, **kwargs)  # type: ignore[call-overload]
+
+        monkeypatch.setattr(input_text, "open", opened, raising=False)
+    load = {
+        "genbank": lambda: load_gbks([str(staged["genbank"])]),
+        "fasta": lambda: load_fasta([str(staged["fasta"])]),
+        "fasta.gz": lambda: load_fasta([str(gzipped)]),
+        "gff3 of a pair": lambda: load_gff_fasta([str(staged["gff3"])], [str(staged["fasta"])]),
+        "fasta of a pair": lambda: load_gff_fasta([str(staged["gff3"])], [str(staged["fasta"])]),
+        "a helper's genbank": lambda: read_sequence_file_records(str(staged["genbank"]), "genbank"),
+    }[case]
+    with pytest.raises(InputFileError) as caught, given_input_names(given):
+        load()
+    for stage in ("render", "helper"):
+        assert serialize_web_error(caught.value, operation="generate", stage=stage)["code"] == "INPUT_UNREADABLE"
+    assert serialize_web_error(caught.value, operation="generate", stage="render")["context"] == {
+        "inputName": given[str(dying)]
+    }
+    assert given[str(dying)] in str(caught.value)

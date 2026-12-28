@@ -2453,8 +2453,9 @@ def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: d
         if session_path is not None and session_path.exists():
             load_web_app_session(page, session_path)
             dismiss_session_notice(page)
-            # A loaded Session folds its Linear File cards. A tutorial reader uploaded
-            # the files, so every capture shows the cards open.
+            # A loaded Session folds its Linear File cards. A reader's own pick in a
+            # card's uploader leaves that card open, so the capture opens them all; a
+            # step that adds files in the zone folds the card again.
             page.evaluate(
                 "() => document.querySelectorAll('[data-linear-source-fold]')"
                 ".forEach((fold) => { fold.open = true; })"

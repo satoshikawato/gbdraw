@@ -29,7 +29,7 @@ from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.objects import parse_series_baseline
 from gbdraw.config.models.canvas import LINEAR_WRAP_LENGTH_PATH, LinearWrapLength, linear_wrap_length_from_config
 from gbdraw.config.modify import modify_config_dict, raw_config_value, with_config_overrides
-from gbdraw.exceptions import ValidationError
+from gbdraw.exceptions import CopiedInputError, ValidationError
 from gbdraw.analysis.windows import WINDOW_SOURCE_ANNOTATION, WindowSource, cut_content
 from gbdraw.core.numeric import parse_ascii_integer
 from gbdraw.core.record_metadata import (
@@ -54,9 +54,10 @@ from gbdraw.io.cli_tables import (
     read_comparisons_table,
     read_conservation_table,
     read_records_table,
+    table_error,
 )
 from gbdraw.io.comparisons import read_comparison_resource
-from gbdraw.io.filenames import given_file_name
+from gbdraw.io.filenames import FileValidationError, given_file_name, named_input_error
 from gbdraw.io.genome import (
     feature_types_left_out, filter_features_by_type, has_record_sequence, load_fasta, load_gbks, parse_gff_fasta,
     require_record_sequence,
@@ -2639,9 +2640,10 @@ def resolve_circular_options(
         # The typed check names its field; the table's user knows the column (OV-3326).
         if (exc.diagnostic or {}).get("field") != "conservation_losat_gencodes":
             raise
-        column = f"{options.conservation_table_file}: losat_gencode column"
-        raise ValidationError(
-            str(exc).replace("conservation_losat_gencodes", column, 1), diagnostic=exc.diagnostic
+        before, _, after = str(exc).partition("conservation_losat_gencodes")
+        raise FileValidationError(
+            "{before}{file}: losat_gencode column{after}", options.conservation_table_file, before=before,
+            after=after, diagnostic=exc.diagnostic,
         ) from exc
 
 
@@ -2684,7 +2686,7 @@ def _resolve_linear_comparison_selector(
     record and reads as a region (``RECORD:START-END[:origin]``, as the records table writes a window) names the
     one window of that record with that span."""
 
-    where = f"{table_path}: row {row_number}, column {column!r}"
+    where = f"row {row_number}, column {column!r}"
     diagnostic = {"code": "COMPARISON_INPUT", "row": row_number}
     groups = drawn_record_units(records)
     number = record_index_number(selector) if selector.startswith("#") else None
@@ -2696,8 +2698,8 @@ def _resolve_linear_comparison_selector(
         if len(matches) == 1:
             return matches[0]
         if len(matches) > 1:
-            raise ValidationError(
-                f"{where}: selector {selector!r} matched multiple record IDs; use #index.", diagnostic=diagnostic
+            raise table_error(
+                table_path, f"{where}: selector {selector!r} matched multiple record IDs; use #index.", diagnostic=diagnostic
             )
     window = _comparison_window_selector(selector)
     if window is not None:
@@ -2705,8 +2707,8 @@ def _resolve_linear_comparison_selector(
         try:
             units = select_record_units(records, record_selector)
         except ValueError as exc:
-            raise ValidationError(
-                f"{where}: unresolved record in window selector {selector!r}: {exc}", diagnostic=diagnostic
+            raise table_error(
+                table_path, f"{where}: unresolved record in window selector {selector!r}: {exc}", diagnostic=diagnostic
             ) from exc
         named = [unit for unit in units if record_window_span(records[unit]) == (start, end)]
         if len(named) == 1:
@@ -2714,14 +2716,15 @@ def _resolve_linear_comparison_selector(
         spans = ", ".join(
             region_text(*span, False) for unit in units if (span := record_window_span(records[unit])) is not None
         )
-        raise ValidationError(
+        raise table_error(
+            table_path,
             f"{where}: record {record_selector.label()} has no window {region_text(start, end, False)}"
             + (f"; its windows are {spans}." if spans else "; it is drawn whole, so name it without a span."),
             diagnostic=diagnostic,
         )
     if selector.startswith("#") and number is None:
-        raise ValidationError(f"{where}: invalid record selector {selector!r}.", diagnostic=diagnostic)
-    raise ValidationError(f"{where}: unresolved record selector {selector!r}.", diagnostic=diagnostic)
+        raise table_error(table_path, f"{where}: invalid record selector {selector!r}.", diagnostic=diagnostic)
+    raise table_error(table_path, f"{where}: unresolved record selector {selector!r}.", diagnostic=diagnostic)
 
 
 class DrawnUnitName(NamedTuple):
@@ -2917,9 +2920,9 @@ def resolve_linear_options(
         # The row's records cannot be joined: refused as the selectors that name them are.
         unjoinable = {"code": "COMPARISON_INPUT", "row": row.row_number}
         if query_units == subject_units:
-            raise ValidationError(
-                f"{table.table_path}: row {row.row_number}, column 'subject': "
-                "query and subject resolved to the same record.",
+            raise table_error(
+                table.table_path,
+                f"row {row.row_number}, column 'subject': query and subject resolved to the same record.",
                 diagnostic=unjoinable,
             )
         if query_row == subject_row or abs(query_row - subject_row) != 1:
@@ -2928,8 +2931,9 @@ def resolve_linear_options(
                 if query_row == subject_row
                 else "adjacent rows"
             )
-            raise ValidationError(
-                f"{table.table_path}: row {row.row_number}, column 'subject': "
+            raise table_error(
+                table.table_path,
+                f"row {row.row_number}, column 'subject': "
                 f"query row {query_row + 1} and subject row "
                 f"{subject_row + 1} must be in {topology}.",
                 diagnostic=unjoinable,
@@ -2939,34 +2943,39 @@ def resolve_linear_options(
             losat_pairs.extend(comparison_unit_pairs(query_units, subject_units))
             continue
         # A file compares whole drawn records, also when a selector names one window of a record.
-        refuse_file_comparison_of_windows(
-            record_units[query_index],
-            record_units[subject_index],
-            records=(row.query, row.subject),
-            where=f"{table.table_path}: row {row.row_number}",
-            row=row.row_number,
-        )
+        try:
+            refuse_file_comparison_of_windows(
+                record_units[query_index],
+                record_units[subject_index],
+                records=(row.query, row.subject),
+                where=f"row {row.row_number}",
+                row=row.row_number,
+            )
+        except ValidationError as exc:
+            raise table_error(table.table_path, str(exc), diagnostic=exc.diagnostic) from exc
         try:
             # The file's staged identity keys the stages that take its rows.
             matches = read_comparison_resource(row.blast)
         except ValidationError as exc:
-            raise ValidationError(
-                f"{table.table_path}: row {row.row_number}, column 'blast': {exc}"
-            ) from exc
+            # The BLAST file's refusal names a Session's copy by its name, as the table's does.
+            named = named_input_error(exc, file_names or {}) if isinstance(exc, CopiedInputError) else exc
+            raise table_error(table.table_path, f"row {row.row_number}, column 'blast': {named}") from exc
         comparisons.append(
             LinearComparison(query_index, subject_index, matches, source_name=given_file_name(file_names or {}, row.blast))
         )
     search = options.losat_search
     if losat_pairs and search is None:
         row_number = next(row.row_number for row in table.rows if row.source == "losat")
-        raise ValidationError(
-            f"{table.table_path}: row {row_number} has source=losat; pass --losat "
+        raise table_error(
+            table.table_path,
+            f"row {row_number} has source=losat; pass --losat "
             "(Python: losat_search) to run the search.",
             diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "row": row_number},
         )
     if search is not None and not losat_pairs:
-        raise ValidationError(
-            f"{table.table_path}: --losat is set but no comparisons table row has "
+        raise table_error(
+            table.table_path,
+            "--losat is set but no comparisons table row has "
             "source=losat.",
             diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN"},
         )
@@ -2977,8 +2986,9 @@ def resolve_linear_options(
             diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN"},
         )
     if search is not None and search.program == "losatp" and search.losatp_mode != "pairwise":
-        raise ValidationError(
-            f"{table.table_path}: source=losat rows list the pairs to compare, and --losatp_mode "
+        raise table_error(
+            table.table_path,
+            "source=losat rows list the pairs to compare, and --losatp_mode "
             f"{search.losatp_mode} does not compare listed pairs; use --losatp_mode pairwise "
             "(Python: losatp_mode='pairwise').",
             diagnostic={"code": "COMPARISON_INPUT", "reason": "LOSAT_PLAN", "field": "losatp_mode"},
