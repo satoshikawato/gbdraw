@@ -8,7 +8,7 @@ import { readLinearSeqWindows, readStoredCardGencode } from './drawing/inputs.js
 import { readCanonicalRecordTranslations, readCanonicalSimilarityAlignmentPlan } from './linear-record-layout.js';
 import {
   changedLeaves, exactChoice, isNonNegativeInteger, isPositiveInteger, isUnsetValue, keepsMeaning, finiteNumberOrNull, nonNegativeNumberOrNull, numberOr, onlyTrue,
-  positiveNumberOrNull, textChoice, trueUnlessFalse, truthy
+  positiveNumberOrNull, readSeriesStyle, textChoice, trueUnlessFalse, truthy
 } from '../utils/field-reading.js';
 import { loadRepair } from '../utils/load-repairs.js';
 import { DECIMAL_NUMBER_PATTERN } from '../utils/optional-positive-number.js';
@@ -141,8 +141,6 @@ export const readScalarAxisLabels = textChoice(SCALAR_AXIS_LABELS.values, LEGACY
 
 /** @typedef {(typeof SERIES_STYLES.values)[number]} SeriesStyle How a GC content or GC skew track draws its values. */
 /** @typedef {(typeof SERIES_BASELINE_WORDS)[number] | number} SeriesBaseline The value a GC series is drawn from. */
-/** How a GC content or GC skew track draws, in any case, as Python reads it. */
-export const readSeriesStyle = textChoice(SERIES_STYLES.values, SERIES_STYLES.default);
 /** @type {FieldReader<SeriesBaseline>} */
 const readSeriesBaselineWord = textChoice(SERIES_BASELINE_WORDS, /** @type {SeriesBaseline} */ (DEFAULT_SERIES_BASELINE));
 /**

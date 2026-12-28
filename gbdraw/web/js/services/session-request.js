@@ -179,8 +179,9 @@ import { CANONICAL_REQUEST_DESCRIPTION } from '../contracts/request-shape.genera
 import { drawsOneCircle, oneCircleAdvOfLayout, oneCircleLeftOfRequest, oneCircleRequestLayout } from './one-circle-layout.js';
 import {
   draftLinearRecordGap, readCircularRecordRanges, readLinearRecordGap, readOptionalColor, readScalarAxisLabels,
-  readSeriesBaseline, readSeriesStyle
+  readSeriesBaseline
 } from './config-field-readers.js';
+import { readSeriesStyle } from '../utils/field-reading.js';
 import { ownEntry } from '../utils/own-entry.js';
 import { toRaw } from '../utils/vue-raw.js';
 import { UNKNOWN_CARD_RECORD, wholeRecordWindow, windowSpanOf } from './linear-card-windows.js';

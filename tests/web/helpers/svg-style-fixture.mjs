@@ -62,7 +62,9 @@ const seriesGroups = (style, wrapped) => {
   return { skew, content: contentTrack.group, skewFills, contentPaths };
 };
 export const fixture = (colors, rules, { slots = null, style = 'area', wrapped = false } = {}) => {
-  const tracks = drawnTracks({ mode: 'circular', diagramOptions: { dinucleotide: 'GC', tracks: { circularTrackSlots: slots } } });
+  // The request states the tracks' style, which the palette paints by (`DrawnTrack.style`).
+  const configOverrides = { 'objects.gc_content.style': style, 'objects.gc_skew.style': style };
+  const tracks = drawnTracks({ mode: 'circular', diagramOptions: { dinucleotide: 'GC', tracks: { circularTrackSlots: slots }, configOverrides } });
   const attrs = { id: 'f1', 'data-gbdraw-feature-id': 'f1', 'data-gbdraw-feature-part': 'block', fill: '#000000' };
   const feature = { svg_id: 'f1', record_key: 'record-1', biological_feature_id: 'f1', type: 'unlisted_type', start: 1, end: 10, qualifiers: { gene: ['sample'] } };
   const path = { getAttribute: key => attrs[key] ?? null, setAttribute: (key, value) => { attrs[key] = value; } };

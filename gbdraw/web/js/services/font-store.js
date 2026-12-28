@@ -5,6 +5,7 @@
 import { sha256Hex } from './byte-utils.js';
 import { comparableFamilyName, parseFontFamilyList } from './font-families.js';
 import { diagnosticError } from '../utils/error-normalization.js';
+import { requestConfigValue } from '../utils/field-reading.js';
 
 // The fonts registered in this page (custom-fonts D-01): the one record of
 // each font's bytes and of what Python read from them. An entry is keyed by
@@ -297,7 +298,4 @@ export const webFontIdentitiesFor = (entries, fontFamily) => {
  * @param {unknown} request
  * @returns {unknown}
  */
-export const requestFontFamily = (request) => {
-  const options = /** @type {{ diagramOptions?: { configOverrides?: Record<string, unknown>, config?: { objects?: { text?: { font_family?: unknown } } } } } | null} */ (request)?.diagramOptions;
-  return options?.configOverrides?.['objects.text.font_family'] ?? options?.config?.objects?.text?.font_family ?? null;
-};
+export const requestFontFamily = (request) => requestConfigValue(request, 'objects.text.font_family') ?? null;

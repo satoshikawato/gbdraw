@@ -109,8 +109,9 @@ class LegendRowFacts:
         Each track, in the Legend's order, takes a key for each of its forms (its one row, its ``(+)`` and its ``(-)``
         row, ``series_row_names``), numbered as ``LegendTable.add_source`` numbers past the keys the table's other
         rows hold (drawn or suppressed, so also under a Legend of position none) and past the keys the tracks before
-        it take. So every key a track can take, whichever forms the tracks draw, is among them: a form change of one
-        track moves the keys of the tracks after it."""
+        it take. So every key a track can take when it changes form, whichever forms the tracks draw, is among them:
+        a form change of one track moves the keys of the tracks after it. Not a key a track takes when another row
+        leaves the table (a feature type no longer drawn), which is no form change."""
 
         reported = {*self.drawn, *self.suppressed}
         names = list(self._sources.series_names)

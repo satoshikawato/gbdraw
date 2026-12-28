@@ -30,6 +30,21 @@ for (const style of ['area', 'line']) {
   }
 }
 
+// A colour set after None paints the attribute the track's style paints, which the request that drew the Result
+// states, not the attribute a None colour left (an area's `fill="none"`): an area is filled again, as Generate draws it.
+for (const style of ['area', 'line']) {
+  test(`a palette colour after None paints a ${style} GC content and GC skew track as Generate draws it`, () => {
+    const none = { default: '#d3d3d3', gc_content: 'none', skew_high: '#abcdef', skew_low: 'none' };
+    const { actions, state, contentPaths, skewFills } = fixture(none, [], { style });
+    actions.applyPaletteToSvg();
+    state.appliedPaletteColors.value = { ...none, gc_content: '#123456', skew_low: '#fedcba' };
+    actions.applyPaletteToSvg();
+    const [paint, other] = style === 'line' ? ['stroke', 'fill'] : ['fill', 'stroke'];
+    assert.deepEqual([contentPaths.main[paint], contentPaths.main[other]], ['#123456', 'none']);
+    assert.deepEqual(skewFills, ['#abcdef', '#fedcba']);
+  });
+}
+
 // OV-4800: the skew colours paint a line's stroke, the positive one on the series path and the negative one on its
 // copy clipped below the baseline (found by its `clip-path`, not by its place).
 test('a palette paints the strokes of a line GC skew track in its two colours (OV-4800)', () => {
