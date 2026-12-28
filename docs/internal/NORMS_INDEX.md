@@ -1031,6 +1031,8 @@ under "Cited ids without a record".
 
 - [PD-OI-2356](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2356-prepare-the-inputs-for-generate-when-a-file-is-chosen-and-when-a-session-loads): Prepare the inputs for Generate when a file is chosen and when a Session loads. ACCEPTED, concern `web.input-preparation.at-choice`, scenario revision 1.
 
+- [PD-OI-9999](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-9999-add-several-input-files-and-the-files-of-a-dropped-folder-in-linear-and-circular): Add several input files, and the files of a dropped folder, in Linear and Circular. ACCEPTED, concern `input.add-files-and-folders`, scenario revision 1.
+
 ### Cited ids without a record
 
 - `PD-OI-086`: no record. Records that mention it: [PD-OI-089](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-089-default-colors-a-user-edits-win-over-the-palette), [PD-OI-090](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-090-project-with-drawings).
