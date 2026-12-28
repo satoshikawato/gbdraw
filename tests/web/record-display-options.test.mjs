@@ -894,6 +894,27 @@ test('a Circular grid or batch row drawn from a loaded crop loses Display start'
   assert.deepEqual(circularRows().map((row) => model.controls.surfaceFor(row).startEnabled), [true, true]);
 });
 
+// OV-4509: "Reverse complement" of the record selection orients the record the drawing draws alone, and only that
+// one. Ticked while one record was selected, it reverses no record once the drawing draws several: one figure per
+// record, a Multi-Record Canvas grid, or One circle, as the request's records of several carry no form orientation.
+test('the form Reverse complement reverses no record while the Circular drawing draws several (OV-4509)', () => {
+  for (const oneCard of [false, true]) {
+    const model = circularControls({ oneCard });
+    const drawing = model.state.activeDrawing();
+    const reversed = () => model.controls.rows.value.filter((row) => row.scope === 'circular')
+      .map((row) => requestedRecordTransform(row, model.controls.draftFor(row), row).reverseComplement);
+    Object.assign(drawing.form, { circular_record_selector: oneCard ? '#2' : 'record-2', circular_reverse: true,
+      multi_record_canvas: false });
+    assert.deepEqual(reversed(), [true], 'the record drawn alone is reversed');
+    drawing.form.circular_record_selector = '';
+    for (const [canvas, layout] of [[false, 'grid'], [true, 'grid'], [true, 'one_circle']]) {
+      Object.assign(drawing.form, { multi_record_canvas: canvas });
+      drawing.adv.circular_record_layout = layout;
+      assert.deepEqual(reversed(), [false, false], `canvas ${canvas}, ${layout}, ${oneCard ? 'one card' : 'two cards'}`);
+    }
+  }
+});
+
 // OV-3341: while Display start is unavailable for a cropped record, the field shows where the drawn crop starts (the
 // Circular 12 o'clock, the Linear left end): the crop's End when it is drawn reverse-complemented, else its Start, never
 // an end of the whole record. The Circular single-record crop, a grid or batch record's loaded crop, and a Linear card's

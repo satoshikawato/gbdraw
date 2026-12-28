@@ -90,7 +90,7 @@ const UNCROPPED = Object.freeze({ cropped: false, crop: null });
 
 /**
  * The record sources of a Circular drawing: its source cards, each with the
- * drawing's crop and orientation. The rows are the records the drawing's
+ * drawing's crop and orientation (the form's, for the record it draws alone). The rows are the records the drawing's
  * record set offers (`circularDrawingAloneRecord`, OV-3340): while it offers
  * one record alone, that record's card shows it alone and the other cards
  * show none, as the request draws it alone (OV-NEW-1).
@@ -119,7 +119,8 @@ const circularDisplaySources = (drawing) => {
     selector: alone !== null && alone.record.uid === uid ? alone.record.selector : '',
     shown: alone === null || alone.record.uid === uid,
     cropOf,
-    reverse: cropFormReverseComplement({ windows: drawing.form.circular_windows, reverse: drawing.form.circular_reverse })
+    // The form's orientation is the record's drawn alone (OV-4509); a record of several takes only its own Reverse.
+    reverse: alone !== null && cropFormReverseComplement({ windows: drawing.form.circular_windows, reverse: drawing.form.circular_reverse })
   }));
 };
 
