@@ -919,6 +919,7 @@ under "Cited ids without a record".
   - `tests/test_gui_server.py`
   - `tests/web/auxiliary-file-import-retry.test.mjs`
   - `tests/web/circular-ring-evalue-scale.playwright.spec.js`
+  - `tests/web/diagram-helper-bounded.test.mjs`
   - `tests/web/diagram-resource-recovery.test.mjs`
   - `tests/web/diagram-resource-staging.test.mjs`
   - `tests/web/feature-label-visual-unit.test.mjs`

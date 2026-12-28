@@ -11,6 +11,7 @@ const { test, expect } = require('@playwright/test');
 const { spawnSync } = require('node:child_process');
 const { readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
+const { gzipSync } = require('node:zlib');
 const { evaluateWithRetainedPromise, generateAndWaitForResult, reveal } = require('./helpers/app-lifecycle.cjs');
 const { BATCH_FIXTURE, loadSessionFile, openFresh, settle } = require('./helpers/audit-browser.cjs');
 const { showDrawing } = require('./helpers/drawing-bar.cjs');
@@ -408,5 +409,42 @@ test('a Linear CLI -b Session draws the CLI SVG on Generate and its Source recip
       current.recipe.command, expected, nothing, archive, ...inputs, table
     ], { encoding: 'utf8', env: replayEnv });
     expect.soft(replay.status, `${name}: ${current.recipe.command}\n${replay.stdout}${replay.stderr}`).toBe(0);
+  }
+});
+
+// The Worker reads each staged input where it lies (a WORKERFS node over the page's copy), not from bytes copied
+// into its own memory. A real-size GenBank file and a gzip FASTA read in place draw what the CLI draws from the same
+// files on disk, so a read at the wrong offset or a truncated read fails here.
+test('Generates of MG1655 GenBank and of a GFF3 with a gzip FASTA, read in place, replay in the CLI to the GUI Result', async ({ page }, testInfo) => {
+  test.setTimeout(900_000);
+  const fastaGz = testInfo.outputPath('NC_013668.fasta.gz');
+  writeFileSync(fastaGz, gzipSync(readFileSync('tests/test_inputs/NC_013668.fasta')));
+  const gff = path.resolve('tests/test_inputs/NC_013668.gff3');
+  const cases = [
+    ['MG1655 GenBank', [path.resolve('tests/test_inputs/MG1655.gbk')], async (inputs) => {
+      await circularFileInput(page, 'gb').setInputFiles(inputs[0]);
+    }],
+    ['GFF3 and gzip FASTA', [gff, fastaGz], async (inputs) => {
+      await page.getByLabel('GFF3 + FASTA', { exact: true }).check();
+      await circularFileInput(page, 'gff').setInputFiles(inputs[0]);
+      await circularFileInput(page, 'fasta').setInputFiles(inputs[1]);
+    }]
+  ];
+  const nothing = testInfo.outputPath('nothing.svg');
+  writeFileSync(nothing, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  for (const [name, inputs, choose] of cases) {
+    await test.step(name, async () => {
+      await openFresh(page);
+      await choose(inputs);
+      await expect.poll(() => page.evaluate(() => window.__GBDRAW_APP__.circularRecordList.length), { timeout: 120_000 }).toBe(1);
+      const current = await generated(page, testInfo, name);
+      expect(current.recipe.available, current.recipe.reason).toBe(true);
+      const archive = await bundle(page, testInfo, name);
+      const replay = spawnSync(process.env.GBDRAW_PYTHON || 'python', [
+        path.resolve('tests/web/helpers/source-recipe-replay.py'), testInfo.outputPath(`${name.replace(/\W+/g, '-')}-cli`),
+        current.recipe.command, current.file, nothing, archive, ...inputs
+      ], { encoding: 'utf8', env: replayEnv });
+      expect.soft(replay.status, `${name}: ${current.recipe.command}\n${replay.stdout}${replay.stderr}`).toBe(0);
+    });
   }
 });
