@@ -1243,8 +1243,38 @@ def _select_orthogroup_edges(
                 protein_map,
             )
         else:
-            selected[(query_index, subject_index)] = forward_hits.copy()
+            # Both searches count: the anchor builder keeps each gene pair's
+            # strongest row, so the anchors do not depend on the record order.
+            reverse_hits = hit_tables.get((subject_index, query_index), _empty_hits())
+            tables = [
+                hits
+                for hits in (forward_hits, _hits_seen_from_subject(reverse_hits))
+                if not hits.empty
+            ]
+            selected[(query_index, subject_index)] = (
+                pd.concat(tables, ignore_index=True) if tables else forward_hits.copy()
+            )
     return selected
+
+
+def _hits_seen_from_subject(hits: DataFrame) -> DataFrame:
+    """The hits with query and subject swapped, every paired column included."""
+
+    swapped = {"query": "subject", "qstart": "sstart", "qend": "send"}
+    swapped.update(
+        {
+            str(column): "subject_" + str(column)[len("query_"):]
+            for column in hits.columns
+            if str(column).startswith("query_")
+        }
+    )
+    swapped = {
+        query: subject
+        for query, subject in swapped.items()
+        if query in hits.columns and subject in hits.columns
+    }
+    swapped.update({subject: query for query, subject in swapped.items()})
+    return hits.rename(columns=swapped)
 
 
 def build_orthogroup_collinearity_blocks_from_hits(

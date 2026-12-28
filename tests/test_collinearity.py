@@ -578,6 +578,80 @@ def test_build_blocks_from_hits_rbh_removes_query_to_many_noise() -> None:
 
 
 @pytest.mark.linear
+@pytest.mark.parametrize("infer_orthogroups", [True, False])
+def test_build_blocks_from_hits_all_reads_both_directions(infer_orthogroups: bool) -> None:
+    """Anchor mode "all" reads the hits of both search directions, so the
+    anchors do not depend on which record comes first."""
+
+    record_a = _record(
+        "record_a",
+        [
+            _cds(0, 9, {"locus_tag": ["qa0"], "protein_id": ["qa0"]}),
+            _cds(12, 21, {"locus_tag": ["qa1"], "protein_id": ["qa1"]}),
+            _cds(24, 33, {"locus_tag": ["qa2"], "protein_id": ["qa2"]}),
+        ],
+    )
+    record_b = _record(
+        "record_b",
+        [
+            _cds(0, 9, {"locus_tag": ["sb0"], "protein_id": ["sb0"]}),
+            _cds(12, 21, {"locus_tag": ["sb1"], "protein_id": ["sb1"]}),
+            _cds(24, 33, {"locus_tag": ["sb2"], "protein_id": ["sb2"]}),
+        ],
+    )
+    # qa1 / sb1 is found only by the search of record_b against record_a.
+    a_to_b = pd.DataFrame.from_records(
+        [_hit_row("qa0", "sb0", bitscore=300), _hit_row("qa2", "sb2", bitscore=280)],
+        columns=COMPARISON_COLUMNS,
+    )
+    b_to_a = pd.DataFrame.from_records(
+        [
+            _hit_row("sb0", "qa0", bitscore=310),
+            _hit_row("sb1", "qa1", bitscore=66),
+            _hit_row("sb2", "qa2", bitscore=270),
+        ],
+        columns=COMPARISON_COLUMNS,
+    )
+    params = LosslessCollinearityParameters(min_anchors=1, max_unit_gap=0)
+
+    def anchors(records: list[SeqRecord], forward: pd.DataFrame, reverse: pd.DataFrame) -> list[object]:
+        result = build_collinearity_blocks_from_hits(
+            [forward],
+            extract_cds_proteins(records),
+            records=records,
+            params=params,
+            anchor_mode="all",
+            reverse_hits_by_pair=[reverse],
+            infer_orthogroups=infer_orthogroups,
+        )
+        found = [anchor for block in result.blocks for anchor in block.anchors]
+        found.extend(result.unblocked_anchors)
+        return found
+
+    a_first = anchors([record_a, record_b], a_to_b, b_to_a)
+    b_first = anchors([record_b, record_a], b_to_a, a_to_b)
+
+    def gene_pairs(found: list[object]) -> list[frozenset[str]]:
+        return sorted(
+            (frozenset((a.query_protein_id, a.subject_protein_id)) for a in found),
+            key=sorted,
+        )
+
+    expected = [frozenset(pair) for pair in (("qa0", "sb0"), ("qa1", "sb1"), ("qa2", "sb2"))]
+    assert gene_pairs(a_first) == expected
+    assert gene_pairs(b_first) == expected
+    # One anchor per gene pair, from its strongest row of either table.
+    bitscores = {frozenset((a.query_protein_id, a.subject_protein_id)): a.bitscore for a in a_first}
+    assert bitscores == {expected[0]: 310, expected[1]: 66, expected[2]: 280}
+    assert {
+        frozenset((a.query_protein_id, a.subject_protein_id)): a.bitscore for a in b_first
+    } == bitscores
+    # The record above is the query side of every anchor.
+    assert {a.query_protein_id for a in a_first} == {"qa0", "qa1", "qa2"}
+    assert {a.query_protein_id for a in b_first} == {"sb0", "sb1", "sb2"}
+
+
+@pytest.mark.linear
 def test_build_blocks_from_hits_rbh_uses_reverse_best_hits() -> None:
     records = [
         _record(
@@ -2832,12 +2906,13 @@ def test_web_losatp_blastp_payload_helper_returns_collinear_rows(
 
 @pytest.mark.linear
 @pytest.mark.parametrize(
-    ("anchor_mode", "merge_orientation", "expected_anchor_count"),
+    ("anchor_mode", "merge_orientation", "expected_anchor_counts"),
     (
-        ("all", "strand", 2),
-        ("all", "order", 2),
+        # "all" reads both tables: sb1 -> qa0 is found only from record_b.
+        ("all", "strand", [2, 1]),
+        ("all", "order", [2, 1]),
         # "either" is the old spelling of "strand" (OV-2301).
-        ("rbh", "either", 1),
+        ("rbh", "either", [1]),
     ),
 )
 def test_web_losatp_blastp_payload_helper_uses_collinear_option_domains(
@@ -2845,7 +2920,7 @@ def test_web_losatp_blastp_payload_helper_uses_collinear_option_domains(
     stage_web_losatp_transport,
     anchor_mode: str,
     merge_orientation: str,
-    expected_anchor_count: int,
+    expected_anchor_counts: list[int],
 ) -> None:
     class JsNull:
         def __str__(self) -> str:
@@ -2949,8 +3024,9 @@ def test_web_losatp_blastp_payload_helper_uses_collinear_option_domains(
 
     assert "error" not in result
     rows = converted_pair_rows(result["pairs"][0])
-    assert len(rows) == 1
-    assert rows[0]["collinearity_anchor_count"] == expected_anchor_count
+    assert sorted(
+        (row["collinearity_anchor_count"] for row in rows), reverse=True
+    ) == expected_anchor_counts
     assert result["provenance"]["collinear"]["anchorMode"] == anchor_mode
     assert (
         result["provenance"]["collinear"]["parameters"]["mergeOrientation"]
