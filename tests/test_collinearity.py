@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from gbdraw.comparisons.identity_scale import identity_color_domain
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from Bio.Seq import Seq
 from Bio.SeqFeature import FeatureLocation, SeqFeature
 from Bio.SeqRecord import SeqRecord
@@ -276,17 +277,17 @@ def test_collinear_scope_partitions_table_identity(monkeypatch, search_scope, ed
         assert all(table is hits[pair] for pair, table in tables.items())
 
 
-def _first_fasta_id(fasta_text: str) -> str:
-    for line in str(fasta_text).splitlines():
+def _first_fasta_id(fasta: LosatFasta) -> str:
+    for line in fasta.text().splitlines():
         if line.startswith(">"):
             return line[1:].split(None, 1)[0]
     return ""
 
 
-def _fasta_ids(fasta_text: str) -> list[str]:
+def _fasta_ids(fasta: LosatFasta) -> list[str]:
     return [
         line[1:].split(None, 1)[0]
-        for line in str(fasta_text).splitlines()
+        for line in fasta.text().splitlines()
         if line.startswith(">")
     ]
 

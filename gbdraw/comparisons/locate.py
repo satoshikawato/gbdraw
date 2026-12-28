@@ -56,10 +56,10 @@ from typing import (
 
 from Bio.SeqRecord import SeqRecord
 
-from gbdraw.analysis.protein_colinearity import extract_web_stable_cds_proteins, proteins_to_fasta
+from gbdraw.analysis.protein_colinearity import extract_web_stable_cds_proteins, protein_fasta
+from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.comparisons.losat_jobs import (
     LosatBatch,
-    losat_fasta_text,
     nucleotide_losat_cache_key,
     plan_losat_jobs,
     prepare_losat_batches,
@@ -1616,10 +1616,10 @@ def locate_target(file_key: str, records: Sequence[SeqRecord], record_keys: Sequ
 
 @dataclass(frozen=True)
 class LocateQuery:
-    """The reference of a search and the FASTA text of its queries."""
+    """The reference of a search and the FASTA of its queries."""
 
     reference: LocateReference
-    fasta: str
+    fasta: LosatFasta
 
 
 def locate_query(
@@ -1665,8 +1665,8 @@ def locate_query(
     queried = {gene.protein_id for gene in reference.genes}
     chosen = [protein for protein in proteins if protein.protein_id in queried]
     if LOSAT_PROGRAMS[program].molecules[0] == "protein":
-        return LocateQuery(reference, proteins_to_fasta(chosen))
-    texts = []
+        return LocateQuery(reference, protein_fasta(chosen))
+    queries = []
     for protein in chosen:
         if protein.origin_arc is not None:
             coding = record.seq[protein.origin_arc[0]:] + record.seq[:protein.origin_arc[1]]
@@ -1675,8 +1675,8 @@ def locate_query(
             for start, end, _strand_value in sorted(protein.feature_hash_parts):
                 coding += record.seq[int(start):int(end)]
         sequence = coding.reverse_complement() if protein.strand == -1 else coding
-        texts.append(losat_fasta_text(protein.protein_id, str(sequence)))
-    return LocateQuery(reference, "".join(texts))
+        queries.append(losat_fasta(protein.protein_id, str(sequence)))
+    return LocateQuery(reference, LosatFasta.concat(queries))
 
 
 @dataclass(frozen=True)
@@ -1688,8 +1688,8 @@ class LocateSearchJob:
     """
 
     file_key: str
-    query_fasta: str
-    subject_fasta: str
+    query_fasta: LosatFasta
+    subject_fasta: LosatFasta
     raw_key: str
     batch: LosatBatch
 
@@ -1728,14 +1728,14 @@ def plan_locate_search(
     spec = LOSAT_PROGRAMS[program]
     source_ids: list[str] = [f"reference:{query.reference.file_key}"]
     uids: list[str] = [query.reference.record_key]
-    fastas: list[str] = [query.fasta]
+    fastas: list[LosatFasta] = [query.fasta]
     file_keys: list[str] = [query.reference.file_key]
     for file_key, records, record_keys in targets:
         _require(len(records) == len(record_keys), "Locate needs one record key per target record.")
         for record, key in zip(records, record_keys):
             source_ids.append(f"target:{file_key}")
             uids.append(str(key))
-            fastas.append(losat_fasta_text(str(record.id), str(record.seq)))
+            fastas.append(losat_fasta(record.id, str(record.seq)))
             file_keys.append(str(file_key))
     cache_args = tuple(losat_cache_args(spec, search_args))
     jobs = plan_losat_jobs(

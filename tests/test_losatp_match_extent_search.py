@@ -209,8 +209,8 @@ def test_hsp_pairwise_search_reaches_the_converter_with_btop(monkeypatch: pytest
                 query_path=Path("q"), subject_path=Path("s"), options=options,
             )
         )
-        query = query_fasta.split()[0].lstrip(">")
-        subject = subject_fasta.split()[0].lstrip(">")
+        query = query_fasta.text().split()[0].lstrip(">")
+        subject = subject_fasta.text().split()[0].lstrip(">")
         return f"{query}\t{subject}\t{_ROW}\t2\n"
 
     convert = protein_colinearity.convert_pair_protein_hits_to_genomic_links

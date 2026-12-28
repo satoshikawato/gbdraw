@@ -10,11 +10,13 @@ Set ``GBDRAW_TEST_LOSAT_BIN`` to run them against another LOSAT executable.
 from __future__ import annotations
 
 from collections import Counter
+import hashlib
 import importlib.resources
 import json
 import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 import pandas as pd
@@ -34,12 +36,14 @@ from gbdraw.analysis.protein_colinearity import (
     parse_losatp_outfmt6,
     validate_protein_raw_entry_references,
 )
+from gbdraw.comparisons.losat_fasta import LosatFasta, fasta_text
 from gbdraw.comparisons.losat_runtime import (
     LOSAT_PROGRAMS,
     LosatRuntime,
     LosatSearchArgs,
     build_losat_command,
     losat_cache_args,
+    losat_input_files,
     losat_runtime_record,
     require_losat_program,
     resolve_losat_runtime,
@@ -396,8 +400,8 @@ def test_tlosatx_search_records_the_runtime(tmp_path: Path) -> None:
 
     text = run_losat_search(
         "tlosatx",
-        ">query_a\nATGAAA\n",
-        ">subject_b\nATGAAA\n",
+        fasta_text(">query_a\nATGAAA\n"),
+        fasta_text(">subject_b\nATGAAA\n"),
         options=LosatSearchArgs(query_gencode=11, db_gencode=4),
         losat_bin=str(binary),
         threads=2,
@@ -418,6 +422,48 @@ def test_tlosatx_search_records_the_runtime(tmp_path: Path) -> None:
     ]
 
 
+def test_a_run_of_searches_writes_each_side_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A side that consecutive searches of a run share (a ring's reference, the record of two adjacent pairs) is
+    formatted and written once; every search reads a file holding exactly the bytes its digest hashed, and the folder
+    holds only that search's files, as a search on its own does."""
+
+    runtime = LosatRuntime("losat", "losat", "explicit")
+    monkeypatch.setattr(runtime_module, "resolve_losat_runtime", lambda _spec, **_kwargs: runtime)
+    monkeypatch.setattr(runtime_module, "_runtime_version", lambda _runtime: "")
+    read: list[tuple[str, bytes]] = []
+    held: list[int] = []
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        for flag in ("-query", "-subject"):
+            path = command[command.index(flag) + 1]
+            read.append((path, Path(path).read_bytes()))
+        held.append(len(list(Path(path).parent.iterdir())))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(runtime_module, "_run_losat_subprocess", run)
+    writes: list[LosatFasta] = []
+    write = LosatFasta.write
+    monkeypatch.setattr(LosatFasta, "write", lambda fasta, stream: (writes.append(fasta), write(fasta, stream))[1])
+    reference = fasta_text(">ref\nACGTACGT\n")
+    rings = [fasta_text(">a\nACGT\n"), fasta_text(">b\nTTTT\n"), reference]
+    with losat_input_files() as inputs:
+        for ring in rings:
+            run_losat_search("losatn", ring, reference, options=LosatSearchArgs(task="megablast"), inputs=inputs)
+        folder = Path(read[0][0]).parent
+    # One write per distinct side; the reference searched against itself is one file.
+    assert writes == [rings[0], reference, rings[1]]
+    # A ring's query file is deleted once the next search does not read it.
+    assert held == [2, 2, 1]
+    assert {path for path, _data in read[1::2]} == {read[1][0]} and read[-2][0] == read[1][0]
+    assert all(hashlib.sha256(data).hexdigest() == fasta.digest() for (_path, data), fasta in zip(
+        read, [side for ring in rings for side in (ring, reference)]
+    ))
+    assert not folder.exists()
+    # A search outside a run writes its own files, removed after it.
+    run_losat_search("losatn", rings[0], reference, options=LosatSearchArgs(task="megablast"))
+    assert len(writes) == 5 and not Path(read[-1][0]).parent.exists()
+
+
 def test_ncbi_runtime_record_has_its_version(tmp_path: Path) -> None:
     binary = _fake_runtime(
         tmp_path / "ncbi" / "blastn",
@@ -427,8 +473,8 @@ def test_ncbi_runtime_record_has_its_version(tmp_path: Path) -> None:
 
     run_losat_search(
         "losatn",
-        ">q\nACGT\n",
-        ">s\nACGT\n",
+        fasta_text(">q\nACGT\n"),
+        fasta_text(">s\nACGT\n"),
         options=LosatSearchArgs(task="megablast"),
         ncbi_blast_bin=str(binary),
         runtime_callback=records.append,
@@ -459,7 +505,7 @@ def test_each_search_logs_one_info_line_naming_its_backend(
     def search() -> list[str]:
         caplog.clear()
         with caplog.at_level(logging.INFO, logger=runtime_module.__name__):
-            run_losat_search("losatp", ">q\nM\n", ">s\nM\n", runtime_callback=records.append)
+            run_losat_search("losatp", fasta_text(">q\nM\n"), fasta_text(">s\nM\n"), runtime_callback=records.append)
         return [
             record.getMessage()
             for record in caplog.records
@@ -501,9 +547,9 @@ def test_losatp_cache_records_runtime_outside_the_key_and_round_trips(
         "cli": "v1",
     }
 
-    def fake_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> pd.DataFrame:
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
-        subject_id = subject_fasta.splitlines()[0][1:].split()[0]
+    def fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> pd.DataFrame:
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
+        subject_id = subject_fasta.text().splitlines()[0][1:].split()[0]
         raw_text = f"{query_id}\t{subject_id}\t90\t3\t0\t0\t1\t3\t1\t3\t1e-20\t200\n"
         kwargs["raw_output_callback"](raw_text)
         kwargs["runtime_callback"](dict(runtime_record))
@@ -597,8 +643,8 @@ def _lambda_de3() -> tuple[str, str]:
 def _native_search(program: str, query: str, subject: str, options, *, threads: int = 1) -> str:
     return run_losat_search(
         program,
-        query,
-        subject,
+        fasta_text(query),
+        fasta_text(subject),
         options=options,
         losat_bin=_native_losat_bin(),
         threads=threads,

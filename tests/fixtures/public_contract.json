@@ -32,7 +32,7 @@
     "contract_sha256": "04b9ed048e339e875cbfb2764a46309300accc3f5f87ca1b5fd0490489d6db4f"
   },
   "circular_cli": {
-    "actions_sha256": "e65a52251c41a67602e57921580890c45f967f17e28f77448e6871e4457de6b9",
+    "actions_sha256": "c8e1d0f4fe194300cd180482f537b2da472051ed1b4d83633e35f2f44256da89",
     "defaults_sha256": "6d262bddb047ed69e568e58e450a95fbaa0b3bc77ffd49d2a021582b838aefa0",
     "representative_sha256": "ef1e552e4c14d5e330525cc8169d60a0eca24acf3baf0f13d74780a604fec3aa"
   },

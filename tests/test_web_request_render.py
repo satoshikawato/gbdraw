@@ -883,8 +883,11 @@ _RECORDED_PROTEIN_REPLY_DIGESTS = {
     # with that key removed, the reply has the earlier digest.
     # Updated again when the reply took the rule rows revision (`ruleRowsRevision`, null here: this render has no
     # prepared input cache): with that key removed, the reply has the earlier digest.
-    "similarity_groups": "96ca52deb0ac8faa2329b42e62727ce851fd11947b795ac81d09e504cef49c89",
-    "collinear": "7e45fa71e24729a8b6467ed066c3b05615f886d1ef380c6beb03e1edf5997b8f",
+    # Updated again when the composition metadata recorded the Legend's planner box (`legendLocalBounds`, OV-4291)
+    # and the Legend's `localBounds` came from that box: only the metadata moved, by that key and one ulp of the
+    # Legend's `localBounds` size; the rest of the reply is unchanged.
+    "similarity_groups": "e2507400ec39ae9242c1a51f282bbb2d2010f1820de8e4035f1a0d4cd09f4030",
+    "collinear": "cdedeb410bd3157f2a7eb64f1a5f6b33fce0fdc5d8e436c8ba9ecd16720ce840",
 }
 
 

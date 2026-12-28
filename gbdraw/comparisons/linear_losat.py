@@ -22,6 +22,7 @@ from typing import Any, Callable, Hashable, Mapping, Sequence, cast
 from Bio.SeqRecord import SeqRecord
 
 from gbdraw.api.options import LinearDiagramOptions, LosatSearchOptions
+from gbdraw.comparisons.losat_fasta import LosatFasta
 from gbdraw.comparisons.losat_jobs import (
     LOSAT_OUTFMT,
     NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
@@ -33,7 +34,6 @@ from gbdraw.comparisons.losat_jobs import (
     nucleotide_losat_cache_key,
     plan_losat_jobs,
     prepare_losat_batches,
-    sha256_text,
     source_file_name,
     split_losat_batch_result,
 )
@@ -44,6 +44,7 @@ from gbdraw.comparisons.losat_runtime import (
     LosatRuntimeRecord,
     LosatSearchArgs,
     losat_cache_args,
+    losat_input_files,
     losat_takes_genome_scale,
     require_losat_task_support,
     run_losat_search,
@@ -282,10 +283,10 @@ def resolve_linear_nucleotide_losat(
             ncbi_blast_bin=runtime.ncbi_blast_executable,
         )
 
-    # FASTA extraction once per record (CW-02).
-    fasta_by_record: dict[int, str] = {}
+    # One FASTA value per record (CW-02); its digest is computed once.
+    fasta_by_record: dict[int, LosatFasta] = {}
 
-    def record_fasta(index: int) -> str:
+    def record_fasta(index: int) -> LosatFasta:
         if index not in fasta_by_record:
             fasta_by_record[index] = losat_search_frame_fasta(records[index].record)
         return fasta_by_record[index]
@@ -299,58 +300,60 @@ def resolve_linear_nucleotide_losat(
     cache = LosatRawCache()
     texts: dict[tuple[int, int], tuple[str, str]] = {}
     searched: dict[tuple[int, int], tuple[dict[str, object], Mapping[str, object] | None]] = {}
-    for job_number, batch in enumerate(batches, start=1):
-        keys = {
-            pair: nucleotide_losat_cache_key(
-                program=spec.search,
-                args=batch.job.args,
-                query_hash=sha256_text(record_fasta(pair[0])),
-                subject_hash=sha256_text(record_fasta(pair[1])),
-                search_context=batch.search_context,
-            )
-            for pair in batch.job.specs
-        }
-        cached = {pair: cache.cached_entry(key) for pair, key in keys.items()}
-        if all(entry is not None for entry in cached.values()):
-            # The all() above guarantees that no entry is None.
-            split = {pair: str(cast("dict[str, object]", entry)["text"]) for pair, entry in cached.items()}
-        else:
-            logger.info(
-                "%s source job %d/%d (%d query x %d subject record(s)).",
-                search.program.upper(), job_number, len(batches),
-                len(batch.query.indexes), len(batch.subject.indexes),
-            )
-            runtime_records: list[LosatRuntimeRecord] = []
-            first_query, first_subject = batch.job.specs[0]
-            raw_text = run_losat_search(
-                spec,
-                batch.query.fasta,
-                batch.subject.fasta,
-                options=search_args(first_query, first_subject),
-                losat_bin=runtime.losat_executable,
-                ncbi_blast_bin=runtime.ncbi_blast_executable,
-                threads=runtime.threads,
-                runtime_callback=runtime_records.append,
-            )
-            split = split_losat_batch_result(raw_text, batch, batch.job.specs)
+    with losat_input_files() as inputs:
+        for job_number, batch in enumerate(batches, start=1):
+            keys = {
+                pair: nucleotide_losat_cache_key(
+                    program=spec.search,
+                    args=batch.job.args,
+                    query_hash=record_fasta(pair[0]).digest(),
+                    subject_hash=record_fasta(pair[1]).digest(),
+                    search_context=batch.search_context,
+                )
+                for pair in batch.job.specs
+            }
+            cached = {pair: cache.cached_entry(key) for pair, key in keys.items()}
+            if all(entry is not None for entry in cached.values()):
+                # The all() above guarantees that no entry is None.
+                split = {pair: str(cast("dict[str, object]", entry)["text"]) for pair, entry in cached.items()}
+            else:
+                logger.info(
+                    "%s source job %d/%d (%d query x %d subject record(s)).",
+                    search.program.upper(), job_number, len(batches),
+                    len(batch.query.indexes), len(batch.subject.indexes),
+                )
+                runtime_records: list[LosatRuntimeRecord] = []
+                first_query, first_subject = batch.job.specs[0]
+                raw_text = run_losat_search(
+                    spec,
+                    batch.query.fasta,
+                    batch.subject.fasta,
+                    options=search_args(first_query, first_subject),
+                    losat_bin=runtime.losat_executable,
+                    ncbi_blast_bin=runtime.ncbi_blast_executable,
+                    threads=runtime.threads,
+                    runtime_callback=runtime_records.append,
+                    inputs=inputs,
+                )
+                split = split_losat_batch_result(raw_text, batch, batch.job.specs)
+                for pair, text in split.items():
+                    query, subject = pair
+                    entry: dict[str, object] = {
+                        "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
+                        "kind": "raw-losat",
+                        "identityKind": "nucleotide",
+                        "key": keys[pair],
+                        "text": text,
+                        "program": spec.search,
+                        "outfmt": LOSAT_OUTFMT,
+                        "args": list(batch.job.args),
+                        **({"searchContext": batch.search_context} if batch.search_context else {}),
+                        "queryCanonicalHash": record_fasta(query).digest(),
+                        "subjectCanonicalHash": record_fasta(subject).digest(),
+                    }
+                    searched[pair] = (entry, runtime_records[0] if runtime_records else None)
             for pair, text in split.items():
-                query, subject = pair
-                entry: dict[str, object] = {
-                    "schema": NUCLEOTIDE_LOSAT_CACHE_SCHEMA,
-                    "kind": "raw-losat",
-                    "identityKind": "nucleotide",
-                    "key": keys[pair],
-                    "text": text,
-                    "program": spec.search,
-                    "outfmt": LOSAT_OUTFMT,
-                    "args": list(batch.job.args),
-                    **({"searchContext": batch.search_context} if batch.search_context else {}),
-                    "queryCanonicalHash": sha256_text(record_fasta(query)),
-                    "subjectCanonicalHash": sha256_text(record_fasta(subject)),
-                }
-                searched[pair] = (entry, runtime_records[0] if runtime_records else None)
-        for pair, text in split.items():
-            texts[pair] = (keys[pair], text)
+                texts[pair] = (keys[pair], text)
 
     # Session display order is edge order, as in the Web.
     for query, subject in pairs:

@@ -37,6 +37,8 @@ export const loadVendoredGbdraw = async () => {
 /**
  * Push the heap past 2 GiB, then take every free block below it of at least
  * 512 bytes, so that each new allocation larger than that lands above 2 GiB.
+ * The heap's own length says when it is past 2 GiB: a free block below 2 GiB
+ * that earlier tests left would take any probe allocation (OV-4938).
  * @returns {() => void} Frees the blocks.
  */
 export const allocateAboveTwoGiB = (pyodide) => {
@@ -48,14 +50,9 @@ export const allocateAboveTwoGiB = (pyodide) => {
     blocks.push(block);
     return block;
   };
-  const tail = pyodide.runPython('lambda: id(b"x" * (1 << 20))');
-  try {
-    while (tail() < HIGH_ADDRESS) {
-      assert.ok(blocks.length < 4, 'the Pyodide heap did not grow past 2 GiB');
-      take(2 ** 30 - 2 ** 20);
-    }
-  } finally {
-    tail.destroy();
+  while (module.HEAPU8.length <= HIGH_ADDRESS) {
+    assert.ok(blocks.length < 3, 'the Pyodide heap did not grow past 2 GiB');
+    take(2 ** 30 - 2 ** 20);
   }
   for (const size of [2 ** 20, 2 ** 16, 2 ** 12, 2 ** 9]) {
     while (take(size) < HIGH_ADDRESS) { /* a free block below 2 GiB taken */ }

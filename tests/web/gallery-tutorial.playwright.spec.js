@@ -642,7 +642,10 @@ test('Gallery renders the human mitochondrial AT skew tutorial and media', async
   const tickTrackImage = tutorialPanel.locator('img[src$="manual-09-01-tick-track-context.webp"]');
   await expect(atSkewSlotImage).toHaveCount(1);
   await expect(tickTrackImage).toHaveCount(1);
+  // Tutorial media load lazily: bring each image into view before reading its size.
+  await atSkewSlotImage.scrollIntoViewIfNeeded();
   await expect.poll(() => atSkewSlotImage.evaluate((element) => element.naturalHeight)).toBeGreaterThan(1000);
+  await tickTrackImage.scrollIntoViewIfNeeded();
   await expect.poll(() => tickTrackImage.evaluate((element) => element.naturalHeight)).toBeGreaterThan(800);
   await expect.poll(() => atSkewSlotImage.evaluate((element) => element.naturalWidth)).toBeLessThanOrEqual(1000);
   await expect.poll(() => tickTrackImage.evaluate((element) => element.naturalWidth)).toBeLessThanOrEqual(1000);

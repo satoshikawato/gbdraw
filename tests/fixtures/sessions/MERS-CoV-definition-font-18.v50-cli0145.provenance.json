@@ -1,0 +1,14 @@
+{
+  "purpose": "Positive fixture of a Session that the v0.14.5 CLI wrote with --definition_font_size 18: the flag is only in cliInvocation.args, the request has no configOverrides and its full config holds objects.definition.circular.font_size 18.0, as every v0.14.5 CLI Session does. The figure drew the definition at 18 px with the notice that a line meets a track. A reader keeps the set 18 (AUTO-DEFINITION-FONT-SHRINK, OV-3323). The same writer without the flag wrote the same file except cliInvocation.args, createdAt, title, results[0].name, renderRequest.output[0].prefix and editorState.featureCatalog.items[0].resultName, so a test derives the Auto case by removing the flag from cliInvocation.args. The same writer given the abbreviation --definition_font 18, which its argparse took for --definition_font_size, wrote the same file but for those names, so a test derives that case by renaming the flag.",
+  "sourceCommit": "033a3aa89",
+  "history": "release tag v0.14.5 (first-parent main 033a3aa89)",
+  "route": "in a directory holding a copy of tests/test_inputs/MERS-CoV.gbk: gbdraw circular --gbk MERS-CoV.gbk --definition_font_size 18 -o set18 -f svg --session_output set18.gbdraw-session.json, with gbdraw from that tag (git archive v0.14.5 gbdraw, on PYTHONPATH); the written file was compressed with gzip -n -9",
+  "inputs": {
+    "tests/test_inputs/MERS-CoV.gbk": "8ffa60b005a2ee74225220a8ad46afec2ee3f61b4bd5f7603da65c513d5c7428"
+  },
+  "values": "cliInvocation.args [--gbk, MERS-CoV.gbk, --definition_font_size, 18, -o, set18, -f, svg]; renderRequest.diagramOptions.configOverrides null; renderRequest.diagramOptions.config.objects.definition.circular font_size 18.0, interval 20",
+  "decompressedSha256": "77f96d453df8cb72b0cf4f95779be5175c95d3b567120e0f6b7deda07a0e9621",
+  "compression": "gzip -n -9",
+  "sessionVersion": 50,
+  "requestSchema": 9
+}

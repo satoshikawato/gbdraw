@@ -23,6 +23,7 @@ import gbdraw.api.diagram as api_diagram_module
 from gbdraw.api.input_summary import InputSummary
 import gbdraw.api.request_render as request_render_module
 import gbdraw.analysis.protein_colinearity as protein_colinearity_module
+from gbdraw.comparisons.losat_fasta import LosatFasta, fasta_text
 import gbdraw.comparisons.losat_runtime as losat_runtime_module
 import gbdraw.linear as linear_cli_module
 import gbdraw.losat_setup as losat_setup_module
@@ -1984,8 +1985,8 @@ def test_run_losatp_blastp_passes_num_threads(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         losatp_bin="custom-losat",
         options=losat_runtime_module.LosatSearchArgs(max_hsps=1, max_target_seqs=3),
         threads=4,
@@ -2182,8 +2183,8 @@ def test_conda_losat_execution_failure_does_not_fall_back(
 
     with pytest.raises(ValidationError, match="could not be started") as exc_info:
         protein_colinearity_module.run_losatp_blastp(
-            ">query\nM\n",
-            ">subject\nM\n",
+            fasta_text(">query\nM\n"),
+            fasta_text(">subject\nM\n"),
         )
 
     assert str(candidate) in str(exc_info.value)
@@ -2207,8 +2208,8 @@ def test_conda_losat_nonzero_exit_reports_selected_path(
 
     with pytest.raises(ValidationError, match="bad subject") as exc_info:
         protein_colinearity_module.run_losatp_blastp(
-            ">query\nM\n",
-            ">subject\nM\n",
+            fasta_text(">query\nM\n"),
+            fasta_text(">subject\nM\n"),
         )
 
     assert str(candidate) in str(exc_info.value)
@@ -2233,8 +2234,8 @@ def test_run_losatp_blastp_uses_managed_binary_by_default(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
     )
 
     command = captured["command"]
@@ -2261,8 +2262,8 @@ def test_run_losatp_blastp_uses_path_losat_before_blastp(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
     )
 
     command = captured["command"]
@@ -2289,8 +2290,8 @@ def test_run_losatp_blastp_falls_back_to_path_ncbi_blastp(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         options=losat_runtime_module.LosatSearchArgs(max_hsps=2, max_target_seqs=4),
         threads=3,
     )
@@ -2329,8 +2330,8 @@ def test_run_losatp_blastp_explicit_ncbi_blastp_bypasses_losat_discovery(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         ncbi_blastp_bin="/opt/ncbi/bin/blastp",
         options=losat_runtime_module.LosatSearchArgs(max_hsps=1, max_target_seqs=2),
     )
@@ -2346,8 +2347,8 @@ def test_run_losatp_blastp_explicit_ncbi_blastp_bypasses_losat_discovery(
 def test_run_losatp_blastp_rejects_ambiguous_explicit_runtimes() -> None:
     with pytest.raises(ValidationError, match="either --losat_bin or --ncbi_blast_bin"):
         protein_colinearity_module.run_losatp_blastp(
-            ">query\nM\n",
-            ">subject\nM\n",
+            fasta_text(">query\nM\n"),
+            fasta_text(">subject\nM\n"),
             losatp_bin="custom-losat",
             ncbi_blastp_bin="/opt/ncbi/bin/blastp",
         )
@@ -2376,8 +2377,8 @@ def test_run_losatp_blastp_explicit_losat_bypasses_discovery(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         losatp_bin="custom-losat",
     )
 
@@ -2394,8 +2395,8 @@ def test_run_losatp_blastp_missing_runtime_error_is_actionable(
 
     with pytest.raises(ValidationError) as exc_info:
         protein_colinearity_module.run_losatp_blastp(
-            ">query\nM\n",
-            ">subject\nM\n",
+            fasta_text(">query\nM\n"),
+            fasta_text(">subject\nM\n"),
         )
 
     message = str(exc_info.value)
@@ -2418,8 +2419,8 @@ def test_run_losatp_blastp_omits_hsp_cap_when_requested(monkeypatch: pytest.Monk
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         losatp_bin="custom-losat",
         options=losat_runtime_module.LosatSearchArgs(),
     )
@@ -2439,8 +2440,8 @@ def test_run_losatp_blastp_calls_raw_output_callback_for_ncbi(
     monkeypatch.setattr(losat_runtime_module.subprocess, "run", fake_run)
 
     result = protein_colinearity_module.run_losatp_blastp(
-        ">query\nM\n",
-        ">subject\nM\n",
+        fasta_text(">query\nM\n"),
+        fasta_text(">subject\nM\n"),
         ncbi_blastp_bin="/opt/ncbi/bin/blastp",
         raw_output_callback=lambda text: seen.__setitem__("text", text),
     )
@@ -2461,8 +2462,8 @@ def test_run_losatp_blastp_ncbi_failure_includes_stderr(
 
     with pytest.raises(ValidationError, match="NCBI BLAST\\+ blastp failed.*bad subject"):
         protein_colinearity_module.run_losatp_blastp(
-            ">query\nM\n",
-            ">subject\nM\n",
+            fasta_text(">query\nM\n"),
+            fasta_text(">subject\nM\n"),
             ncbi_blastp_bin="/opt/ncbi/bin/blastp",
         )
 
@@ -2476,8 +2477,8 @@ def test_external_ncbi_blastp_smoke_when_enabled() -> None:
         pytest.skip("NCBI BLAST+ blastp executable not found.")
 
     result = protein_colinearity_module.run_losatp_blastp(
-        ">query\nMKTAYIAKQRQISFVKSHFSRQDILD\n",
-        ">subject\nMKTAYIAKQRQISFVKSHFSRQDILD\n",
+        fasta_text(">query\nMKTAYIAKQRQISFVKSHFSRQDILD\n"),
+        fasta_text(">subject\nMKTAYIAKQRQISFVKSHFSRQDILD\n"),
         ncbi_blastp_bin=blastp_bin,
     )
 
@@ -3024,9 +3025,9 @@ def test_linear_cli_save_session_writes_web_losat_cache_entries(
         captured["canonical_request"] = result.request
         return result
 
-    def fake_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> pd.DataFrame:
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
-        subject_id = subject_fasta.splitlines()[0][1:].split()[0]
+    def fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> pd.DataFrame:
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
+        subject_id = subject_fasta.text().splitlines()[0][1:].split()[0]
         raw_text = (
             f"{query_id}\t{subject_id}\t90\t100\t0\t0\t1\t100\t1\t100\t1e-20\t200\n"
         )
@@ -3129,11 +3130,11 @@ def test_linear_cli_writes_hydrated_raw_protein_evidence_and_honors_overwrite(
     )
     run_count = 0
 
-    def fake_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> pd.DataFrame:
+    def fake_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> pd.DataFrame:
         nonlocal run_count
         run_count += 1
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
-        subject_id = subject_fasta.splitlines()[0][1:].split()[0]
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
+        subject_id = subject_fasta.text().splitlines()[0][1:].split()[0]
         raw_text = (
             f"{query_id}\t{subject_id}\t90\t3\t0\t0\t1\t3\t1\t3\t1e-20\t200\n"
         )
@@ -3267,8 +3268,8 @@ def test_orthogroup_blastp_search_omits_one_hsp_cap(monkeypatch: pytest.MonkeyPa
     ):
         assert ncbi_blastp_bin is None
         observed_caps.append(options.max_hsps)
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
-        subject_id = subject_fasta.splitlines()[0][1:].split()[0]
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
+        subject_id = subject_fasta.text().splitlines()[0][1:].split()[0]
         return pd.DataFrame.from_records(
             [_hit_row(query_id, subject_id)],
             columns=COMPARISON_COLUMNS,
@@ -3298,10 +3299,10 @@ def test_candidate_and_pairwise_display_limits_reach_independent_consumers(
 
     def fake_search(query_fasta, subject_fasta, *, options, **_kwargs):
         observed_raw_limits.append(options.max_target_seqs)
-        query_id = query_fasta.splitlines()[0][1:].split()[0]
+        query_id = query_fasta.text().splitlines()[0][1:].split()[0]
         subject_ids = [
             line[1:].split()[0]
-            for line in subject_fasta.splitlines()
+            for line in subject_fasta.text().splitlines()
             if line.startswith(">")
         ]
         return pd.DataFrame.from_records(
@@ -5151,11 +5152,11 @@ def test_orthogroup_display_pairs_do_not_restrict_all_record_membership(reverse:
     assert without_display.orthogroups == result.orthogroups
 
 
-def _all_pairs_losatp(query_fasta: str, subject_fasta: str, **kwargs) -> pd.DataFrame:
+def _all_pairs_losatp(query_fasta: LosatFasta, subject_fasta: LosatFasta, **kwargs) -> pd.DataFrame:
     """Every query protein hits every subject protein, itself included."""
 
-    query_ids = [line[1:].split()[0] for line in query_fasta.splitlines() if line.startswith(">")]
-    subject_ids = [line[1:].split()[0] for line in subject_fasta.splitlines() if line.startswith(">")]
+    query_ids = [line[1:].split()[0] for line in query_fasta.text().splitlines() if line.startswith(">")]
+    subject_ids = [line[1:].split()[0] for line in subject_fasta.text().splitlines() if line.startswith(">")]
     text = "".join(
         f"{query}\t{subject}\t90\t1000\t0\t0\t1\t1000\t1\t1000\t1e-50\t1000\n"
         for query in query_ids

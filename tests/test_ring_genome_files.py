@@ -411,7 +411,7 @@ def test_the_web_helper_reads_every_file_of_a_genome_as_the_cli_ring_does(tmp_pa
 
     result = json.loads(read_comparison_sequence_json(str(DANIO), str(DROSOPHILA)))
     genome = comparison_genome((read_comparison_sequence_file(DANIO), read_comparison_sequence_file(DROSOPHILA)))
-    assert result["fasta"] == comparison_query_fasta(genome, ordinal=1)
+    assert result["fasta"] == comparison_query_fasta(genome, ordinal=1).text()
     assert result["recordIds"] == ["NC_002333.2", "NC_024511.2"]
     assert result["recordLabel"] == read_comparison_sequence_file(DANIO).record_label
     joined = _one_file_genome(tmp_path, DANIO, DROSOPHILA)

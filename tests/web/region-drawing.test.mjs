@@ -666,6 +666,7 @@ result = json.dumps({name: paths[name].read_text() for name in ('ref', 'a', 'b')
   const sent = await projectOf(source);
   const reply = JSON.parse(await evaluatePython(`${STAGE}
 from pathlib import Path
+from gbdraw.comparisons.losat_fasta import fasta_text
 from gbdraw.comparisons.losat_runtime import run_losat_search
 from gbdraw.web_support.locate import locate_web_json
 from tests.test_locate_command import _fake_losat
@@ -676,7 +677,8 @@ def call(step, value):
 search = {'reference': {'recordKey': 'ref', 'windows': [{'start': 1501, 'end': 8100, 'reverseComplement': False}]},
           'targets': ['a', 'b'], 'program': 'tlosatn'}
 outcomes = [{'fileKey': job['fileKey'], 'error': None,
-             'text': run_losat_search('tlosatn', job['queryFasta'], job['subjectFasta'], losat_bin=losat)}
+             'text': run_losat_search('tlosatn', fasta_text(job['queryFasta']), fasta_text(job['subjectFasta']),
+                                             losat_bin=losat)}
             for job in call('search', search)['jobs']]
 plan = call('plan', {'search': search, 'outcomes': outcomes,
                      'options': {'evalue': 1e-2, 'bitscore': 50.0, 'identity': 0.0, 'alignmentLength': 0}})['plan']

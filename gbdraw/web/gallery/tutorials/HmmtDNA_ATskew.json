@@ -581,7 +581,7 @@
     },
     {
       "title": "Build a custom track stack",
-      "body": "Only GC is shown so far, and the default rings leave no room for another one. Open Layout, open Custom Track Slots, and check Use custom stack. Click Replace the current custom stack with the Middle template (the button Middle under Reset to preset): the stack becomes features, ticks, gc_content, and gc_skew. Set the Width of gc_content and gc_skew to 0.1, then click Generate Diagram.",
+      "body": "Only GC is shown so far, and the default rings leave no room for another one. Open Layout, open Custom Track Slots, and check Use custom stack. Click Replace the current custom stack with the Middle template (the button Middle under Reset to preset): the stack becomes features, ticks, gc_content, and gc_skew. Set the Width of gc_content and gc_skew to 0.1 with the unit ×R (a Width left at Auto starts in px), then click Generate Diagram.",
       "table": {
         "columns": [
           "Slot",
@@ -606,13 +606,13 @@
             "gc_content",
             "Dinucleotide content",
             "inside",
-            "Width: 0.1"
+            "Width: 0.1 ×R"
           ],
           [
             "gc_skew",
             "Dinucleotide skew",
             "inside",
-            "Width: 0.1"
+            "Width: 0.1 ×R"
           ]
         ]
       },
@@ -638,9 +638,19 @@
           "script": "() => (window.__GBDRAW_APP__?.adv?.circular_track_slots || []).map((slot) => slot.id).join() === 'features,ticks,gc_content,gc_skew'"
         },
         {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot gc_content Width unit\"]",
+          "value": "factor"
+        },
+        {
           "type": "fill",
           "selector": "[role=\"group\"][aria-label=\"Circular track slot gc_content\"] [aria-label$='Width value']",
           "value": "0.1"
+        },
+        {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot gc_skew Width unit\"]",
+          "value": "factor"
         },
         {
           "type": "fill",
@@ -722,7 +732,9 @@
               "mode": "circular",
               "form.track_type": "middle",
               "adv.circular_track_slots_enabled": true,
-              "adv.circular_track_slots.length": 4
+              "adv.circular_track_slots.length": 4,
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor"
             },
             "visibleText": [
               "Homo sapiens",
@@ -735,7 +747,7 @@
     },
     {
       "title": "Add the AT skew track",
-      "body": "Under the stack, choose Dinucleotide skew as the New circular track renderer and click Add track. Rename the new row to a_skew_2, then open its disclosure (the line below Width and Radius) and set it to AT skew with its own colors.",
+      "body": "Under the stack, choose Dinucleotide skew as the New circular track renderer and click Add track. Rename the new row to a_skew_2 and set its Width to 0.1 with the unit ×R, then open its disclosure (the line below Width and Radius) and set it to AT skew with its own colors.",
       "table": {
         "columns": [
           "Slot setting",
@@ -760,7 +772,7 @@
           ],
           [
             "Width",
-            "0.1"
+            "0.1 ×R"
           ],
           [
             "Positive skew color",
@@ -804,6 +816,11 @@
           "type": "fill",
           "selector": "[aria-label=\"Circular track slot a_skew_2 Track legend label\"]",
           "value": "AT skew"
+        },
+        {
+          "type": "select",
+          "selector": "[aria-label=\"Circular track slot a_skew_2 Width unit\"]",
+          "value": "factor"
         },
         {
           "type": "fill",
@@ -870,7 +887,10 @@
               "adv.circular_track_slots.4.params.nt": "AT",
               "adv.circular_track_slots.4.params.legend_label": "AT skew",
               "adv.circular_track_slots.4.params.positive_color": "#deaf6e",
-              "adv.circular_track_slots.4.params.negative_color": "#7294e3"
+              "adv.circular_track_slots.4.params.negative_color": "#7294e3",
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor",
+              "adv.circular_track_slots.4.width.unit": "factor"
             },
             "visibleControls": [
               {
@@ -944,9 +964,8 @@
           "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] button[title='Move inward']"
         },
         {
-          "type": "select",
-          "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] select:has(option[value='label_in_tick_out'])",
-          "value": "label_in_tick_out"
+          "type": "check",
+          "selector": "[role=\"group\"][aria-label=\"Circular track slot ticks\"] [data-tick-label-layout] input[type='radio'][value='label_in_tick_out']"
         },
         {
           "type": "generate"
@@ -1053,7 +1072,10 @@
               "adv.circular_track_slots.3.params.negative_color": "#7294e3",
               "adv.circular_track_slots.4.id": "ticks",
               "adv.circular_track_slots.4.enabled": true,
-              "adv.circular_track_slots.4.params.tick_label_layout": "label_in_tick_out"
+              "adv.circular_track_slots.4.params.tick_label_layout": "label_in_tick_out",
+              "adv.circular_track_slots.1.width.unit": "factor",
+              "adv.circular_track_slots.2.width.unit": "factor",
+              "adv.circular_track_slots.3.width.unit": "factor"
             },
             "visibleText": [
               "Homo sapiens",

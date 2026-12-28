@@ -252,7 +252,7 @@ def _expected_midpoints(mode: str, plan: Any, source: dict[str, Any]) -> dict[st
     drawn blocks and connector lines (``get_feature_ends``, over the origin only on an axis whose spans may cross
     it), mapped by the payload's documented map from a record offset to a display index."""
 
-    layer_mode = FeatureLayerMode(joins_over_origin=True) if mode != "linear" else FeatureLayerMode(past_end_as_join=True)
+    layer_mode = FeatureLayerMode(joins_over_origin=True) if mode != "linear" else FeatureLayerMode()
     transform = plan.transforms[0]
     if mode == "one-circle":
         # Its arc ends next to the gaps to the other records, not at its own first base (``meets_at_origin``).

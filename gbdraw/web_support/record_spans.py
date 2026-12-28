@@ -27,7 +27,7 @@ from typing import TypedDict, final
 
 from gbdraw.annotations.search_hits import origin_window_span
 from gbdraw.api.request_render import load_render_source_records, resolve_request_records
-from gbdraw.comparisons.losat_jobs import losat_fasta_text
+from gbdraw.comparisons.losat_fasta import LosatFasta, losat_fasta
 from gbdraw.exceptions import ValidationError
 from gbdraw.core.record_metadata import _record_source_start, _source_period, _wrap_source_base
 from gbdraw.layout.record_transform import spans_may_cross_origin
@@ -186,7 +186,7 @@ def read_record_span_sequences(
     for span in read:
         if span["header"] in shared:
             span["header"] = f"{span['header']}@{span['recordKey']}"
-    return {"spans": read, "fasta": "".join(losat_fasta_text(span["header"], span["sequence"]) for span in read)}
+    return {"spans": read, "fasta": LosatFasta.concat(losat_fasta(span["header"], span["sequence"]) for span in read).text()}
 
 
 def read_record_span_sequences_json(

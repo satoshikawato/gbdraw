@@ -538,15 +538,12 @@ _SARS_REFUSED_FOR_EMBEDDED_LABELS = (
 @pytest.mark.parametrize(
     ("width", "searched", "message"),
     [
+        # The Auto definition font is drawn at the largest size that clears the tracks (PD-OI-078
+        # AUTO-DEFINITION-FONT-SHRINK, OV-3323), so at 1000 px the refusal names only the embedded labels.
         pytest.param(
             "1000px",
             8,
-            "Labels do not fit: NC_045512.2: 3 embedded labels at 14 px (1 label pair overlaps, 0 leader pairs cross); "
-            "NC_045512.2: 1 definition line at 18 px (1 line overlaps a track). Nothing was drawn.\n"
-            "Run again with one of:\n"
-            "  --resolve_overlaps   (separate overlapping features)\n"
-            "A smaller font and radial labels do not fit this map.\n"
-            "Or shorten the definition text with --species or --strain (for example, an abbreviation).",
+            _SARS_REFUSED_FOR_EMBEDDED_LABELS.format(count=3),
             id="1000px_outer_labels_fit",
             marks=pytest.mark.slow,
         ),

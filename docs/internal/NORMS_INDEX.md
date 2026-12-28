@@ -552,12 +552,18 @@ under "Cited ids without a record".
 - [PD-OI-077](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-077-outfmt-6-tables-with-extra-columns): outfmt 6 tables with extra columns. ACCEPTED, concern `comparison.outfmt6-extra-columns`, scenario revision 1.
   - `tests/test_comparison_tables.py`
 
-- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 3, supersedes scenario revision 2.
+- [PD-OI-078](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-078-circular-definition-drawn-on-one-line-inside-tracks-move-outward-then-narrow-down-to-a-floor): Circular definition drawn on one line; inside tracks move outward, then narrow down to a floor. ACCEPTED, concern `diagram-generation.circular-definition-fit`, scenario revision 4, supersedes scenario revision 3.
+  - `tests/test_circular_auto_definition_font.py`
   - `tests/test_circular_definition_fit.py`
+  - `tests/test_circular_label_packer.py`
   - `tests/test_circular_track_narrowing.py`
+  - `tests/test_figure_size.py`
   - `tests/test_session_resources.py`
+  - `tests/web/circular-auto-definition-font.playwright.spec.js`
+  - `tests/web/label-fit.playwright.spec.js`
   - `tests/web/run-info.test.mjs`
   - `tests/web/session-cli-compatibility.test.mjs`
+  - `tests/web/size-class.test.mjs`
 
 - [PD-OI-079](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-079-generate-before-saving-a-legacy-session): Generate before saving a legacy Session. ACCEPTED, concern `web.session.legacy-save`, scenario revision 1.
   - `tests/web/drawing-list.test.mjs`
@@ -657,6 +663,7 @@ under "Cited ids without a record".
   - `tests/web/scale-visibility.playwright.spec.js`
   - `tests/web/session-active-mode.playwright.spec.js`
   - `tests/web/session-loading-feedback.playwright.spec.js`
+  - `tests/web/session-save-lifecycle.playwright.spec.js`
   - `tests/web/setting-application.test.mjs`
   - `tests/web/settings-only-session.playwright.spec.js`
   - `tests/web/similarity-alignment-actions.test.mjs`
@@ -1019,6 +1026,10 @@ under "Cited ids without a record".
 
 - [PD-OI-2285](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2285-draw-losatp-pairwise-matches-over-both-whole-cdss-or-over-their-aligned-regions-hsp): Draw LOSATP Pairwise matches over both whole CDSs or over their aligned regions (HSP). ACCEPTED, concern `diagram-generation.losatp-pairwise-match-extent`, scenario revision 1.
   - `tests/web/setting-application.test.mjs`
+
+- [PD-OI-2292](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2292-the-web-replans-a-legend-with-the-boxes-python-placed-it-with): The Web replans a Legend with the boxes Python placed it with. ACCEPTED, concern `web.composition-replan-exact-boxes`, scenario revision 1.
+
+- [PD-OI-2356](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2356-prepare-the-inputs-for-generate-when-a-file-is-chosen-and-when-a-session-loads): Prepare the inputs for Generate when a file is chosen and when a Session loads. ACCEPTED, concern `web.input-preparation.at-choice`, scenario revision 1.
 
 ### Cited ids without a record
 
