@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildNormsIndex, citedAnchors, headingsOf } from '../../tools/generate_norms_index.mjs';
+import { buildNormsIndex, citedAnchors, headingsOf, mentionsId } from '../../tools/generate_norms_index.mjs';
 import { makeTempDirSync } from '../web/helpers/temp-dir.cjs';
 
 // docs/internal/NORMS_INDEX.md is generated from the guard registry, the rule
@@ -107,4 +107,14 @@ test('a cited anchor is read up to its last anchor character, and a URL is not a
   assert.deepEqual(citedAnchors(`see ${page}, and https://example.org/${ANCHOR('a.md', 'b')}`), [
     { document: 'docs/internal/page.md', slug: '日本語-見出し' }
   ]);
+});
+
+test('a record id in a body matches only as a whole id', () => {
+  const id = RECORD(999);
+  assert.equal(mentionsId(RECORD(9999), id), false);
+  assert.equal(mentionsId(`see ${RECORD(9999)} and ${RECORD('999a')}`, id), false);
+  assert.equal(mentionsId(`${RECORD('1-999')}`, id), false);
+  assert.equal(mentionsId(`${id} starts the body`, id), true);
+  assert.equal(mentionsId(`ends the body ${id}`, id), true);
+  assert.equal(mentionsId(`(${id}), and ${RECORD(9999)}`, id), true);
 });
