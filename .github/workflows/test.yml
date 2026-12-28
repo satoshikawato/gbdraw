@@ -57,7 +57,7 @@ jobs:
       - name: Test CI impact policy and adapters
         run: node --test tests/ci/*.test.mjs
 
-      # The spec file lists of the eight functional shards, from the head's measurements and
+      # The spec file lists of the eighteen functional shards, from the head's measurements and
       # case counts; every shard job of this run reads them (docs/internal/SELECTIVE_CI.md
       # "Functional shards").
       - name: Plan the functional shards
@@ -290,7 +290,7 @@ jobs:
         run: git diff --exit-code -- tests/reference_outputs/
 
   core-pr:
-    name: Core PR (Python 3.10)
+    name: Core PR (Python 3.10, part ${{ matrix.part }}/4)
     needs: ci-impact
     if: >-
       github.event_name == 'pull_request' && github.base_ref == 'dev' &&
@@ -299,6 +299,10 @@ jobs:
     runs-on: ubuntu-24.04
     # About 1.5 times its longest run (23 minutes); its runner speed varies as Core's does.
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -323,8 +327,12 @@ jobs:
       - name: Run core tests
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        # Every fourth test file, so the four parts together run each file once
+        # (docs/internal/SELECTIVE_CI.md "Parts of a pull request job").
         run: >-
-          python -m pytest tests/
+          find tests -type f -name 'test_*.py' | sort
+          | awk 'NR % 4 == ${{ matrix.part }} % 4'
+          | xargs python -m pytest
           -m "not slow and not (recipe or gallery or browser)"
           -n auto --dist loadfile
           --durations=30
@@ -436,7 +444,7 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Install Gallery test dependencies
-        run: python -m pip install -e ".[export,gff3-oracle]" pytest pytest-timeout Pillow
+        run: python -m pip install -e ".[export,gff3-oracle]" pytest pytest-timeout pytest-xdist Pillow
 
       - name: Install the managed LOSAT runtime
         uses: ./.github/actions/managed-losat
@@ -451,6 +459,7 @@ jobs:
         run: >-
           python -m pytest tests/
           -m "gallery and not slow"
+          -n auto
           --durations=30
 
       - name: Set up Node.js for Gallery parity
@@ -514,7 +523,7 @@ jobs:
   # tracked file differs, so the pull request that changes a drawing also refreshes its figures
   # (docs/internal/SELECTIVE_CI.md "Examples freshness").
   examples:
-    name: Examples (Python 3.11)
+    name: Examples (Python 3.11, part ${{ matrix.part }}/2)
     needs: ci-impact
     if: >-
       github.event_name == 'pull_request' && github.base_ref == 'dev' &&
@@ -522,6 +531,10 @@ jobs:
       contains(fromJSON(needs.ci-impact.outputs.plan).requiredJobs, 'examples')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -545,15 +558,18 @@ jobs:
       - name: Compare examples/ with a fresh render
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        # Every second figure of the tool's own list, so the two parts together check each figure.
         run: >-
-          python tools/reproduce_examples.py --check --jobs "$(nproc)"
+          python tools/reproduce_examples.py --list
+          | awk 'NR % 2 == ${{ matrix.part }} % 2 { print "--figure", $1 }'
+          | xargs python tools/reproduce_examples.py --check --jobs "$(nproc)"
           --output-root "$RUNNER_TEMP/examples"
 
       - name: Upload the rendered examples
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: examples-${{ github.run_id }}-${{ github.run_attempt }}
+          name: examples-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/examples/examples/
           if-no-files-found: ignore
           retention-days: 7
@@ -667,7 +683,7 @@ jobs:
           --durations=30
 
   web-contracts-pr:
-    name: Web contracts (Python 3.11)
+    name: Web contracts (Python 3.11, part ${{ matrix.part }}/2)
     needs: ci-impact
     if: >-
       github.event_name == 'pull_request' && github.base_ref == 'dev' &&
@@ -677,6 +693,10 @@ jobs:
     runs-on: ubuntu-24.04
     # Leaves room for a slow apt mirror on a cache miss; test steps keep their own limits.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -737,9 +757,10 @@ jobs:
         run: >-
           find tests/web -type f
           -name '*.test.mjs' ! -name 'architecture-contracts.test.mjs'
-          -print0 | xargs -0 node --test
+          -print0 | xargs -0 node --test --test-shard=${{ matrix.part }}/2
 
       - name: Run non-slow Python browser tests
+        if: matrix.part == 1
         timeout-minutes: 15
         # The functional shards run the comparison contracts when the plan requires them.
         env:
@@ -848,7 +869,7 @@ jobs:
           retention-days: 7
 
   playwright-functional:
-    name: Playwright functional (shard ${{ matrix.shard }}/8)
+    name: Playwright functional (shard ${{ matrix.shard }}/18)
     needs: ci-impact
     # Runs on a pull request only when the trusted base plan selects it.
     if: >-
@@ -863,7 +884,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

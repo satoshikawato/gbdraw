@@ -51,9 +51,9 @@ test('every job of the Tests workflow has its limit, and each run name finds its
   const ids = [...workflow.split('\njobs:\n')[1].matchAll(/^ {2}([a-z0-9-]+):\n/gm)].map(([, id]) => id);
   assert.deepEqual(limits.map(({ id }) => id), ids);
   for (const [name, id, minutes] of [
-    ['Core PR (Python 3.10)', 'core-pr', 35],
+    ['Core PR (Python 3.10, part 2/4)', 'core-pr', 35],
     ['Core (Python 3.12)', 'core', 55],
-    ['Playwright functional (shard 2/8)', 'playwright-functional', 45],
+    ['Playwright functional (shard 2/18)', 'playwright-functional', 45],
     ['recipe acceptance (Python 3.10)', 'acceptance-supported-main', 20],
     ['Promotion audit / sweep-labels', 'promotion-audit-sweeps', 120],
     ['Promotion audit / summary', 'promotion-audit-summary', 10],
@@ -115,32 +115,32 @@ test('the report lists finished jobs at or over the share of their limit', () =>
         ['Set up job', 0.5], ['Run Web JavaScript tests', 12.3], ['Run Python browser tests', 3],
         ['Run package build integration', 0, 'skipped'], ['Post Run Web JavaScript tests', 0.2]
       ] }),
-      job('Web contracts (Python 3.11)', 28, { steps: [['Set up job', 0.5], ['Run fast Web JavaScript contracts', 14.5]] }),
+      job('Web contracts (Python 3.11, part 1/2)', 28, { steps: [['Set up job', 0.5], ['Run fast Web JavaScript contracts', 14.5]] }),
       job('Core (Python 3.10)', 55 * WARNING_SHARE),
       job('Core (Python 3.11)', 43.9),
-      job('Playwright functional (shard 1/8)', 45, { conclusion: 'cancelled' }),
-      job('Core PR (Python 3.10)', 0, { conclusion: 'skipped' }),
+      job('Playwright functional (shard 1/18)', 45, { conclusion: 'cancelled' }),
+      job('Core PR (Python 3.10, part 2/4)', 0, { conclusion: 'skipped' }),
       job('PR / gate', 0, { status: 'in_progress', conclusion: null }),
       job('Renamed job', 3)
     ]
   });
   assert.deepEqual(times.map(({ name }) => name), [
     'Core (Python 3.12)', 'Browser (Python 3.11)', 'Browser (Python 3.11) / Run Web JavaScript tests',
-    'Browser (Python 3.11) / Run Python browser tests', 'Web contracts (Python 3.11)',
-    'Web contracts (Python 3.11) / Run fast Web JavaScript contracts', 'Core (Python 3.10)', 'Core (Python 3.11)', 'Playwright functional (shard 1/8)', 'Renamed job'
+    'Browser (Python 3.11) / Run Python browser tests', 'Web contracts (Python 3.11, part 1/2)',
+    'Web contracts (Python 3.11, part 1/2) / Run fast Web JavaScript contracts', 'Core (Python 3.10)', 'Core (Python 3.11)', 'Playwright functional (shard 1/18)', 'Renamed job'
   ]);
   const stepTime = times.find(({ name }) => name.endsWith('/ Run Web JavaScript tests'));
   assert.match(stepTime.url, /\/job\/\d+#step:2:1$/);
   const { summary, annotations } = formatJobTimeReport({ times });
   assert.deepEqual(annotations, [
-    '::warning title=Job near its time limit::Playwright functional (shard 1/8) took 45.0 of its 45 minutes (100%25).',
-    '::warning title=Step near its time limit::Web contracts (Python 3.11) / Run fast Web JavaScript contracts took 14.5 of its 15 minutes (96%25).',
-    '::warning title=Job near its time limit::Web contracts (Python 3.11) took 28.0 of its 30 minutes (93%25).',
+    '::warning title=Job near its time limit::Playwright functional (shard 1/18) took 45.0 of its 45 minutes (100%25).',
+    '::warning title=Step near its time limit::Web contracts (Python 3.11, part 1/2) / Run fast Web JavaScript contracts took 14.5 of its 15 minutes (96%25).',
+    '::warning title=Job near its time limit::Web contracts (Python 3.11, part 1/2) took 28.0 of its 30 minutes (93%25).',
     '::warning title=Job near its time limit::Core (Python 3.12) took 46.2 of its 55 minutes (84%25).',
     '::warning title=Step near its time limit::Browser (Python 3.11) / Run Web JavaScript tests took 12.3 of its 15 minutes (82%25).',
     '::warning title=Job near its time limit::Core (Python 3.10) took 44.0 of its 55 minutes (80%25).'
   ]);
-  assert.match(summary, /^## Job times against their limits\n\nJobs and steps that used 80% or more of their `timeout-minutes`:\n\n- \[Playwright functional \(shard 1\/8\)\]\(https:[^)]+\): 45\.0 of 45 min \(100%\)\n/);
+  assert.match(summary, /^## Job times against their limits\n\nJobs and steps that used 80% or more of their `timeout-minutes`:\n\n- \[Playwright functional \(shard 1\/18\)\]\(https:[^)]+\): 45\.0 of 45 min \(100%\)\n/);
   assert.match(summary, /\n- \[Browser \(Python 3\.11\) \/ Run Web JavaScript tests\]\([^)]+#step:2:1\): 12\.3 of 15 min \(82%\)\n/);
   assert.doesNotMatch(summary, /Run Python browser tests/);
   assert.match(summary, /\n- \[Core \(Python 3\.10\)\]\([^)]+\): 44\.0 of 55 min \(80%\)\n/);

@@ -44,6 +44,7 @@ Source: `tools/web-design-rule-guards.json`. A rule links to its heading.
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/helpers/live-random-walk.mjs` | `playwright-functional` | not a test | never |
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/helpers/live-work-allowlist.mjs` | `playwright-functional` | not a test | never |
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/live-generate-parity-legend.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never: named regression cases whose setups the pull-request walk does not build |
+| [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/live-generate-parity-result-display.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never: named regression cases whose setups the pull-request walk does not build |
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/live-generate-parity-track-data.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never: named regression cases whose setups the pull-request walk does not build |
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/live-generate-parity.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never: it holds the work guard and named regression cases; a matrix case leaves when the pull-request walk draws its kind in the states it pinned, which the walk spec asserts |
 | [R3](../../gbdraw/web/CLAUDE.md#r3-one-projection-per-domain) | `tests/web/live-generate-random-walk.playwright.spec.js` | `playwright-functional` | `playwright-functional` | never |
@@ -477,6 +478,7 @@ under "Cited ids without a record".
   - `tests/web/helpers/live-work-allowlist.mjs`
   - `tests/web/linear-typography.playwright.spec.js`
   - `tests/web/live-generate-parity-legend.playwright.spec.js`
+  - `tests/web/live-generate-parity-result-display.playwright.spec.js`
   - `tests/web/live-generate-parity-track-data.playwright.spec.js`
   - `tests/web/live-generate-parity.playwright.spec.js`
   - `tests/web/live-generate-random-walk.playwright.spec.js`
