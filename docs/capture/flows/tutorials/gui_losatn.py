@@ -272,7 +272,7 @@ def capture_gui_losatn(
         # Scroll the popup body so the Alignment section starts at its top, and
         # end the body on the last whole section that fits: no row or card is
         # cut at either edge.
-        popup.evaluate(
+        popup_trim = popup.evaluate(
             """
             (element) => {
               const body = element.querySelector('.pairwise-match-popup-body');
@@ -299,9 +299,22 @@ def capture_gui_losatn(
               body.style.height = `${Math.ceil(fit - offset) + 1}px`;
               body.style.maxHeight = body.style.height;
               body.scrollTop += start.getBoundingClientRect().top - body.getBoundingClientRect().top;
+              const subject = sections.find((section) =>
+                section.textContent.trim().startsWith('Subject')
+              );
+              if (!subject) throw new Error('No Subject section in the popup.');
+              const bodyRect = body.getBoundingClientRect();
+              const subjectRect = subject.getBoundingClientRect();
+              return {
+                subjectInView:
+                  subjectRect.top >= bodyRect.top - 0.5 &&
+                  subjectRect.bottom <= bodyRect.bottom + 0.5,
+              };
             }
             """
         )
+        if not popup_trim["subjectInView"]:
+            raise AssertionError("The Subject section is cut or outside the popup body.")
         expect(popup).to_be_in_viewport()
         screenshot_bytes["05-match-popup.png"] = capture_screenshot(
             page, output_paths["05-match-popup.png"]

@@ -883,6 +883,8 @@ def drag_popup_below_app_header(page: Page, popup: Locator) -> None:
     height, so the popup body shows as much as the viewport allows.
     """
 
+    top_before = popup.bounding_box()
+    assert top_before is not None
     header_box = popup.locator("[data-popup-header]").bounding_box()
     assert header_box is not None
     grab_x = header_box["x"] + header_box["width"] / 2
@@ -895,6 +897,12 @@ def drag_popup_below_app_header(page: Page, popup: Locator) -> None:
     popup_box = popup.bounding_box()
     assert app_header_box is not None and popup_box is not None
     app_header_bottom = app_header_box["y"] + app_header_box["height"]
+    if popup_box["y"] > top_before["y"] - 1 and popup_box["y"] > app_header_bottom + 13:
+        raise AssertionError(
+            "The popup did not move up: "
+            f"top {top_before['y']} before, {popup_box['y']} after, "
+            f"header bottom {app_header_bottom}."
+        )
     if popup_box["y"] < app_header_bottom - 0.5:
         raise AssertionError(
             "The popup lies over the app header: "
