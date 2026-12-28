@@ -11572,6 +11572,27 @@ Decision date: 2026-10-13
 }
 ```
 
+#### Revision #2366
+
+`PD-OI-2366` (concern `input.add-files-and-folders`) narrows three terms of
+this record:
+
+- 「自分で追加したカードは開いている。」 now reads, as its receipt's Choice
+  says: 「ファイルの読み込みが済んだ File は見出しの 1 行にたたんで示し、ファイルの足りない File は開いて示す」.
+  A File that the Add files zone adds folds once its file is loaded; a File
+  that waits for a file is open.
+- 「畳んだ行には File の番号、ファイル名、上下の移動ボタンが出る。」 now reads, as
+  its receipt's Choice says, with 「各 File の見出しに Circular と同じ取り除くボタンを置く」:
+  the folded header also has the remove button.
+- 「カードを 1 行に畳み」 now reads, as its receipt's Choice says: 「たたんだ File の見出しが狭く、名前の場所が足りないときは、上下に動かすボタンと取り除くボタンを 2 行目に移し、名前やしるしとボタンが重ならないようにする。場所が足りるようになれば 1 行に戻る。」
+  A narrow folded header takes two lines.
+
+What stays: a File waiting for a file is open; choosing a file in a card's own
+uploader does not fold it; the folded state is not saved in a Session and is not
+in Undo or the drawing; every other term of this record.
+
+The Revision #2366 entry of `PD-OI-2366` records the Owner's approval. The receipt above keeps its text and its SHA-256.
+
 ### PD-OI-095: One naming rule for Legend rows that share a name
 
 - Concern key: `legend.row-name-multiplicity`
@@ -17139,7 +17160,9 @@ Owner `satoshikawato`:
 
 - Concern key: `input.add-files-and-folders`
 - Scenario revision: `1`
-- Supersedes: none. Item 2 of the scenario revision `3` outcome of
+- Supersedes: none. It narrows terms of `PD-OI-094`, as its Choice says; the
+  Revision #2366 entry of that record records this. Its receipt keeps its text
+  and its SHA-256. Item 2 of the scenario revision `3` outcome of
   `PD-OI-018` (one input file is one File, a file of several records
   included) stays, as the receipt's Must preserve says; every term of
   `PD-OI-018` stays.
@@ -17206,7 +17229,8 @@ Decision Owner `satoshikawato`:
 
 - Choice (`2026-12-24`). The Claude Code session `f527e927` of the campaign
   `user-report-session-load-20261215`, after a gbdraw.app user asked to read
-  a whole folder, asked on a decision page
+  a whole folder, asked on a decision page (its report asked the same question
+  on the board with the sentence 「Q（F3）: Linear にファイルをまとめて追加する方法を、次のどれにしますか。」, with options A to D, B recommended, and the same answer template)
   「F3：Linear に複数ファイルをまとめて追加する／フォルダを取り込む」 with the situation
   「利用者は「フォルダごと読み込みたい」と書いていました。今の Linear は「Add sequence」で 1 ファイルずつカードを足す方式です。Circular はすでに「Add GenBank/DDBJ files」欄で複数ファイルを一度に選ぶ・ドロップすることができ、1 ファイルごとに File カードができます。」
   and four options: A
@@ -17219,18 +17243,22 @@ Decision Owner `satoshikawato`:
   The Owner answered 「推奨通り」 from the session board (00:55 JST, board
   record `1ef5765d-c137-42b7-8e11-e9d3116221aa`) to the page's answer
   template 「F3=B」, which chose B and did not approve a receipt text.
-- Receipt (`2026-12-28`). A session of the campaign
+- Receipt (`2026-12-28`). The session `16f9b31c` of the campaign
   `linear-add-files-20261224` showed the complete text of the receipt above,
   with `Decision date: <approval date>`, on a page with Before and After
   images of the change, which asked
   「下の receipt の全文を承認いただいたら、その文面のとおりに Product Contract の記録を別の PR で加える。答え方は「receipt 承認」、または直したい行。」
+  (the session's report asked it on the board with the sentence 「Q1（前回の報告と同じ質問です）：Linear のファイル追加についての receipt を承認してください。」 and linked the page)
   The Owner answered 「receipt 承認」 from the session board (13:42 JST, board
   record `b3662a58-405b-4bba-822f-f26c974abf27`), which approved it; its
   Decision date is the date of that answer.
-- The receipt's SHA-256 is `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`. No
-  record is amended or retired: `PD-OI-018` and the records the receipt cites
-  (`PD-OI-104`) keep their terms. What the receipt's May retire names, the
-  Linear Add sequence and Remove row, is a control, not a record.
+- The receipt's SHA-256 is `d76c521424e5ffe72302a519579bc0fa110d84fa68293f2a34583987e32964eb`. It
+  narrows terms of `PD-OI-094`, as the Revision #2366 entry of that record
+  says. No other record is amended or retired: `PD-OI-018` and the records the
+  receipt cites (`PD-OI-104`) keep their terms. What the receipt's May retire
+  names, the Linear Add sequence and Remove row, is a control, not a record;
+  the narrowing of `PD-OI-094` rests on the receipt's Choice, as the
+  narrowing of `PD-OI-121` rested on the Choice of `PD-OI-2356`.
 - This change is an authority-only Product Contract change: this pull request
   adds this record and changes no runtime. The runtime and tests that
   implement the receipt merged into dev in pull request #2312 on
