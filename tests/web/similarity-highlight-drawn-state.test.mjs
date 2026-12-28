@@ -187,6 +187,63 @@ test('Load records Python\'s stroke where an edit during the highlight recorded 
   assert.deepEqual(strokesAfterPlan(unknown, ['f1']), { f1: { stroke: '#ff0000', 'stroke-width': '3', 'data-gbdraw-base-stroke': '#2563eb' } });
 });
 
+// Python's own stroke may be the highlight's color or width. A stroke edit made before the highlight recorded it as
+// Python's, and the highlight's record holds the edit; a stroke edit during the highlight (on that feature, or on
+// another, which draws the earlier edit again) leaves the shown stroke apart from the highlight's. The record is
+// Python's, as the feature of the same kind that no edit reached shows: Reset draws it.
+// The stroke attributes of each feature after Load's plan for a current Session and then Reset of every edit.
+const strokesAfterReset = (content, ids) => {
+  const results = [{ name: 'diagram.svg', content }];
+  const svg = parse(content);
+  createSavedResultPlan(results, { renderedFeaturesByResult: [[]] }, null).operationsByResult[0].callerTransforms
+    .forEach((transform) => transform(svg, { result: results[0], resultIndex: 0 }));
+  reconcileMountedResult(svg, createEmptySvgMutationPlan(1).operationsByResult[0]);
+  return strokesOf(svg, ids);
+};
+
+test('Reset after Load draws Python\'s stroke where it is the highlight\'s color and the feature was edited before and during it', () => {
+  // Python's #2563eb / 0.5; f1 edited red / 3; highlight; f1 edited green / 4.
+  const content = savedResult([
+    savedPath('f1', 'stroke="#00ff00" stroke-width="4" data-gbdraw-base-stroke="#2563eb" data-gbdraw-base-stroke-width="0.5"'
+      + ' data-og-original-stroke="#ff0000" data-og-original-stroke-width="3"'),
+    savedPath('f2', 'stroke="#2563eb" stroke-width="0.5"')
+  ]);
+  assert.deepEqual(strokesAfterReset(content, ['f1', 'f2']), {
+    f1: { stroke: '#2563eb', 'stroke-width': '0.5' },
+    f2: { stroke: '#2563eb', 'stroke-width': '0.5' }
+  });
+});
+
+test('Reset after Load draws Python\'s stroke where it is the highlight\'s width and another feature was edited during it', () => {
+  // Python's #000000 / 2.4; f1 edited red / 3; highlight; f2 edited green / 4, which draws f1's edit again.
+  const content = savedResult([
+    savedPath('f1', 'stroke="#ff0000" stroke-width="3" data-gbdraw-base-stroke="#000000" data-gbdraw-base-stroke-width="2.4"'
+      + ' data-og-original-stroke="#ff0000" data-og-original-stroke-width="3"'),
+    savedPath('f2', 'stroke="#00ff00" stroke-width="4" data-gbdraw-base-stroke="#000000" data-gbdraw-base-stroke-width="2.4"'),
+    savedPath('f3', 'stroke="#000000" stroke-width="2.4"')
+  ]);
+  assert.deepEqual(strokesAfterReset(content, ['f1', 'f2', 'f3']), {
+    f1: { stroke: '#000000', 'stroke-width': '2.4' },
+    f2: { stroke: '#000000', 'stroke-width': '2.4' },
+    f3: { stroke: '#000000', 'stroke-width': '2.4' }
+  });
+});
+
+// The admission without a catalog reads Python's strokes record by record: Circular records may differ. Here no
+// highlight was ever on, and the first record's one feature was edited.
+test('Load without a catalog keeps a record of Python\'s stroke that another record\'s features do not show', () => {
+  const recordPath = (id, record, attributes) => savedPath(id, `data-gbdraw-record-index="${record}" ${attributes}`);
+  const content = savedResult([
+    recordPath('f1', 0, 'stroke="#000000" stroke-width="3" data-gbdraw-base-stroke-width="2.4"'),
+    recordPath('f2', 1, 'stroke="#000000" stroke-width="0.5"')
+  ]);
+  const [admitted] = admitLegacyImportedResults(createLegacyImportResultSource([{ name: 'diagram.svg', content }]), { displayChecks: null });
+  assert.deepEqual(strokesOf(parse(getCommittedSvgContent(admitted)), ['f1', 'f2']), {
+    f1: { stroke: '#000000', 'stroke-width': '3', 'data-gbdraw-base-stroke-width': '2.4' },
+    f2: { stroke: '#000000', 'stroke-width': '0.5' }
+  });
+});
+
 // The identity of a feature element as the reader before featureElementSelector read it.
 const identityBefore = (element) => normalizeFeatureIdentity(
   element?.getAttribute?.(RENDERED_FEATURE_ID_ATTRIBUTE) || element?.getAttribute?.(FEATURE_ID_ATTRIBUTE)

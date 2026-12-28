@@ -1950,10 +1950,10 @@ const holdsUndrawnPaint = (content) => {
 // group was highlighted holds both in its Result text (OV-4840). Load puts the
 // recorded value back where the path still shows the highlight's (a stroke
 // edit made before the highlight, also where Python drew the highlight's own
-// value), and where an edit made during the highlight recorded the
-// highlight's value as Python's (`resultBaseAttribute`) it records the value
-// before the highlight instead, dropping the record when the edit shows that
-// value; then it drops the highlight's record.
+// value) and drops the highlight's record. A record of Python's stroke
+// (`resultBaseAttribute`) in the highlight's value is the highlight's where an
+// edit made during it recorded it, and Python's own where Python drew that
+// value: `recordHighlightedPythonStrokes` alone corrects it.
 const SAVED_HIGHLIGHT_RECORD = 'data-og-original-';
 /** @type {Readonly<Record<'stroke' | 'stroke-width', string>>} */
 const SAVED_HIGHLIGHT_VALUES = Object.freeze({ stroke: '#2563eb', 'stroke-width': '2.4' });
@@ -1968,6 +1968,11 @@ const holdsSavedHighlight = (content) => {
   ));
 };
 /**
+ * The value each stroke attribute showed before the highlight, by element,
+ * where a record of Python's stroke holds the highlight's value.
+ * @typedef {Map<Element, Partial<Record<'stroke' | 'stroke-width', string>>>} SavedHighlightBefores
+ */
+/**
  * @param {SvgResultRoot} svg
  * @param {SvgAdmissionSite} site
  * @param {boolean} perRecord Whether Python's strokes differ by record (Circular).
@@ -1975,6 +1980,8 @@ const holdsSavedHighlight = (content) => {
  */
 const repairSavedHighlightStrokes = (svg, site, perRecord) => {
   const recorded = svg.querySelectorAll(SAVED_HIGHLIGHT_NAMES.map((name) => `[${SAVED_HIGHLIGHT_RECORD}${name}]`).join(', '));
+  /** @type {SavedHighlightBefores} */
+  const befores = new Map();
   for (const element of recorded) {
     for (const name of SAVED_HIGHLIGHT_NAMES) {
       const before = element.getAttribute(`${SAVED_HIGHLIGHT_RECORD}${name}`);
@@ -1986,28 +1993,29 @@ const repairSavedHighlightStrokes = (svg, site, perRecord) => {
         if (before) element.setAttribute(name, before);
         else element.removeAttribute(name);
       } else if (base !== null && sameAttributeValue(name, base, highlight)) {
-        if (sameAttributeValue(name, element.getAttribute(name), before)) element.removeAttribute(resultBaseAttribute(name));
-        else element.setAttribute(resultBaseAttribute(name), before);
+        befores.set(element, { ...befores.get(element), [name]: before });
       }
     }
   }
-  return recordHighlightedPythonStrokes(svg, site, perRecord) || recorded.length > 0;
+  return recordHighlightedPythonStrokes(svg, site, perRecord, befores) || recorded.length > 0;
 };
-// A stroke edit made during the highlight and then the highlight's Clear left
-// the highlight's value as the record of Python's stroke and no record of the
-// highlight's. Python draws no stroke edit and one stroke for each kind of
+// A record of Python's stroke in the highlight's value is the highlight's
+// where a stroke edit made during the highlight recorded it (Clear may have
+// dropped the highlight's record since), and Python's own where Python drew
+// that value. Python draws no stroke edit and one stroke for each kind of
 // feature part (`pythonStrokesByKind`, read from the parts no record marks as
-// edited): where that stroke is known and is not the highlight's, Load records
-// it instead, dropping the record when the edit shows it. A kind whose stroke
-// is not known keeps the record, and Reset of the edit draws the highlight's
-// stroke until Generate.
+// edited): where that stroke is known, the record is it, and dropped when the
+// edit shows it. Where it is not known, the value the highlight's record kept
+// (`befores`) stands in for it; with neither, the record stays, and Reset of
+// the edit draws the highlight's stroke until Generate.
 /**
  * @param {SvgResultRoot} svg
  * @param {SvgAdmissionSite} site
  * @param {boolean} perRecord
+ * @param {SavedHighlightBefores} befores
  * @returns {boolean}
  */
-const recordHighlightedPythonStrokes = (svg, site, perRecord) => {
+const recordHighlightedPythonStrokes = (svg, site, perRecord, befores) => {
   /** @param {Element} element */
   const highlightBases = (element) => SAVED_HIGHLIGHT_NAMES.filter((name) => (
     sameAttributeValue(name, element.getAttribute(resultBaseAttribute(name)), SAVED_HIGHLIGHT_VALUES[name])
@@ -2022,10 +2030,9 @@ const recordHighlightedPythonStrokes = (svg, site, perRecord) => {
   let changed = false;
   edited.forEach(([, parts]) => strokeKinds(parts, perRecord).forEach(([element, kind]) => {
     const drawn = pythonStrokeOf(element, kind, drawnStrokes);
-    if (!drawn) return;
     for (const name of highlightBases(element)) {
-      const python = name === 'stroke' ? drawn.color : drawn.width;
-      if (sameAttributeValue(name, python, SAVED_HIGHLIGHT_VALUES[name])) continue;
+      const python = drawn ? (name === 'stroke' ? drawn.color : drawn.width) : befores.get(element)?.[name];
+      if (python === undefined || sameAttributeValue(name, python, SAVED_HIGHLIGHT_VALUES[name])) continue;
       if (sameAttributeValue(name, element.getAttribute(name), python)) element.removeAttribute(resultBaseAttribute(name));
       else element.setAttribute(resultBaseAttribute(name), text(python));
       changed = true;
@@ -2344,8 +2351,9 @@ const ingestSvgResult = (
     phase: sourceClass,
     resultIndex
   });
-  // Python's strokes of a Result without a catalog are read without its mode, as one set for every record.
-  repairSavedHighlightStrokes(svg, { phase: sourceClass, resultIndex }, false);
+  // A Result without a catalog has no mode: Python's strokes are read record
+  // by record, as Circular's may differ, so one record's never stands for another's.
+  repairSavedHighlightStrokes(svg, { phase: sourceClass, resultIndex }, true);
   if (typeof transformSvg === 'function') transformSvg(svg, { result, resultIndex });
   respellUndrawnPaints(svg);
   normalizeSvgResultIds(svg);
