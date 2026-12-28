@@ -81,6 +81,7 @@ from gbdraw.io.comparisons import (
 )
 from gbdraw.io.genome import filter_features_by_type, load_fasta, load_gbks, parse_gff_fasta
 from gbdraw.io.record_select import parse_record_selector, select_record
+from gbdraw.io.record_sequences import sequence_view
 from gbdraw.io.regions import RecordWindow
 from gbdraw.mode_profiles import LINEAR_MODE_PROFILE, ComparisonThresholds
 
@@ -1674,8 +1675,8 @@ def locate_query(
             coding = record.seq[0:0]
             for start, end, _strand_value in sorted(protein.feature_hash_parts):
                 coding += record.seq[int(start):int(end)]
-        sequence = coding.reverse_complement() if protein.strand == -1 else coding
-        queries.append(losat_fasta(protein.protein_id, str(sequence)))
+        sequence = sequence_view(coding, strand=-1) if protein.strand == -1 else coding
+        queries.append(losat_fasta(protein.protein_id, sequence))
     return LocateQuery(reference, LosatFasta.concat(queries))
 
 
@@ -1735,7 +1736,7 @@ def plan_locate_search(
         for record, key in zip(records, record_keys):
             source_ids.append(f"target:{file_key}")
             uids.append(str(key))
-            fastas.append(losat_fasta(record.id, str(record.seq)))
+            fastas.append(losat_fasta(record.id, record.seq))
             file_keys.append(str(file_key))
     cache_args = tuple(losat_cache_args(spec, search_args))
     jobs = plan_losat_jobs(

@@ -35,9 +35,6 @@ SEQUENCE_NAMES = {"seq", "sequence"}
 # reads such a sequence in pieces removes its entry.
 SITES: dict[str, int] = {
     "gbdraw/analysis/protein_colinearity.py::_clean_protein_sequence::str()": 1,
-    "gbdraw/comparisons/locate.py::locate_query::reverse_complement()": 1,
-    "gbdraw/comparisons/locate.py::locate_query::str()": 1,
-    "gbdraw/comparisons/locate.py::plan_locate_search::str()": 1,
     "gbdraw/crop_genbank.py::write_cropped_genbank::SeqIO.write": 1,
     "gbdraw/io/comparison_sequences.py::_sequence_text::str()": 1,
     "gbdraw/io/comparison_sequences.py::read_comparison_sequence_file::SeqIO.parse": 1,

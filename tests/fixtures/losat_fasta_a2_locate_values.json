@@ -1,0 +1,56 @@
+{
+ "description": "Query FASTA (SHA-256, length) of every reference gene, and the subject and query digests and raw keys of plan_locate_search, that gbdraw dev 182fe3070 wrote for the inputs tests/test_locate_plan.py builds (NC_001416.gb and NC_013668.gb, both strands; synthetic records with lower case, IUPAC R/Y, mixed T and U, minus-strand single and join CDSs, CDSs across the origin on both strands, and a minus-strand join written in the plus order, which dev refuses). locate_query and plan_locate_search must write and hash the same bytes, so the raw cache keys of a saved Session still hit.",
+ "locate": {
+  "query:NC_001416.gb": {
+   "genes": 73,
+   "length": 47790,
+   "reverse_strand_genes": 26,
+   "sha256": "b57d0102e7d0f605d63c46c9f957344f5040ffbdfc6a4220b507705ffe8aab49"
+  },
+  "query:NC_013668.gb": {
+   "genes": 134,
+   "length": 228192,
+   "reverse_strand_genes": 57,
+   "sha256": "1af99f23da4bf3fd7135d4aa1e85fe731342c77322772792abf91c1f91100113"
+  },
+  "subject:NC_001416.gb": {
+   "digest": "1471a46a2b559a7c0cd6d018c442044e92aff8b4b1c4f6f1ab888efd44d20329",
+   "query_digest": "b57d0102e7d0f605d63c46c9f957344f5040ffbdfc6a4220b507705ffe8aab49",
+   "raw_key": "e7a3c111f1719bb6461b1a4a73b8642de12b65808c9da2b74455b193ca8aa9ef"
+  },
+  "subject:NC_013668.gb": {
+   "digest": "960ea0177174b57d0f850386a67d8f7e786e1077fcb5f3853837b46c5f4e5a6f",
+   "query_digest": "1af99f23da4bf3fd7135d4aa1e85fe731342c77322772792abf91c1f91100113",
+   "raw_key": "db94014db4ff76cc61f8a8b185c0e407d546140aebadec652d137dea3085d305"
+  },
+  "synthetic:minus_join": {
+   "genes": 2,
+   "length": 86,
+   "sha256": "2cc0c33041f4a3b16399c75a4aa431bd0f188703aca34b7c927664f32898473b"
+  },
+  "synthetic:minus_single": {
+   "genes": 2,
+   "length": 86,
+   "sha256": "da9587ddb99b12ca8dbd917a5de12604d4448d8d6230559495d79b5a97c092c2"
+  },
+  "synthetic:mixed_tu": {
+   "genes": 3,
+   "length": 129,
+   "sha256": "b66ac0cfdad3caa1b3328c59f57a57e22bb55303b5f04c094155fef76ab702af"
+  },
+  "synthetic:origin_minus": {
+   "error": "LocateWindowRefusal",
+   "message": "Reference window 35-6 holds no whole CDS."
+  },
+  "synthetic:origin_minus_biological": {
+   "genes": 1,
+   "length": 43,
+   "sha256": "87956a13f6595e5c50a111bce510a4bd35a34f5c0cb99746ad989dbf89b9111b"
+  },
+  "synthetic:origin_plus": {
+   "genes": 1,
+   "length": 43,
+   "sha256": "22d2d48072262ca39fed05a284b74490ce9311fda9883e0b4e2ec3620529d1ed"
+  }
+ }
+}

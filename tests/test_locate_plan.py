@@ -12,6 +12,7 @@ under those rows.
 from __future__ import annotations
 
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import random
@@ -29,6 +30,7 @@ from gbdraw.comparisons.locate import (
     LocateReference,
     LocateSearchResult,
     LocateTarget,
+    LocateWindowRefusal,
     PlannedWindow,
     ReferenceCds,
     locate_default_thresholds,
@@ -41,6 +43,7 @@ from gbdraw.comparisons.locate import (
 )
 from gbdraw.comparisons.losat_jobs import nucleotide_losat_cache_key
 from gbdraw.exceptions import ValidationError
+from gbdraw.io.genome import read_sequence_file_records
 from gbdraw.io.regions import RecordWindow
 from gbdraw.mode_profiles import LINEAR_MODE_PROFILE
 
@@ -811,3 +814,69 @@ def test_the_plan_json_types_name_every_field_of_the_plan() -> None:
         assert [field.name for field in dataclasses.fields(dataclass)] == list(typing.get_type_hints(shape)), dataclass
     plan = _Target(("c1", 200_000, False)).place(_genes(0, range(2)), "c1", 10_001).plan(_reference((2,)))
     assert list(plan.to_json()) == list(typing.get_type_hints(locate.LocatePlanJson))
+
+
+# Query and subject FASTA bytes against dev's (tests/fixtures/losat_fasta_a2_locate_values.json).
+
+DEV_LOCATE = json.loads(
+    (Path(__file__).parent / "fixtures" / "losat_fasta_a2_locate_values.json").read_text(encoding="utf-8"))["locate"]
+_CODING = "ATGAAARYTTAA"  # IUPAC R and Y
+_MIXED = "ATGUUTAGUtua"  # T and U in one CDS
+_BODY = "c" * 10 + _CODING.lower() + "g" * 10 + _CODING + "a" * 6
+_MIXED_BODY = "c" * 10 + _MIXED + "g" * 10 + _MIXED + "a" * 6
+_ORIGIN = _CODING[6:] + "C" * 28 + _CODING[:6]
+
+
+def _digest(text: str) -> dict[str, object]:
+    return {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(), "length": len(text)}
+
+
+def _cds_record(sequence: str, cds: list[tuple[object, str]], circular: bool = False) -> SeqRecord:
+    record = SeqRecord(Seq(sequence), id="REF", annotations={
+        "molecule_type": "DNA", "topology": "circular" if circular else "linear"})
+    record.features = [
+        SeqFeature(location, type="CDS", qualifiers={"locus_tag": [tag], "translation": ["MKV"]})
+        for location, tag in cds]
+    return record
+
+
+def _join(*parts: tuple[int, int], strand: int) -> CompoundLocation:
+    return CompoundLocation([FeatureLocation(start, end, strand) for start, end in parts])
+
+
+_SYNTHETIC = {
+    "minus_single": (_BODY, [(FeatureLocation(10, 22, -1), "M1"), (FeatureLocation(32, 44, 1), "P1")], False),
+    "minus_join": (_BODY, [(_join((32, 38), (10, 16), strand=-1), "J1"), (_join((10, 16), (32, 38), strand=1), "J2")], False),
+    "origin_minus": (_ORIGIN, [(_join((34, 40), (0, 6), strand=-1), "O1")], True),  # parts in the plus order: refused
+    "origin_minus_biological": (_ORIGIN, [(_join((0, 6), (34, 40), strand=-1), "O3")], True),
+    "origin_plus": (_ORIGIN, [(_join((34, 40), (0, 6), strand=1), "O2")], True),
+    "mixed_tu": (_MIXED_BODY, [(FeatureLocation(10, 22, -1), "U1"), (FeatureLocation(32, 44, 1), "U2"),
+                               (_join((32, 38), (10, 16), strand=-1), "U3")], False),
+}
+
+
+@pytest.mark.parametrize("name", ["NC_001416.gb", "NC_013668.gb"])
+def test_locate_query_and_subject_fasta_keep_the_former_bytes(name: str) -> None:
+    record = read_sequence_file_records(str(Path(__file__).parent / "test_inputs" / name), "genbank")[0]
+    query = locate_query(record, file_key="ref.gb", record_key="ref", windows=[RecordWindow(1, len(record.seq))],
+                         program="losatn")
+    assert {**_digest(query.fasta.text()), "genes": len(query.reference.genes),
+            "reverse_strand_genes": sum(gene.cds.strand == "-" for gene in query.reference.genes)} == DEV_LOCATE[f"query:{name}"]
+    [job] = plan_locate_search(query, [("t.gb", [record], ["t#1"])], program="losatn").jobs
+    assert {"digest": _digest(job.subject_fasta.text())["sha256"], "query_digest": _digest(job.query_fasta.text())["sha256"],
+            "raw_key": job.raw_key} == DEV_LOCATE[f"subject:{name}"]
+
+
+@pytest.mark.parametrize("name", sorted(_SYNTHETIC))
+def test_locate_query_of_lower_case_iupac_joins_and_origin_cds_keeps_the_former_bytes(name: str) -> None:
+    sequence, cds, circular = _SYNTHETIC[name]
+    windows = [RecordWindow(35, 6)] if circular else [RecordWindow(1, len(sequence))]
+    record = _cds_record(sequence, cds, circular)
+    expected = DEV_LOCATE[f"synthetic:{name}"]
+    if "error" in expected:
+        with pytest.raises(LocateWindowRefusal) as refusal:
+            locate_query(record, file_key="ref.gbk", record_key="ref", windows=windows, program="losatn")
+        assert str(refusal.value) == expected["message"]
+        return
+    query = locate_query(record, file_key="ref.gbk", record_key="ref", windows=windows, program="losatn")
+    assert {**_digest(query.fasta.text()), "genes": len(query.reference.genes)} == expected
