@@ -45,6 +45,9 @@ class SeriesPaint:
     fill_opacity: float
     below_fill: str | None
     below_stroke: str | None
+    # Whether the series colour paints the stroke (a ``line``), not the fill (an ``area``). An area in colour None and
+    # a line both have the fill ``none``, so the paint does not tell them apart otherwise.
+    colour_paints_stroke: bool = False
 
     @classmethod
     def of_style(
@@ -56,7 +59,7 @@ class SeriesPaint:
 
         if style == "line":
             width = stroke_width if stroke_width > 0 else LINE_SERIES_MIN_STROKE_PX
-            return cls("none", colour, width, fill_opacity, None, below)
+            return cls("none", colour, width, fill_opacity, None, below, colour_paints_stroke=True)
         return cls(colour, stroke, stroke_width, fill_opacity, below, None)
 
     @property

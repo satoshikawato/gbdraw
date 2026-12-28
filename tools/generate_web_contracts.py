@@ -1143,6 +1143,7 @@ def render_drawn_attributes_module() -> str:
     from gbdraw.render.drawers.linear.wrap_rows import WRAP_ROW_ATTRIBUTE
     from gbdraw.render.groups.linear.definition import DEFINITION_LINE_KIND_ATTRIBUTE
     from gbdraw.render.groups.linear.row_windows import WINDOW_LINE_KIND
+    from gbdraw.render.numeric_series import SERIES_PAINT_ATTRIBUTE
     from gbdraw.render.interactive_svg import (
         MATCH_FRAGMENT_OWN_ATTRIBUTES,
         STANDALONE_BASE_COMPLEMENTS_SLOT,
@@ -1164,7 +1165,8 @@ def render_drawn_attributes_module() -> str:
         "// gbdraw/render/interactive_svg.py (the attributes of a match fragment and the slots of the standalone\n"
         "// script) and gbdraw/web_support/feature_catalog.py (MATCH_SPAN_REASON_TEXTS, BASE_COMPLEMENTS) and\n"
         "// gbdraw/svg/ids.py (the record attributes) and gbdraw/render/groups/linear/definition.py and row_windows.py\n"
-        "// (the definition line kind); do not edit manually.\n"
+        "// (the definition line kind) and gbdraw/render/numeric_series.py (SERIES_PAINT_ATTRIBUTE); do not edit\n"
+        "// manually.\n"
         "\n"
         "/** A drawn group of a record names the record: its record ID and its index in the request. */\n"
         f"export const RECORD_ATTRIBUTES = Object.freeze({{ id: {_scalar(RECORD_ID_ATTRIBUTE)}, index: {_scalar(RECORD_INDEX_ATTRIBUTE)} }});\n"
@@ -1176,6 +1178,8 @@ def render_drawn_attributes_module() -> str:
         f"export const ANNOTATION_SET_ID_ATTRIBUTE = {_scalar(ANNOTATION_SET_ID_ATTRIBUTE)};\n"
         "/** A Linear row of a wrapped record is a group of its own; an annotation's marks on that row are its children. */\n"
         f"export const WRAP_ROW_ATTRIBUTE = {_scalar(WRAP_ROW_ATTRIBUTE)};\n"
+        "/** A drawn series path whose colour paints its stroke (a line) carries it, and its copy clipped below the baseline; an area's carry none. */\n"
+        f"export const SERIES_PAINT_ATTRIBUTE = {_scalar(SERIES_PAINT_ATTRIBUTE)};\n"
         "/** The names of the ends of a Legend gradient row's scale, both or neither (an identity row has none). */\n"
         f"export const GRADIENT_SCALE_NAME_ATTRIBUTES = Object.freeze({{ min: {_scalar(minimum)}, max: {_scalar(maximum)} }});\n"
         "/** A similarity-ring hit's drawn span, in drawn bases: the display index of its first base and of the base after its last. */\n"

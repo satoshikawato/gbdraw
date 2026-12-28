@@ -6,7 +6,8 @@
 // gbdraw/render/interactive_svg.py (the attributes of a match fragment and the slots of the standalone
 // script) and gbdraw/web_support/feature_catalog.py (MATCH_SPAN_REASON_TEXTS, BASE_COMPLEMENTS) and
 // gbdraw/svg/ids.py (the record attributes) and gbdraw/render/groups/linear/definition.py and row_windows.py
-// (the definition line kind); do not edit manually.
+// (the definition line kind) and gbdraw/render/numeric_series.py (SERIES_PAINT_ATTRIBUTE); do not edit
+// manually.
 
 /** A drawn group of a record names the record: its record ID and its index in the request. */
 export const RECORD_ATTRIBUTES = Object.freeze({ id: 'data-gbdraw-record-id', index: 'data-gbdraw-record-index' });
@@ -18,6 +19,8 @@ export const ANNOTATION_ID_ATTRIBUTE = 'data-gbdraw-annotation-id';
 export const ANNOTATION_SET_ID_ATTRIBUTE = 'data-gbdraw-annotation-set-id';
 /** A Linear row of a wrapped record is a group of its own; an annotation's marks on that row are its children. */
 export const WRAP_ROW_ATTRIBUTE = 'data-gbdraw-wrap-row';
+/** A drawn series path whose colour paints its stroke (a line) carries it, and its copy clipped below the baseline; an area's carry none. */
+export const SERIES_PAINT_ATTRIBUTE = 'data-gbdraw-series-paint';
 /** The names of the ends of a Legend gradient row's scale, both or neither (an identity row has none). */
 export const GRADIENT_SCALE_NAME_ATTRIBUTES = Object.freeze({ min: 'data-legend-min-label', max: 'data-legend-max-label' });
 /** A similarity-ring hit's drawn span, in drawn bases: the display index of its first base and of the base after its last. */

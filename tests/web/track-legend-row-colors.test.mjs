@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { compileDirectEditorMutationPlan, draftLegendPanelColors, draftLegendRowColors } from '../../gbdraw/web/js/app/candidate-render.js';
 import { buildLinearTrackSlotPayload, normalizeLinearTrackSlots } from '../../gbdraw/web/js/services/linear-track-slot-model.js';
 import {
-  draftDrawsDepth, drawnSeriesTrack, drawnTrackHidden, drawnTracks, hiddenTrackLegendKeys, loadedTracks, skewTrackColor, trackLegendRows, trackRowColor
+  draftDrawsDepth, drawnTrackHidden, drawnTracks, hiddenTrackLegendKeys, loadedTracks, skewTrackColor, trackLegendRows, trackRowColor
 } from '../../gbdraw/web/js/services/track-legend-rows.js';
 import { fixture as paintFixture } from './helpers/svg-style-fixture.mjs';
 import { modeDrawing } from './helpers/drawing-state.mjs';
@@ -85,9 +85,9 @@ test('a row the request draws no track for takes no palette color from its capti
 
 test('the tracks of the HmmtDNA_ATskew Gallery Session name the slot and the own colors of each track', () => {
   assert.deepEqual(drawnTracks(HMMT_AT_SKEW.drawings.find((entry) => entry.id === HMMT_AT_SKEW.ui.activeDrawingId).renderRequest), [
-    { slotId: 'gc_content', kind: 'content', nt: 'GC', label: 'GC content', positiveColor: null, negativeColor: null, style: 'area' },
-    { slotId: 'gc_skew', kind: 'skew', nt: 'GC', label: 'GC skew', positiveColor: null, negativeColor: null, style: 'area' },
-    { slotId: 'a_skew_2', kind: 'skew', nt: 'AT', label: 'AT skew', positiveColor: '#deaf6e', negativeColor: '#7294e3', style: 'area' }
+    { slotId: 'gc_content', kind: 'content', nt: 'GC', label: 'GC content', positiveColor: null, negativeColor: null },
+    { slotId: 'gc_skew', kind: 'skew', nt: 'GC', label: 'GC skew', positiveColor: null, negativeColor: null },
+    { slotId: 'a_skew_2', kind: 'skew', nt: 'AT', label: 'AT skew', positiveColor: '#deaf6e', negativeColor: '#7294e3' }
   ]);
 });
 
@@ -134,7 +134,7 @@ test('a palette edit paints the skew track of a request without slots', () => {
   for (const mode of ['circular', 'linear']) {
     for (const dinucleotide of ['GC', 'AT']) {
       const tracks = drawnTracks(requestOf({ mode, dinucleotide, slots: null }));
-      assert.deepEqual(['positive', 'negative'].map((side) => skewTrackColor(drawnSeriesTrack(tracks, 'skew', 'gc_skew'), side, PALETTE)),
+      assert.deepEqual(['positive', 'negative'].map((side) => skewTrackColor(tracks, 'gc_skew', side, PALETTE)),
         [PALETTE.skew_high, PALETTE.skew_low], `${mode} ${dinucleotide}`);
     }
   }
@@ -152,7 +152,7 @@ test('the tracks of a Result loaded without a request are those of its loaded se
     for (const dinucleotide of ['GC', 'AT']) {
       const tracks = loadedTracks({ mode, dinucleotide, slots: null });
       assert.deepEqual(tracks, drawnTracks(requestOf({ mode, dinucleotide, slots: null })).map(asSaved), `${mode} ${dinucleotide}`);
-      assert.deepEqual(['positive', 'negative'].map((side) => skewTrackColor(drawnSeriesTrack(tracks, 'skew', null), side, PALETTE)),
+      assert.deepEqual(['positive', 'negative'].map((side) => skewTrackColor(tracks, null, side, PALETTE)),
         [PALETTE.skew_high, PALETTE.skew_low], `${mode} ${dinucleotide}`);
     }
   }
@@ -203,8 +203,8 @@ test('a saved slot claims a row in its own color only where the Result drew the 
 // may lack `tracks`, and a value that is no request names no track.
 test('a request without tracks draws the default tracks, and a value that is no request names none', () => {
   const defaults = [
-    { slotId: null, kind: 'content', nt: 'GC', label: 'GC content', positiveColor: null, negativeColor: null, style: 'area' },
-    { slotId: null, kind: 'skew', nt: 'GC', label: 'GC skew', positiveColor: null, negativeColor: null, style: 'area' }
+    { slotId: null, kind: 'content', nt: 'GC', label: 'GC content', positiveColor: null, negativeColor: null },
+    { slotId: null, kind: 'skew', nt: 'GC', label: 'GC skew', positiveColor: null, negativeColor: null }
   ];
   assert.deepEqual(drawnTracks({ mode: 'circular', diagramOptions: {} }), defaults);
   assert.deepEqual(drawnTracks({ mode: 'linear', diagramOptions: { tracks: { linearTrackSlots: null } } }), defaults);
@@ -244,7 +244,7 @@ test('a palette edit paints a skew track with the colors of the slot that drew i
 // No color is better than another slot's: a skew track the request names no
 // slot for keeps the colors it was drawn in.
 test('a palette edit leaves a skew track the request names no slot for', () => {
-  assert.equal(drawnSeriesTrack(TRACKS, 'skew', 'unknown_slot'), null);
+  assert.equal(skewTrackColor(TRACKS, 'unknown_slot', 'positive', PALETTE), '');
   const { actions, skewFills } = paintFixture({ default: '#d3d3d3', skew_high: '#abcdef', skew_low: '#fedcba' }, [], { slots: ['other:dinucleotide_skew'] });
   actions.applyPaletteToSvg();
   assert.deepEqual(skewFills, ['#6dded3', '#ad72e3']);

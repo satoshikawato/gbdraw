@@ -14,3 +14,7 @@
 - Fixed: a GC skew track whose low colour paints nothing (`skew_low` `none` in
   a default colours file) now shows one Legend row instead of a second row with
   no swatch.
+- Fixed: in the web app, a GC content or GC skew colour set to `none` and then
+  to a colour is drawn at once, instead of staying undrawn until Generate.
+- Fixed: in the web app, a palette change paints GC skew in every row of a
+  wrapped Linear figure, not only in the first row.

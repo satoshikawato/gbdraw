@@ -1,5 +1,4 @@
 // @ts-check
-import { SERIES_STYLES } from '../contracts/schema.generated.js';
 
 // Readers of one stored value: the value the app uses, and whether reading it
 // lost anything (BA-D25). Load lists a lost reading before it applies a file;
@@ -25,21 +24,6 @@ import { SERIES_STYLES } from '../contracts/schema.generated.js';
  * @typedef {(value: unknown) => FieldReading<T>} FieldReader
  */
 
-/**
- * The value a canonical render request gives a config path: its override, else its config's leaf (undefined: neither
- * states one, so the packaged config's). The reader of what the request that drew a Result was drawn with.
- * @param {unknown} request
- * @param {string} path A dotted config path (`objects.gc_content.style`).
- * @returns {unknown}
- */
-export const requestConfigValue = (request, path) => {
-  /** @param {unknown} node @returns {node is Readonly<Record<string, unknown>>} */
-  const isRecord = (node) => Boolean(node) && typeof node === 'object' && !Array.isArray(node);
-  const options = isRecord(request) && isRecord(request.diagramOptions) ? request.diagramOptions : {};
-  const override = isRecord(options.configOverrides) ? options.configOverrides[path] : undefined;
-  return override ?? path.split('.').reduce((/** @type {unknown} */ node, key) => (isRecord(node) ? node[key] : undefined), options.config);
-};
-
 /** @param {unknown} value */
 export const isUnsetValue = (value) => value === undefined || value === null || value === '';
 
@@ -61,9 +45,6 @@ export const textChoice = (values, fallback, { aliases = {}, foldHyphens = false
   const known = values.find((candidate) => candidate === resolved);
   return known === undefined ? { value: fallback, lost: normalized !== '' } : { value: known, lost: false };
 };
-
-/** How a GC content or GC skew track draws, in any case, as Python reads it. */
-export const readSeriesStyle = textChoice(SERIES_STYLES.values, SERIES_STYLES.default);
 
 /**
  * A number `accepts` takes, else null; unset and `auto` read as null.

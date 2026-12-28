@@ -12,8 +12,8 @@ import { PAIRWISE_LEGEND_SELECTOR } from '../services/legend-svg.js';
 import {
   DINUCLEOTIDE_CONTENT_GROUPS, DINUCLEOTIDE_SKEW_GROUPS, findTrackGroups
 } from '../services/drawn-groups.js';
-import { GRADIENT_SCALE_NAME_ATTRIBUTES } from '../services/drawn-attributes.generated.js';
-import { drawnSeriesTrack, skewTrackColor } from '../services/track-legend-rows.js';
+import { GRADIENT_SCALE_NAME_ATTRIBUTES, SERIES_PAINT_ATTRIBUTE } from '../services/drawn-attributes.generated.js';
+import { skewTrackColor } from '../services/track-legend-rows.js';
 
 
 /** @param {unknown} value */
@@ -36,20 +36,19 @@ const setColorAttributeIfChanged = (element, attribute, value) => {
 // drawers): the series path, and its copy clipped to the part below the baseline (by its `clip-path`), drawn in the
 // colour below it. Not the shape of a clip path, the band background (a path with an id), or the paths of the
 // border and axis groups (groups with ids; a wrapped Linear row's group has none). An area is filled in its colour
-// and a line stroked in it, so the colour goes to the attribute the track's style paints, which the request that drew
-// the Result states (`DrawnTrack.style`), not the path's attributes: an area a None colour left unfilled is filled
-// again (OV-4543, OV-4800).
+// and a line stroked in it. The drawn path states a line (`SERIES_PAINT_ATTRIBUTE`, which Python writes on a line's
+// paths only), so the colour goes to a line's stroke and to every other path's fill, whatever the path's paint or the
+// request now says: an area a None colour left unfilled is filled again (OV-4543, OV-4800).
 /**
  * @param {Element} group
- * @param {DrawnTrack} track The track the group draws (`drawnSeriesTrack`).
  * @param {(below: boolean) => string | null | undefined} colorOf
  */
-const paintSeriesTrack = (group, track, colorOf) => {
-  const attribute = track.style === 'line' ? 'stroke' : 'fill';
+const paintSeriesTrack = (group, colorOf) => {
   let updated = 0;
   group.querySelectorAll('path').forEach((path) => {
     if (path.closest('clipPath') || path.hasAttribute('id') || path.closest('g[id]') !== group) return;
     const color = colorOf(path.hasAttribute('clip-path'));
+    const attribute = path.hasAttribute(SERIES_PAINT_ATTRIBUTE) ? 'stroke' : 'fill';
     if (color && setColorAttributeIfChanged(path, attribute, color)) updated++;
   });
   return updated;
@@ -147,8 +146,8 @@ export const createSvgStyles = ({
   // takes the palette's gc_content: no slot gives it a color. A skew track takes
   // the colors of the slot that drew it, as its Legend rows do (`skewTrackColor`,
   // OV-484): the slots of the request that drew the Result, of its own mode
-  // (OV-108), never the draft's, which apply on Generate (R1, OV-488); a content
-  // or skew track that request names no slot for keeps its drawn colors. Feature and
+  // (OV-108), never the draft's, which apply on Generate (R1, OV-488); a skew
+  // track that request names no slot for keeps its drawn colors. Feature and
   // Legend row fills are editor operations (`projectPaletteAndRules`).
   const applyPaletteToSvg = ({
     recolorPairwise = false,
@@ -166,24 +165,26 @@ export const createSvgStyles = ({
     const colors = appliedFeatureColors(state);
     let updatedCount = 0;
 
-    const tracks = readDrawnTracks();
-    /** @param {Element} group @param {'content' | 'skew'} kind */
-    const groupTrack = (group, kind) => drawnSeriesTrack(tracks, kind,
-      String(group.getAttribute('data-gbdraw-slot-id') || '').trim() || null);
-    findTrackGroups(svg, DINUCLEOTIDE_CONTENT_GROUPS).forEach((gcContentGroup) => {
-      const track = groupTrack(gcContentGroup, 'content');
-      // The series path only: the part below the baseline keeps its
-      // negative colour, and the band and axis paths stay unfilled (OV-4083).
-      if (track) updatedCount += paintSeriesTrack(gcContentGroup, track, (below) => (below ? null : colors.gc_content));
-    });
-    findTrackGroups(svg, DINUCLEOTIDE_SKEW_GROUPS).forEach((skewGroup) => {
-      const track = groupTrack(skewGroup, 'skew');
-      if (!track) return;
-      // The series path in the positive colour, its part below the baseline in the negative.
-      const positive = skewTrackColor(track, 'positive', colors);
-      const negative = skewTrackColor(track, 'negative', colors);
-      updatedCount += paintSeriesTrack(skewGroup, track, (below) => (below ? negative : positive));
-    });
+    const gcContentGroups = findTrackGroups(svg, DINUCLEOTIDE_CONTENT_GROUPS);
+    if (gcContentGroups.length > 0 && colors.gc_content) {
+      gcContentGroups.forEach((gcContentGroup) => {
+        // The series path only: the part below the baseline keeps its
+        // negative colour, and the band and axis paths stay unfilled (OV-4083).
+        updatedCount += paintSeriesTrack(gcContentGroup, (below) => (below ? null : colors.gc_content));
+      });
+    }
+
+    const skewGroups = findTrackGroups(svg, DINUCLEOTIDE_SKEW_GROUPS);
+    if (skewGroups.length > 0) {
+      const tracks = readDrawnTracks();
+      skewGroups.forEach((/** @type {Element} */ skewGroup) => {
+        const slotId = String(skewGroup.getAttribute('data-gbdraw-slot-id') || '').trim() || null;
+        // The series path in the positive colour, its part below the baseline in the negative.
+        const positive = skewTrackColor(tracks, slotId, 'positive', colors);
+        const negative = skewTrackColor(tracks, slotId, 'negative', colors);
+        updatedCount += paintSeriesTrack(skewGroup, (below) => (below ? negative : positive));
+      });
+    }
 
     if (
       (recolorPairwise || recolorCollinear)

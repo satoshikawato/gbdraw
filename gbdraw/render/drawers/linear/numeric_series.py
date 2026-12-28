@@ -21,7 +21,7 @@ from ....layout.scalar_axis import (
 from ....svg.ids import stable_svg_id
 from ....svg.linear_tracks import LinearTrackFrame, linear_series_baseline_y, linear_series_path_desc
 from ....svg.path_data import path_point
-from ...numeric_series import AXIS_STROKE, NumericSeriesPlot, SeriesBandFrame
+from ...numeric_series import AXIS_STROKE, NumericSeriesPlot, SeriesBandFrame, series_paint_attributes
 
 SMALL_TICK_PX = 2.0
 
@@ -83,7 +83,8 @@ def _series_paths(plot: NumericSeriesPlot, desc: str, frame: LinearTrackFrame, g
     the baseline, ``below_clip_inset``) and the clipped copy in that paint."""
 
     paint = plot.paint
-    style = {"stroke": paint.stroke, "fill_opacity": paint.fill_opacity, "fill_rule": "evenodd"}
+    style = {"stroke": paint.stroke, "fill_opacity": paint.fill_opacity, "fill_rule": "evenodd",
+             **series_paint_attributes(paint)}
     if paint.writes_stroke_width:
         style["stroke_width"] = paint.stroke_width
     main = Path(d=desc, fill=paint.fill, **style)

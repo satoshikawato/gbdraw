@@ -8,10 +8,8 @@ import { stackTrackSlotsBySide } from './track-slot-validation.js';
 import { defaultDepthSeriesLabel, depthSlotTrackIndex } from './depth-track-state.js';
 import { normalizeOptionalText } from './track-slot-display.js';
 import { paintsNothing, samePaint } from '../utils/color-utils.js';
-import { readSeriesStyle, requestConfigValue } from '../utils/field-reading.js';
 
 /** @import { PythonLegendKey, PythonLegendRow } from './legend-svg.js' */
-/** @import { SeriesStyle } from './config-field-readers.js' */
 
 // OV-484: the content, skew and Depth tracks a request draws, and the Legend
 // rows Python drew for them in a Result, each with the track slot that draws it
@@ -19,8 +17,7 @@ import { readSeriesStyle, requestConfigValue } from '../utils/field-reading.js';
 // here which rows leave with a track the draft hides (`hiddenTrackLegendKeys`,
 // OV-1198, OV-1215), by the one hide answer the live track projection reads (`drawnTrackHidden`). The Legend panel, the live compile and the feature
 // popup read a track row's color here (`trackLegendRows`), and the palette's
-// track painter the track a drawn group draws (`drawnSeriesTrack`) and a skew
-// track's color (`skewTrackColor`), so neither is read from the
+// track painter a skew track's (`skewTrackColor`), so neither is read from the
 // shape of a row's caption. A content track has no color of its own: every
 // one takes the palette's gc_content, which the painter reads directly.
 //
@@ -62,9 +59,6 @@ import { readSeriesStyle, requestConfigValue } from '../utils/field-reading.js';
  * @property {string} label The label of its Legend rows.
  * @property {string | null} positiveColor A skew slot's own `positive_color`; null: the palette's.
  * @property {string | null} negativeColor A skew slot's own `negative_color`; null: the palette's.
- * @property {SeriesStyle | null} style How a content or skew track is drawn (the request's `objects.gc_content.style`
- *   or `objects.gc_skew.style`, which every track of its kind takes): an area's colour fills it, a line's strokes it.
- *   null for a Depth track.
  * @property {true} [saved] The track is read from a Session's saved settings (`loadedTracks`), which the
  *   Result need not have been drawn with: it has a row in its own color only where Python drew the row in it.
  */
@@ -118,7 +112,7 @@ const isRecord = (value) => typeof value === 'object' && value !== null && !Arra
  * Null for a value that is no such request.
  * @param {unknown} request
  * @returns {{ mode: 'circular' | 'linear', defaultNt: string, entries: ReadonlyArray<string | Record<string, unknown>> | null,
- *   depth: DepthSeriesLabels, axisIndexed: boolean, styles: SeriesStyles } | null}
+ *   depth: DepthSeriesLabels, axisIndexed: boolean } | null}
  */
 const trackRequestView = (request) => {
   if (!isRecord(request)) return null;
@@ -134,18 +128,8 @@ const trackRequestView = (request) => {
   const depth = depthTracks.map(({ label }, index) => (typeof label === 'string' && label
     ? label : defaultDepthSeriesLabel(index, depthTracks.length)));
   const axisIndexed = (tracks?.[mode === 'linear' ? 'linearTrackAxisIndex' : 'circularTrackAxisIndex'] ?? null) !== null;
-  const styles = {
-    content: readSeriesStyle(requestConfigValue(request, 'objects.gc_content.style')).value,
-    skew: readSeriesStyle(requestConfigValue(request, 'objects.gc_skew.style')).value
-  };
-  return { mode, defaultNt: normalizeNt(dinucleotide), entries, depth, axisIndexed, styles };
+  return { mode, defaultNt: normalizeNt(dinucleotide), entries, depth, axisIndexed };
 };
-
-/** @typedef {Readonly<Record<'content' | 'skew', SeriesStyle>>} SeriesStyles The style of a request's content and skew tracks. */
-// The packaged style, which every track of a Session 27 to 30 (`loadedTracks`) takes: it was saved before a track
-// could be drawn as a line.
-/** @type {SeriesStyles} */
-const DEFAULT_STYLES = Object.freeze({ content: readSeriesStyle(undefined).value, skew: readSeriesStyle(undefined).value });
 
 /** @type {Readonly<Record<DrawnTrack['kind'], number>>} The order of a Linear request's rows by kind. */
 const LINEAR_KIND_ORDER = Object.freeze({ content: 0, depth: 1, skew: 2 });
@@ -159,11 +143,10 @@ const LINEAR_KIND_ORDER = Object.freeze({ content: 0, depth: 1, skew: 2 });
  * @param {'circular' | 'linear'} mode
  * @param {string} defaultNt The dinucleotide of a slot that names none.
  * @param {readonly TrackRowSlot[] | null} slots null: the default tracks.
- * @param {SeriesStyles} styles
  * @param {DepthSeriesLabels} [depth] The request's Depth series.
  * @returns {readonly DrawnTrack[]}
  */
-const slotTracks = (mode, defaultNt, slots, styles, depth = []) => {
+const slotTracks = (mode, defaultNt, slots, depth = []) => {
   /** @param {DrawnTrack['kind']} kind @param {TrackRowSlot | null} slot @param {string} [fallback] @returns {DrawnTrack} */
   const track = (kind, slot, fallback = `${normalizeNt(slot?.params?.nt, defaultNt)} ${kind}`) => {
     const params = slot?.params ?? {};
@@ -173,8 +156,7 @@ const slotTracks = (mode, defaultNt, slots, styles, depth = []) => {
       nt: kind === 'depth' ? null : normalizeNt(slot?.params?.nt, defaultNt),
       label: normalizeOptionalText(Object.hasOwn(params, 'legend_label') ? params.legend_label : params.label) || fallback,
       positiveColor: kind === 'skew' ? normalizeOptionalText(params.positive_color) : null,
-      negativeColor: kind === 'skew' ? normalizeOptionalText(params.negative_color) : null,
-      style: kind === 'depth' ? null : styles[kind]
+      negativeColor: kind === 'skew' ? normalizeOptionalText(params.negative_color) : null
     };
   };
   if (!slots) {
@@ -203,7 +185,7 @@ export const drawnTracks = (request) => {
   if (!view) return [];
   try {
     const slots = view.entries ? entrySlots(view.mode, view.defaultNt, view.entries, !view.axisIndexed) : null;
-    return view.entries && !slots ? [] : slotTracks(view.mode, view.defaultNt, slots, view.styles, view.depth);
+    return view.entries && !slots ? [] : slotTracks(view.mode, view.defaultNt, slots, view.depth);
   } catch {
     return [];
   }
@@ -252,7 +234,7 @@ export const requestTrackSlots = (request) => {
  * @returns {readonly DrawnTrack[]}
  */
 export const loadedTracks = (settings) => (
-  settings ? slotTracks(settings.mode, normalizeNt(settings.dinucleotide), settings.slots, DEFAULT_STYLES).map((track) => ({ ...track, saved: true })) : []
+  settings ? slotTracks(settings.mode, normalizeNt(settings.dinucleotide), settings.slots).map((track) => ({ ...track, saved: true })) : []
 );
 
 /**
@@ -463,24 +445,18 @@ export const hiddenTrackLegendKeys = (rows, request, drawing) => (
 );
 
 /**
- * The content or skew track of a Result that a drawn group of that kind draws, by the slot id of the group
- * (`data-gbdraw-slot-id`). The default track of its kind of a request without explicit slots is the only one of its
- * Result, so it answers for every group of its kind, whatever preset id Python tagged it with. Null for a group the
- * request names no slot for, which keeps its drawn colors.
+ * The fill of one side of a skew track of a Result, by the slot id of its
+ * group (`data-gbdraw-slot-id`). The default skew track of a request without
+ * explicit slots is the only skew track of its Result, so it answers for every
+ * skew group, whatever preset id Python tagged it with. '' for a group the
+ * request names no slot for, which keeps its drawn color.
  * @param {readonly DrawnTrack[]} tracks `drawnTracks` of the request that drew the Result.
- * @param {'content' | 'skew'} kind
  * @param {string | null} slotId
- * @returns {DrawnTrack | null}
- */
-export const drawnSeriesTrack = (tracks, kind, slotId) => (
-  tracks.find((candidate) => candidate.kind === kind && (candidate.slotId === null || candidate.slotId === slotId)) ?? null
-);
-
-/**
- * The fill of one side of a skew track of a Result (`drawnSeriesTrack`).
- * @param {DrawnTrack} track
  * @param {'positive' | 'negative'} side
  * @param {Readonly<Record<string, string>>} palette
  * @returns {string}
  */
-export const skewTrackColor = (track, side, palette) => trackRowColor(trackSideFill(track, side), palette);
+export const skewTrackColor = (tracks, slotId, side, palette) => {
+  const track = tracks.find((candidate) => candidate.kind === 'skew' && (candidate.slotId === null || candidate.slotId === slotId));
+  return track ? trackRowColor(trackSideFill(track, side), palette) : '';
+};

@@ -33,7 +33,7 @@ from gbdraw.layout.circular_ink import CircularInkProfile, CircularInkRing
 from gbdraw.layout.record_coordinates import RecordDisplayTransform
 from gbdraw.render.drawers.circular.numeric_series import circular_series_ink, draw_circular_series
 from gbdraw.render.drawers.linear.numeric_series import draw_linear_series
-from gbdraw.render.numeric_series import gc_content_series, gc_skew_series
+from gbdraw.render.numeric_series import SERIES_PAINT_ATTRIBUTE, gc_content_series, gc_skew_series
 from gbdraw.svg.circular_tracks import CircularTrackPlace
 from gbdraw.svg.elements import Group
 from gbdraw.svg.linear_tracks import LinearTrackFrame
@@ -218,6 +218,22 @@ def test_a_skew_line_strokes_high_above_and_low_below(mode: str) -> None:
     # The Legend keeps the (+) and (-) rows in their fills.
     skew_rows = {row for row in _legend_rows(svg) if row[0].startswith("GC skew")}
     assert skew_rows == {("GC skew (+)", SKEW_HIGH), ("GC skew (-)", SKEW_LOW)}
+
+
+@pytest.mark.parametrize("mode", MODES)
+@pytest.mark.parametrize("style", ["area", "line"])
+def test_a_line_series_path_and_its_clipped_copy_say_their_colour_paints_the_stroke(mode: str, style: str) -> None:
+    """The Web paints a palette colour on the attribute the path states (a line's stroke), not on one it guesses
+    from the path's paint or from a request: an area writes nothing, so an area figure is as before."""
+
+    svg = _svg(mode, **{"objects.gc_content.style": style, "objects.gc_content.negative_color": "#ff0000",
+                        "objects.gc_skew.style": style})
+    paint = "stroke" if style == "line" else "fill"
+    for slot_id, colours in (("gc_content", {GC_COLOUR, "#ff0000"}), ("gc_skew", {SKEW_HIGH, SKEW_LOW})):
+        series = [path for path in _slot_paths(svg, slot_id) if path.get(paint) in colours]
+        assert len(series) == 2 and sum(path.get("clip-path") is not None for path in series) == 1, slot_id
+        assert {path.get(SERIES_PAINT_ATTRIBUTE) for path in series} == {"stroke" if style == "line" else None}, slot_id
+    assert (SERIES_PAINT_ATTRIBUTE in svg) == (style == "line")
 
 
 @pytest.mark.parametrize(("slot_id", "colour"), [("gc_content", GC_COLOUR), ("gc_skew", SKEW_HIGH), ("gc_skew", SKEW_LOW)])

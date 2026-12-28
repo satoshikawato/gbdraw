@@ -53,6 +53,16 @@ NumericSeriesStage = Literal["gc_content_content", "gc_skew_content", "depth_con
 NumericSeriesConfig = GcContentConfigurator | GcSkewConfigurator | DepthConfigurator
 # The colour of a series axis, its ticks and its labels, in both modes.
 AXIS_STROKE = "#4b5563"
+# A series path whose colour paints its stroke (a line; ``SeriesPaint.colour_paints_stroke``) carries this attribute
+# with the value ``stroke``, and so does its copy clipped below the baseline; an area's paths carry none, as in every
+# SVG drawn before a series could be a line. The Web's palette painter reads it to paint the path as it was drawn.
+SERIES_PAINT_ATTRIBUTE = "data-gbdraw-series-paint"
+
+
+def series_paint_attributes(paint: SeriesPaint) -> dict[str, str]:
+    """The attribute that says a series path's colour paints its stroke, for a line; none for an area."""
+
+    return {SERIES_PAINT_ATTRIBUTE: "stroke"} if paint.colour_paints_stroke else {}
 
 
 @dataclass(frozen=True)
@@ -414,6 +424,7 @@ def numeric_series_plot(
 
 __all__ = [
     "AXIS_STROKE",
+    "SERIES_PAINT_ATTRIBUTE",
     "NumericSeriesConfig",
     "NumericSeriesPlot",
     "NumericSeriesStage",
@@ -428,4 +439,5 @@ __all__ = [
     "gc_content_series",
     "gc_skew_series",
     "numeric_series_plot",
+    "series_paint_attributes",
 ]

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture } from './helpers/svg-style-fixture.mjs';
 import { modeDrawing, withModeDrawings } from './helpers/drawing-state.mjs';
+import { loadedTracks } from '../../gbdraw/web/js/services/track-legend-rows.js';
 
 // OV-4083: the palette colors the GC content area only; the band background, the border arcs of a record on a
 // shared circle and the range label's path are drawn unfilled and stay so (a filled one covered the circle).
@@ -44,6 +45,48 @@ for (const style of ['area', 'line']) {
     assert.deepEqual(skewFills, ['#abcdef', '#fedcba']);
   });
 }
+
+// A content track has no colour of its own, so every content group takes the palette's gc_content, also one the
+// tracks name no slot for: a Result of a 0.12.0 or 0.13.0 Session with Custom Track Slots has no request, and its
+// SVG tags no group with a slot id.
+for (const slots of [
+  [{ id: 'gc_content', renderer: 'dinucleotide_content', enabled: true, params: {} },
+    { id: 'gc_skew', renderer: 'dinucleotide_skew', enabled: true, params: {} }],
+  [{ id: 'features', renderer: 'features', enabled: true, params: {} }]
+]) {
+  test(`a palette paints a GC content group without a slot id, loaded slots ${slots.map(({ id }) => id).join(', ')}`, () => {
+    const tracks = loadedTracks({ mode: 'circular', dinucleotide: 'GC', slots });
+    const { actions, contentPaths } = fixture({ default: '#d3d3d3', gc_content: '#010203' }, [], { tracks });
+    actions.applyPaletteToSvg();
+    assert.deepEqual([contentPaths.main.fill, contentPaths.main.stroke], ['#010203', 'none']);
+  });
+}
+
+// The style a path was drawn in is a fact of the SVG Python drew, which the committed request need not state: during
+// a Generate the new SVG is painted before its request replaces the previous one. A line keeps `fill="none"` and takes
+// its colours on its stroke, an area takes them on its fill and gets no outline.
+for (const [style, requestStyle] of [['line', 'area'], ['area', 'line']]) {
+  test(`a palette paints a new ${style} as drawn while the previous request says ${requestStyle}`, () => {
+    const { actions, contentPaths, skewPaths, skewFills } = fixture(
+      { default: '#d3d3d3', gc_content: '#123456', skew_high: '#abcdef', skew_low: '#fedcba' }, [], { style, requestStyle });
+    actions.applyPaletteToSvg();
+    const [paint, other] = style === 'line' ? ['stroke', 'fill'] : ['fill', 'stroke'];
+    assert.deepEqual([contentPaths.main[paint], contentPaths.main[other]], ['#123456', 'none']);
+    assert.deepEqual(skewFills, ['#abcdef', '#fedcba']);
+    assert.deepEqual([skewPaths.main[other], skewPaths.below[other]], ['none', 'none']);
+  });
+}
+
+// An area drawn in colour None with a stroke width set (fill none, `stroke-width`, no line attribute) is still an
+// area: a colour set later fills it, which the path's paint alone cannot tell from a line.
+test('a palette colour fills an area drawn in colour None with a stroke width', () => {
+  const { actions, state, contentPaths } = fixture({ default: '#d3d3d3', gc_content: 'none' }, []);
+  contentPaths.main.fill = 'none';
+  contentPaths.main['stroke-width'] = '2';
+  state.appliedPaletteColors.value = { default: '#d3d3d3', gc_content: '#123456' };
+  actions.applyPaletteToSvg();
+  assert.deepEqual([contentPaths.main.fill, contentPaths.main.stroke], ['#123456', 'none']);
+});
 
 // OV-4800: the skew colours paint a line's stroke, the positive one on the series path and the negative one on its
 // copy clipped below the baseline (found by its `clip-path`, not by its place).

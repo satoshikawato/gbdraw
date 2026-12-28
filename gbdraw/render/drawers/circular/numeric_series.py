@@ -36,7 +36,7 @@ from ....svg.circular_tracks import (
     generate_circle_path_desc,
 )
 from ....svg.ids import stable_svg_id
-from ...numeric_series import AXIS_STROKE, NumericSeriesPlot, SeriesBandFrame
+from ...numeric_series import AXIS_STROKE, NumericSeriesPlot, SeriesBandFrame, series_paint_attributes
 from .scalar_axis import circular_range_label_elements, circular_scalar_axis_group
 
 
@@ -226,7 +226,8 @@ def _series_paths(plot: NumericSeriesPlot, desc: str, place: CircularTrackPlace,
     baseline (a line's: inside half its stroke, ``below_clip_inset``) and the clipped copy in that paint."""
 
     paint = plot.paint
-    style = {"stroke": paint.stroke, "fill_opacity": paint.fill_opacity, "fill_rule": "evenodd"}
+    style = {"stroke": paint.stroke, "fill_opacity": paint.fill_opacity, "fill_rule": "evenodd",
+             **series_paint_attributes(paint)}
     main = Path(d=desc, fill=paint.fill, **style)
     elements: list[ClipPath | Path] = [main]
     if plot.samples is not None and paint.paints_below:

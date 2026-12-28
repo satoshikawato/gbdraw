@@ -5,6 +5,7 @@ import { createPreviewRuntime } from '../../../gbdraw/web/js/app/preview-runtime
 import { serializeCleanSvg } from '../../../gbdraw/web/js/services/svg-serialization.js';
 import { withDrawings } from './drawing-state.mjs';
 import { drawnTracks } from '../../../gbdraw/web/js/services/track-legend-rows.js';
+import { SERIES_PAINT_ATTRIBUTE } from '../../../gbdraw/web/js/services/drawn-attributes.generated.js';
 
 const ref = value => ({ value });
 globalThis.XMLSerializer = class { serializeToString(svg) { return svg.snapshot(); } };
@@ -24,15 +25,16 @@ const element = (localName, attrs, parentElement) => {
 };
 // One series track group as Python draws it (`_series_paths` of both modes' drawers), with a colour of its own
 // below the baseline: a clip path holding a white shape, the series path, and its copy clipped to the part below
-// the baseline in that colour. An `area` is filled in its colours, a `line` stroked in them (fill `none`). A wrapped
-// Linear track draws each row in a group without an id. `paint`: the two colours, which the series path and the
-// copy read and write in the attribute their style paints.
+// the baseline in that colour. An `area` is filled in its colours, a `line` stroked in them (fill `none`) and its two
+// paths say so (`SERIES_PAINT_ATTRIBUTE`, as Python writes it). A wrapped Linear track draws each row in a group
+// without an id. `paint`: the two colours, which the series path and the copy read and write in the attribute their
+// style paints.
 const seriesGroup = (id, paint, style, wrapped, extra = () => []) => {
   const group = element('g', { id }, null);
   const row = wrapped ? element('g', {}, group) : group;
   const key = style === 'line' ? 'stroke' : 'fill';
   const painted = index => {
-    const attrs = { fill: 'none', stroke: 'none' };
+    const attrs = { fill: 'none', stroke: 'none', ...(style === 'line' ? { [SERIES_PAINT_ATTRIBUTE]: 'stroke' } : {}) };
     Object.defineProperty(attrs, key, { get: () => paint[index], set: value => { paint[index] = value; }, enumerable: true });
     return attrs;
   };
@@ -48,6 +50,7 @@ const seriesGroups = (style, wrapped) => {
   // One dinucleotide skew group of slot `gc_skew`: its positive colour, then its negative.
   const skewFills = ['#6dded3', '#ad72e3'];
   const skewTrack = seriesGroup('gc_skew', skewFills, style, wrapped);
+  const skewPaths = Object.fromEntries(Object.entries(skewTrack.paths).map(([name, path]) => [name, path.attrs]));
   const skew = Object.assign(skewTrack.group, { getAttribute: key => (key === 'data-gbdraw-slot-id' ? 'gc_skew' : null) });
   // One GC content group with the negative colour #ff0000, on a shared circle: also the band background arc (an
   // id of its own), a border arc and the range label's path (in groups with ids), which are drawn unfilled.
@@ -59,19 +62,21 @@ const seriesGroups = (style, wrapped) => {
     label: unfilled('#808080', element('g', { id: 'gc_content_axis' }, group))
   }));
   const contentPaths = Object.fromEntries(Object.entries(contentTrack.paths).map(([name, path]) => [name, path.attrs]));
-  return { skew, content: contentTrack.group, skewFills, contentPaths };
+  return { skew, content: contentTrack.group, skewFills, skewPaths, contentPaths };
 };
-export const fixture = (colors, rules, { slots = null, style = 'area', wrapped = false } = {}) => {
-  // The request states the tracks' style, which the palette paints by (`DrawnTrack.style`).
-  const configOverrides = { 'objects.gc_content.style': style, 'objects.gc_skew.style': style };
-  const tracks = drawnTracks({ mode: 'circular', diagramOptions: { dinucleotide: 'GC', tracks: { circularTrackSlots: slots }, configOverrides } });
+// `requestStyle`: the series style the committed request states, which need not be the style the shown SVG was drawn
+// in (the previous request's, until a Generate's request is adopted). `tracks`: the tracks the painter reads, else
+// those of the request.
+export const fixture = (colors, rules, { slots = null, style = 'area', requestStyle = style, wrapped = false, tracks: given = null } = {}) => {
+  const configOverrides = { 'objects.gc_content.style': requestStyle, 'objects.gc_skew.style': requestStyle };
+  const tracks = given ?? drawnTracks({ mode: 'circular', diagramOptions: { dinucleotide: 'GC', tracks: { circularTrackSlots: slots }, configOverrides } });
   const attrs = { id: 'f1', 'data-gbdraw-feature-id': 'f1', 'data-gbdraw-feature-part': 'block', fill: '#000000' };
   const feature = { svg_id: 'f1', record_key: 'record-1', biological_feature_id: 'f1', type: 'unlisted_type', start: 1, end: 10, qualifiers: { gene: ['sample'] } };
   const path = { getAttribute: key => attrs[key] ?? null, setAttribute: (key, value) => { attrs[key] = value; } };
   const depthAttrs = {};
   const depth = { getAttribute: key => depthAttrs[key] ?? null,
     setAttribute: (key, value) => { depthAttrs[key] = value; }, removeAttribute: key => { delete depthAttrs[key]; } };
-  const { skew, content, skewFills, contentPaths } = seriesGroups(style, wrapped);
+  const { skew, content, skewFills, skewPaths, contentPaths } = seriesGroups(style, wrapped);
   const rootAttrs = { xmlns: 'http://www.w3.org/2000/svg', 'xmlns:xlink': 'http://www.w3.org/1999/xlink' };
   const svg = { querySelectorAll: selector => selector.startsWith('g[') ? (selector.includes('depth') ? [depth] : selector.includes('skew') ? [skew] : selector.includes('content') ? [content] : []) : selector.includes('data-gbdraw-feature-id') ? [path] : [],
     getElementById: () => null, getAttribute: key => rootAttrs[key] ?? null,
@@ -91,5 +96,5 @@ export const fixture = (colors, rules, { slots = null, style = 'area', wrapped =
   const previewRuntime = createPreviewRuntime({ state, serializeSvg: serializeCleanSvg });
   const actions = createSvgStyles({ state, watch() {}, nextTick: fn => fn(),
     commitActiveResultEdit: previewRuntime.commitActiveResultEdit, readDrawnTracks: () => tracks });
-  return { actions, state, attrs, depthAttrs, skewFills, contentPaths, ready, currentResults: previewRuntime.currentResults };
+  return { actions, state, attrs, depthAttrs, skewFills, skewPaths, contentPaths, ready, currentResults: previewRuntime.currentResults };
 };
