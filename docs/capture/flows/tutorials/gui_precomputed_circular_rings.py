@@ -274,7 +274,8 @@ def capture_gui_precomputed_circular_rings(
             0, timeout=ACTION_TIMEOUT_MS
         )
         scroll_settings_pane_to(
-            page.get_by_label("Circular comparison ring width", exact=True),
+            page.locator("label.input-label").filter(has_text="Ring Width"),
+            last_control=page.locator("[data-ring-row-files]").nth(2),
         )
         screenshot_bytes[GUI_PRECOMPUTED_CIRCULAR_RINGS_SCREENSHOT_NAMES[2]] = (
             capture_screenshot(

@@ -526,7 +526,10 @@ def capture_gui_tlosatx(
         _set_linear_comparison_filter(page, TLOSATX_TUTORIAL_MINIMUM_LENGTH)
 
         scroll_settings_pane_to(
-            page.locator("#linear-comparison-title")
+            page.get_by_role("button", name="Add sequence", exact=True),
+            last_control=page.get_by_label(
+                "Min length for Linear comparisons", exact=True
+            ),
         )
         screenshot_bytes["tlosatx-settings.png"] = capture_screenshot(
             page, output_paths["tlosatx-settings.png"]
@@ -964,16 +967,17 @@ def capture_gui_circular_rings(
         page.get_by_label("Legend position", exact=True).select_option("right")
 
         scroll_settings_pane_to(
-            page.get_by_label(
-                "Circular comparison minimum bitscore", exact=True
-            ).locator("xpath=preceding-sibling::label"),
-            last_control=page.get_by_label("Circular comparison ring gap", exact=True),
+            page.locator("div.uppercase").filter(has_text="LOSAT Settings"),
+            last_control=page.get_by_test_id("circular-ring-colors"),
         )
         screenshot_bytes["ring-settings.png"] = capture_screenshot(
             page, output_paths["ring-settings.png"]
         )
         scroll_settings_pane_to(
-            page.locator(".input-label").filter(has_text="Comparison sequence files")
+            page.locator(".input-label").filter(has_text="Comparison sequence files"),
+            last_control=page.get_by_role(
+                "button", name=re.compile(r"Add comparison sequence")
+            ),
         )
         screenshot_bytes["ring-sources.png"] = capture_screenshot(
             page, output_paths["ring-sources.png"]
@@ -986,7 +990,12 @@ def capture_gui_circular_rings(
         )
         _assert_gene_labels_only(final_report)
         _fit_circular_ring_preview(page)
-        scroll_settings_pane_to(page.locator(".input-label").filter(has_text="Comparison sequence files"))
+        scroll_settings_pane_to(
+            page.locator(".input-label").filter(has_text="Comparison sequence files"),
+            last_control=page.get_by_role(
+                "button", name=re.compile(r"Add comparison sequence")
+            ),
+        )
         screenshot_bytes["ring-result.png"] = capture_screenshot(
             page, output_paths["ring-result.png"]
         )

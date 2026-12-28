@@ -815,92 +815,135 @@ def show_drawing(page: Page, kind: Literal["circular", "linear"]) -> None:
 
 
 _SETTINGS_PANE_JS = """
-(first, last) => {
+(first, { last, move }) => {
   let pane = first.parentElement;
   while (pane && !(pane.scrollHeight > pane.clientHeight
       && /(auto|scroll)/.test(getComputedStyle(pane).overflowY))) {
     pane = pane.parentElement;
   }
   if (!pane) throw new Error('No scrollable settings pane around the control');
-  const formControls = 'button, input, select, textarea';
+  // Layout units: a box crossing an edge by more than this shows as a sliver.
+  const EPS = 0.1;
+  const controlSelector = 'button, input, select, textarea, label, a[href],'
+    + ' [role=button], [role=radio], [role=checkbox], [role=tab]';
   const hasOwnText = (el) => [...el.childNodes].some(
     (node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
-  const controls = [...pane.querySelectorAll('*')].filter((el) => {
+  const drawn = [...pane.querySelectorAll('*')].filter((el) => {
     const box = el.getBoundingClientRect();
-    return box.width >= 4 && box.height >= 4
-      && getComputedStyle(el).visibility !== 'hidden'
-      && (el.matches(formControls) || hasOwnText(el));
+    // Drawn: it has a box, is not hidden, and is not content of a closed
+    // <details> or another skipped subtree (checkVisibility is false there).
+    return box.width > 0 && box.height >= 4
+      && el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true });
   });
+  const drawnSet = new Set(drawn);
+  const solid = drawn.filter((el) => el.matches(controlSelector) || hasOwnText(el));
+  const solidSet = new Set(solid);
   const bar = document.querySelector('.generate-bar');
-  const visibleTop = pane.getBoundingClientRect().top;
-  const visibleBottom = Math.min(
+  const top = () => pane.getBoundingClientRect().top;
+  const bottom = () => Math.min(
     pane.getBoundingClientRect().bottom, bar ? bar.getBoundingClientRect().top : Infinity);
-  const measure = () => controls.map((el) => {
-    const box = el.getBoundingClientRect();
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.tagName)
-      .trim().slice(0, 40);
-    return { top: box.top, bottom: box.bottom, text };
-  });
-  let boxes = measure();
-  const cutsAt = (shift) => {
-    const cut = [];
-    for (const box of boxes) {
-      const top = box.top - shift;
-      const bottom = box.bottom - shift;
-      if (top < visibleTop - 1 && bottom > visibleTop + 1) cut.push(`top: ${box.text}`);
-      if (top < visibleBottom - 1 && bottom > visibleBottom + 1) cut.push(`bottom: ${box.text}`);
+  const label = (el) => `${el.tagName.toLowerCase()}[${(el.innerText || el.value
+    || el.getAttribute('aria-label') || el.className || '').toString().trim()
+    .replace(/\\s+/g, ' ').slice(0, 40)}]`;
+  // One rule at one edge: (1) no control and no element with its own text
+  // crosses it; (2) any other drawn element that crosses it holds a drawn
+  // element wholly visible in the pane (a neighbour's sliver holds none; a card
+  // that continues past the edge around visible content does).
+  const edgeCuts = (edge, rects, lo, hi) => {
+    const cuts = [];
+    for (const el of drawn) {
+      const rect = rects.get(el);
+      if (!(rect.top < edge - EPS && rect.bottom > edge + EPS)) continue;
+      if (solidSet.has(el)) { cuts.push(label(el)); continue; }
+      const holdsVisible = [...el.querySelectorAll('*')].some((child) => {
+        const box = drawnSet.has(child) ? rects.get(child) : null;
+        if (!box || box.top < lo - EPS || box.bottom > hi + EPS) return false;
+        // Visible means seen at its centre, not clipped away by an ancestor.
+        const hit = document.elementFromPoint(
+          (box.left + box.right) / 2, (box.top + box.bottom) / 2);
+        return hit !== null && child.contains(hit);
+      });
+      if (!holdsVisible) cuts.push(label(el));
     }
-    return cut;
+    return cuts;
   };
-  const firstBox = first.getBoundingClientRect();
-  const lastBox = (last || first).getBoundingClientRect();
-  const maxShift = pane.scrollHeight - pane.clientHeight - pane.scrollTop;
-  const startShift = Math.floor(Math.min(firstBox.top - visibleTop, maxShift));
-  let best = null;
-  let fewest = null;
-  let scanned = 0;
-  for (let shift = startShift; shift >= -pane.scrollTop; shift -= 1) {
-    if (lastBox.bottom - shift > visibleBottom + 1) break;
-    scanned += 1;
-    const cut = cutsAt(shift);
-    if (!cut.length) { best = shift; break; }
-    if (!fewest || cut.length < fewest.cut.length) fewest = { shift, cut };
+  const survey = () => {
+    const rects = new Map(drawn.map((el) => [el, el.getBoundingClientRect()]));
+    const lo = top();
+    const hi = bottom();
+    const f = first.getBoundingClientRect();
+    const l = last.getBoundingClientRect();
+    return {
+      topCuts: edgeCuts(lo, rects, lo, hi),
+      bottomCuts: edgeCuts(hi, rects, lo, hi),
+      windowWhole: f.top >= lo - EPS && l.bottom <= hi + EPS,
+      windowHeight: l.bottom - f.top,
+      paneHeight: hi - lo,
+    };
+  };
+  const ok = (r) => !r.topCuts.length && !r.bottomCuts.length && r.windowWhole;
+  if (!move) {
+    const r = survey();
+    return ok(r) ? [] : [`top: ${r.topCuts.join(' | ')}; bottom: ${r.bottomCuts.join(' | ')};`
+      + ` window whole: ${r.windowWhole}`];
   }
-  if (best === null) {
-    return [`no framing without a cut control (scanned ${scanned} of start ${startShift},`
-      + ` first at ${firstBox.top - visibleTop}, last bottom at ${lastBox.bottom - visibleBottom}`
-      + ` vs bottom): ${fewest ? fewest.cut.join(' | ') : 'none scanned'}`];
+  // Scroll for real (sticky and fixed boxes are measured where they are
+  // drawn): from the first control at the pane top, down in 1 px steps while
+  // the last control still ends inside the pane.
+  pane.scrollTop += first.getBoundingClientRect().top - top();
+  const steps = [];
+  while (true) {
+    const r = survey();
+    if (ok(r)) return [];
+    steps.push({ at: pane.scrollTop, top: !r.topCuts.length, bottom: !r.bottomCuts.length,
+      sample: r, whole: r.windowWhole });
+    const before = pane.scrollTop;
+    if (!r.windowWhole && last.getBoundingClientRect().bottom > bottom() + EPS) break;
+    pane.scrollTop = before - 1;
+    if (pane.scrollTop === before) break;
   }
-  pane.scrollTop += best;
-  boxes = measure();
-  return cutsAt(0);
+  const ranges = (key) => {
+    const out = [];
+    let start = null;
+    let prev = null;
+    for (const step of steps) {
+      if (step[key]) { if (start === null) start = step.at; prev = step.at; }
+      else if (start !== null) { out.push(`${prev}..${start}`); start = null; }
+    }
+    if (start !== null) out.push(`${prev}..${start}`);
+    return out.join(', ') || 'none';
+  };
+  const last0 = steps[0].sample;
+  return [`no framing; scrollTop ranges valid at the top edge: ${ranges('top')};`
+    + ` at the bottom edge: ${ranges('bottom')}; window height ${Math.round(last0.windowHeight)}`
+    + ` px vs pane height ${Math.round(last0.paneHeight)} px; first scan step cuts: top`
+    + ` ${last0.topCuts.join(' | ')} / bottom ${last0.bottomCuts.join(' | ')}`];
 }
 """
 
 
-def scroll_settings_pane_to(
-    first_control: Locator, *, last_control: Locator | None = None
-) -> None:
-    """Scroll the settings pane to the first framing that cuts no control.
+def scroll_settings_pane_to(first_control: Locator, *, last_control: Locator) -> None:
+    """Scroll the settings pane to the nearest framing that cuts no box.
 
-    The framing keeps ``first_control`` (and ``last_control`` when given) whole
-    and puts ``first_control`` as near the pane top as it can, so the pane's
-    top and bottom edges both fall in gaps between controls and the control
-    above ``first_control`` is wholly hidden. No control of the pane (a button,
-    input, select, textarea or any element holding text) may be cut by the
-    visible top edge or by the visible bottom edge (the lower of the pane's own
-    bottom and the Generate bar's top); when no such framing exists the capture
-    fails instead of shipping a cut image. The header must be done applying
+    ``first_control`` and ``last_control`` are the topmost and bottommost
+    controls the shot declares; both stay wholly visible. At both visible edges
+    (the pane top, and the lower of the pane bottom and the Generate bar's top)
+    no control and no element with its own text may cross the edge, and any
+    other drawn element that crosses it must hold a drawn element wholly visible
+    in the pane. The scan starts with ``first_control`` at the pane top and moves
+    down by real scrolling; when no framing satisfies the rule the capture fails
+    and states each edge's valid scroll ranges. The header must be done applying
     edits before and after the scroll.
     """
 
     busy = first_control.page.locator("[data-session-busy-reason]")
     expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
-    last_handle = last_control.element_handle() if last_control is not None else None
-    cut = first_control.evaluate(_SETTINGS_PANE_JS, last_handle)
+    cut = first_control.evaluate(
+        _SETTINGS_PANE_JS, {"last": last_control.element_handle(), "move": True}
+    )
     expect(busy).to_have_count(0, timeout=PYTHON_OPERATION_TIMEOUT_MS)
     if cut:
-        raise AssertionError(f"Settings pane controls cut at an edge: {cut}")
+        raise AssertionError(f"Settings pane boxes cut at an edge: {cut}")
 
 
 def capture_screenshot(page: Page, path: Path) -> int:
