@@ -111,6 +111,10 @@ const fontsOf = (style) => ({ font: style.font, canvasFont: `${style.fontStyle} 
 const textWidth = (canvasFont, text) => {
   context ??= document.createElement('canvas').getContext('2d');
   if (!context) return 0;
+  // Kerned as the page lays out its text (`font-kerning: auto`): a canvas left at `auto` does not kern a
+  // Japanese text of three or more characters in Chromium, so a Japanese option that its select holds whole measured
+  // a pixel wider than its room.
+  context.fontKerning = 'normal';
   context.font = canvasFont;
   return context.measureText(text).width;
 };

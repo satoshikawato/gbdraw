@@ -42,7 +42,7 @@
 //   block): no shown text from the shown language's catalog is cut (a field's hint, judged by app/field-hint.js
 //   textFit, OV-3901; a select's shown option, at its sides or at its bottom, OV-4619; a text ended with an ellipsis; a text leaving its box or its button,
 //   OV-4013, OV-4014), and a cut user text shows whole on pointer and focus through app/field-hint.js (OV-4016);
-//   the same with a Depth series shown in Circular and in Linear (OV-4284);
+//   the same with a Depth series and its custom track stack row shown in Circular and in Linear (OV-4284, OV-4845);
 // - in en and de at 360 px, a choice dialog that names a long name with no break point (57 characters, and a Load
 //   repair name at its 200-character bound) keeps its panel, its texts and the page inside the window, and splits
 //   no piece of an item that fits its line;
@@ -667,7 +667,8 @@ test('a Linear definition line Style row holds its hints and Color state in ever
 // cuts the option at the content box's bottom, so a descender or a mark below the line is lost; OV-4619. The line is
 // the height of a copy of the select with its shown option, its classes and its font, and no height, vertical padding
 // or vertical border); `spill` (a text leaving its box: the content box of its
-// nearest block, and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
+// nearest block, passing a `<label for>` (a caption's label grows with its longest word inside the cell that holds it,
+// so the cell is the box), and of its button, where a text that a box ends with an ellipsis counts by that box, OV-4013). A box's
 // content box is its unrounded border box (`getBoundingClientRect`) less its borders and padding: `clientWidth` is
 // rounded to whole pixels while a text's edges are not.
 const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
@@ -781,7 +782,7 @@ const cutTexts = (page) => evaluateWithRetainedPromise(page, async () => {
     }
     if (clipped) extent = clipped.getBoundingClientRect();
     let block = parent;
-    while (block.parentElement && getComputedStyle(block).display === 'inline') block = block.parentElement;
+    while (block.parentElement && (getComputedStyle(block).display === 'inline' || block.matches('label[for]'))) block = block.parentElement;
     const button = parent.closest('button, [role="button"]');
     for (const box of new Set([...(clipped ? [] : [block]), ...(button ? [button] : [])])) {
       const room = contentBox(box);
@@ -858,6 +859,17 @@ const legendNameRow = (page) => evaluateWithRetainedPromise(page, async () => {
   return misses;
 });
 
+// Show the mode's custom track stack, each of its rows with its fields (Circular gaps sit under each row's Gaps
+// disclosure, which `cutTexts` opens).
+/** @param {import('@playwright/test').Page} page @param {'circular' | 'linear'} mode */
+const showTrackSlots = async (page, mode) => {
+  await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
+  const toggle = page.locator(`button[aria-controls="${mode}-custom-track-slots-panel"]`);
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await page.locator(`#${mode}-custom-track-slots-panel`).locator('..').getByLabel('Use custom stack', { exact: true }).check();
+  await expect(page.locator('.track-slot-pixel-field > input')).not.toHaveCount(0);
+};
+
 // In every UI language, no shown text from the catalog is cut (a field's hint, a select's shown option at its sides or
 // at its bottom, a text ended with an ellipsis, a text leaving its box or its button, a field sized by its hint that its neighbour covers), and a cut user
 // text (the fr Add key select's "gene", a Session title) shows whole on pointer and keyboard focus through
@@ -877,15 +889,6 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   const tags = await menu(page).locator('option').evaluateAll((options) => options.map((option) => option.value));
   expect(tags).toHaveLength(17);
   const cut = [];
-  /** @param {'circular' | 'linear'} mode */
-  const showTrackSlots = async (mode) => {
-    await page.evaluate(() => document.querySelectorAll('details:not(.action-menu)').forEach((details) => { details.open = true; }));
-    const toggle = page.locator(`button[aria-controls="${mode}-custom-track-slots-panel"]`);
-    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-    await page.locator(`#${mode}-custom-track-slots-panel`).locator('..').getByLabel('Use custom stack', { exact: true }).check();
-    // Circular gaps sit under each row's Gaps disclosure, which `cutTexts` opens.
-    await expect(page.locator('.track-slot-pixel-field > input')).not.toHaveCount(0);
-  };
   const count = async (mode) => {
     for (const tag of tags) {
       await menu(page).selectOption(tag);
@@ -900,7 +903,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
     await page.getByRole('button', { name: 'Add feature density track', exact: true }).click();
     await expect(page.locator('div[data-feature-density-track]')).toHaveCount(1);
   };
-  await showTrackSlots('circular');
+  await showTrackSlots(page, 'circular');
   await addDensityTrack();
   // One feature visibility rule, so its card's captions and fields are judged too (OV-4280).
   await page.getByRole('button', { name: 'Add feature visibility rule', exact: true }).click();
@@ -938,7 +941,7 @@ test('no shown catalog text is cut, and a cut user text shows whole on pointer a
   // The rule colors no drawn feature of the one Result shown: Color Rule Not Shown asks first (OV-4245).
   await answerChoicePrompt(page, 'Color Rule Not Shown', 'anyway');
   await expect(page.getByLabel(/^Color rule \d+ legend name$/).last()).toHaveValue('', { timeout: 60_000 });
-  await showTrackSlots('linear');
+  await showTrackSlots(page, 'linear');
   await addDensityTrack();
   // A region annotation set whose two annotations show the Mark menu's two longest options, Band and Highlight, so the
   // annotation editor's captions and fields, its Mark select and its Annotation lane hint are judged too (OV-4569).
@@ -995,7 +998,8 @@ test('no shown catalog text is cut, in every language, with a Circular TLOSATX c
 
 // The same rule (`cutTexts`) with a Depth series shown, in every UI language: a GenBank record and a signed bedGraph in
 // a Circular drawing, then in a Linear one, whose sequence card shows its record selector, its definition line's
-// visibility selects, the series' title and its Negative color (OV-4284).
+// visibility selects, the series' title and its Negative color (OV-4284), with the custom track stack and its Depth row
+// shown (OV-4845).
 test('no shown catalog text is cut, and a cut user text shows whole, in every language with a Depth series shown', async ({ page }) => {
   test.setTimeout(120_000);
   const { showDrawing } = require('./helpers/drawing-bar.cjs');
@@ -1033,6 +1037,26 @@ test('no shown catalog text is cut, and a cut user text shows whole, in every la
       }, files);
     }
     await expect(page.getByRole('checkbox', { name: 'Shared Y-axis', exact: true, includeHidden: true })).toHaveCount(1);
+    // The custom track stack with the series' Depth row, so its captions are judged too (OV-4845).
+    await showTrackSlots(page, mode === 'Circular' ? 'circular' : 'linear');
+    await expect(page.locator(`#${mode.toLowerCase()}-custom-track-slots-panel [id$="-depth-legend-label"]`)).toHaveCount(1);
+    // Two Annotations rows on the axis, so their selects show their longest catalog options (OV-4848): one with no set
+    // or anchor chosen and Error on overflow, one whose anchor and Extend to name a slot that is gone, with Clip.
+    await page.evaluate(async (diagramMode) => {
+      const app = window.__GBDRAW_APP__;
+      app.addAnnotationSet();
+      const set = app.annotationSets.at(-1).id;
+      const geometry = diagramMode === 'circular'
+        ? { width: null, radius: null, inner_gap_px: null, outer_gap_px: null }
+        : { height: '', spacing: '' };
+      app.adv[`${diagramMode}_track_slots`].push(
+        { id: 'ann_unset', renderer: 'annotations', enabled: true, side: 'overlay', z: -1, ...geometry,
+          params: { set_id: '', anchor_slot: '', layer: 'underlay', overflow: 'error' } },
+        { id: 'ann_gone', renderer: 'annotations', enabled: true, side: 'overlay', z: -1, ...geometry,
+          params: { set_id: set, anchor_slot: 'gone', layer: 'underlay', overflow: 'clip', to_slot: 'gone' } });
+      await window.Vue.nextTick();
+    }, mode.toLowerCase());
+    await expect(page.getByRole('combobox', { name: new RegExp(`^${mode} track slot ann_(unset|gone) Overflow behavior$`) })).toHaveCount(2);
     for (const tag of tags) {
       await menu(page).selectOption(tag);
       await expect.poll(() => pageLanguage(page)).toBe(tag);
@@ -1273,7 +1297,7 @@ test('a cut record order label, History value and drawing name show whole on poi
   await page.getByRole('button', { name: 'Show Multi-Record Canvas setting', exact: true }).click();
   const order = page.locator('[data-capture="multi-record-order"]');
   await expect(order.locator('select')).toHaveCount(2);
-  const label = order.locator('select').first().locator('xpath=preceding-sibling::span[1]');
+  const label = order.locator('[id^="cut-record-order-"]').first();
   await expect(label).toContainText(ids[0]);
   expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth), 'the record label is cut').toBe(true);
   await expect.soft(label, 'the cut record label has no title').not.toHaveAttribute('title');

@@ -382,7 +382,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Default font size']",
+          "selector": "#title-default-font-size",
           "value": 28
         },
         {
@@ -474,12 +474,12 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Window']",
+          "selector": "#gc-window-size",
           "value": 500
         },
         {
           "type": "fill",
-          "selector": "input[aria-label='Step']",
+          "selector": "#gc-step-size",
           "value": 50
         },
         {

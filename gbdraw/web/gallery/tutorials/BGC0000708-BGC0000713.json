@@ -1760,7 +1760,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Feature Height\"]",
+          "selector": "#linear-feature-height",
           "value": 75
         },
         {
@@ -1775,12 +1775,12 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Block Stroke Width\"]",
+          "selector": "#feature-block-stroke-width",
           "value": 2
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Line Stroke Width\"]",
+          "selector": "#feature-line-stroke-width",
           "value": 2
         },
         {
@@ -1799,7 +1799,7 @@
         },
         {
           "type": "fill",
-          "selector": "input[aria-label=\"Axis Stroke Width\"]",
+          "selector": "#linear-axis-stroke-width",
           "value": 5
         },
         {
