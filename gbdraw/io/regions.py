@@ -798,13 +798,29 @@ def record_turned_from(record: SeqRecord) -> SeqRecord | None:
     file records read their crop and Reverse from); turned back (``reverse_complemented_records``, which logs no
     turn: the figure drew none) it is that record, its features in source order. A Session writes it as that record
     with Reverse on (PD-OI-2242), as it writes a crop as the record it was cut from and its window. Turning back
-    copies the record, so it is asked only where a Session writes the record so (``gbdraw.session_request_codec``)
-    and where units of the record's key ask whether they were cut from it (``gbdraw.api.requests``).
+    copies the record, so it is asked only where a Session writes the record so (``gbdraw.session_request_codec``),
+    where the planner draws the record as given (``drawn_as_replayed``) and where units of the record's key ask
+    whether they were cut from it (``gbdraw.api.requests``).
     """
 
     if source_file_transform(record) != (None, True):
         return None
     return reverse_complemented_records((record,))[0]
+
+
+def drawn_as_replayed(record: SeqRecord) -> SeqRecord:
+    """``record``, drawn whole as given, as its Session replay draws it.
+
+    A whole record drawn reverse-complemented is saved as the record it was turned from with Reverse on
+    (``record_turned_from``), and the replay turns that record (``reverse_complemented_records``), which lists its
+    features by start, ties by source feature index, each with the index it had. So the record is drawn turned back
+    and turned again, with the order and indexes its replay gives it: a feature added after the turn is drawn at its
+    start, not where it was appended (OV-4955). A record not edited since its turn is drawn as before. Any other
+    record is ``record`` itself.
+    """
+
+    turned_from = record_turned_from(record)
+    return record if turned_from is None else reverse_complemented_records((turned_from,))[0]
 
 
 @dataclass(frozen=True)
@@ -892,6 +908,7 @@ __all__ = [
     "crop_record_windows",
     "crop_window_in_source",
     "crop_then_reverse_records",
+    "drawn_as_replayed",
     "parse_region_spec",
     "parse_region_specs",
     "record_turned_from",

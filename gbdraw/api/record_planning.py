@@ -77,6 +77,7 @@ from gbdraw.io.regions import (
     assign_region_specs,
     crop_record_windows,
     crop_window_in_source,
+    drawn_as_replayed,
     parse_region_spec,
     record_read_as,
     region_slice,
@@ -2206,14 +2207,14 @@ def resolve_record_inputs(
 
 
 def _drawn_units(planned: _PlannedRecord) -> _PendingRecord:
-    """The records ``planned`` draws: a copy of its record, or the crops its windows cut, each with its record key
-    and provenance annotations."""
+    """The records ``planned`` draws: a copy of its record (as its replay draws it, ``drawn_as_replayed``), or the
+    crops its windows cut, each with its record key and provenance annotations."""
 
-    record = _detached_record(planned.record)
     provenance = planned.provenance
     reverse = planned.reverse
-    units: tuple[SeqRecord, ...] = (record,)
     windows = planned.windows
+    record = _detached_record(planned.record if reverse or windows else drawn_as_replayed(planned.record))
+    units: tuple[SeqRecord, ...] = (record,)
     record_length = len(record.seq) if windows else None
     if windows:
         try:

@@ -737,6 +737,68 @@ def test_a_moved_feature_reads_its_source_location_from_its_new_place(spec: str)
     assert _source_feature_anchor_profile(feature).strand == "+"
 
 
+def _turned_back_record(mode: str, tmp_path: Path) -> SeqRecord:
+    """A 60 kb record with two CDSs, drawn reverse-complemented and given back as planned."""
+
+    source = _record("src", "linear")
+    source.features.append(SeqFeature(FeatureLocation(40_000, 41_000, -1), type="CDS", qualifiers={"product": ["y"]}))
+    record = RecordInput(source=InMemoryRecordSource(source), record_key="r",
+                         presentation=RecordPresentation(reverse_complement=True))
+    request = (
+        LinearDiagramRequest(records=(record,), options=LinearDiagramOptions(config_overrides=_TRACKS),
+                             output=_output(tmp_path))
+        if mode == "linear"
+        else CircularDiagramRequest(records=(record,), options=CircularDiagramOptions(config_overrides=_TRACKS),
+                                    output=_output(tmp_path))
+    )
+    return copy.deepcopy(resolve_request(request).records[0].source.record)
+
+
+_TURNED_EDITS = {
+    "unedited": (),
+    # Turned, the source's 25,001-26,000 CDS is at 34,001-35,000: each added CDS overlaps a drawn one before it.
+    "appended": ((None, SeqFeature(FeatureLocation(33_500, 34_500, 1), type="CDS", qualifiers={"product": ["new"]})),),
+    "two-appended": (
+        (None, SeqFeature(FeatureLocation(33_500, 34_500, 1), type="CDS", qualifiers={"product": ["new"]})),
+        (None, SeqFeature(FeatureLocation(18_500, 19_500, -1), type="CDS", qualifiers={"product": ["new2"]})),
+    ),
+    "inserted": ((0, SeqFeature(FeatureLocation(34_500, 35_500, 1), type="CDS", qualifiers={"product": ["new"]})),),
+}
+
+
+@pytest.mark.parametrize("mode", ["linear", "circular"])
+@pytest.mark.parametrize("turned_back", [False, True], ids=["as-given", "turned-back"])
+@pytest.mark.parametrize("edit", list(_TURNED_EDITS))
+def test_a_reversed_record_edited_after_its_turn_replays_its_live_figure(
+    mode: str, turned_back: bool, edit: str, tmp_path: Path
+) -> None:
+    """A whole record drawn reverse-complemented and given back is saved as the record it was turned from with Reverse
+    on (PD-OI-2242), and its replay turns that record, which lists its features by start. Live, the record given back
+    with a feature added after its turn draws its features in that order too, so a feature that overlaps another
+    stacks as on replay (OV-4955: live drew an appended feature last, the replay by its start). Given back with
+    Reverse on, the record is turned back and draws its features in source order, as before."""
+
+    first = tmp_path / "first"
+    first.mkdir()
+    record = _turned_back_record(mode, first)
+    for place, feature in _TURNED_EDITS[edit]:
+        record.features.insert(len(record.features) if place is None else place, feature)
+    given = RecordInput(source=InMemoryRecordSource(record), record_key="r",
+                        presentation=RecordPresentation(reverse_complement=turned_back))
+    request = (
+        LinearDiagramRequest(records=(given,), options=LinearDiagramOptions(config_overrides=_TRACKS),
+                             output=_output(tmp_path))
+        if mode == "linear"
+        else CircularDiagramRequest(records=(given,), options=CircularDiagramOptions(config_overrides=_TRACKS),
+                                    output=_output(tmp_path))
+    )
+    live, replay = _replayed(request, tmp_path)
+    drawn = re.findall(r'data-gbdraw-feature-id="([^"]+)"', live)
+    assert len(set(drawn)) == 2 + len(_TURNED_EDITS[edit])
+    assert re.findall(r'data-gbdraw-feature-id="([^"]+)"', replay) == drawn
+    assert replay == live
+
+
 def test_a_copy_of_a_cut_feature_takes_a_source_feature_index_of_its_own(tmp_path: Path) -> None:
     """A copy of a feature the crop cut carries that feature's source feature index; the copy takes the next free
     index, so the live figure draws both (OV-3141)."""
