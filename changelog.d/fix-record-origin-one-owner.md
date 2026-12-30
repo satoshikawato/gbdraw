@@ -105,6 +105,12 @@
   window's coordinates, and the cut ends. A Session saved from it draws the
   same figure. It was drawn as a whole record of its own, and its Session drew
   another figure.
+- Fixed: In the Python API, a whole record drawn reverse-complemented that
+  `resolve_request()` gives back and that was then edited, for example by
+  adding a feature, now draws its features in the same order as a Session
+  replays them. An added feature was drawn last in the figure of the request
+  but in position order after the replay, so overlapping features could stack
+  differently.
 - Fixed: In the Python API, a window that `resolve_request()` gives back can be
   pasted whole into a Circular drawing, and more whole records can be pasted
   into that drawing afterwards. The paste was refused.
