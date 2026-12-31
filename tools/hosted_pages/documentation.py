@@ -239,7 +239,9 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
     side = _link_list("On this page", sections) if sections else ""
     if in_tutorials:
         side += _link_list("Tutorials", ((tutorial, documents[tutorial].title) for tutorial in tutorials), address)
-    side_column = f'\n<aside class="doc-side">\n{side}</aside>' if side else ""
+    side_column = f'\n<aside class="doc-side" id="page-contents">\n{side}</aside>' if side else ""
+    # On a phone the side column comes after the article.
+    jump = '<a class="doc-jump" href="#page-contents">On this page</a>\n' if sections else ""
     card_image = document.images[0] if document.images else ""
     suffix = "gbdraw tutorial" if in_tutorials and address != TUTORIALS else "gbdraw documentation"
     return HostedPage(
@@ -251,7 +253,7 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
         stylesheets=(STYLESHEET_ADDRESS,),
         body=f"""<main class="doc-layout">
 <article class="doc-article">
-{_breadcrumb(address, documents)}{document.body}<p class="doc-source"><a href="{GITHUB_BLOB}{document.source}">Source of this page on GitHub</a></p>
+{jump}{_breadcrumb(address, documents)}{document.body}<p class="doc-source"><a href="{GITHUB_BLOB}{document.source}">Source of this page on GitHub</a></p>
 </article>{side_column}
 </main>""",
     )

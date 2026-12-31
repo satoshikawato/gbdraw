@@ -75,6 +75,12 @@
     font-size: 0.8125rem;
 }
 
+.doc-jump {
+    display: none;
+    float: right;
+    font-size: 0.8125rem;
+}
+
 .doc-article h1 {
     margin: 4px 0 12px;
     font-size: 1.75rem;
@@ -209,6 +215,10 @@
     .doc-side {
         position: static;
         max-height: none;
+    }
+
+    .doc-jump {
+        display: block;
     }
 }
 
