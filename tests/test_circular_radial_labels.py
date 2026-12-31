@@ -198,12 +198,11 @@ def test_candidate_extraction_runs_once_across_inner_radius_preflight(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    calls = 0
+    measured_sizes: list[float] = []
     original = circular_labels_module.build_circular_label_candidates
 
     def counted(*args, **kwargs):
-        nonlocal calls
-        calls += 1
+        measured_sizes.append(kwargs["font_size"])
         return original(*args, **kwargs)
 
     monkeypatch.setattr(circular_labels_module, "build_circular_label_candidates", counted)
@@ -233,7 +232,8 @@ def test_candidate_extraction_runs_once_across_inner_radius_preflight(
 
     run_circular_from_namespace(args)
 
-    assert calls == 1
+    # Once per label size: the larger Auto size is tried first.
+    assert measured_sizes == [14.0, 8.0]
 
 
 def _rotated_tobacco_argv(tmp_path: Path, output: Path) -> list[str]:

@@ -561,8 +561,11 @@ def auto_setting_values(
 
     ``cfg`` must hold no explicit size values (normally the packaged defaults).
     The size class follows the longest drawn axis; in a Circular canvas the
-    records then share the long styles. The windows and the scale interval are
-    those every record takes (``record_auto_values``): a setting that the
+    records then share the long styles. The long Circular ``labels.font_size`` is
+    the size of labels without room for the short records' larger one
+    (``LARGER_LABEL_ROOM_RATIO``); the Result holds the drawn size. The windows
+    and the scale interval are those every record takes
+    (``record_auto_values``): a setting that the
     records of a Circular drawing take at different values is left out. The
     GC content and Depth tick fonts follow the track thickness: the Auto thickness unless
     ``track_thickness_px`` gives the drawing's own (keys ``gc_content`` and

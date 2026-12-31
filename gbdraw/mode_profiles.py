@@ -363,6 +363,15 @@ def circular_definition_auto_start_px() -> float:
 
 
 @lru_cache(maxsize=1)
+def circular_label_auto_sizes_px() -> tuple[float, float]:
+    """The packaged Circular label sizes, for short and for long records: a config that holds another pair was given
+    a size."""
+
+    sizes = load_config_toml("gbdraw.data", "config.toml")["labels"]["font_size"]
+    return float(sizes["short"]), float(sizes["long"])
+
+
+@lru_cache(maxsize=1)
 def _packaged_axis_ruler_leaves() -> dict[str, object]:
     raw = load_config_toml("gbdraw.data", "config.toml")
     return {
@@ -376,6 +385,7 @@ __all__ = [
     "LINEAR_WRAP_DEFAULT_TRACK_LAYOUT",
     "CIRCULAR_MODE_PROFILE",
     "circular_definition_auto_start_px",
+    "circular_label_auto_sizes_px",
     "COMPARISON_THRESHOLD_DOMAINS",
     "ComparisonThresholdDomain",
     "ComparisonThresholds",

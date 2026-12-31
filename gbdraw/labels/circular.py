@@ -21,6 +21,7 @@ from .circular_capacity import (
     CircularLabelCapacity,
     LabelArc,
     check_label_capacity,
+    check_larger_labels_room,
     circular_label_capacity,
     label_capacity_checked,
     sides_packable,
@@ -30,6 +31,7 @@ from .circular_types import (
     LABEL_FIT_Y_MARGIN_PX,
     CircularLabel,
     CircularLabelCandidateCache,
+    CircularLabelLayoutResult,
     PackerSkip,
 )
 from .fit import (
@@ -103,23 +105,29 @@ PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
 # record with a movable defect, "packed_to_fit" only where packing may make the labels fit (`PackerSkip`), "todays"
 # on none. A figure-size search draws its passes with "todays" first, then "packed_to_fit" (CP-D11), and draws a
 # refusal for its labels with "packed", as a figure without a requested size is drawn (OV-4449).
-CircularLabelPass: TypeAlias = Literal["probe", "todays", "packed_to_fit", "packed"]
-DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed"]
-# The skips each drawn label pass tries the packer on: read by the placement (`_drawn_placement`) and by the
+# "by_room" is for labels nobody gave a size: a long record's labels take the short records' larger size where they
+# have room at it, else they are drawn as "packed" draws them. "larger" is the placement at that size, unpacked.
+DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed", "by_room"]
+CircularLabelPass: TypeAlias = Literal["probe", "larger"] | DrawnLabelPass
+# The skips each repaired label pass tries the packer on: read by the placement (`_drawn_placement`) and by the
 # figure-size search, which reuses a "todays" pass as the "packed_to_fit" pass when it skipped none of these.
-PACKED_SKIPS: Mapping[DrawnLabelPass, tuple[PackerSkip, ...]] = {
+PACKED_SKIPS: Mapping[Literal["larger"] | DrawnLabelPass, tuple[PackerSkip, ...]] = {
+    "larger": (),
     "todays": (),
     "packed_to_fit": ("fit",),
     "packed": ("fit", "refusal"),
+    "by_room": ("fit", "refusal"),
 }
 
 
 class PlacedCircularLabels(NamedTuple):
     """A record's placed labels, and what its label pass left that "packed" would try the packer on (`PackerSkip`):
-    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
+    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels. ``radial`` is
+    the placement of its external labels when they are radial, and empty otherwise."""
 
     labels: list[CircularLabel]
     packer_skipped: PackerSkip | None = None
+    radial: CircularLabelLayoutResult = CircularLabelLayoutResult((), None)
 
 
 class CircularLabelProbeStopped(Exception):
@@ -6284,7 +6292,8 @@ def prepare_label_list(
     With ``record_id`` (a drawn placement, not a probe), horizontal outer and
     inner labels are first read against the room around the map
     (:func:`~gbdraw.labels.circular_capacity.check_label_capacity`), which may
-    raise ``CircularLabelCapacityExceeded`` or warn before they are placed.
+    raise ``CircularLabelCapacityExceeded`` or warn before they are placed; with ``label_pass`` "larger" they are
+    read against the room that size may take (:func:`~gbdraw.labels.circular_capacity.check_larger_labels_room`).
     """
     cfg = profile.config
     probe = label_pass == "probe"
@@ -6547,16 +6556,7 @@ def prepare_label_list(
             outer_reserved_radius_px=outer_reserved_radius_px,
             inner_reserved_outer_radius_px=float(room.inner_reserve_px) if room is not None else 0.0,
         )
-        external_labels = [label.copy() for label in radial_result.labels]
-        for label in external_labels:
-            label["required_radius_growth_px"] = radial_result.required_radius_growth_px
-            label["layout_collision_counts"] = (
-                radial_result.text_collision_count,
-                radial_result.leader_text_collision_count,
-                radial_result.leader_crossing_count,
-                radial_result.order_violation_count,
-            )
-        return PlacedCircularLabels(embedded_labels + external_labels)
+        return PlacedCircularLabels([*embedded_labels, *radial_result.labels], radial=radial_result)
 
     # The ellipses and the capacity value, derived once: the capacity check and the packer read them (CP-D04).
     outer_arc = label_arc(
@@ -6574,7 +6574,9 @@ def prepare_label_list(
         ),
         font_size=font_size,
     )
-    if record_id is not None and not probe and label_capacity_checked():
+    if label_pass == "larger":
+        check_larger_labels_room(capacities)
+    elif record_id is not None and not probe and label_capacity_checked():
         check_label_capacity(record_id, capacities)
 
     def place_external_labels(
@@ -6790,7 +6792,7 @@ def _drawn_placement(
     *,
     pack: Callable[[PackerLook, int], PackedSides | None],
     place: Callable[[PackedSides], list[CircularLabel]],
-    label_pass: DrawnLabelPass,
+    label_pass: Literal["larger"] | DrawnLabelPass,
 ) -> PlacedCircularLabels:
     """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
 

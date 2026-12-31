@@ -193,6 +193,14 @@ class CircularLabelLayout:
     # first search, with today's placement, a figure-size search searches again with the packer for "fit" (CP-D11), and
     # draws a refusal again with the packer for "refusal" (OV-4449).
     packer_skipped: PackerSkip | None = None
+    # Whether a long record's feature labels took the short records' larger size (the label pass "by_room").
+    larger_labels: bool = False
+
+    @property
+    def feature_label_px(self) -> float | None:
+        """The size of the record's feature labels, or None without any."""
+
+        return self.font_size if any(kind not in _UNMOVED_LABEL_KINDS for kind in self.label_counts) else None
 
     @property
     def fit(self) -> LabelFit:

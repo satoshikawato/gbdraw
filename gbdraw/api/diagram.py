@@ -217,6 +217,7 @@ from gbdraw.labels.filtering import (
 from gbdraw.labels.fit import (
     DEFINITION_FONT_PATH,
     FITS,
+    FONT_SIZE_PATHS,
     WARN_SEARCH_SECONDS,
     LabelFitReport,
     LabelFitRow,
@@ -296,6 +297,7 @@ from gbdraw.mode_profiles import (
     DEFAULT_FEATURE_TYPES,
     ComparisonThresholds,
     circular_definition_auto_start_px,
+    circular_label_auto_sizes_px,
 )
 from gbdraw.render.document import bind_export_size, drawing_size
 from gbdraw.render.export_limits import bind_export_wrap
@@ -326,7 +328,7 @@ from gbdraw.render.groups.circular.definition import (
 from gbdraw.render.groups.circular.legend import circular_legend_content
 from gbdraw.render.groups.linear.plot_title import plot_title_content as linear_plot_title_content
 from gbdraw.render.numeric_series import RecordSeriesFrames, left_out_dinucleotide_series
-from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry
+from gbdraw.render.track_slot_metadata import CircularTrackSlotRecord, attach_track_slot_geometry, note_drawn_label_size
 from gbdraw.render_stages import render_stage
 from gbdraw.svg.elements import Group
 from gbdraw.svg.ids import definition_group_svg_id, instance_svg_id
@@ -505,6 +507,15 @@ def _requested_definition_font(
         auto=DEFINITION_FONT_PATH not in set_paths | frozenset(row_overrides)
         and float(cfg.objects.definition.circular.font_size) == circular_definition_auto_start_px(),
         set_paths=set_paths,
+    )
+
+
+def _label_size_is_auto(options: CircularDiagramOptions, cfg: GbdrawConfig) -> bool:
+    """Whether no surface set the Circular label size, read as ``_requested_definition_font`` reads the definition's."""
+
+    sizes = cfg.labels.font_size
+    return _set_config_paths(options).isdisjoint(FONT_SIZE_PATHS) and (
+        (sizes.short, sizes.long) == circular_label_auto_sizes_px()
     )
 
 
@@ -4203,8 +4214,17 @@ def _assemble_grid_records(grid: _CircularGrid, legend: _CircularGridLegend) -> 
             grid, legend, record_index, scaled_cfgs[record_index], definition_group_ids[record_index], font
         ))
 
+    record_results = [drawn(record_index, grid.inputs.definition_font) for record_index in range(len(records))]
+    label_sizes = {result.label_layout.feature_label_px for result in record_results if result.label_layout} - {None}
+    if len(label_sizes) > 1:
+        # One label size on the canvas: when one record has no room for the larger size ("by_room"), none takes it.
+        grid = grid._replace(inputs=replace(grid.inputs, _label_pass="packed"))
+        record_results = [
+            drawn(index, grid.inputs.definition_font) if result.label_layout and result.label_layout.larger_labels else result
+            for index, result in enumerate(record_results)
+        ]
     record_results = _one_grid_definition_size(
-        [drawn(record_index, grid.inputs.definition_font) for record_index in range(len(records))],
+        record_results,
         float(grid.cfg.objects.definition.circular.font_size),
         grid.inputs.definition_font,
         drawn,
@@ -4470,6 +4490,16 @@ def _circular_pass(assemble: _CircularAssemble, cfg: GbdrawConfig, label_pass: D
     return _CircularPass(cfg, assemble(cfg, {}, label_pass))
 
 
+def _larger_labels_do_not_fit(drawing: Drawing) -> bool:
+    """Whether a figure's labels took the larger Auto size ("by_room") and then do not fit as drawn: a legend or region
+    labels may have moved some. A definition text over a track depends on the map alone, not on the labels' size."""
+
+    layouts = _circular_label_layouts(drawing)
+    return any(layout.larger_labels for layout in layouts) and not all(
+        layout.fits or layout.definition_only for layout in layouts
+    )
+
+
 def _packer_skipped(built: _CircularPass, skipped: Sequence[PackerSkip]) -> bool:
     """Whether a pass left labels the packer was not tried on for one of ``skipped`` (CP-D11, OV-4449)."""
 
@@ -4570,6 +4600,7 @@ def _checked_circular_drawing(
     *,
     warn_search_seconds: float,
     map_item: FigurePrimaryItem,
+    auto_label_size: bool = False,
 ) -> Drawing:
     """Assemble a Circular figure and apply the figure size and label fit checks to it.
 
@@ -4580,27 +4611,39 @@ def _checked_circular_drawing(
     ``warn_search_seconds``). At a requested size, labels not placed for lack of room offer a larger figure of an
     estimated size, and labels no row of the label settings fits offer one without an estimate (PD-OI-114 r3).
     Every assembly of the figure, the rows' among them, and the definition row's probes share its annotation measures
-    (``CircularAnnotationMeasures``).
+    (``CircularAnnotationMeasures``). With ``auto_label_size`` no surface set the feature labels' size: they are drawn
+    at the larger Auto size where they have room and then fit, else the whole figure is drawn at the config's size.
+    A figure with a requested size always takes the config's, because larger labels would leave it a smaller map.
     """
 
     measures = CircularAnnotationMeasures()
+    size = cfg.canvas.figure_size
+    labels_by_room = auto_label_size and not size.requested
 
     def measured(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue], label_pass: DrawnLabelPass) -> Drawing:
         with kept_annotation_measures(measures):
             return assemble(drawn_cfg, overrides, label_pass)
 
-    size = cfg.canvas.figure_size
+    def drawn_figure(drawn_cfg: GbdrawConfig, overrides: Mapping[str, LabelFitValue]) -> Drawing:
+        if not labels_by_room or not overrides.keys().isdisjoint(FONT_SIZE_PATHS):
+            return measured(drawn_cfg, overrides, "packed")
+        figure = measured(drawn_cfg, overrides, "by_room")
+        return measured(drawn_cfg, overrides, "packed") if _larger_labels_do_not_fit(figure) else figure
+
     if size.requested:
         drawn = _fitted_circular_pass(measured, cfg, size, map_item=map_item)
     else:
-        drawn = _circular_pass(measured, cfg, "packed")
+        drawn = _CircularPass(cfg, drawn_figure(cfg, {}))
     drawing = drawn.drawing
+    drawn_sizes = [px for layout in _circular_label_layouts(drawing) if (px := layout.feature_label_px) is not None]
+    if auto_label_size and drawn_sizes:
+        note_drawn_label_size(drawing, drawn_sizes[0])
 
     def verify(overrides: Mapping[str, LabelFitValue]) -> LabelFitVerification:
         try:
             # A row is verified with the full placement and no capacity check, so the rows stay as they were.
             with label_capacity_unchecked():
-                verified = measured(drawn.cfg, overrides, "packed")
+                verified = drawn_figure(drawn.cfg, overrides)
         except ValidationError as error:
             unfit = _unfit_row_verification(error)
             if unfit is None:
@@ -4807,7 +4850,8 @@ def build_circular_diagram(
         )
 
     return _checked_circular_drawing(
-        assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="map"
+        assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="map",
+        auto_label_size=_label_size_is_auto(options, cfg),
     )
 
 
@@ -5255,7 +5299,8 @@ def build_circular_multi_diagram(
         )
 
     return _checked_circular_drawing(
-        assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="maps"
+        assemble, cfg, warn_search_seconds=_label_fit_warn_search_seconds, map_item="maps",
+        auto_label_size=_label_size_is_auto(options, cfg),
     )
 
 

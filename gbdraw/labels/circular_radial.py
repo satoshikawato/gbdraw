@@ -330,13 +330,13 @@ def _place_side(
     outer_reserved_radius_px: float,
     inner_reserved_outer_radius_px: float,
 ) -> tuple[list[CircularLabel], float]:
+    """One side's labels on a ring, and how far the ring stands off the radius with the shortest leaders."""
     copied = [label.copy() for label in labels]
     if not copied:
         return [], 0.0
     ordered = _seam_order(copied, total_length)
     max_width = max(float(label.get("width_px", 0.0)) for label in ordered)
     density_radius = _required_collision_radius(ordered, spacing_px)
-    required_growth = 0.0
     if is_inner:
         base_anchors = [_inner_base_anchor(label) for label in ordered]
         minimum_anchor = max(
@@ -344,11 +344,12 @@ def _place_side(
             density_radius + max_width + 1.0,
         )
         anchor_radius = max(min(base_anchors), minimum_anchor)
-        required_growth = max(0.0, max(anchor_radius - base for base in base_anchors))
+        ring_push = max(0.0, max(anchor_radius - base for base in base_anchors))
         collision_radius = max(1.0, anchor_radius - max_width)
     else:
         base_anchors = [_outer_base_anchor(label, outer_reserved_radius_px) for label in ordered]
         anchor_radius = max(max(base_anchors), density_radius + 1.0)
+        ring_push = anchor_radius - max(base_anchors)
         collision_radius = anchor_radius
 
     for _ in range(_CONVERGENCE_LIMIT):
@@ -366,12 +367,12 @@ def _place_side(
         leader_text_collisions = _leader_text_collision_count(placed)
         leader_crossings = leader_crossing_count(placed)
         order_violations = _order_violation_count(placed)
-        awaiting_inner_preflight = is_inner and required_growth > RADIAL_GROWTH_TOLERANCE_PX
+        awaiting_inner_preflight = is_inner and ring_push > RADIAL_GROWTH_TOLERANCE_PX
         if not collisions and (
             awaiting_inner_preflight
             or (not leader_text_collisions and not leader_crossings and not order_violations)
         ):
-            return placed, required_growth
+            return placed, ring_push
         radial_deficit = max(
             (
                 _pair_clearance_px(placed[left], placed[right], spacing_px)
@@ -385,8 +386,7 @@ def _place_side(
         )
         anchor_radius += radial_deficit
         collision_radius += radial_deficit
-        if is_inner:
-            required_growth += radial_deficit
+        ring_push += radial_deficit
     raise LabelLayoutError(
         "radial label packing did not converge after deterministic radius expansion; "
         f"side={'inner' if is_inner else 'outer'}, labels={len(ordered)}"
@@ -405,7 +405,7 @@ def place_radial_labels(
     """Place all selected external labels without count or text-length cutoffs."""
     if total_length <= 0:
         raise ValidationError("radial circular labels require a positive genome length")
-    outer, outer_growth = _place_side(
+    outer, outer_push = _place_side(
         outer_labels,
         total_length=total_length,
         spacing_px=spacing_px,
@@ -413,7 +413,7 @@ def place_radial_labels(
         outer_reserved_radius_px=outer_reserved_radius_px,
         inner_reserved_outer_radius_px=inner_reserved_outer_radius_px,
     )
-    inner, inner_growth = _place_side(
+    inner, inner_push = _place_side(
         inner_labels,
         total_length=total_length,
         spacing_px=spacing_px,
@@ -434,7 +434,8 @@ def place_radial_labels(
     return CircularLabelLayoutResult(
         labels=tuple(labels),
         content_bounds=_content_bounds(labels),
-        required_radius_growth_px=max(outer_growth, inner_growth),
+        required_radius_growth_px=inner_push,  # Outer labels move outward from the circle as it is.
+        ring_push_px=max(outer_push, inner_push),
         text_collision_count=text_collisions,
         leader_text_collision_count=leader_text_collisions,
         leader_crossing_count=leader_crossings,
