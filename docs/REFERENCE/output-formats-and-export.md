@@ -2,6 +2,8 @@
 
 # Output formats and export
 
+The formats gbdraw writes, where each one is available, and what to use it for.
+
 | Format | Web app | Command line | Python | Main use |
 |---|---:|---:|---:|---|
 | SVG | Yes | Yes | Yes | Editable vector master and web display |

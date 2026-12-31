@@ -2,6 +2,9 @@
 
 # Frequently asked questions
 
+Short answers about choosing a workflow, preparing inputs, comparing genomes,
+saving sessions, and exporting figures.
+
 ## Choosing a workflow
 
 ### Should I use the hosted app, local GUI, CLI, or Python?

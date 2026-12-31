@@ -2,6 +2,9 @@
 
 # Command line
 
+What each gbdraw command does, how its options work together, and when it stops
+with an error.
+
 The executable has five entry points:
 
 | Command | Purpose |

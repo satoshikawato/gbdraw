@@ -2,6 +2,9 @@
 
 # Palettes, feature rules, labels, shapes, tracks, and layout
 
+How gbdraw places records and chooses the colors, labels, shapes, and tracks of
+a figure.
+
 ## Diagram layout
 
 The record axis is the coordinate reference. Moving a record, track, title, or

@@ -2,6 +2,8 @@
 
 # About `gbdraw`
 
+How to cite gbdraw, where to find its releases and source code, and the projects it builds on.
+
 ## How to cite
 
 If you use `gbdraw` in your research, please cite the preprint:

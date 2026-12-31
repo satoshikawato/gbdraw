@@ -2,6 +2,9 @@
 
 # Input formats and TSV schemas
 
+The sequence, annotation, and table files gbdraw reads, with the columns of
+every TSV.
+
 ## Sequence and annotation files
 
 GenBank and GBFF files may contain one or more biological records. DDBJ records

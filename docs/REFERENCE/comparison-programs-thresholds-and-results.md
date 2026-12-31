@@ -2,6 +2,9 @@
 
 # Comparison programs, thresholds, and result semantics
 
+The comparison methods gbdraw runs or reads, the thresholds each one applies,
+and what its results mean.
+
 ## Capability matrix
 
 | Comparison input or mode | Web app | Command line and Python | Result shown |
