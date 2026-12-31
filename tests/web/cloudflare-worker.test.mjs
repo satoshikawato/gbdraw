@@ -9,88 +9,52 @@ const workerSource = await readFile(
 const workerModuleUrl = `data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`;
 const { default: worker } = await import(workerModuleUrl);
 
+const RELAYED = 'gallery/examples/large.svg';
+const RELAY_SOURCE = `https://raw.test/commit/${RELAYED}`;
 const assetRequests = [];
 const env = {
   ASSETS: {
     fetch: async (request) => {
-      const url = new URL(request.url);
-      assetRequests.push({ method: request.method, pathname: url.pathname, search: url.search });
-      return new Response(`asset:${url.pathname}`, {
-        status: 200,
-        headers: { 'content-type': 'text/plain' },
-      });
+      const { pathname, search } = new URL(request.url);
+      if (pathname === '/gallery/remote-assets.json') return Response.json({ [RELAYED]: RELAY_SOURCE });
+      assetRequests.push({ method: request.method, address: pathname + search });
+      return new Response(`asset:${pathname}`);
     },
   },
+};
+const upstreamRequests = [];
+globalThis.fetch = async (request) => {
+  upstreamRequests.push({ method: request.method, url: request.url, range: request.headers.get('range') });
+  return new Response('<svg/>', { headers: { 'content-type': 'text/plain', 'x-frame-options': 'deny' } });
 };
 
 const dispatch = (path, options = {}) =>
   worker.fetch(new Request(`https://gbdraw.test${path}`, options), env);
 
-{
-  const response = await dispatch('/gallery/palettes?palette=orchid');
-  assert.equal(response.status, 308);
-  assert.equal(response.headers.get('location'), 'https://gbdraw.test/gallery/palettes/?palette=orchid');
-  assert.equal(assetRequests.length, 0);
-}
-
-{
-  const response = await dispatch('/gallery/palettes/?palette=orchid');
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/palettes/');
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'GET',
-    pathname: '/gallery/palettes/',
-    search: '',
-  });
-}
-
-{
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular#Tutorial');
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/');
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'GET',
-    pathname: '/gallery/',
-    search: '',
-  });
-}
-
-{
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular/?preview=1');
-  assert.equal(response.status, 308);
-  assert.equal(
-    response.headers.get('location'),
-    'https://gbdraw.test/gallery/HmmtDNA_basic_circular?preview=1'
-  );
-  assert.equal(assetRequests.length, 0);
-}
-
-for (const path of [
-  '/gallery/examples',
-  '/gallery/palettes/palette-explorer.js',
-  '/gallery/tutorials/HmmtDNA_basic_circular.json',
+// The static assets answer every page and file of the bundle, a missing one included.
+for (const [address, method] of [
+  ['/gallery/', 'GET'],
+  ['/gallery/HmmtDNA_basic_circular?tags=Circular', 'GET'],
+  ['/gallery/HmmtDNA_basic_circular/', 'GET'],
+  ['/gallery/palettes?palette=orchid', 'GET'],
+  ['/gallery/palettes/', 'HEAD'],
+  ['/gallery/no-such-example', 'GET'],
+  ['/gallery/examples/small.svg', 'GET'],
+  [`/${RELAYED}`, 'POST'],
 ]) {
-  const response = await dispatch(path);
+  const response = await dispatch(address, { method });
   assert.equal(response.status, 200);
-  assert.equal(await response.text(), `asset:${path}`);
-  assert.equal(assetRequests.pop().pathname, path);
+  assert.deepEqual(assetRequests.pop(), { method, address });
 }
+assert.equal(upstreamRequests.length, 0);
 
+// A file over the static assets' size limit comes from the commit that remote-assets.json names.
 {
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular', { method: 'POST' });
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/HmmtDNA_basic_circular');
-  assert.equal(assetRequests.pop().pathname, '/gallery/HmmtDNA_basic_circular');
+  const response = await dispatch(`/${RELAYED}`, { headers: { range: 'bytes=0-9' } });
+  assert.equal(await response.text(), '<svg/>');
+  assert.equal(response.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
+  assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.equal(response.headers.get('x-frame-options'), null);
+  assert.deepEqual(upstreamRequests, [{ method: 'GET', url: RELAY_SOURCE, range: 'bytes=0-9' }]);
 }
-
-{
-  const response = await dispatch('/gallery/palettes/', { method: 'HEAD' });
-  assert.equal(response.status, 200);
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'HEAD',
-    pathname: '/gallery/palettes/',
-    search: '',
-  });
-}
-
 assert.equal(assetRequests.length, 0);
