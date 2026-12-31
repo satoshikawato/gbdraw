@@ -21,6 +21,14 @@
     overflow-wrap: anywhere;
 }
 
+/* A page without a side column. */
+.doc-article:only-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: 100%;
+    max-width: 928px;
+}
+
 .doc-side {
     position: sticky;
     top: 12px;
@@ -121,11 +129,17 @@
     border-radius: 6px;
 }
 
+/* Browsers draw the lone family name "monospace" smaller than the text around it. */
 .doc-article code {
     padding: 0.1em 0.3em;
     border-radius: 4px;
     background: var(--panel-soft);
+    font-family: ui-monospace, Menlo, Consolas, monospace;
     font-size: 0.875em;
+}
+
+.doc-unbroken {
+    white-space: nowrap;
 }
 
 .doc-article pre {
@@ -206,5 +220,15 @@
 
     .doc-article h1 {
         font-size: 1.45rem;
+    }
+
+    .doc-table table {
+        font-size: 0.8125rem;
+    }
+
+    .doc-table th,
+    .doc-table td {
+        min-width: 5rem;
+        padding: 6px 8px;
     }
 }

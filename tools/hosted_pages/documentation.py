@@ -30,6 +30,8 @@ GALLERY_PAGE = "docs/GALLERY.md"
 IMAGE_SUFFIXES = {".png", ".svg", ".webp"}
 # The images that link cards can show.
 CARD_IMAGE_SUFFIXES = {".png", ".webp"}
+# Code of up to this many characters fits on a phone's line, so it is not broken over two.
+UNBROKEN_LENGTH = 30
 WEB_ROOT = "gbdraw/web/"
 TUTORIAL_DATA = f"{WEB_ROOT}tutorial-data/"
 STYLESHEET = Path(__file__).with_name("documentation.css")
@@ -110,10 +112,20 @@ def markdown_headings(markdown: str) -> list[Heading]:
     return _name_headings(_markdown().parse(markdown))
 
 
+def _code(content: str) -> str:
+    """Inline code that breaks over two lines only at a space, or inside a word too long for a line."""
+    parts = [content] if len(content) <= UNBROKEN_LENGTH else content.split(" ")
+    return "<code>" + " ".join(
+        f'<span class="doc-unbroken">{html.escape(part)}</span>' if len(part) <= UNBROKEN_LENGTH else html.escape(part)
+        for part in parts
+    ) + "</code>"
+
+
 def _markdown() -> MarkdownIt:
     from markdown_it import MarkdownIt
 
     markdown = MarkdownIt("commonmark").enable("table")
+    markdown.add_render_rule("code_inline", lambda _, tokens, index, *__: _code(tokens[index].content))
     markdown.add_render_rule("table_open", lambda *_: '<div class="doc-table"><table>\n')
     markdown.add_render_rule("table_close", lambda *_: "</table></div>\n")
     return markdown
@@ -227,6 +239,7 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
     side = _link_list("On this page", sections) if sections else ""
     if in_tutorials:
         side += _link_list("Tutorials", ((tutorial, documents[tutorial].title) for tutorial in tutorials), address)
+    side_column = f'\n<aside class="doc-side">\n{side}</aside>' if side else ""
     card_image = document.images[0] if document.images else ""
     suffix = "gbdraw tutorial" if in_tutorials and address != TUTORIALS else "gbdraw documentation"
     return HostedPage(
@@ -239,9 +252,7 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
         body=f"""<main class="doc-layout">
 <article class="doc-article">
 {_breadcrumb(address, documents)}{document.body}<p class="doc-source"><a href="{GITHUB_BLOB}{document.source}">Source of this page on GitHub</a></p>
-</article>
-<aside class="doc-side">
-{side}</aside>
+</article>{side_column}
 </main>""",
     )
 

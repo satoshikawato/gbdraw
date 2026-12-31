@@ -116,6 +116,27 @@ def test_no_markdown_or_comment_is_left_over(bundle: Path, pages: list[HostedPag
         assert " style=" not in page.body, page.path
 
 
+@pytest.mark.parametrize(
+    ("code", "markup"),
+    [
+        ("gbdraw gui", '<span class="doc-unbroken">gbdraw gui</span>'),
+        (
+            "--losat_bin /an/absolute/path/to/the/program/<LOSAT>",
+            '<span class="doc-unbroken">--losat_bin</span> /an/absolute/path/to/the/program/&lt;LOSAT&gt;',
+        ),
+    ],
+)
+def test_code_breaks_at_its_spaces(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, code: str, markup: str) -> None:
+    monkeypatch.setattr(documentation, "REPO_ROOT", tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "page.md").write_text(f"# Title\n\nRun `{code}`.\n", encoding="utf-8")
+    assert f"<p>Run <code>{markup}</code>.</p>" in documentation.read_document("docs/page.md").body
+
+
+def test_a_page_without_lists_has_no_side_column(pages: list[HostedPage]) -> None:
+    assert {page.path for page in pages if "<aside" not in page.body} == {"/docs/quickstart"}
+
+
 def test_a_literal_placeholder_shows_as_text(bundle: Path, pages: list[HostedPage]) -> None:
     web_app = next(page for page in pages if page.path == "/docs/reference/web-app")
     assert 'Merge into "<name>"' in _visible_text(bundle, web_app)
