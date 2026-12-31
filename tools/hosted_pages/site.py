@@ -36,8 +36,8 @@ SITE_PAGES = (
         path="/",
         title="gbdraw: circular and linear genome maps from GenBank or GFF3",
         description=(
-            "Draw circular and linear genome maps for publication in your browser. Compare genomes, add GC and "
-            "depth tracks, and export SVG, PNG or PDF. Free, no sign-up; your files stay on your computer."
+            "Draw circular and linear genome maps for publication, in your browser. Free, no sign-up, and your files "
+            "stay on your computer. Compare genomes, add GC and depth tracks, and export SVG, PNG or PDF."
         ),
     ),
     SitePage(

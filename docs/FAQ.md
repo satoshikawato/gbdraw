@@ -2,8 +2,8 @@
 
 # Frequently asked questions
 
-Short answers about choosing a workflow, preparing inputs, comparing genomes,
-saving sessions, and exporting figures.
+Short answers about layouts, interfaces, comparison methods, privacy,
+publication, and troubleshooting.
 
 ## Choosing a workflow
 

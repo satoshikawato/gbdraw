@@ -2,8 +2,8 @@
 
 # Input formats and TSV schemas
 
-The sequence, annotation, and table files gbdraw reads, with the columns of
-every TSV.
+The sequence, annotation, comparison, and table files that gbdraw reads, with
+the columns of each TSV file.
 
 ## Sequence and annotation files
 

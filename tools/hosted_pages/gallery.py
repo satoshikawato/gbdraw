@@ -16,7 +16,7 @@ from tools.hosted_pages.documentation import site_address
 from tools.hosted_pages.page import GITHUB_BLOB, HostedPage, plain_text, titled
 
 # Public wording: the Owner decides it.
-INDEX_TITLE = "gbdraw Gallery: example genome figures with their sessions and commands"
+INDEX_TITLE = "gbdraw Gallery: genome figures you can open and reproduce"
 INDEX_DESCRIPTION = (
     "Finished circular and linear genome figures made with gbdraw. Each one comes as an Interactive SVG "
     "with its Session, its command and a step-by-step tutorial."

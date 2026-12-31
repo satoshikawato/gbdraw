@@ -2,8 +2,8 @@
 
 # Palettes, feature rules, labels, shapes, tracks, and layout
 
-How gbdraw places records and chooses the colors, labels, shapes, and tracks of
-a figure.
+How gbdraw lays out a diagram and chooses its colors, labels, shapes, and
+tracks.
 
 ## Diagram layout
 

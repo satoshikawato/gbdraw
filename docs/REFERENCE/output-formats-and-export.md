@@ -2,7 +2,8 @@
 
 # Output formats and export
 
-The formats gbdraw writes, where each one is available, and what to use it for.
+The file formats that gbdraw writes, where each one is available, and which one
+to use for the web, for printing, or for a journal.
 
 | Format | Web app | Command line | Python | Main use |
 |---|---:|---:|---:|---|

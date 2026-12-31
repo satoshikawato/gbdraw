@@ -2,8 +2,8 @@
 
 # Comparison programs, thresholds, and result semantics
 
-The comparison methods gbdraw runs or reads, the thresholds each one applies,
-and what its results mean.
+Which comparison programs gbdraw can run or read, which thresholds each one
+uses, and what the drawn matches mean.
 
 ## Capability matrix
 
