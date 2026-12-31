@@ -33,14 +33,15 @@ is one filename component; its directory belongs in `output_directory`.
 Existing regular files are replaced only when overwrite is explicit.
 Directories, special files, dangling symlinks, unsafe parents, invalid prefix
 components, and output-target collisions are errors. Each diagram writes its
-formats all or nothing: every format is generated before any output is
-written, so when a conversion fails, no existing file changes and no new file
-is left, with or without overwrite. If the filesystem fails while the outputs
-are being written, the error names the files already written. A Circular batch
-writes record by record: when one record fails, the records before it stay
-written. Without CairoSVG, a requested PNG, PDF, EPS, or PS fails before
-anything is written, with one error that names those formats and the install
-command: the command line prints it and exits with status 1, and Python
+formats all or nothing: every format is generated before any output is written,
+so when a conversion fails, no existing file changes and no new file is left,
+with or without overwrite. If the filesystem fails while the outputs are being
+written, the error names the files already written. A Circular batch writes
+record by record: when one record fails, the records before it stay written.
+Without CairoSVG, or when CairoSVG is installed and the cairo library cannot be
+loaded, a requested PNG, PDF, EPS, or PS fails before anything is written, with
+one error that names those formats and says which of the two it is and what to
+install. The command line prints that error and exits with status 1, and Python
 `save_figure_to()`, `render_to_bytes()`, `Diagram.save()`, and typed requests
 raise it as `ValidationError`.
 

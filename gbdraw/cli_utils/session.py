@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Sequence, TypedDict, TypeVar
 
 from gbdraw.api.record_planning import cli_input_record_key
-from gbdraw.cli_utils.common import add_dpi_arg, add_font_file_args, png_dpi, register_font_files, setup_logging
+from gbdraw.cli_utils.common import (
+    add_dpi_arg,
+    add_font_file_args,
+    output_format_help,
+    png_dpi,
+    register_font_files,
+    setup_logging,
+)
 from gbdraw.config.models.root import read_stored_font_size
 from gbdraw.core.fonts import custom_font_families
 from gbdraw.render.font_embedding import remove_embedded_font_css
@@ -275,11 +282,7 @@ def parse_render_args(cmd_args: Sequence[str]) -> SessionCliRequest:
     parser.add_argument(
         "-f",
         "--format",
-        help=(
-            "Comma-separated list of output file formats (svg, interactive_svg, "
-            "png, pdf, eps, ps; default: the saved formats; png/pdf/eps/ps "
-            "require CairoSVG)."
-        ),
+        help=output_format_help(default="the saved formats"),
     )
     parser.add_argument(
         "--overwrite",
