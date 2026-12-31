@@ -9,12 +9,15 @@
     --accent: #17747d;
     --accent-strong: #0f5962;
     --accent-soft: #edf8f7;
-    --warn: #8a5a00;
     --shadow: 0 12px 34px rgba(30, 42, 54, 0.10);
 }
 
 * {
     box-sizing: border-box;
+}
+
+[hidden] {
+    display: none !important;
 }
 
 body {
@@ -86,6 +89,51 @@ h1 {
     font-size: 0.84rem;
     font-weight: 650;
     white-space: nowrap;
+}
+
+.site-nav a[aria-current] {
+    color: var(--text);
+    box-shadow: 0 2px 0 var(--text);
+}
+
+.breadcrumb {
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.message-page {
+    display: grid;
+    gap: 14px;
+    max-width: 928px;
+    margin: 0 auto;
+    padding: 48px 24px;
+}
+
+.message-page h1 {
+    font-size: 1.75rem;
+    line-height: 1.25;
+}
+
+.message-page ul {
+    margin: 0;
+    padding-left: 19px;
+}
+
+.gallery-index {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 24px 24px 60px;
+}
+
+.gallery-index h1 {
+    font-size: 1.75rem;
+    line-height: 1.25;
+}
+
+.gallery-index__lead {
+    max-width: 72ch;
+    margin: 8px 0 24px;
+    color: var(--muted);
 }
 
 .gallery-layout {
@@ -194,6 +242,14 @@ h1 {
 .sample-list {
     display: grid;
     gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* gallery.js shows the list when it has filtered it by the tags in the address. */
+[data-filtering] .sample-list {
+    visibility: hidden;
 }
 
 .sample-card {
@@ -215,10 +271,11 @@ h1 {
 .sample-card:hover,
 .sample-card:focus-visible {
     border-color: #8bb7b6;
+    text-decoration: none;
     outline: none;
 }
 
-.sample-card[aria-pressed="true"] {
+.sample-card[aria-current="page"] {
     border-color: var(--accent);
     background: var(--accent-soft);
 }
@@ -234,6 +291,28 @@ h1 {
 
 .sample-card__body {
     min-width: 0;
+}
+
+.gallery-index .sample-list {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+    gap: 14px;
+}
+
+.gallery-index .sample-card {
+    grid-template-columns: 100%;
+    align-content: start;
+    height: 100%;
+    padding: 10px;
+}
+
+.gallery-index .sample-card__thumb {
+    width: 100%;
+    height: auto;
+}
+
+.gallery-index .sample-card__title,
+.gallery-index .sample-card__description {
+    -webkit-line-clamp: 4;
 }
 
 .sample-card__title {
@@ -257,7 +336,6 @@ h1 {
 .tutorial-operation__title,
 .tutorial-operation__body,
 .tutorial-operation__note,
-.tutorial-operation__list,
 .tutorial-list,
 .download-title,
 .file-title,
@@ -326,6 +404,11 @@ button.tag {
     padding: 2px 8px;
 }
 
+/* Without gallery.js a tag is only text. */
+button.tag:disabled {
+    pointer-events: none;
+}
+
 button.tag:hover,
 button.tag:focus-visible {
     border-color: var(--accent);
@@ -337,34 +420,6 @@ button.tag[aria-pressed="true"] {
     border-color: var(--accent);
     background: var(--accent);
     color: #ffffff;
-}
-
-.sample-card__size {
-    display: block;
-    margin-top: 6px;
-    color: var(--warn);
-    font-size: 0.72rem;
-    font-weight: 700;
-}
-
-.sample-card__status {
-    display: inline-flex;
-    align-items: center;
-    min-height: 18px;
-    margin-top: 6px;
-    padding: 1px 6px;
-    border: 1px solid #d7cda8;
-    border-radius: 999px;
-    background: #fff8df;
-    color: #6d5300;
-    font-size: 0.66rem;
-    font-weight: 740;
-}
-
-.sample-card__status--draft {
-    border-color: #c8d0dd;
-    background: #f0f4f9;
-    color: #45576b;
 }
 
 .viewer-panel {
@@ -435,21 +490,9 @@ button.tag[aria-pressed="true"] {
     color: #27613d;
 }
 
-.command-kind--provenance {
-    border-color: #d7cda8;
-    background: #fff8df;
-    color: #6d5300;
-}
-
 .command-note {
     color: var(--muted);
     font-size: 0.86rem;
-}
-
-#copy-command:disabled {
-    color: var(--muted);
-    cursor: not-allowed;
-    opacity: 0.78;
 }
 
 .viewer-actions {
@@ -482,6 +525,17 @@ button.tag[aria-pressed="true"] {
     outline: none;
 }
 
+.action-button--primary {
+    border-color: var(--accent-strong);
+    background: var(--accent-strong);
+    color: #ffffff;
+}
+
+.action-button--primary:hover,
+.action-button--primary:focus-visible {
+    background: var(--accent);
+}
+
 .tab-bar {
     display: flex;
     flex-wrap: wrap;
@@ -510,7 +564,10 @@ button.tag[aria-pressed="true"] {
     outline: none;
 }
 
-.tab-button[aria-selected="true"] {
+[data-tab="Preview"] #preview-tab,
+[data-tab="Tutorial"] #tutorial-tab,
+[data-tab="Command"] #command-tab,
+[data-tab="Files"] #files-tab {
     border-color: var(--line);
     background: var(--panel);
     color: var(--text);
@@ -520,13 +577,34 @@ button.tag[aria-pressed="true"] {
     min-width: 0;
 }
 
-#preview-panel {
-    display: grid;
-    gap: 12px;
+/* gallery-tab.js names the open section on <html>. Without JavaScript the page
+   has no such name: it shows every section, and no control that needs a script. */
+[data-tab="Preview"] .tab-panel:not(#Preview),
+[data-tab="Tutorial"] .tab-panel:not(#Tutorial),
+[data-tab="Command"] .tab-panel:not(#Command),
+[data-tab="Files"] .tab-panel:not(#Files),
+[data-tab] .static-preview,
+html:not([data-tab]) .needs-script {
+    display: none;
 }
 
-.tab-panel[hidden] {
-    display: none !important;
+/* The hash opens a tab; the page stays at its top. */
+[data-tab] .tab-panel {
+    scroll-margin-top: 100000px;
+}
+
+.static-preview {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #ffffff;
+}
+
+#Preview {
+    display: grid;
+    gap: 12px;
 }
 
 .frame-wrap {
@@ -563,10 +641,6 @@ button.tag[aria-pressed="true"] {
     color: var(--muted);
     font-weight: 720;
     z-index: 2;
-}
-
-.frame-loading[hidden] {
-    display: none;
 }
 
 .command-panel,
@@ -608,16 +682,6 @@ button.tag[aria-pressed="true"] {
     color: #f2f7f6;
     font-size: 0.78rem;
     line-height: 1.55;
-}
-
-.interactive-step {
-    margin-top: 9px;
-    color: var(--muted);
-    font-size: 0.88rem;
-}
-
-.interactive-step:empty {
-    display: none;
 }
 
 .notes-panel {
@@ -700,13 +764,6 @@ button.tag[aria-pressed="true"] {
     border-collapse: collapse;
     color: var(--text);
     font-size: 0.86rem;
-}
-
-.tutorial-table caption {
-    margin-bottom: 5px;
-    color: var(--muted);
-    font-size: 0.82rem;
-    text-align: left;
 }
 
 .tutorial-table th,
@@ -818,16 +875,6 @@ button.tag[aria-pressed="true"] {
     margin-top: 4px;
 }
 
-.tutorial-operation__list {
-    margin: 4px 0 0;
-    padding-left: 18px;
-    font-size: 0.86rem;
-}
-
-.tutorial-operation__list li + li {
-    margin-top: 4px;
-}
-
 .tutorial-media {
     margin-top: 9px;
 }
@@ -849,8 +896,7 @@ button.tag[aria-pressed="true"] {
     outline-offset: 3px;
 }
 
-.tutorial-media img,
-.tutorial-media video {
+.tutorial-media img {
     display: block;
     width: auto;
     max-width: 100%;
@@ -926,8 +972,7 @@ button.tag[aria-pressed="true"] {
     overflow-wrap: anywhere;
 }
 
-.download-source,
-.file-source {
+.download-source {
     color: var(--muted);
     font-size: 0.78rem;
     font-weight: 680;
@@ -952,25 +997,21 @@ button.tag[aria-pressed="true"] {
     letter-spacing: 0.08em;
 }
 
-.noscript {
-    margin: 18px 24px;
-    color: #8a1f1f;
-    font-weight: 700;
-}
-
-.copy-buffer {
-    position: fixed;
-    left: -1000px;
-    top: -1000px;
-    width: 1px;
-    height: 1px;
-}
-
 @media (max-width: 960px) {
     .site-header__inner {
         grid-template-columns: 1fr;
         gap: 9px;
         align-items: start;
+    }
+
+    /* The button shares the logo's row. */
+    .site-header__inner > .brand,
+    .site-header__inner > .action-button {
+        grid-area: 1 / 1;
+    }
+
+    .site-header__inner > .action-button {
+        justify-self: end;
     }
 
     .site-nav {
@@ -1027,8 +1068,20 @@ button.tag[aria-pressed="true"] {
         padding: 12px 14px;
     }
 
-    .gallery-layout {
+    /* The five links of the generated pages fit one row. */
+    .site-nav:not(:last-child) {
+        gap: 9px;
+        font-size: 0.76rem;
+    }
+
+    .gallery-layout,
+    .gallery-index {
         padding: 12px;
+    }
+
+    .gallery-index h1,
+    .message-page h1 {
+        font-size: 1.45rem;
     }
 
     .sample-card {
@@ -1044,7 +1097,7 @@ button.tag[aria-pressed="true"] {
         grid-template-columns: 1fr 1fr;
     }
 
-    .action-button {
+    .action-button:not(.action-button--primary) {
         width: 100%;
         text-align: center;
     }

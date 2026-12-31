@@ -229,7 +229,7 @@ def _breadcrumb(address: str, documents: Mapping[str, Document]) -> str:
     folder = posixpath.dirname(address.rstrip("/")) + "/"
     if folder != HOME:
         links += f' › <a href="{folder}">{html.escape(documents[folder].title)}</a>'
-    return f'<nav class="doc-breadcrumb" aria-label="Breadcrumb">{links}</nav>\n'
+    return f'<nav class="breadcrumb" aria-label="Breadcrumb">{links}</nav>\n'
 
 
 def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[str]) -> HostedPage:
