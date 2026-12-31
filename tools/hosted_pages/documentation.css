@@ -1,0 +1,210 @@
+/* The documentation pages of gbdraw.app. The header, the colours and the
+   buttons come from gallery.css, which every page loads first. */
+
+.doc-layout {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 24px;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 20px 24px 60px;
+}
+
+.doc-article {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding: 24px 32px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    overflow-wrap: anywhere;
+}
+
+.doc-side {
+    position: sticky;
+    top: 12px;
+    display: grid;
+    gap: 16px;
+    align-self: start;
+    grid-row: 1;
+    max-height: calc(100vh - 24px);
+    overflow: auto;
+}
+
+.doc-links {
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    font-size: 0.8125rem;
+}
+
+.doc-links p {
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.doc-links ul {
+    display: grid;
+    gap: 5px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.doc-links a[aria-current] {
+    color: var(--text);
+    font-weight: 700;
+}
+
+.doc-breadcrumb,
+.doc-source {
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.doc-article h1 {
+    margin: 4px 0 12px;
+    font-size: 1.75rem;
+    line-height: 1.25;
+}
+
+.doc-article h2 {
+    margin: 2em 0 8px;
+    padding-top: 0.6em;
+    border-top: 1px solid var(--line);
+    font-size: 1.3rem;
+    line-height: 1.3;
+}
+
+.doc-article h3,
+.doc-article h4 {
+    margin: 1.6em 0 8px;
+    font-size: 1.05rem;
+}
+
+.doc-article p,
+.doc-article ul,
+.doc-article ol,
+.doc-article pre,
+.doc-table {
+    margin: 0 0 14px;
+}
+
+.doc-article li > ul,
+.doc-article li > ol,
+.doc-article li > p {
+    margin-bottom: 6px;
+}
+
+.doc-article .doc-source {
+    margin: 3em 0 0;
+}
+
+.doc-article p a,
+.doc-article li a,
+.doc-article td a {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.doc-article img {
+    display: block;
+    max-width: min(100%, 820px);
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.doc-article code {
+    padding: 0.1em 0.3em;
+    border-radius: 4px;
+    background: var(--panel-soft);
+    font-size: 0.875em;
+}
+
+.doc-article pre {
+    overflow-x: auto;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: #10212b;
+    color: #e8f1f4;
+    font-size: 0.8125rem;
+    overflow-wrap: normal;
+}
+
+.doc-article pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+}
+
+/* A wide table scrolls in its own box, and its words stay whole. */
+.doc-table {
+    overflow-x: auto;
+    overflow-wrap: normal;
+}
+
+.doc-table table {
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.doc-table th,
+.doc-table td {
+    min-width: 7rem;
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+}
+
+.doc-table th {
+    background: var(--panel-soft);
+}
+
+.doc-table .doc-table__center {
+    text-align: center;
+}
+
+.doc-table .doc-table__right {
+    text-align: right;
+}
+
+@media (max-width: 960px) {
+    .doc-layout {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
+    }
+
+    .doc-article,
+    .doc-side {
+        grid-column: 1;
+        grid-row: auto;
+    }
+
+    .doc-side {
+        position: static;
+        max-height: none;
+    }
+}
+
+@media (max-width: 560px) {
+    .doc-layout {
+        padding: 10px;
+    }
+
+    .doc-article {
+        padding: 16px;
+    }
+
+    .doc-article h1 {
+        font-size: 1.45rem;
+    }
+}

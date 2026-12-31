@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 import gzip
 import hashlib
 import html
@@ -33,6 +35,7 @@ from gbdraw.session_io import (
     PROTEIN_LOSAT_CACHE_SCHEMA,
 )
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA
+from tools.hosted_pages.documentation import heading_anchor
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -845,7 +848,7 @@ def _collect_tutorial_links(value: object) -> list[str]:
 
 def _markdown_heading_slugs(path: Path) -> set[str]:
     slugs: set[str] = set()
-    seen: dict[str, int] = {}
+    seen: Counter[str] = Counter()
     in_fence = False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith(("```", "~~~")):
@@ -855,10 +858,7 @@ def _markdown_heading_slugs(path: Path) -> set[str]:
         if not match:
             continue
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", match.group(1))
-        slug = re.sub(r"[^\w\- ]", "", text.replace("`", "").lower()).replace(" ", "-")
-        count = seen.get(slug, 0)
-        seen[slug] = count + 1
-        slugs.add(slug if count == 0 else f"{slug}-{count}")
+        slugs.add(heading_anchor(text, seen))
     return slugs
 
 
@@ -1427,6 +1427,7 @@ def test_cloudflare_prepare_treats_gallery_as_read_only(
             refresh_open_source_notices=lambda: calls.append(("notices", None))
         ),
     )
+    monkeypatch.setattr(cloudflare_module, "hosted_page_packages", nullcontext)
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",
@@ -1464,6 +1465,7 @@ def test_cloudflare_prepare_refreshes_open_source_notices_before_copy(
             refresh_open_source_notices=lambda: calls.append("notices")
         ),
     )
+    monkeypatch.setattr(cloudflare_module, "hosted_page_packages", nullcontext)
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",

@@ -1,0 +1,57 @@
+"""The check that a generated page's links lead somewhere in the bundle."""
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urldefrag, urljoin
+
+from tools.hosted_pages.page import ORIGIN, HostedPage, bundle_file
+
+
+@dataclass
+class _PageAddresses(HTMLParser):
+    """The anchors a page has and the addresses it names."""
+
+    anchors: set[str] = field(default_factory=set)
+    targets: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        super().__init__()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name == "id":
+                self.anchors.add(value or "")
+            elif name in {"href", "src"}:
+                self.targets.append(value or "")
+
+
+def _read(file: Path) -> _PageAddresses:
+    addresses = _PageAddresses()
+    addresses.feed(file.read_text(encoding="utf-8"))
+    return addresses
+
+
+def broken_links(output_root: Path, pages: Iterable[HostedPage]) -> list[str]:
+    """The links and images of the given pages, written into the bundle before, that it has no file or anchor for."""
+    read: dict[Path, _PageAddresses] = {}
+    broken: list[str] = []
+    for page in pages:
+        for target in _read(output_root / bundle_file(page.path)).targets:
+            address, anchor = urldefrag(urljoin(ORIGIN + page.path, target))
+            if not address.startswith(f"{ORIGIN}/"):
+                continue
+            path = unquote(address.removeprefix(ORIGIN))
+            file = next(
+                (file for file in (output_root / bundle_file(path), output_root / path[1:]) if file.is_file()), None
+            )
+            if file is None:
+                broken.append(f"{page.path}: {target} has no file")
+            elif anchor:
+                if file not in read:
+                    read[file] = _read(file)
+                if unquote(anchor) not in read[file].anchors:
+                    broken.append(f"{page.path}: {target} has no such anchor")
+    return broken

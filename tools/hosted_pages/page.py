@@ -44,6 +44,8 @@ class HostedPage:
     """The address on this site of the link card's image."""
     modules: tuple[str, ...] = field(default=())
     """The addresses of the ES modules the page runs."""
+    stylesheets: tuple[str, ...] = field(default=())
+    """The addresses of the style sheets the page adds to the site's."""
 
 
 def bundle_file(path: str) -> str:
@@ -113,6 +115,7 @@ def _header(section: str) -> str:
 def render_page(page: HostedPage) -> str:
     """The whole HTML document of a page."""
     modules = "".join(f'    <script type="module" src="{module}"></script>\n' for module in page.modules)
+    stylesheets = "".join(f'    <link rel="stylesheet" href="{sheet}">\n' for sheet in page.stylesheets)
     tags = head_tags(path=page.path, title=page.title, description=page.description, image=page.image)
     return f"""<!doctype html>
 <html lang="en">
@@ -123,7 +126,7 @@ def render_page(page: HostedPage) -> str:
 {tags}    <link rel="icon" href="/assets/gbdraw-logo.svg" type="image/svg+xml">
     {SCRIPT_MARKER}
     <link rel="stylesheet" href="/gallery/gallery.css">
-{modules}</head>
+{stylesheets}{modules}</head>
 <body>
 {_header(page.section)}{page.body}
 </body>

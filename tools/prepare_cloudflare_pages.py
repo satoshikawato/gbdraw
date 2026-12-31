@@ -8,10 +8,19 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
+    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -320,6 +329,21 @@ def build_cloudflare_pages_bundle(
     return output_root
 
 
+@contextmanager
+def hosted_page_packages() -> Iterator[None]:
+    """Give the build the packages that the `hosted-pages` extra of pyproject.toml pins."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pins = pyproject["project"]["optional-dependencies"]["hosted-pages"]
+    with tempfile.TemporaryDirectory(prefix="gbdraw-hosted-pages-") as folder:
+        install = [sys.executable, "-m", "pip", "install", "--quiet", "--no-deps", "--only-binary", ":all:"]
+        subprocess.run([*install, "--target", folder, *pins], check=True)
+        sys.path.insert(0, folder)
+        try:
+            yield
+        finally:
+            sys.path.remove(folder)
+
+
 def prepare_cloudflare_pages(
     *,
     google_analytics_measurement_id: str | None = None,
@@ -334,10 +358,11 @@ def prepare_cloudflare_pages(
         or os.environ.get(GOOGLE_ANALYTICS_MEASUREMENT_ID_ENV)
         or DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID
     )
-    return build_cloudflare_pages_bundle(
-        output_root=output_root,
-        google_analytics_measurement_id=measurement_id,
-    )
+    with hosted_page_packages():
+        return build_cloudflare_pages_bundle(
+            output_root=output_root,
+            google_analytics_measurement_id=measurement_id,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
