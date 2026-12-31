@@ -497,6 +497,28 @@ Then:
 gbdraw circular --gbk genome.gb --labels --qualifier_priority priority.tsv -o output -f svg
 ```
 
+### Label only named genes with their gene names
+
+Create `priority.tsv` to use gene names instead of product names:
+
+```tsv
+CDS	gene
+```
+
+Create `genes.tsv` to keep labels only for the genes you list:
+
+```tsv
+CDS	gene	^(dnaA|recA)$
+```
+
+Then:
+
+```bash
+gbdraw circular --gbk genome.gb --labels --label_whitelist genes.tsv --qualifier_priority priority.tsv -o output -f svg
+```
+
+Replace `dnaA|recA` with your own gene names separated by `|`, keeping `^` and `$` so a short name like `recA` does not also match `recAB`. For a linear diagram, use `--show_labels` in place of `--labels`.
+
 ### Override label text after filtering
 
 Create `label_override.tsv`:

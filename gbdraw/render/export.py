@@ -40,41 +40,50 @@ from gbdraw.render.interactive_svg import InteractiveSvgContext, enrich_svg
 logger = logging.getLogger(__name__)
 
 _cairosvg_module: ModuleType | None = None
-_CAIROSVG_MISSING = "CairoSVG is not installed. Install with: pip install gbdraw[export]"
+_CAIROSVG_MISSING = 'CairoSVG is not installed. Install with: pip install "gbdraw[export]"'
+_CAIRO_LIBRARY_MISSING = (
+    "CairoSVG is installed, but the cairo system library could not be loaded. On Debian and Ubuntu, "
+    "install the libcairo2 package. In a conda or mamba environment, run: conda install -c conda-forge "
+    "cairo"
+)
 
 
-def _load_cairosvg() -> ModuleType | None:
+def get_cairosvg() -> ModuleType:
+    """The CairoSVG module.
+
+    Raises ``ImportError`` whose message says which of the two failed, the
+    package or the cairo library it loads, and what to install. cairocffi, which
+    CairoSVG imports, raises ``OSError`` when it cannot load the library.
+    """
     global _cairosvg_module
-    if _cairosvg_module is not None:
-        return _cairosvg_module
-    try:
-        _cairosvg_module = importlib.import_module("cairosvg")
-    except (ImportError, OSError):
-        return None
+    if _cairosvg_module is None:
+        try:
+            _cairosvg_module = importlib.import_module("cairosvg")
+        except ImportError as exc:
+            raise ImportError(_CAIROSVG_MISSING) from exc
+        except OSError as exc:
+            raise ImportError(_CAIRO_LIBRARY_MISSING) from exc
     return _cairosvg_module
 
 
 def has_cairosvg() -> bool:
-    return _load_cairosvg() is not None
+    try:
+        get_cairosvg()
+    except ImportError:
+        return False
+    return True
 
 
-def get_cairosvg() -> ModuleType:
-    cairosvg_module = _load_cairosvg()
-    if cairosvg_module is None:
-        raise ImportError(_CAIROSVG_MISSING)
-    return cairosvg_module
-
-
-def _cairosvg_missing_message(formats: Sequence[str]) -> str:
-    return f"Cannot generate {', '.join(fmt.upper() for fmt in formats)}: {_CAIROSVG_MISSING}"
+def _cairosvg_missing_message(formats: Sequence[str], missing: ImportError) -> str:
+    return f"Cannot generate {', '.join(fmt.upper() for fmt in formats)}: {missing}"
 
 
 def require_cairosvg(formats: Sequence[str]) -> ModuleType | None:
     """The CairoSVG module for the requested formats that need it.
 
     Returns ``None`` when no format needs CairoSVG, without looking for it.
-    Raises ``ValidationError`` naming those formats and the install command
-    when CairoSVG is missing. The command line, ``save_figure_to`` and
+    Raises ``ValidationError`` naming those formats, what is missing and how to
+    install it when CairoSVG cannot be loaded. The command line, ``save_figure_to`` and
     ``render_to_bytes`` check here; WebAssembly is checked by each caller,
     since the browser converts there.
     """
@@ -85,7 +94,7 @@ def require_cairosvg(formats: Sequence[str]) -> ModuleType | None:
         return get_cairosvg()
     except ImportError as exc:
         raise ValidationError(
-            _cairosvg_missing_message(needed),
+            _cairosvg_missing_message(needed, exc),
             diagnostic={"code": "INPUT_INVALID"},
         ) from exc
 
@@ -489,9 +498,9 @@ def save_figure(
     # --- CLI Conversion Logic (CairoSVG Only) ---
     try:
         cairosvg_module = get_cairosvg()
-    except ImportError:
+    except ImportError as exc:
         # The deprecated contract skips what it cannot make (warning-and-skip).
-        logger.warning("%s; skipped.", _cairosvg_missing_message(formats_to_process))
+        logger.warning("%s; skipped.", _cairosvg_missing_message(formats_to_process, exc).rstrip("."))
         return
 
     sources = cairosvg_sources(canvas, formats_to_process, document)

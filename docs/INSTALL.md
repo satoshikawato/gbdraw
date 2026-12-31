@@ -133,9 +133,11 @@ python -m pip install "gbdraw[export]"
 
 For an editable source checkout, use `python -m pip install -e ".[dev,export]"` instead.
 
-Depending on your platform, CairoSVG may also require system Cairo/Pango
-libraries. On Ubuntu, the tested system packages are `libcairo2-dev` and
-`libpango1.0-dev`.
+CairoSVG also requires the cairo system library, which is installed separately
+from the Python package. If export fails because CairoSVG is installed but the
+cairo library could not be loaded, install it in the conda or mamba environment
+that has gbdraw with `conda install -c conda-forge cairo`. On Debian and
+Ubuntu, install the system package `libcairo2`.
 
 ## Supported and verified environments
 

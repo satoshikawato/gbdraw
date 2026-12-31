@@ -3,9 +3,14 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from argparse import ArgumentParser
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+from gbdraw.circular import _circular_parser
+from gbdraw.linear import _linear_parser
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,3 +61,13 @@ def test_cli_reference_names_the_default_label_blacklist_keywords_of_their_owner
     parser = argparse.ArgumentParser()
     add_label_args(parser)
     assert parser.get_default("label_blacklist") == ""
+
+
+@pytest.mark.parametrize("width", [60, 80, 97])
+@pytest.mark.parametrize("parser", [_circular_parser, _linear_parser])
+def test_help_never_breaks_a_name_at_its_hyphen(
+    parser: Callable[[], ArgumentParser], width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", str(width))
+    broken = [line for line in parser().format_help().splitlines() if re.search(r"\w-$", line)]
+    assert broken == []

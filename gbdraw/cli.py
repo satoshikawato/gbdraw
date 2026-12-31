@@ -216,6 +216,7 @@ def print_help_message() -> NoReturn:
     print("")
     print("Additional Information:")
     print("  - For full documentation, visit: https://github.com/satoshikawato/gbdraw/")
+    print("  - For ready command recipes (tables, labels, comparisons), visit: https://github.com/satoshikawato/gbdraw/blob/main/docs/RECIPES.md")
     print("  - For issues and source code, visit the GitHub repository: https://github.com/satoshikawato/gbdraw/")
     print("  - For support, contact: kawato[at]kaiyodai.ac.jp")
     sys.exit(0)

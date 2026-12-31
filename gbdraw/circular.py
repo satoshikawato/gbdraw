@@ -83,6 +83,7 @@ from .core.figure_length import SVG_SIZE_UNIT
 from .core.numeric import argparse_float, argparse_integer, argparse_scale_interval
 from .render.output_paths import preflight_output_paths
 from .cli_utils.common import (
+    CommandHelpFormatter,
     add_feature_density_args,
     add_preset_arg,
     refuse_preset_stack_options,
@@ -775,7 +776,8 @@ def _circular_parser() -> argparse.ArgumentParser:
             "Generate genome diagrams in PNG/PDF/SVG/PS/EPS. "
             "By default, diagrams for multiple entries are saved separately. "
             "Use --multi_record_canvas to place multiple records on one grid canvas."
-        )
+        ),
+        formatter_class=CommandHelpFormatter,
     )
     _add_circular_input_output_args(parser)
     add_color_args(parser)
@@ -796,6 +798,7 @@ def _circular_parser() -> argparse.ArgumentParser:
     _add_figure_size_args(parser)
     _add_gc_skew_toggle_args(
         parser,
+        mode="circular",
         show_gc_default=CIRCULAR_MODE_PROFILE.show_gc,
         show_skew_default=CIRCULAR_MODE_PROFILE.show_skew,
         typed_dests=frozenset({"show_skew"}),  # One circle draws no skew unless asked (``_shown_skew``).

@@ -94,6 +94,7 @@ from .tracks import (
 
 
 from .cli_utils.common import (
+    CommandHelpFormatter,
     add_feature_density_args,
     add_preset_arg,
     refuse_preset_stack_options,
@@ -1022,7 +1023,9 @@ def _linear_parser() -> argparse.ArgumentParser:
     """The ``gbdraw linear`` parser, with its options in the order ``--help`` lists them."""
 
     parser = argparse.ArgumentParser(
-        description='Generate  plot in PNG/PDF/SVG/PS/EPS.')
+        description='Generate  plot in PNG/PDF/SVG/PS/EPS.',
+        formatter_class=CommandHelpFormatter,
+    )
     _add_linear_input_args(parser)
     _add_comparison_input_args(parser)
     _add_linear_losat_args(parser)
@@ -1045,6 +1048,7 @@ def _linear_parser() -> argparse.ArgumentParser:
         action='store_true')
     _add_gc_skew_toggle_args(
         parser,
+        mode="linear",
         show_gc_default=LINEAR_MODE_PROFILE.show_gc,
         show_skew_default=LINEAR_MODE_PROFILE.show_skew,
         typed_dests=frozenset({"show_gc"}),  # Overview draws GC content unless --no-gc is typed.

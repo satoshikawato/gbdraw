@@ -12,6 +12,7 @@ import csv
 import logging
 import re
 import sys
+import textwrap
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Callable, Mapping, Sequence, get_args
@@ -86,15 +87,37 @@ from gbdraw.render.formats import (
 
 logger = logging.getLogger(__name__)
 
-_OUTPUT_FORMAT_HELP = (
-    "Comma-separated list of output file formats "
-    "(svg, interactive_svg, png, pdf, eps, ps; default: svg; "
-    "png/pdf/eps/ps require CairoSVG)."
-)
+
+class CommandHelpFormatter(argparse.HelpFormatter):
+    """Wraps help at spaces only: argparse also breaks after a hyphen, which cuts names such as ``dc-megablast``."""
+
+    def _split_lines(self, text: str, width: int) -> list[str]:
+        return textwrap.wrap(" ".join(text.split()), width, break_on_hyphens=False)
+
+
+def output_format_help(default: str) -> str:
+    """The help of ``-f/--format``; ``default`` says what a command writes without the option."""
+    return (
+        f"Output file formats, comma-separated: svg, interactive_svg, png, pdf, eps, ps (default: {default}). PNG, "
+        'PDF, EPS, and PS require CairoSVG; install with: pip install "gbdraw[export]"'
+    )
+
+
 _TRACK_VISIBILITY_FLAG_SPECS = (
     ("gc", "show_gc", "GC content"),
     ("skew", "show_skew", "GC skew"),
 )
+# What ``--gc`` and ``--skew`` show, and whether the mode draws it without the option.
+_SHOW_TRACK_HELP_BY_MODE = {
+    "circular": {
+        "gc": "Show the GC content track. Drawn by default in circular mode.",
+        "skew": "Show the GC skew track. Drawn by default in circular mode, except with --one_circle or --preset overview.",
+    },
+    "linear": {
+        "gc": "Show the GC content track. Not drawn by default in linear mode, except with --preset overview.",
+        "skew": "Show the GC skew track. Not drawn by default in linear mode.",
+    },
+}
 _DEPTH_TRACK_FORMS_HELP = (
     "A file may be samtools depth output, a bedGraph, a BED file (each row adds its score, or 1, to the bases it "
     "covers), or position-value rows, optionally gzip-compressed; values may be negative. "
@@ -260,7 +283,7 @@ def _add_format_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '-f',
         '--format',
-        help=_OUTPUT_FORMAT_HELP,
+        help=output_format_help(default="svg"),
         type=str,
         default="svg")
 
@@ -485,6 +508,7 @@ class _TypedToggleAction(argparse.Action):
 def _add_gc_skew_toggle_args(
     parser: argparse.ArgumentParser,
     *,
+    mode: str,
     show_gc_default: bool,
     show_skew_default: bool,
     typed_dests: frozenset[str] = frozenset(),
@@ -495,11 +519,14 @@ def _add_gc_skew_toggle_args(
     for option_name, destination, label in _TRACK_VISIBILITY_FLAG_SPECS:
         group = parser.add_mutually_exclusive_group()
         typed = destination in typed_dests
-        for option, shown, verb in ((f'--{option_name}', True, 'Show'), (f'--no-{option_name}', False, 'Hide')):
+        for option, shown, help_text in (
+            (f'--{option_name}', True, _SHOW_TRACK_HELP_BY_MODE[mode][option_name]),
+            (f'--no-{option_name}', False, f'Hide the {label} track.'),
+        ):
             group.add_argument(
                 option,
                 dest=destination,
-                help=f'{verb} the {label} track.',
+                help=help_text,
                 **({'action': _TypedToggleAction, 'const': shown} if typed else {'action': 'store_true' if shown else 'store_false'}),
             )
     parser.set_defaults(
@@ -1156,8 +1183,10 @@ def cli_font_family(args: argparse.Namespace) -> str | None:
 
 # -t/--table of both modes: a color table file or a built-in table by name.
 COLOR_TABLE_HELP = (
-    "color table: a TSV file, or a built-in table "
-    f"({', '.join(BUILTIN_COLOR_TABLE_PREFIX + name for name in BUILTIN_COLOR_TABLES)}) (optional)"
+    "Color chosen features using a TSV file or a built-in table "
+    f"({', '.join(BUILTIN_COLOR_TABLE_PREFIX + name for name in BUILTIN_COLOR_TABLES)}). "
+    "No header needed. Columns: feature_type, qualifier_key, value (case-insensitive regex), color, "
+    "optional caption for the legend. Example: CDS<TAB>product<TAB>polymerase<TAB>red<TAB>Polymerase"
 )
 
 
@@ -1193,7 +1222,10 @@ def _add_default_colors_arg(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '-d',
         '--default_colors',
-        help='TSV file that overrides the color palette (optional)',
+        help=(
+            "Set the default color of feature types, overriding the palette for types you list. Use a TSV file "
+            "with no header and columns: feature_type, color. Example: CDS<TAB>#d3d3d3"
+        ),
         type=str,
         default="")
 
@@ -1224,22 +1256,39 @@ def add_label_args(parser: argparse.ArgumentParser) -> None:
     label_list_group = parser.add_mutually_exclusive_group()
     label_list_group.add_argument(
         '--label_whitelist',
-        help='path to a file for label whitelisting (optional); mutually exclusive with --label_blacklist',
+        help=(
+            "Keep labels only for features matching a TSV file; pass --labels (circular) or --show_labels "
+            "(linear) to turn labels on. Mutually exclusive with --label_blacklist. Columns (no header): "
+            "feature_type, qualifier, keyword (case-insensitive regex; use ^name$ for an exact match). Example: "
+            "CDS<TAB>gene<TAB>^(dnaA|recA)$"
+        ),
         type=str,
         default="")
     label_list_group.add_argument(
         '--label_blacklist',
-        help='Comma-separated keywords for label blacklisting (optional); mutually exclusive with --label_whitelist',
+        help=(
+            "Hide labels that contain any of these comma-separated keywords (case-insensitive; not a file). None "
+            "are hidden by default. Mutually exclusive with --label_whitelist. Example: --label_blacklist "
+            '"hypothetical,putative,unknown"'
+        ),
         type=str,
         default="")
     parser.add_argument(
         '--qualifier_priority',
-        help='Path to a TSV file defining qualifier priority for labels (optional)',
+        help=(
+            "Choose which qualifier supplies each label, such as gene names instead of product names (by default, "
+            "CDS uses product before gene). Use a TSV file with no header and columns: feature_type, priorities "
+            "(comma-separated qualifiers; first present wins). Example: CDS<TAB>gene,product"
+        ),
         type=str,
         default="")
     parser.add_argument(
         '--label_table',
-        help='Path to a TSV file defining post-filter label text overrides (optional)',
+        help=(
+            "Replace drawn label text with a TSV file (no header needed). Columns: record_id, feature_type, "
+            "qualifier, value (case-insensitive regex), label_text. Use * for any record or feature type; use "
+            "qualifier label to match current text. Example: *<TAB>*<TAB>label<TAB>^hypothetical protein$<TAB>HP"
+        ),
         type=str,
         default="")
     parser.add_argument(
@@ -1250,14 +1299,25 @@ def add_label_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--feature_visibility_table',
         dest='feature_table',
-        help='Path to a TSV file defining per-feature visibility overrides (optional)',
+        help=(
+            "Show or hide features with a TSV file (no header). Columns: record_id, feature_type, qualifier, "
+            "value (case-insensitive regex), action (show draws, off hides; exclude_matching leaves them drawn "
+            "and out of the protein search of gbdraw linear --losat losatp). Use * for any record or feature "
+            "type. Example: *<TAB>CDS<TAB>product<TAB>transposase<TAB>off"
+        ),
         type=str,
         default="")
     parser.add_argument(
         '--annotation_table',
         '--annotation-table',
         dest='annotation_table',
-        help='Path to a TSV file defining region annotation sets and marks (optional)',
+        help=(
+            "Mark genome regions as a band, bracket, line, or highlight using a TSV file with a header line. "
+            "Required columns: set_id, id, mark, plus start and end (1-based) or feature_selector; with two or "
+            "more records, each row also needs record (a record ID or #1, #2, ...). Example (one record): header "
+            "set_id<TAB>id<TAB>mark<TAB>start<TAB>end<TAB>label and row "
+            "regions<TAB>r1<TAB>band<TAB>1000<TAB>5000<TAB>Region 1"
+        ),
         type=str,
         default='')
 

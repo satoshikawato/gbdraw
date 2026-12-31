@@ -28,8 +28,10 @@ def add_losatn_task_arg(parser: argparse.ArgumentParser) -> None:
         choices=LOSATN_TASKS,
         default=None,
         help=(
-            'LOSATN search task with --losat losatn. A native runtime that does not '
-            'support the task stops before searching (default: megablast).'
+            "Nucleotide search task with --losat losatn (default: megablast): megablast for closely related "
+            "genomes, dc-megablast for cross-species sequences, or blastn for a more sensitive search. If no "
+            "match is found, try --losat tlosatx to compare translations. A native runtime that does not support "
+            "the task stops before searching."
         ),
     )
 

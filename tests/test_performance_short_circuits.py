@@ -232,6 +232,6 @@ def test_handle_output_formats_svg_only_skips_cairosvg_lookup(
     def unexpected_lookup():
         raise AssertionError("SVG-only CLI output should not check CairoSVG availability.")
 
-    monkeypatch.setattr(export_module, "_load_cairosvg", unexpected_lookup)
+    monkeypatch.setattr(export_module, "get_cairosvg", unexpected_lookup)
 
     assert cli_common_module.handle_output_formats(["svg", "interactive-svg"]) == ["svg", "interactive_svg"]

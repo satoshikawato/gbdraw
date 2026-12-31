@@ -148,9 +148,9 @@ output:
 python -m pip install -e ".[dev,export]"
 ```
 
-Non-SVG export also needs system Cairo/Pango libraries; see
-[Installation](./docs/INSTALL.md#4-source-installation-for-development) for
-platform-specific package names.
+Non-SVG export also needs the cairo system library; see [Optional: non-SVG
+export support](./docs/INSTALL.md#optional-non-svg-export-support) for how to
+install it.
 
 <a id="large-test-inputs"></a>
 

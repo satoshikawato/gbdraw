@@ -781,9 +781,12 @@ def test_format_classification_and_filename_resolution() -> None:
 
 
 def test_handle_output_formats_refuses_formats_cairosvg_cannot_make(monkeypatch) -> None:
-    monkeypatch.setattr(export_module, "_load_cairosvg", lambda: None)
+    def missing_cairosvg():
+        raise ImportError("CairoSVG is not installed.")
 
-    with pytest.raises(ValidationError, match=r"^Cannot generate PNG, PDF: CairoSVG is not installed\."):
+    monkeypatch.setattr(export_module, "get_cairosvg", missing_cairosvg)
+
+    with pytest.raises(ValidationError, match=r"^Cannot generate PNG, PDF: CairoSVG is not installed\.$"):
         cli_common.handle_output_formats(["interactive-svg", "png", "pdf"])
 
 
@@ -791,7 +794,7 @@ def test_handle_output_formats_leaves_browser_conversion_to_webassembly(monkeypa
     def unexpected_lookup():
         raise AssertionError("WebAssembly output should not look for CairoSVG.")
 
-    monkeypatch.setattr(export_module, "_load_cairosvg", unexpected_lookup)
+    monkeypatch.setattr(export_module, "get_cairosvg", unexpected_lookup)
     monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
 
     assert cli_common.handle_output_formats(["interactive-svg", "png", "pdf"]) == [
@@ -1853,7 +1856,7 @@ def test_save_figure_to_raises_when_cairosvg_is_unavailable(
     drawing = _drawing(tmp_path / "out.svg")
 
     def missing_cairosvg():
-        raise ImportError("missing")
+        raise ImportError("CairoSVG is not installed.")
 
     monkeypatch.setattr(api_render._export, "get_cairosvg", missing_cairosvg)
 

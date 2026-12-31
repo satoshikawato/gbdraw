@@ -15,12 +15,13 @@ regular files selected by the current command. Directories, special files,
 dangling symlinks, and invalid parents are rejected even with that flag. Each
 diagram writes its formats all or nothing: when a conversion fails, no existing
 file changes and no new file is left. A requested PNG, PDF, EPS, or PS that
-CairoSVG cannot make, because it is not installed, stops the run before any
-file is written: the error names those formats and the install command, no file is
-written, and the command exits with status 1. A Circular
-batch writes record by record, so the records before a failing one stay
-written. Overwrite permission applies only to the current invocation and is
-not restored from a saved session.
+CairoSVG cannot make, because CairoSVG is not installed or the cairo library
+cannot be loaded, stops the run before any file is written: the error names
+those formats and says which of the two it is and what to install; no file is
+written, and the command exits with status 1. A Circular batch writes record by
+record, so the records before a failing one stay written. Overwrite permission
+applies only to the current invocation and is not restored from a saved
+session.
 
 The current boolean spelling is symmetric in both modes:
 `--gc` / `--no-gc` and `--skew` / `--no-skew`. Depth files use repeatable
@@ -252,8 +253,8 @@ options:
   --display_start_coordinate DISPLAY_START_COORDINATE
                         1-based source coordinate at the display start;
                         requires one complete circular record.
-  --gbk [GBK_FILE ...]  GenBank, DDBJ, or EMBL flat file, plain or gzip-
-                        compressed
+  --gbk [GBK_FILE ...]  GenBank, DDBJ, or EMBL flat file, plain or
+                        gzip-compressed
   --gff [GFF3_FILE ...]
                         GFF3 file, plain or gzip-compressed (instead of --gbk;
                         requires --fasta)
@@ -269,11 +270,18 @@ options:
                         overwrite).
   -p, --palette PALETTE
                         Palette name (default: default)
-  -t, --table TABLE     color table: a TSV file, or a built-in table
-                        (builtin:cog, builtin:phrog, builtin:plastid,
-                        builtin:mitochondrion) (optional)
+  -t, --table TABLE     Color chosen features using a TSV file or a built-in
+                        table (builtin:cog, builtin:phrog, builtin:plastid,
+                        builtin:mitochondrion). No header needed. Columns:
+                        feature_type, qualifier_key, value (case-insensitive
+                        regex), color, optional caption for the legend.
+                        Example:
+                        CDS<TAB>product<TAB>polymerase<TAB>red<TAB>Polymerase
   -d, --default_colors DEFAULT_COLORS
-                        TSV file that overrides the color palette (optional)
+                        Set the default color of feature types, overriding the
+                        palette for types you list. Use a TSV file with no
+                        header and columns: feature_type, color. Example:
+                        CDS<TAB>#d3d3d3
   -n, --nt NT           dinucleotide: two letters from A, C, G, T, and U;
                         case-insensitive, U counts as T (default: GC).
   -w, --window WINDOW   window size (optional; default: 1kb for genomes < 1Mb,
@@ -359,9 +367,10 @@ options:
   --label_font_size LABEL_FONT_SIZE
                         Label font size (optional; default: 14 (px) for
                         genomes < 75 kb, 8 (px) for genomes >= 75 kb)
-  -f, --format FORMAT   Comma-separated list of output file formats (svg,
-                        interactive_svg, png, pdf, eps, ps; default: svg;
-                        png/pdf/eps/ps require CairoSVG).
+  -f, --format FORMAT   Output file formats, comma-separated: svg,
+                        interactive_svg, png, pdf, eps, ps (default: svg).
+                        PNG, PDF, EPS, and PS require CairoSVG; install with:
+                        pip install "gbdraw[export]"
   --figure_width LENGTH|auto
                         Width of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
@@ -384,17 +393,19 @@ options:
                         --figure_width or --figure_height the figure fits
                         inside the requested size with the padding. Default:
                         0,0,0,0.
-  --gc                  Show the GC content track.
+  --gc                  Show the GC content track. Drawn by default in
+                        circular mode.
   --no-gc               Hide the GC content track.
-  --skew                Show the GC skew track.
+  --skew                Show the GC skew track. Drawn by default in circular
+                        mode, except with --one_circle or --preset overview.
   --no-skew             Hide the GC skew track.
   --depth_track DEPTH [DEPTH ...]
                         Repeatable numeric series (depth) track. Provide one
                         file for all records or one file per record. A file
                         may be samtools depth output, a bedGraph, a BED file
                         (each row adds its score, or 1, to the bases it
-                        covers), or position-value rows, optionally gzip-
-                        compressed; values may be negative.
+                        covers), or position-value rows, optionally
+                        gzip-compressed; values may be negative.
                         --depth_track_format names the form when its columns
                         do not.
   --depth_track_label LABEL [LABEL ...]
@@ -536,9 +547,13 @@ options:
                         subject. Cannot be combined with --conservation_blast
                         (default: no LOSAT search).
   --losatn_task {megablast,blastn,dc-megablast}
-                        LOSATN search task with --losat losatn. A native
+                        Nucleotide search task with --losat losatn (default:
+                        megablast): megablast for closely related genomes,
+                        dc-megablast for cross-species sequences, or blastn
+                        for a more sensitive search. If no match is found, try
+                        --losat tlosatx to compare translations. A native
                         runtime that does not support the task stops before
-                        searching (default: megablast).
+                        searching.
   --losat_gencode CODE  TLOSATX genetic code of the reference file with
                         --losat tlosatx; LOSAT reads the NCBI tables 1–6,
                         9–16, 21–33 (default: 1).
@@ -636,14 +651,14 @@ options:
                         Leave out the band that names each record on one
                         circle.
   --record_order {file,length,reference}
-                        Order of the records on one circle or on the multi-
-                        record canvas: file (as read), length (longest first,
-                        records of the same length as read) or reference (by
-                        their place on --order_reference, read from
-                        --order_reference_hits; a record with mostly reverse
-                        hits is drawn reverse-complemented and records without
-                        hits come last, as read). The Session stores the order
-                        and orientation drawn (default: file).
+                        Order of the records on one circle or on the
+                        multi-record canvas: file (as read), length (longest
+                        first, records of the same length as read) or
+                        reference (by their place on --order_reference, read
+                        from --order_reference_hits; a record with mostly
+                        reverse hits is drawn reverse-complemented and records
+                        without hits come last, as read). The Session stores
+                        the order and orientation drawn (default: file).
   --order_reference FILE [FILE ...]
                         The files of the genome that --record_order reference
                         orders by (FASTA, GenBank, or DDBJ; one genome, such
@@ -701,27 +716,55 @@ options:
                         External circular label placement: "horizontal" or
                         "radial". Default: "horizontal".
   --label_whitelist LABEL_WHITELIST
-                        path to a file for label whitelisting (optional);
-                        mutually exclusive with --label_blacklist
+                        Keep labels only for features matching a TSV file;
+                        pass --labels (circular) or --show_labels (linear) to
+                        turn labels on. Mutually exclusive with
+                        --label_blacklist. Columns (no header): feature_type,
+                        qualifier, keyword (case-insensitive regex; use ^name$
+                        for an exact match). Example:
+                        CDS<TAB>gene<TAB>^(dnaA|recA)$
   --label_blacklist LABEL_BLACKLIST
-                        Comma-separated keywords for label blacklisting
-                        (optional); mutually exclusive with --label_whitelist
+                        Hide labels that contain any of these comma-separated
+                        keywords (case-insensitive; not a file). None are
+                        hidden by default. Mutually exclusive with
+                        --label_whitelist. Example: --label_blacklist
+                        "hypothetical,putative,unknown"
   --qualifier_priority QUALIFIER_PRIORITY
-                        Path to a TSV file defining qualifier priority for
-                        labels (optional)
+                        Choose which qualifier supplies each label, such as
+                        gene names instead of product names (by default, CDS
+                        uses product before gene). Use a TSV file with no
+                        header and columns: feature_type, priorities
+                        (comma-separated qualifiers; first present wins).
+                        Example: CDS<TAB>gene,product
   --label_table LABEL_TABLE
-                        Path to a TSV file defining post-filter label text
-                        overrides (optional)
+                        Replace drawn label text with a TSV file (no header
+                        needed). Columns: record_id, feature_type, qualifier,
+                        value (case-insensitive regex), label_text. Use * for
+                        any record or feature type; use qualifier label to
+                        match current text. Example:
+                        *<TAB>*<TAB>label<TAB>^hypothetical protein$<TAB>HP
   --italic_gene_labels  Draw each feature label that the qualifier priority
                         names from the gene qualifier in italics, also when
                         --label_table replaces its text; other labels stay
                         upright (default: off).
   --feature_visibility_table FEATURE_TABLE
-                        Path to a TSV file defining per-feature visibility
-                        overrides (optional)
+                        Show or hide features with a TSV file (no header).
+                        Columns: record_id, feature_type, qualifier, value
+                        (case-insensitive regex), action (show draws, off
+                        hides; exclude_matching leaves them drawn and out of
+                        the protein search of gbdraw linear --losat losatp).
+                        Use * for any record or feature type. Example:
+                        *<TAB>CDS<TAB>product<TAB>transposase<TAB>off
   --annotation_table, --annotation-table ANNOTATION_TABLE
-                        Path to a TSV file defining region annotation sets and
-                        marks (optional)
+                        Mark genome regions as a band, bracket, line, or
+                        highlight using a TSV file with a header line.
+                        Required columns: set_id, id, mark, plus start and end
+                        (1-based) or feature_selector; with two or more
+                        records, each row also needs record (a record ID or
+                        #1, #2, ...). Example (one record): header
+                        set_id<TAB>id<TAB>mark<TAB>start<TAB>end<TAB>label and
+                        row
+                        regions<TAB>r1<TAB>band<TAB>1000<TAB>5000<TAB>Region 1
   --outer_label_x_radius_offset OUTER_LABEL_X_RADIUS_OFFSET
                         Outer label x-radius offset factor (float; default
                         from config)
@@ -760,8 +803,8 @@ options:
                         side, and z for explicit overrides. The annotations
                         renderer requires set_id from --annotation_table;
                         overlay annotations also require anchor_slot and
-                        layer. Implicit inside numeric/depth slots auto-
-                        compress and never move outside automatically.
+                        layer. Implicit inside numeric/depth slots
+                        auto-compress and never move outside automatically.
   --circular_track_table TSV
                         TSV manifest for circular track slots and axis
                         placement.
@@ -808,8 +851,8 @@ options:
   --hide_gc_content_ticks
                         Hide GC content percent-mode axis ticks and labels.
   --gc_content_axis_labels {range,numbered}
-                        GC content percent-mode axis labels: range (one [min-
-                        max] label for the axis; default) or numbered (a
+                        GC content percent-mode axis labels: range (one
+                        [min-max] label for the axis; default) or numbered (a
                         number on each large tick).
   --gc_content_style STYLE
                         Draw the GC content track as a filled area or as a
@@ -1590,8 +1633,8 @@ options:
   --display_start_coordinate DISPLAY_START_COORDINATE
                         1-based source coordinate at the display start;
                         requires one complete circular record.
-  --gbk [GBK_FILE ...]  GenBank, DDBJ, or EMBL flat file, plain or gzip-
-                        compressed
+  --gbk [GBK_FILE ...]  GenBank, DDBJ, or EMBL flat file, plain or
+                        gzip-compressed
   --gff [GFF3_FILE ...]
                         GFF3 file, plain or gzip-compressed (instead of --gbk;
                         requires --fasta)
@@ -1599,8 +1642,8 @@ options:
                         FASTA file, plain or gzip-compressed: with --gff, its
                         sequences; alone (instead of --gbk), each nucleotide
                         entry is a record without features
-  --records_table TSV   TSV manifest for row-based input records and per-
-                        record options.
+  --records_table TSV   TSV manifest for row-based input records and
+                        per-record options.
   --multi_record_position SELECTOR@ROW
                         Place a record in a Linear row; repeat once for every
                         loaded record.
@@ -1638,9 +1681,13 @@ options:
                         rows of --comparisons_table list) (default: pairwise
                         with --comparisons_table, else similarity_groups).
   --losatn_task {megablast,blastn,dc-megablast}
-                        LOSATN search task with --losat losatn. A native
+                        Nucleotide search task with --losat losatn (default:
+                        megablast): megablast for closely related genomes,
+                        dc-megablast for cross-species sequences, or blastn
+                        for a more sensitive search. If no match is found, try
+                        --losat tlosatx to compare translations. A native
                         runtime that does not support the task stops before
-                        searching (default: megablast).
+                        searching.
   --losat_gencode CODE [CODE ...]
                         TLOSATX genetic code with --losat tlosatx: one for
                         every record or one per record input; the records
@@ -1744,13 +1791,20 @@ options:
                         Collinear ribbon color mode: average_identity,
                         orientation, or orientation_identity (default:
                         orientation).
-  -t, --table TABLE     color table: a TSV file, or a built-in table
-                        (builtin:cog, builtin:phrog, builtin:plastid,
-                        builtin:mitochondrion) (optional)
+  -t, --table TABLE     Color chosen features using a TSV file or a built-in
+                        table (builtin:cog, builtin:phrog, builtin:plastid,
+                        builtin:mitochondrion). No header needed. Columns:
+                        feature_type, qualifier_key, value (case-insensitive
+                        regex), color, optional caption for the legend.
+                        Example:
+                        CDS<TAB>product<TAB>polymerase<TAB>red<TAB>Polymerase
   -p, --palette PALETTE
                         Palette name (default: default)
   -d, --default_colors DEFAULT_COLORS
-                        TSV file that overrides the color palette (optional)
+                        Set the default color of feature types, overriding the
+                        palette for types you list. Use a TSV file with no
+                        header and columns: feature_type, color. Example:
+                        CDS<TAB>#d3d3d3
   -o, --output OUTPUT   output file prefix (default: out)
   --overwrite           Replace existing output files (default: refuse to
                         overwrite).
@@ -1767,9 +1821,11 @@ options:
   --separate_strands    separate forward and reverse strands (default: False).
                         Features of undefined strands are shown on the forward
                         strand.
-  --gc                  Show the GC content track.
+  --gc                  Show the GC content track. Not drawn by default in
+                        linear mode, except with --preset overview.
   --no-gc               Hide the GC content track.
-  --skew                Show the GC skew track.
+  --skew                Show the GC skew track. Not drawn by default in linear
+                        mode.
   --no-skew             Hide the GC skew track.
   --gc_content_mode {deviation,percent}
                         GC content display mode: deviation (current centered
@@ -1804,8 +1860,8 @@ options:
   --hide_gc_content_ticks
                         Hide GC content percent-mode axis ticks and labels.
   --gc_content_axis_labels {range,numbered}
-                        GC content percent-mode axis labels: range (one [min-
-                        max] label for the axis; default) or numbered (a
+                        GC content percent-mode axis labels: range (one
+                        [min-max] label for the axis; default) or numbered (a
                         number on each large tick).
   --gc_content_style STYLE
                         Draw the GC content track as a filled area or as a
@@ -1830,8 +1886,8 @@ options:
                         file for all records or one file per input record. A
                         file may be samtools depth output, a bedGraph, a BED
                         file (each row adds its score, or 1, to the bases it
-                        covers), or position-value rows, optionally gzip-
-                        compressed; values may be negative.
+                        covers), or position-value rows, optionally
+                        gzip-compressed; values may be negative.
                         --depth_track_format names the form when its columns
                         do not.
   --depth_track_label LABEL [LABEL ...]
@@ -2065,10 +2121,10 @@ options:
   --label_placement {auto,above_feature}
                         Linear label placement mode ("auto" or
                         "above_feature"; default: "auto"). "above_feature"
-                        draws each label over its own feature (below negative-
-                        strand features when --separate_strands is used): a
-                        horizontal label starts one row off its feature with a
-                        leader, as in "auto"; a turned label
+                        draws each label over its own feature (below
+                        negative-strand features when --separate_strands is
+                        used): a horizontal label starts one row off its
+                        feature with a leader, as in "auto"; a turned label
                         (--label_rotation) sits on its feature.
   --label_rendering {auto,embedded_only,external_only}
                         Label rendering policy: "auto" embeds fitting labels
@@ -2121,9 +2177,10 @@ options:
   --ruler_on_axis       Use each record axis as the ruler in linear mode.
                         Effective only with a visible scale, --scale_style
                         ruler, and --track_layout above|below.
-  -f, --format FORMAT   Comma-separated list of output file formats (svg,
-                        interactive_svg, png, pdf, eps, ps; default: svg;
-                        png/pdf/eps/ps require CairoSVG).
+  -f, --format FORMAT   Output file formats, comma-separated: svg,
+                        interactive_svg, png, pdf, eps, ps (default: svg).
+                        PNG, PDF, EPS, and PS require CairoSVG; install with:
+                        pip install "gbdraw[export]"
   --figure_width LENGTH|auto
                         Width of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
@@ -2155,27 +2212,55 @@ options:
                         'none' (no labels). Default: 'none'
   --resolve_overlaps    Resolve overlaps (experimental; default: False).
   --label_whitelist LABEL_WHITELIST
-                        path to a file for label whitelisting (optional);
-                        mutually exclusive with --label_blacklist
+                        Keep labels only for features matching a TSV file;
+                        pass --labels (circular) or --show_labels (linear) to
+                        turn labels on. Mutually exclusive with
+                        --label_blacklist. Columns (no header): feature_type,
+                        qualifier, keyword (case-insensitive regex; use ^name$
+                        for an exact match). Example:
+                        CDS<TAB>gene<TAB>^(dnaA|recA)$
   --label_blacklist LABEL_BLACKLIST
-                        Comma-separated keywords for label blacklisting
-                        (optional); mutually exclusive with --label_whitelist
+                        Hide labels that contain any of these comma-separated
+                        keywords (case-insensitive; not a file). None are
+                        hidden by default. Mutually exclusive with
+                        --label_whitelist. Example: --label_blacklist
+                        "hypothetical,putative,unknown"
   --qualifier_priority QUALIFIER_PRIORITY
-                        Path to a TSV file defining qualifier priority for
-                        labels (optional)
+                        Choose which qualifier supplies each label, such as
+                        gene names instead of product names (by default, CDS
+                        uses product before gene). Use a TSV file with no
+                        header and columns: feature_type, priorities
+                        (comma-separated qualifiers; first present wins).
+                        Example: CDS<TAB>gene,product
   --label_table LABEL_TABLE
-                        Path to a TSV file defining post-filter label text
-                        overrides (optional)
+                        Replace drawn label text with a TSV file (no header
+                        needed). Columns: record_id, feature_type, qualifier,
+                        value (case-insensitive regex), label_text. Use * for
+                        any record or feature type; use qualifier label to
+                        match current text. Example:
+                        *<TAB>*<TAB>label<TAB>^hypothetical protein$<TAB>HP
   --italic_gene_labels  Draw each feature label that the qualifier priority
                         names from the gene qualifier in italics, also when
                         --label_table replaces its text; other labels stay
                         upright (default: off).
   --feature_visibility_table FEATURE_TABLE
-                        Path to a TSV file defining per-feature visibility
-                        overrides (optional)
+                        Show or hide features with a TSV file (no header).
+                        Columns: record_id, feature_type, qualifier, value
+                        (case-insensitive regex), action (show draws, off
+                        hides; exclude_matching leaves them drawn and out of
+                        the protein search of gbdraw linear --losat losatp).
+                        Use * for any record or feature type. Example:
+                        *<TAB>CDS<TAB>product<TAB>transposase<TAB>off
   --annotation_table, --annotation-table ANNOTATION_TABLE
-                        Path to a TSV file defining region annotation sets and
-                        marks (optional)
+                        Mark genome regions as a band, bracket, line, or
+                        highlight using a TSV file with a header line.
+                        Required columns: set_id, id, mark, plus start and end
+                        (1-based) or feature_selector; with two or more
+                        records, each row also needs record (a record ID or
+                        #1, #2, ...). Example (one record): header
+                        set_id<TAB>id<TAB>mark<TAB>start<TAB>end<TAB>label and
+                        row
+                        regions<TAB>r1<TAB>band<TAB>1000<TAB>5000<TAB>Region 1
   --feature_height FEATURE_HEIGHT
                         Feature vertical width (optional; float; default: 80
                         (pixels, 96 dpi) for genomes < 100 kb, 20 for genomes
@@ -2256,8 +2341,9 @@ options:
                         embedding.
   --normalize_length    Normalize record length (experimental; default:
                         False).
-  --region REGION       Crop a region (repeatable). Format: record_id:start-
-                        end[:origin][:rc], #index:start-end[:origin][:rc], or
+  --region REGION       Crop a region (repeatable). Format:
+                        record_id:start-end[:origin][:rc],
+                        #index:start-end[:origin][:rc], or
                         file:record_selector:start-end[:origin][:rc].
                         Coordinates are 1-based inclusive. A start greater
                         than the end without :origin is the reversed span;
@@ -2414,9 +2500,10 @@ options:
   -o, --output OUTPUT   Output path prefix (default: each drawing's saved
                         prefix). With several drawings, each name ends in
                         _<ID>.
-  -f, --format FORMAT   Comma-separated list of output file formats (svg,
-                        interactive_svg, png, pdf, eps, ps; default: the saved
-                        formats; png/pdf/eps/ps require CairoSVG).
+  -f, --format FORMAT   Output file formats, comma-separated: svg,
+                        interactive_svg, png, pdf, eps, ps (default: the saved
+                        formats). PNG, PDF, EPS, and PS require CairoSVG;
+                        install with: pip install "gbdraw[export]"
   --overwrite           Replace existing output files (default: refuse to
                         overwrite).
   --save_session        Write the Session again with the rendered drawings
