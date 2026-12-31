@@ -96,6 +96,10 @@
     font-size: 1.05rem;
 }
 
+.doc-article h2 + h3 {
+    margin-top: 0;
+}
+
 .doc-article p,
 .doc-article ul,
 .doc-article ol,
