@@ -11,6 +11,7 @@ import shlex
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
@@ -44,6 +45,8 @@ EXAMPLE_ROOT = GALLERY_ROOT / "examples"
 SESSION_ROOT = GALLERY_ROOT / "sessions"
 SOURCE_ROOT = GALLERY_ROOT / "sources"
 THUMBNAIL_ROOT = GALLERY_ROOT / "thumbnails"
+PREVIEW_ROOT = GALLERY_ROOT / "previews"
+PREVIEW_WIDTH = 1600
 GZIP_SESSION_SOURCE_NOTE = (
     "The complete gzip-compressed Session JSON and generated SVG output are stored "
     "with the gallery assets."
@@ -120,6 +123,10 @@ class GallerySessionExample:
     @property
     def thumbnail_ref(self) -> str:
         return f"./thumbnails/{self.id}.webp"
+
+    @property
+    def preview_path(self) -> Path:
+        return PREVIEW_ROOT / f"{self.id}.png"
 
 
 HMMTDNA_ATSKEW_COMMAND = (
@@ -1564,6 +1571,7 @@ def _sync_session_result_svg(
 def _remove_stale_assets() -> None:
     expected_svgs = {f"{example.id}.svg" for example in EXAMPLES}
     expected_thumbnails = {f"{example.id}.webp" for example in EXAMPLES}
+    expected_previews = {f"{example.id}.png" for example in EXAMPLES}
 
     for path in EXAMPLE_ROOT.glob("*.svg"):
         if path.name not in expected_svgs:
@@ -1574,6 +1582,42 @@ def _remove_stale_assets() -> None:
     for path in THUMBNAIL_ROOT.glob("*.webp"):
         if path.name not in expected_thumbnails:
             path.unlink()
+    for path in PREVIEW_ROOT.glob("*.png"):
+        if path.name not in expected_previews:
+            path.unlink()
+
+
+def _render_figure(
+    example: GallerySessionExample,
+    width: int,
+    cairosvg_module: ModuleType,
+) -> Image.Image:
+    """The example's source SVG on white, ``width`` pixels wide."""
+
+    source_path = example.source_svg_path if example.source_svg_path.exists() else example.output_svg_path
+    png_bytes = convert_svg_with_cairosvg(
+        source_path.read_bytes(),
+        "png",
+        cairosvg_module=cairosvg_module,
+        url=str(source_path),
+        output_width=width,
+        background_color="white",
+    )
+    image_rgba = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    white = Image.new("RGBA", image_rgba.size, "#ffffff")
+    white.alpha_composite(image_rgba)
+    return white.convert("RGB")
+
+
+def _write_preview(example: GallerySessionExample) -> None:
+    image = _render_figure(example, PREVIEW_WIDTH, get_cairosvg())
+    # 256 colours keep the file, which git holds, under half the size; on the
+    # ten examples no channel moves by more than 10 of 255.
+    image.quantize(
+        colors=256,
+        method=Image.Quantize.MAXCOVERAGE,
+        dither=Image.Dither.NONE,
+    ).save(example.preview_path, "PNG", optimize=True)
 
 
 def _render_thumbnail(
@@ -1581,22 +1625,9 @@ def _render_thumbnail(
     *,
     allow_placeholder: bool = True,
 ) -> None:
-    source_path = example.source_svg_path if example.source_svg_path.exists() else example.output_svg_path
     cairosvg_module = get_cairosvg()
     try:
-        png_bytes = convert_svg_with_cairosvg(
-            source_path.read_bytes(),
-            "png",
-            cairosvg_module=cairosvg_module,
-            url=str(source_path),
-            output_width=720,
-            background_color="white",
-        )
-        image_rgba = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-        white = Image.new("RGBA", image_rgba.size, "#ffffff")
-        white.alpha_composite(image_rgba)
-        image = white.convert("RGB")
-
+        image = _render_figure(example, 720, cairosvg_module)
         image.thumbnail((640, 360), Image.Resampling.LANCZOS)
         thumbnail = Image.new("RGB", (640, 360), "#ffffff")
         left = (640 - image.width) // 2
@@ -1634,6 +1665,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
     SESSION_ROOT.mkdir(parents=True, exist_ok=True)
     SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
     THUMBNAIL_ROOT.mkdir(parents=True, exist_ok=True)
+    PREVIEW_ROOT.mkdir(parents=True, exist_ok=True)
     _remove_stale_assets()
 
     payload: list[dict[str, object]] = []
@@ -1649,6 +1681,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
         _write_gallery_svg(example, session, source)
         _validate_source_assets(example)
         _render_thumbnail(example, allow_placeholder=not refresh_sources)
+        _write_preview(example)
 
         entry = {
             "id": example.id,
@@ -1693,7 +1726,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Regenerate interactive Gallery SVGs, thumbnails, and examples.json "
+            "Regenerate interactive Gallery SVGs, thumbnails, previews, and examples.json "
             "from the bundled current-version sessions."
         )
     )
