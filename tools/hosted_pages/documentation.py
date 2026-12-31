@@ -211,7 +211,8 @@ def _breadcrumb(address: str, documents: Mapping[str, Document]) -> str:
 def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[str]) -> HostedPage:
     document = documents[address]
     in_tutorials = address.startswith(TUTORIALS)
-    side = _link_list("On this page", ((f"#{h.anchor}", h.text) for h in document.headings if h.level == 2))
+    sections = [(f"#{heading.anchor}", heading.text) for heading in document.headings if heading.level == 2]
+    side = _link_list("On this page", sections) if sections else ""
     if in_tutorials:
         side += _link_list("Tutorials", ((tutorial, documents[tutorial].title) for tutorial in tutorials), address)
     card_image = document.images[0] if document.images else ""
