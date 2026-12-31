@@ -110,16 +110,19 @@ def _parse_qualifier_priority_rule(rule: str) -> tuple[str, str]:
     feature_type, priorities = map(strip_table_cell, rule.split("=", 1))
     if not feature_type:
         raise ValidationError(
-            f"missing feature type before '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product"
+            f"missing feature type before '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
         )
     if not any(map(strip_table_cell, priorities.split(","))):
         raise ValidationError(
-            f"missing qualifier after '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product"
+            f"missing qualifier after '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
         )
     if "=" in priorities:
         raise ValidationError(
             f"more than one '=' in {rule!r}; give one feature type per option and repeat the option: "
-            "--qualifier_priority CDS=gene --qualifier_priority tRNA=product"
+            "--qualifier_priority CDS=gene --qualifier_priority tRNA=product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
     return feature_type, priorities
 
@@ -146,7 +149,8 @@ def parse_qualifier_priority(values: Sequence[str]) -> QualifierPrioritySource:
     if file is not None:
         raise ValidationError(
             f"cannot combine file {file!r} and rule {rules[0]!r}; put the rule into the file as a tab-separated line, "
-            "or give only rules"
+            "or give only rules",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
         )
     rows = [_parse_qualifier_priority_rule(rule) for rule in rules]
     return QualifierPrioritySource(DataFrame(rows, columns=_QUALIFIER_PRIORITY_COLS), None)
