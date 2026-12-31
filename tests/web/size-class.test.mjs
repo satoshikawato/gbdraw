@@ -6,12 +6,12 @@ import { createAutoValueDisplay, formatBp } from '../../gbdraw/web/js/app/auto-v
 import { createCircularTrackSlotEditor } from '../../gbdraw/web/js/app/circular-track-slots.js';
 import {
   circularDrawingRegionNote, circularDrawingWindowRows, circularEstimateLengths, circularFormCrop, circularRequestDiagrams, linearCardRegion,
-  regionClampNote
+  redrawsShownCircularResults, regionClampNote, requestLabelsKeepLongSize
 } from '../../gbdraw/web/js/services/record-options.js';
 
 import { createDefaultAdv, createDefaultForm } from '../../gbdraw/web/js/services/session-active-config-contract.js';
 import { oneCircleLengths } from '../../gbdraw/web/js/services/one-circle-layout.js';
-import { drawnDefinitionFontPx, sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
+import { drawnAutoFontPx, sizeClassForRecordLengths } from '../../gbdraw/web/js/services/track-slot-display.js';
 import { MODE_PROFILE_DATA } from '../../gbdraw/web/js/mode-profiles.generated.js';
 import { withDrawings as withFixtureDrawings } from './helpers/drawing-state.mjs';
 
@@ -49,7 +49,9 @@ test('the Circular label font note follows the shared Auto size vectors, mixed s
       form: {},
       adv: {}
     }), { circularDiagrams: () => [diagramOf(entry.recordLengths, entry.oneCircle)] });
-    assert.equal(display.autoValueText('labelFontSize'), `${entry.expected['labels.font_size']} px (auto)`, entry.name);
+    // Python's vector holds the size of labels without room; the note of a long diagram names the size with room beside it.
+    const size = entry.expected['labels.font_size'];
+    assert.equal(display.autoValueText('labelFontSize'), size === 14 ? '14 px (auto)' : `${size} / 14 px (auto)`, entry.name);
   }
 });
 
@@ -121,7 +123,7 @@ test('a drawing that keeps a stored boundary shows the Auto values Generate draw
 
   const circular = { packaged: display('circular', {}), kept: display('circular', { 'labels.length_threshold.circular': 50_000 }) };
   assert.equal(circular.packaged.autoValueText('labelFontSize'), '14 px (auto)');
-  assert.equal(circular.kept.autoValueText('labelFontSize'), '8 px (auto)');
+  assert.equal(circular.kept.autoValueText('labelFontSize'), '8 / 14 px (auto)');
   assert.equal(circular.kept.autoValueText('axisStrokeWidth'), '1 px (auto)');
   assert.equal(circular.kept.autoValueText('circularFeatureWidth'), '18.5 px (auto)');
   assert.equal(circular.packaged.autoValueText('circularFeatureWidth'), '37 px (auto)');
@@ -178,7 +180,7 @@ test('OV-494: the drawn Circular records are those of the request, one list per 
 
 test('OV-494: the Circular Auto notes show the sizes of the records Generate draws', () => {
   const canvas = circularNotes(circularDrawing({ multi_record_canvas: true }));
-  assert.equal(canvas.autoValueText('labelFontSize'), '8 px (auto)', 'a canvas of both size classes is long');
+  assert.equal(canvas.autoValueText('labelFontSize'), '8 / 14 px (auto)', 'a canvas of both size classes is long');
   assert.equal(canvas.autoValueText('circularFeatureWidth'), '18.5 px (auto)');
   // Each record of a canvas keeps the scale interval and the window of its own length.
   assert.equal(canvas.autoValueText('scaleInterval'), 'by record length (auto)');
@@ -198,7 +200,7 @@ test('OV-494: the Circular Auto notes show the sizes of the records Generate dra
   assert.equal(separate.autoValueText('scaleInterval'), 'by record length (auto)');
 
   assert.equal(circularNotes(circularDrawing({ circular_record_selector: 'short' })).autoValueText('labelFontSize'), '14 px (auto)');
-  assert.equal(circularNotes(circularDrawing({ circular_record_selector: 'long' })).autoValueText('labelFontSize'), '8 px (auto)');
+  assert.equal(circularNotes(circularDrawing({ circular_record_selector: 'long' })).autoValueText('labelFontSize'), '8 / 14 px (auto)');
 });
 
 // OV-493: Linear, File 1 = 40,579 bp, File 2 = 306,008 bp. Generate sizes the
@@ -647,11 +649,80 @@ test('the Circular definition font note shows the size the shown Result drew an 
       { resultIndex: 1, recordIndex: 0 }
     ]
   };
-  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 0 }), 9.5);
-  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 1 }), null, 'drawn at the start size');
-  assert.equal(drawnDefinitionFontPx({ geometry, resultIndex: 2 }), null, 'no such Result');
-  assert.equal(drawnDefinitionFontPx({ geometry: { ...geometry, mode: 'linear' }, resultIndex: 0 }), null, 'Linear');
-  assert.equal(drawnDefinitionFontPx({ geometry: null, resultIndex: 0 }), null, 'no geometry');
+  const drawn = (/** @type {number} */ resultIndex, shown = geometry) => (
+    drawnAutoFontPx({ geometry: shown, resultIndex, field: 'definitionFontSizePx' })
+  );
+  assert.equal(drawn(0), 9.5);
+  assert.equal(drawn(1), null, 'drawn at the start size');
+  assert.equal(drawn(2), null, 'no such Result');
+  assert.equal(drawn(0, { ...geometry, mode: 'linear' }), null, 'Linear');
+  assert.equal(drawnAutoFontPx({ geometry: null, resultIndex: 0, field: 'definitionFontSizePx' }), null, 'no geometry');
+});
+
+// Labels nobody sized on a Circular record of 75 kb and more are drawn at the short records' size where they have room,
+// else at the long records' size. Only Python knows which (`labelFontSizePx` of the Result's track-slot geometry), so
+// the note names both sizes until a Result of these records says the one it drew.
+test('the Circular label font note names both sizes of a long record, then the size the shown Result drew', () => {
+  const note = (/** @type {string} */ selector, /** @type {() => number | null} */ circularLabelDrawnPx, records = SHORT_AND_LONG) => {
+    const drawing = circularDrawing(selector ? { circular_record_selector: selector } : {});
+    return createAutoValueDisplay(withDrawings({ mode: { value: 'circular' }, ...drawing }), {
+      circularDiagrams: () => circularRequestDiagrams(records, drawing), circularLabelDrawnPx
+    }).autoValueText('labelFontSize');
+  };
+  assert.equal(note('long', () => null), '8 / 14 px (auto)', 'no Result of this record');
+  assert.equal(note('long', () => 14), '14 px (auto)', 'drawn with room');
+  assert.equal(note('long', () => 8), '8 px (auto)', 'drawn without room');
+  // A short record has one size, so a record cropped to a short region shows it over the size its whole length drew.
+  assert.equal(note('short', () => null), '14 px (auto)');
+  assert.equal(note('short', () => 8), '14 px (auto)');
+  // Separate diagrams of both classes: the shown Result says its own size.
+  assert.equal(note('', () => null), 'by length (auto)');
+  assert.equal(note('', () => 8), '8 px (auto)');
+  assert.equal(note('', () => 8, []), '8 px (auto)', 'a loaded Session: its records are not read yet');
+
+  const geometry = {
+    mode: 'circular',
+    records: [{ resultIndex: 0, recordIndex: 0, labelFontSizePx: 14 }, { resultIndex: 1, recordIndex: 0, labelFontSizePx: 8 }, { resultIndex: 2 }]
+  };
+  assert.deepEqual([0, 1, 2].map((resultIndex) => drawnAutoFontPx({ geometry, resultIndex, field: 'labelFontSizePx' })), [14, 8, null]);
+});
+
+test('the Circular label font note names one size where the room does not count, as the shared Auto size vectors say', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../fixtures/auto_size_vectors.json', import.meta.url), 'utf8'));
+  /** @type {{ name: string, recordLength: number, config: Record<string, string>, expected: number[] }[]} */
+  const cases = vectors.circularLabelSizes;
+  assert.ok(cases.some(({ expected }) => expected.length === 2) && cases.some(({ expected }) => expected.length === 1));
+  for (const { name, recordLength, config, expected } of cases) {
+    const form = { figure_width: config['canvas.figure_width'] ?? null, figure_height: config['canvas.figure_height'] ?? null };
+    const adv = { label_rendering: config['labels.rendering'] ?? 'auto' };
+    const drawing = withDrawings({ mode: { value: 'circular' }, form, adv });
+    const display = createAutoValueDisplay(drawing, { circularDiagrams: () => [diagramOf([recordLength])] });
+    assert.equal(display.autoValueText('labelFontSize'), `${expected.join(' / ')} px (auto)`, name);
+    // The request of such a figure, by override leaves (the Web's) and by its full config (the CLI's).
+    const keepsLong = config['labels.rendering'] === 'embedded_only' || form.figure_width !== null || form.figure_height !== null;
+    const full = { canvas: { figure_width: form.figure_width, figure_height: form.figure_height }, labels: { rendering: adv.label_rendering } };
+    for (const diagramOptions of [{ configOverrides: config }, { config: full }, { config: full, configOverrides: {} }]) {
+      assert.equal(requestLabelsKeepLongSize(/** @type {any} */ ({ diagramOptions })), keepsLong, name);
+    }
+  }
+});
+
+test('a drawn size speaks for the next Generate only while it draws the records of the shown Result', () => {
+  const canvas = circularRequestDiagrams(SHORT_AND_LONG, circularDrawing({ multi_record_canvas: true }));
+  const separate = circularRequestDiagrams(SHORT_AND_LONG, circularDrawing());
+  const [both] = canvas.map(({ recordKeys }) => recordKeys);
+  const request = (/** @type {string} */ grouping, /** @type {string[]} */ keys, mode = 'circular') => (
+    { mode, grouping, records: keys.map((recordKey) => ({ recordKey })) }
+  );
+  assert.equal(redrawsShownCircularResults(canvas, request('grid', both)), true);
+  assert.equal(redrawsShownCircularResults(canvas, request('grid', [...both].reverse())), true, 'another order');
+  assert.equal(redrawsShownCircularResults(canvas, request('grid', both.slice(0, 1))), false, 'a record more');
+  assert.equal(redrawsShownCircularResults(separate, request('grid', both)), false, 'the canvas is now two diagrams');
+  assert.equal(redrawsShownCircularResults(separate, request('grid', both.slice(0, 1))), false, 'a diagram more');
+  assert.equal(redrawsShownCircularResults(separate, request('batch', both)), true, 'one Result per record');
+  assert.equal(redrawsShownCircularResults(canvas, null), false, 'no Result');
+  assert.equal(redrawsShownCircularResults(canvas, request('grid', both, 'linear')), false, 'a Linear Result');
+  assert.equal(redrawsShownCircularResults([], request('grid', both)), true, 'a loaded Session: its records are not read yet');
 });
 
 // OV-3323: the Linear definition font note reads Python's packaged sizes (config.toml

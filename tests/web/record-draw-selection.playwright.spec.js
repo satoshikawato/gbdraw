@@ -541,8 +541,9 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
     await page.locator('[data-record-list-close]').click();
   };
 
-  // One canvas of both records: every record takes the long sizes.
-  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
+  // One canvas of both records: every record takes the long sizes; the labels take the larger one where they have room,
+  // which only the drawing tells.
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 / 14 px (auto)');
   expect(await featureWidthNote()).toBe('≈ 18.5 px (estimate)');
 
   // The long record OFF: the canvas draws the short record alone.
@@ -558,12 +559,16 @@ test('the Circular Auto notes and slot estimates show the sizes Generate draws f
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = false; });
   await expect(labelFontField(page)).toHaveAttribute('placeholder', 'by length (auto)');
   await generateAndWaitForResult(page);
-  expect(await drawnLabelFontSizes(page)).toEqual([[14], [8]]);
+  // Nobody set a size and the long record's one label has room, so it takes the size with room; the note is that of
+  // the shown Result.
+  expect(await drawnLabelFontSizes(page)).toEqual([[14], [14]]);
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
 
   await page.evaluate(() => { window.__GBDRAW_APP__.form.multi_record_canvas = true; });
-  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 px (auto)');
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '8 / 14 px (auto)');
   await generateAndWaitForResult(page);
-  expect(await drawnLabelFontSizes(page)).toEqual([[8]]);
+  expect(await drawnLabelFontSizes(page)).toEqual([[14]]);
+  await expect(labelFontField(page)).toHaveAttribute('placeholder', '14 px (auto)');
 });
 
 // OV-512, OV-518: Generate crops the one record to its region before it sizes

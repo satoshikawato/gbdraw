@@ -1656,7 +1656,7 @@ export const createAppSetup = () => {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote, circularWindowRows, shownInputSummary,
     drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds, shownLinearWrapLeaf, shownLinearWrapReading,
     oneCircleAddRefusal, oneCircleShowRefusal, oneCircleOmitted,
-    shownDefinitionFontPx
+    shownDefinitionFontPx, shownLabelFontPx
   } = createShownDrawingReaders({
     state, shownDrawingOfMode, linearRecordsFor: linearRecordSelector.recordsFor,
     linearRecordStatusFor: linearRecordSelector.statusFor, refreshLinearRecords: linearRecordSelector.refresh,
@@ -1675,7 +1675,8 @@ export const createAppSetup = () => {
       if (reading.kind === 'off' || reading.kind === 'one-row') return undefined;
       return reading.kind === 'rows' ? reading.drawnAxisLength : null;
     },
-    circularDefinitionDrawnPx: shownDefinitionFontPx
+    circularDefinitionDrawnPx: shownDefinitionFontPx,
+    circularLabelDrawnPx: () => shownLabelFontPx(circularDiagrams.value)
   });
   const {
     hasCircularDepthFiles, canShowDepthTrack, circularDepthTrackRows, linearDepthTrackRows, linearSourceDepthRows,

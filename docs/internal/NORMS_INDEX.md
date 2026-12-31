@@ -709,6 +709,7 @@ under "Cited ids without a record".
   - `tests/test_annotation_lane_room.py`
   - `tests/test_circular_definition_over_track.py`
   - `tests/test_circular_label_capacity.py`
+  - `tests/test_circular_label_size_by_room.py`
   - `tests/test_circular_track_narrowing.py`
   - `tests/test_linear_annotation_tracks.py`
   - `tests/test_linear_embedded_label_fit.py`

@@ -143,3 +143,32 @@ test('a card pair is named by its cards\' definitions, else by the record IDs th
     { name: 'NC_000913.3.Typed.losatn.tsv', known: true });
   assert.deepEqual(named([card('multi'), card('one-b')]), { name: 'seq_1.AP009048.1.losatn.tsv', known: true });
 });
+
+// The drawn size of Auto Circular labels says what the next Generate draws only under the size rule it was drawn by:
+// a figure with a set width or height, or labels inside their features only, is 8 px whatever the room.
+test('the drawn label size is shown while the draft and the shown Result agree on whether the room counts', () => {
+  const read = (form, adv, configOverrides) => {
+    const drawing = {
+      id: 'c1', mode: 'circular', form: { figure_width: null, figure_height: null, ...form }, adv: { label_rendering: 'auto', ...adv }
+    };
+    const state = {
+      activeDrawing: () => drawing, generatedDrawingId: { value: 'c1' }, results: { value: [{ name: 'r' }] },
+      selectedResultIndex: { value: 0 }, inputSummaries: { value: [] },
+      trackSlotResolvedGeometry: { value: { mode: 'circular', records: [{ resultIndex: 0, recordIndex: 0, labelFontSizePx: 8 }] } }
+    };
+    const request = { mode: 'circular', grouping: 'single', records: [{ recordKey: 'a' }], diagramOptions: { configOverrides } };
+    return createShownDrawingReaders({
+      state, shownDrawingOfMode: () => drawing, linearRecordsFor: () => [], linearRecordStatusFor: () => 'ready',
+      refreshLinearRecords: () => ({ busy: true }), committedLinearRecordCards: () => null,
+      getCommittedCanonicalRenderRequest: () => request, ...requestPorts
+    }).shownLabelFontPx([{ recordKeys: ['a'] }]);
+  };
+  const wide = { 'canvas.figure_width': '300mm' };
+  assert.equal(read({}, {}, {}), 8, 'no size set: the crowded figure as drawn');
+  assert.equal(read({ figure_width: '300mm' }, {}, wide), 8, 'the same width');
+  assert.equal(read({ figure_height: '200mm' }, {}, wide), 8, 'another set size');
+  assert.equal(read({}, {}, wide), null, 'the width was cleared: the labels may have room now');
+  assert.equal(read({ figure_width: '300mm' }, {}, {}), null, 'a width was set');
+  assert.equal(read({}, {}, { 'labels.rendering': 'embedded_only' }), null, 'labels outside their features too');
+  assert.equal(read({}, { label_rendering: 'embedded_only' }, { 'labels.rendering': 'embedded_only' }), 8);
+});

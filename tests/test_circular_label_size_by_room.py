@@ -13,6 +13,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from Bio import SeqIO
@@ -336,8 +337,27 @@ def test_a_figure_with_a_requested_size_draws_the_labels_at_8_px(size: dict[str,
     assert set(auto_sizes) == {8.0} and set(set_sizes) == {None}
 
 
-def test_a_short_record_with_a_requested_size_keeps_14_px() -> None:
-    assert _drawn_sizes(_genome(_spread(9, length=70_000), length=70_000), {"canvas.figure_width": "300mm"}) == {14.0}
+SIZE_VECTORS = json.loads(
+    (Path(__file__).parent / "fixtures" / "auto_size_vectors.json").read_text(encoding="utf-8")
+)["circularLabelSizes"]
+
+
+@pytest.mark.parametrize("case", SIZE_VECTORS, ids=lambda case: case["name"])
+def test_the_size_vectors_are_the_sizes_few_and_many_labels_are_drawn_at(case: Mapping[str, Any]) -> None:
+    """The settings under which the room does not count, which the Web's Auto text of the size field reads too
+    (tests/web/size-class.test.mjs)."""
+
+    length = case["recordLength"]
+    drawn: set[float] = set()
+    for count in (0, 140 if length == GENOME_BP else 40):
+        record = _genome(_spread(count, length=length), length=length)
+        # Features wide enough to hold their labels, for "embedded_only".
+        record.features += [
+            SeqFeature(FeatureLocation(start + 400, start + 400 + length // 16, strand=1), type="CDS", qualifiers={"product": ["label0"]})
+            for start in _spread(5, length=length)
+        ]
+        drawn |= _drawn_sizes(record, case["config"])
+    assert drawn == set(case["expected"])
 
 
 # --- the bound -------------------------------------------------------------------------------------
