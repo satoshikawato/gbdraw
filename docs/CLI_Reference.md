@@ -365,8 +365,11 @@ options:
                         center definition (default: 30). A narrower track, or
                         a typed width, is not narrowed.
   --label_font_size LABEL_FONT_SIZE
-                        Label font size (optional; default: 14 (px) for
-                        genomes < 75 kb, 8 (px) for genomes >= 75 kb)
+                        Label font size in px (optional). Default: 14 for
+                        genomes < 75 kb; for >= 75 kb, 14 when feature labels
+                        have room, no figure size is set, and
+                        --label_rendering is not embedded_only, else 8. Set it
+                        to keep one size.
   -f, --format FORMAT   Output file formats, comma-separated: svg,
                         interactive_svg, png, pdf, eps, ps (default: svg).
                         PNG, PDF, EPS, and PS require CairoSVG; install with:

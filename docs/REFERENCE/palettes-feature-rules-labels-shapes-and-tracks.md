@@ -460,6 +460,28 @@ The schemas for default-color, specific-color, qualifier-priority,
 label-filter, label-override, and visibility tables are in [Input formats and
 TSV schemas](input-formats-and-tsv-schemas.md#styling-tables).
 
+### Automatic Circular label size
+
+By default, Circular feature labels are 14 px under 75 kb (the longest record
+decides on a multi-record canvas). At 75 kb or longer, figures without a set
+width or height get 14 px when labels have room, else 8 px; those with one keep
+8 px (6 pt on paper at 0.75 pt per px) however few labels appear, as do
+`--label_rendering embedded_only` and region labels without their own size.
+
+Horizontal labels have room when 14 px uses at most a quarter of the free
+height outside and inside each, with no overlaps, crossing leader lines, or
+labels on the centre text. Radial labels have room when 14 px leaves no
+overlaps without pushing the label ring past the shortest leader lines. If a
+legend or region labels leave 14 px labels in each other's way, gbdraw uses
+8 px.
+
+Feature labels share one size per figure (inside, outside, across records): if
+one record lacks room, or adding labels crosses the limit, all get 8 px.
+
+Set `--label_font_size` to keep one size across figures (Python
+`config_overrides`: `labels.font_size.short`, `labels.font_size.long`; Web:
+**Label Font Size**).
+
 ## Labels that do not fit
 
 After a figure is laid out, gbdraw checks every drawn label: Circular outer,
