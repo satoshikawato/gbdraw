@@ -8,11 +8,18 @@ import os
 import posixpath
 import re
 import shutil
+import sys
 from collections import deque
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.hosted_pages import write_hosted_pages  # noqa: E402
+from tools.hosted_pages.page import SCRIPT_MARKER  # noqa: E402
+
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "dist" / "cloudflare-pages"
 DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID = "G-GG6JMKM02Y"
@@ -29,16 +36,14 @@ GALLERY_REMOTE_ASSET_PATTERNS = (
     "gallery/sources/*.svg",
     "gallery/media/**/*",
 )
-SCRIPT_MARKER = "<!-- GOOGLE_ANALYTICS_SCRIPT -->"
 # The flag that tells the page it is the hosted site, which loads Google
 # Analytics; the About section shows its analytics notice from it
 # (gbdraw/web/js/utils/hosted-build.js reads it by this name).
 HOSTED_ANALYTICS_META_NAME = "gbdraw-hosted-analytics"
 HOSTED_ANALYTICS_FLAG = f'<meta name="{HOSTED_ANALYTICS_META_NAME}" content="google-analytics-4">'
-# The hosted pages that load Google Analytics, each with SCRIPT_MARKER in its
-# head, and the same-origin script, written only into the bundle, that
-# configures the tag for all of them (the Gallery's CSP allows no inline script).
-GOOGLE_ANALYTICS_PAGES = ("index.html", "gallery/index.html", "gallery/palettes/index.html")
+# Every hosted page loads Google Analytics, at SCRIPT_MARKER in its head. The
+# same-origin script, written only into the bundle, configures the tag for all
+# of them (the generated pages' CSP allows no inline script).
 GOOGLE_ANALYTICS_BOOTSTRAP = "hosted-analytics.js"
 # The hosts the Google tag needs, by CSP directive.
 GOOGLE_ANALYTICS_CSP_SOURCES = {
@@ -76,9 +81,8 @@ def _read_immutable_assets_manifest() -> tuple[tuple[str, ...], dict[str, str]]:
 def render_bundle_headers() -> str:
     """The bundle's `_headers`: isolation for every path, a year for each pinned file.
 
-    One rule per pinned file, not per folder: Workers static assets answer a
-    missing path with the single-page-app `index.html`, and a folder rule would
-    let that page be cached as immutable.
+    One rule per pinned file, not per folder: a folder rule would let the
+    answer for a missing path be cached as immutable.
     """
     _, pinned = _read_immutable_assets_manifest()
     immutable_rules = "".join(
@@ -276,7 +280,7 @@ def build_cloudflare_pages_bundle(
     (output_root / GOOGLE_ANALYTICS_BOOTSTRAP).write_text(
         _render_google_analytics_bootstrap(google_analytics_measurement_id), encoding="utf-8"
     )
-    for page in GOOGLE_ANALYTICS_PAGES:
+    for page in write_hosted_pages(output_root):
         page_path = output_root / page
         page_html = _replace_once(
             page_path.read_text(encoding="utf-8"),
