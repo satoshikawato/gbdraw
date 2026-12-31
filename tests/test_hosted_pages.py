@@ -1,19 +1,15 @@
-"""The pages that tools/hosted_pages writes into the hosted bundle.
+"""The Gallery pages of gbdraw.app (tools/hosted_pages/gallery.py).
 
 The pages hold their text in the HTML, so these tests read them without a browser.
 """
 from __future__ import annotations
 
-import re
-import shutil
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
 
-from tools.hosted_pages import write_hosted_pages
+from tests.utils.parsed_page import parse
 from tools.hosted_pages.gallery import (
     COMMAND_EXAMPLES,
     INDEX_DESCRIPTION,
@@ -28,54 +24,15 @@ from tools.hosted_pages.gallery import (
     read_examples,
     read_tutorial,
 )
-from tools.hosted_pages.page import HostedPage, bundle_file, plain_text
-from tools.hosted_pages.site import SITE_PAGES
+from tools.hosted_pages.page import HostedPage, plain_text
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
+WEB_ROOT = Path(__file__).resolve().parents[1] / "gbdraw" / "web"
 EXAMPLES = read_examples()
 PAGES = {page.path: page for page in gallery_pages()}
 
 
-@dataclass
-class ParsedPage(HTMLParser):
-    """The elements of a page in order, and its text without the markup."""
-
-    elements: list[tuple[str, dict[str, str | None]]] = field(default_factory=list)
-    text: str = ""
-
-    def __post_init__(self) -> None:
-        super().__init__()
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.elements.append((tag, dict(attrs)))
-
-    def handle_data(self, data: str) -> None:
-        self.text += data
-
-    def attributes(self, tag: str) -> list[dict[str, str | None]]:
-        return [attributes for name, attributes in self.elements if name == tag]
-
-
-def parse(markup: str) -> ParsedPage:
-    page = ParsedPage()
-    page.feed(markup)
-    return page
-
-
 def example_page(example: Example) -> HostedPage:
     return PAGES[f"/gallery/{example['id']}"]
-
-
-@pytest.fixture(scope="module")
-def bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The hand-written pages, described, with every generated page and site file."""
-    root = tmp_path_factory.mktemp("hosted-pages")
-    for page in SITE_PAGES:
-        (root / page.file).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(WEB_ROOT / page.file, root / page.file)
-    write_hosted_pages(root)
-    return root
 
 
 def test_the_gallery_has_an_index_and_one_page_per_example_in_catalog_order() -> None:
@@ -184,9 +141,6 @@ def test_gallery_links_stay_on_the_site() -> None:
         on_site = {link for link in links if not link.startswith("https://")}
         # Neither a relative link, which an example's address would misplace, nor an old example hash.
         assert [link for link in on_site if not link.startswith("/") or link.startswith("/gallery/#")] == [], path
-        for link in on_site:
-            if link.startswith("/gallery/") and link not in PAGES:
-                assert (WEB_ROOT / link[1:]).is_file(), (path, link)
 
 
 @pytest.mark.parametrize(
@@ -209,46 +163,3 @@ def test_a_missing_field_fails_the_build() -> None:
     step = {"title": "Open the figure"}
     with pytest.raises(ValueError, match=r"missing fields \['body'\]"):
         check_shape([step], list[Step], "manualSteps")
-
-
-def test_every_address_of_the_sitemap_has_a_described_page(bundle: Path) -> None:
-    sitemap = (bundle / "sitemap.xml").read_text(encoding="utf-8")
-    addresses = re.findall(r"<loc>https://gbdraw\.app(/[^<]*)</loc>", sitemap)
-    assert set(PAGES) | {"/", "/gallery/palettes/"} <= set(addresses)
-    titles, descriptions = [], []
-    for address in addresses:
-        markup = (bundle / bundle_file(address)).read_text(encoding="utf-8")
-        page = parse(markup)
-        meta = {
-            tag.get("name") or tag.get("property"): tag["content"] for tag in page.attributes("meta") if "content" in tag
-        }
-        (title,) = re.findall(r"<title>([^<]+)</title>", markup)
-        (canonical,) = [link["href"] for link in page.attributes("link") if link["rel"] == "canonical"]
-        assert canonical == meta["og:url"] == f"https://gbdraw.app{address}"
-        assert (meta["og:image"] or "").startswith("https://gbdraw.app/")
-        titles.append(title)
-        descriptions.append(meta["description"])
-    assert len(titles) == len(set(titles))
-    assert all(descriptions) and len(descriptions) == len(set(descriptions))
-
-
-def test_robots_txt_keeps_no_crawler_out_and_names_the_sitemap(bundle: Path) -> None:
-    lines = (bundle / "robots.txt").read_text(encoding="utf-8").splitlines()
-    assert "Sitemap: https://gbdraw.app/sitemap.xml" in lines
-    assert not [line for line in lines if line.lower().startswith("disallow")]
-
-
-def test_the_404_page_is_outside_the_sitemap(bundle: Path) -> None:
-    page = parse((bundle / "404.html").read_text(encoding="utf-8"))
-    assert "Page not found" in page.text
-    assert "/404" not in (bundle / "sitemap.xml").read_text(encoding="utf-8")
-
-
-def test_generated_pages_allow_only_same_origin_content(bundle: Path) -> None:
-    for path in PAGES:
-        markup = (bundle / bundle_file(path)).read_text(encoding="utf-8")
-        (policy,) = re.findall(r'http-equiv="Content-Security-Policy" content="([^"]+)"', markup)
-        for directive in ("default-src 'self';", "script-src 'self';", "style-src 'self';", "frame-src 'self';"):
-            assert directive in policy
-        # A meta element cannot set it: the bundle's _headers file does.
-        assert "frame-ancestors" not in policy

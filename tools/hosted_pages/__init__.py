@@ -21,9 +21,11 @@ def write_hosted_pages(output_root: Path) -> tuple[str, ...]:
     pages = [*gallery_pages(), *documentation_pages(output_root)]
     for site_page in SITE_PAGES:
         describe_site_page(output_root, site_page)
-    write_site_files(output_root, [*(site_page.path for site_page in SITE_PAGES), *(page.path for page in pages)])
-    written = [write_page(output_root, page) for page in [*pages, not_found_page()]]
-    broken = broken_links(output_root, pages)
+    addresses = [*(site_page.path for site_page in SITE_PAGES), *(page.path for page in pages)]
+    write_site_files(output_root, addresses)
+    not_found = not_found_page()
+    written = [write_page(output_root, page) for page in [*pages, not_found]]
+    broken = broken_links(output_root, [*addresses, not_found.path])
     if broken:
         raise RuntimeError("Links that lead nowhere on gbdraw.app:\n" + "\n".join(broken))
     return tuple([*(site_page.file for site_page in SITE_PAGES), *written])

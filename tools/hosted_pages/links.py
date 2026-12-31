@@ -1,4 +1,4 @@
-"""The check that a generated page's links lead somewhere in the bundle."""
+"""The check that a page's links and images are in the bundle."""
 from __future__ import annotations
 
 from collections.abc import Iterable
@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urldefrag, urljoin
 
-from tools.hosted_pages.page import ORIGIN, HostedPage, bundle_file
+from tools.hosted_pages.page import ORIGIN, bundle_file
 
 
 @dataclass
@@ -24,7 +24,7 @@ class _PageAddresses(HTMLParser):
         for name, value in attrs:
             if name == "id":
                 self.anchors.add(value or "")
-            elif name in {"href", "src"}:
+            elif name in {"href", "src"} or (name == "content" and ("property", "og:image") in attrs):
                 self.targets.append(value or "")
 
 
@@ -34,13 +34,13 @@ def _read(file: Path) -> _PageAddresses:
     return addresses
 
 
-def broken_links(output_root: Path, pages: Iterable[HostedPage]) -> list[str]:
-    """The links and images of the given pages, written into the bundle before, that it has no file or anchor for."""
+def broken_links(output_root: Path, paths: Iterable[str]) -> list[str]:
+    """The links and images of the pages at the given addresses that the bundle has no file or anchor for."""
     read: dict[Path, _PageAddresses] = {}
     broken: list[str] = []
-    for page in pages:
-        for target in _read(output_root / bundle_file(page.path)).targets:
-            address, anchor = urldefrag(urljoin(ORIGIN + page.path, target))
+    for page in paths:
+        for target in _read(output_root / bundle_file(page)).targets:
+            address, anchor = urldefrag(urljoin(ORIGIN + page, target))
             if not address.startswith(f"{ORIGIN}/"):
                 continue
             path = unquote(address.removeprefix(ORIGIN))
@@ -48,10 +48,10 @@ def broken_links(output_root: Path, pages: Iterable[HostedPage]) -> list[str]:
                 (file for file in (output_root / bundle_file(path), output_root / path[1:]) if file.is_file()), None
             )
             if file is None:
-                broken.append(f"{page.path}: {target} has no file")
+                broken.append(f"{page}: {target} has no file")
             elif anchor:
                 if file not in read:
                     read[file] = _read(file)
                 if unquote(anchor) not in read[file].anchors:
-                    broken.append(f"{page.path}: {target} has no such anchor")
+                    broken.append(f"{page}: {target} has no such anchor")
     return broken
