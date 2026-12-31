@@ -2,8 +2,9 @@
 
 # Output formats and export
 
-The file formats that gbdraw writes, where each one is available, and which one
-to use for the web, for printing, or for a journal.
+Choose an export format for gbdraw genome diagrams: SVG, Interactive SVG, PNG,
+or PDF, plus EPS and PS from the command line or Python. Learn how fonts and
+image sizes work for publication.
 
 | Format | Web app | Command line | Python | Main use |
 |---|---:|---:|---:|---|

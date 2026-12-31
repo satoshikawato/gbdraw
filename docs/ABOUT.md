@@ -2,8 +2,9 @@
 
 # About `gbdraw`
 
-gbdraw is a free, open-source tool that draws genome diagrams of microbes and
-organelles. This page says how to cite it and which projects inspired it.
+See how to cite gbdraw, a free and open-source genome diagram generator for
+microbes and organelles, in your research. This page also lists project links
+and acknowledgments.
 
 ## How to cite
 

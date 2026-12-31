@@ -2,7 +2,9 @@
 
 # Python API reference
 
-The package-root API is the stable, beginner-facing interface for reading annotated sequences, drawing Circular or Linear diagrams, and returning or saving the result. Integrations that need explicit input cardinality, planning, output preflight, current analysis artifacts, or session conversion use the typed [`gbdraw.api` request interface](typed-requests.md).
+Use gbdraw in Python to read annotated sequences, draw circular and linear genome diagrams, and return or save them. This page lists the public functions, option types, and defaults.
+
+The package-root API is the stable, beginner-facing interface. Integrations that need explicit input cardinality, planning, output preflight, current analysis artifacts, or Session conversion use the typed [`gbdraw.api` request interface](typed-requests.md).
 
 ## Public functions
 

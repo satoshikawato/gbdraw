@@ -2,6 +2,10 @@
 
 # Web app
 
+Use the gbdraw web app to draw and edit circular and linear genome diagrams in
+your browser without uploading genome files. This page covers layout controls,
+genome comparisons, and saved Sessions.
+
 The hosted application at [gbdraw.app](https://gbdraw.app/) and local
 `gbdraw gui` command expose the same single-page interface.
 

@@ -38,6 +38,8 @@ class HostedPage:
     description: str
     body: str
     """The page's content, from `<main>` on."""
+    title_suffix: str = ""
+    """The site part's name, which follows the title where a search result shows the whole."""
     section: str = ""
     """The `NAVIGATION` entry the page belongs to."""
     image: str = SITE_IMAGE
@@ -62,7 +64,7 @@ def plain_text(markup: str) -> str:
 def titled(title: str, suffix: str) -> str:
     """The title with the site part's name, when a search result shows the whole."""
     full = f"{title} | {suffix}"
-    return full if len(full) <= TITLE_LIMIT else title
+    return full if suffix and len(full) <= TITLE_LIMIT else title
 
 
 def shortened(text: str, limit: int = DESCRIPTION_LIMIT) -> str:
@@ -106,7 +108,7 @@ def _header(section: str) -> str:
             <nav class="site-nav" aria-label="Primary">
 {links}
             </nav>
-            <a class="action-button action-button--primary" href="/">Open gbdraw</a>
+            <a class="action-button action-button--primary" href="/">Open web app</a>
         </div>
     </header>
 """
@@ -116,7 +118,8 @@ def render_page(page: HostedPage) -> str:
     """The whole HTML document of a page."""
     modules = "".join(f'    <script type="module" src="{module}"></script>\n' for module in page.modules)
     stylesheets = "".join(f'    <link rel="stylesheet" href="{sheet}">\n' for sheet in page.stylesheets)
-    tags = head_tags(path=page.path, title=page.title, description=page.description, image=page.image)
+    title = titled(page.title, page.title_suffix)
+    tags = head_tags(path=page.path, title=title, description=page.description, image=page.image)
     return f"""<!doctype html>
 <html lang="en">
 <head>

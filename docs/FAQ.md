@@ -2,8 +2,9 @@
 
 # Frequently asked questions
 
-Short answers about layouts, interfaces, comparison methods, privacy,
-publication, and troubleshooting.
+Find answers to common questions about drawing genome diagrams with gbdraw.
+Choose a workflow, see how it runs without uploading your genome files, and fix
+label, comparison, and export problems.
 
 ## Choosing a workflow
 

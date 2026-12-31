@@ -2,8 +2,9 @@
 
 # Command line
 
-The gbdraw commands that draw circular and linear genome diagrams: what each one
-does, how its options work together, and when it stops with an error.
+Learn how gbdraw commands and options interact when you draw genome diagrams or
+replay saved Sessions. This page also explains run logs, warnings, and when a
+command fails without writing files.
 
 The executable has five entry points:
 

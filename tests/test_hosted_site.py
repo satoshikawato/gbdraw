@@ -77,6 +77,31 @@ def test_every_address_of_the_sitemap_has_a_described_page(bundle: Path) -> None
     assert all(descriptions) and len(descriptions) == len(set(descriptions))
 
 
+def test_the_home_page_starts_with_a_note_that_only_readers_without_javascript_see(bundle: Path) -> None:
+    markup = (bundle / "index.html").read_text(encoding="utf-8")
+    head, body = markup.split("<body", 1)
+    note = body.split("\n", 1)[1]
+    assert note.startswith('<div id="site-note">\n')
+    links = {link["href"] for link in parse(note[: note.index("</div>")]).attributes("a")}
+    assert {"/docs/", "/docs/tutorials/", "/gallery/"} <= links
+    # The note stays ordinary text for a program that leaves out <noscript>.
+    assert "<style>#site-note { display: none; }</style>" in head
+    assert "#site-note { display: block;" in head[head.index("<noscript>") : head.index("</noscript>")]
+
+
+def test_llms_txt_lists_the_sitemap_with_the_pages_own_words(bundle: Path) -> None:
+    text = (bundle / "llms.txt").read_text(encoding="utf-8")
+    assert text.startswith("# gbdraw\n\n> ")
+    assert "(rows)" not in text
+    sitemap = set(re.findall(r"<loc>([^<]*)</loc>", (bundle / "sitemap.xml").read_text(encoding="utf-8")))
+    addresses = {address.rstrip(".") for address in re.findall(r"https://gbdraw\.app/[^\s)>,`]*", text)}
+    assert addresses <= sitemap
+    assert sitemap - addresses <= {"https://gbdraw.app/"}
+    faq = parse((bundle / "docs/faq.html").read_text(encoding="utf-8"))
+    (described,) = [tag["content"] for tag in faq.attributes("meta") if tag.get("name") == "description"]
+    assert re.search(rf"^- \[.+\]\(https://gbdraw\.app/docs/faq\): {re.escape(described or '')}$", text, re.MULTILINE)
+
+
 def test_robots_txt_keeps_no_crawler_out_and_names_the_sitemap(bundle: Path) -> None:
     lines = (bundle / "robots.txt").read_text(encoding="utf-8").splitlines()
     assert "Sitemap: https://gbdraw.app/sitemap.xml" in lines

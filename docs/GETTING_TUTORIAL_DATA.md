@@ -2,6 +2,10 @@
 
 # Get the tutorial inputs
 
+Download GenBank, FASTA, and support files for gbdraw genome diagram tutorials
+in a browser or on the command line. This page covers NCBI, DDBJ, and MIBiG
+downloads and how to check each file.
+
 Every gbdraw Tutorial names its input records, accessions, local filenames, and
 supporting files. Download sequence records from the authoritative record
 database named in the Tutorial. Do not substitute a sequence copy bundled in

@@ -2,8 +2,9 @@
 
 # Palettes, feature rules, labels, shapes, tracks, and layout
 
-How gbdraw lays out a diagram and chooses its colors, labels, shapes, and
-tracks.
+Customize a gbdraw genome diagram without editing your input files. Color
+specific genes, choose which labels appear, arrange tracks, and fix labels that
+overlap or do not fit.
 
 ## Diagram layout
 

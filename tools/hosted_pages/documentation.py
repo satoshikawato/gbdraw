@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tools.hosted_pages.page import GITHUB_BLOB, ORIGIN, SITE_IMAGE, HostedPage, titled
+from tools.hosted_pages.page import GITHUB_BLOB, ORIGIN, SITE_IMAGE, HostedPage
 
 if TYPE_CHECKING:
     from markdown_it import MarkdownIt
@@ -246,7 +246,8 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
     suffix = "gbdraw tutorial" if in_tutorials and address != TUTORIALS else "gbdraw documentation"
     return HostedPage(
         path=address,
-        title=document.title if address == HOME else titled(document.title, suffix),
+        title=document.title,
+        title_suffix="" if address == HOME else suffix,
         description=document.lead,
         section="tutorials" if in_tutorials else "docs",
         image=card_image if posixpath.splitext(card_image)[1] in CARD_IMAGE_SUFFIXES else SITE_IMAGE,

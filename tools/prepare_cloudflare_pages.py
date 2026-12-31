@@ -74,6 +74,9 @@ ISOLATION_HEADERS = """/*
 /gallery/examples/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'self'
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
 """
 # Vendored files whose URL never serves other bytes: browsers keep them a year
 # without revalidating. The manifest pins each file's SHA-256, and the bundle

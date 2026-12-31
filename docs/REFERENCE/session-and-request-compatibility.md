@@ -2,6 +2,10 @@
 
 # Session and request compatibility
 
+Check whether a saved gbdraw Session still opens and redraws your genome diagram
+in a newer release. Learn what a Session keeps, how older files load, and which
+options were renamed or removed.
+
 Current writers emit session version 50 and canonical `renderRequest` schema 9.
 
 | Persisted format | Current writer | Accepted by current readers |

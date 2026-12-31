@@ -2,8 +2,9 @@
 
 # Comparison programs, thresholds, and result semantics
 
-Which comparison programs gbdraw can run or read, which thresholds each one
-uses, and what the drawn matches mean.
+Choose how to compare genomes in gbdraw using sequence similarity searches or
+BLAST tables. Learn how thresholds filter hits and what the drawn links, blocks,
+and rings mean and do not claim.
 
 ## Capability matrix
 
