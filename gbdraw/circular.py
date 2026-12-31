@@ -18,6 +18,7 @@ from .io.cli_tables import (
     read_circular_track_table,
     require_listable_comparison_sequences,
 )
+from .config.models.labels import LABEL_SCOPE_PATHS, LABEL_SCOPES, SHOWN_LABEL_SCOPE, LabelScope
 from .config.models.objects import CONSERVATION_COLOR_SCHEME_NAMES
 from .config.toml import load_config_toml
 from .api.overview import overview_tracks
@@ -57,6 +58,7 @@ from .api.requests import (
     RecordCardinality,
 )
 from .config.modify import modify_config_dict
+from .labels.fit import CLI_WORDS
 from .layout.record_placement import parse_record_row_position
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
 from .exceptions import ValidationError
@@ -656,6 +658,12 @@ def _add_circular_track_args(parser: argparse.ArgumentParser) -> None:
         action='store_true')
 
 
+# The label display scope (``labels.circular.scope``) that each value of ``--labels`` names.
+_LABELS_OPTION_SCOPES: dict[str, LabelScope] = {
+    CLI_WORDS.get(scope, scope): scope for scope in LABEL_SCOPES["circular"]
+}
+
+
 def _add_circular_label_mode_args(parser: argparse.ArgumentParser) -> None:
     """Which labels are drawn and how: ``--labels``, the rendering policy and label style, and the placement."""
 
@@ -663,9 +671,9 @@ def _add_circular_label_mode_args(parser: argparse.ArgumentParser) -> None:
         '--labels',
         help='Label placement mode: no argument or "out" (outside), "both" (outside+inside), or "none" (hidden). Default: "none".',
         nargs='?',
-        const='out',
+        const=next(name for name, scope in _LABELS_OPTION_SCOPES.items() if scope == SHOWN_LABEL_SCOPE["circular"]),
         default='none',
-        choices=['none', 'out', 'both'],
+        choices=list(_LABELS_OPTION_SCOPES),
         type=str)
     _add_label_rendering_args(parser, mode="circular")
     parser.add_argument(
@@ -1343,7 +1351,7 @@ def _circular_config(args: argparse.Namespace, inputs: _CircularInputs) -> dict:
         **legend_row_overrides(args),
         **style_overrides(args, mode="circular"),
         "objects.features.line_stroke_color": args.line_stroke_color,
-        "labels.circular.scope": "outer" if args.labels == "out" else args.labels,
+        LABEL_SCOPE_PATHS["circular"]: _LABELS_OPTION_SCOPES[args.labels],
         "canvas.circular.track_type": args.track_type,
         "canvas.circular.track_narrowing": args.track_narrowing,
         "canvas.circular.track_narrowing_min_px": args.track_narrowing_min_px,

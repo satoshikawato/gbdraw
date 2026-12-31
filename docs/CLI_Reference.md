@@ -193,7 +193,7 @@ usage: gbdraw circular [-h] [--feature_placement_table TSV]
               [--label_placement {horizontal,radial}]
               [--label_whitelist LABEL_WHITELIST |
               --label_blacklist LABEL_BLACKLIST]
-              [--qualifier_priority QUALIFIER_PRIORITY]
+              [--qualifier_priority FILE|TYPE=QUALIFIERS]
               [--label_table LABEL_TABLE] [--italic_gene_labels]
               [--feature_visibility_table FEATURE_TABLE]
               [--annotation_table ANNOTATION_TABLE]
@@ -729,13 +729,15 @@ options:
                         hidden by default. Mutually exclusive with
                         --label_whitelist. Example: --label_blacklist
                         "hypothetical,putative,unknown"
-  --qualifier_priority QUALIFIER_PRIORITY
-                        Choose which qualifier supplies each label, such as
-                        gene names instead of product names (by default, CDS
-                        uses product before gene). Use a TSV file with no
-                        header and columns: feature_type, priorities
-                        (comma-separated qualifiers; first present wins).
-                        Example: CDS<TAB>gene,product
+  --qualifier_priority FILE|TYPE=QUALIFIERS
+                        Choose which qualifier gives each feature label, such
+                        as gene names instead of product names; the first
+                        qualifier present wins (by default, CDS uses product
+                        before gene). Give a rule such as CDS=gene,product and
+                        repeat the option for more feature types. Or give a
+                        TSV file with no header and columns: feature_type,
+                        priorities (comma-separated). A file and a rule cannot
+                        be combined.
   --label_table LABEL_TABLE
                         Replace drawn label text with a TSV file (no header
                         needed). Columns: record_id, feature_type, qualifier,
@@ -1589,10 +1591,10 @@ usage: gbdraw linear [-h] [--feature_placement_table TSV]
               [--ruler_on_axis] [-f FORMAT] [--figure_width LENGTH|auto]
               [--figure_height LENGTH|auto] [--dpi DPI]
               [--canvas_padding TOP,RIGHT,BOTTOM,LEFT] [-l LEGEND]
-              [--show_labels [{all,first,orthogroup_top,none}]]
+              [--show_labels [{none,all,first,orthogroup_top}]]
               [--resolve_overlaps] [--label_whitelist LABEL_WHITELIST |
               --label_blacklist LABEL_BLACKLIST]
-              [--qualifier_priority QUALIFIER_PRIORITY]
+              [--qualifier_priority FILE|TYPE=QUALIFIERS]
               [--label_table LABEL_TABLE] [--italic_gene_labels]
               [--feature_visibility_table FEATURE_TABLE]
               [--annotation_table ANNOTATION_TABLE]
@@ -2205,7 +2207,7 @@ options:
                         0,0,0,0.
   -l, --legend LEGEND   Legend position (default: "right"; "right", "left",
                         "top", "bottom", "none")
-  --show_labels [{all,first,orthogroup_top,none}]
+  --show_labels [{none,all,first,orthogroup_top}]
                         Show labels: no argument or 'all' (all records),
                         'first' (first record only), 'orthogroup_top' (topmost
                         record containing each gbdraw similarity group),
@@ -2225,13 +2227,15 @@ options:
                         hidden by default. Mutually exclusive with
                         --label_whitelist. Example: --label_blacklist
                         "hypothetical,putative,unknown"
-  --qualifier_priority QUALIFIER_PRIORITY
-                        Choose which qualifier supplies each label, such as
-                        gene names instead of product names (by default, CDS
-                        uses product before gene). Use a TSV file with no
-                        header and columns: feature_type, priorities
-                        (comma-separated qualifiers; first present wins).
-                        Example: CDS<TAB>gene,product
+  --qualifier_priority FILE|TYPE=QUALIFIERS
+                        Choose which qualifier gives each feature label, such
+                        as gene names instead of product names; the first
+                        qualifier present wins (by default, CDS uses product
+                        before gene). Give a rule such as CDS=gene,product and
+                        repeat the option for more feature types. Or give a
+                        TSV file with no header and columns: feature_type,
+                        priorities (comma-separated). A file and a rule cannot
+                        be combined.
   --label_table LABEL_TABLE
                         Replace drawn label text with a TSV file (no header
                         needed). Columns: record_id, feature_type, qualifier,

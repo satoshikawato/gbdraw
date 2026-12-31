@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, TypeAlias, cast, get_args
 
 from gbdraw.core.numeric import ascii_float, ascii_int
 
@@ -12,6 +12,7 @@ from gbdraw.labels.label_style import (
     DEFAULT_LABEL_PROTECTION,
     LabelLine,
     LabelProtection,
+    LabelStyleMode,
     normalize_label_line,
     normalize_label_protection,
 )
@@ -26,6 +27,33 @@ from .common import ShortLongFloatConfig
 CircularLabelScope = Literal["none", "outer", "both"]
 LinearLabelScope = Literal["none", "all", "first", "orthogroup_top"]
 LinearLabelScopeRecords = Literal["none", "all", "first"]
+LabelScope: TypeAlias = CircularLabelScope | LinearLabelScope
+# Each mode's label display scopes (``labels.<mode>.scope``), and the one that labels turned on without a name draw:
+# ``--labels`` and ``--show_labels`` without a value, and ``LabelOptions(show=True)``.
+LABEL_SCOPE_PATHS: Mapping[LabelStyleMode, str] = {"circular": "labels.circular.scope", "linear": "labels.linear.scope"}
+LABEL_SCOPES: Mapping[LabelStyleMode, tuple[LabelScope, ...]] = {
+    "circular": get_args(CircularLabelScope),
+    "linear": get_args(LinearLabelScope),
+}
+SHOWN_LABEL_SCOPE: Mapping[LabelStyleMode, LabelScope] = {"circular": "outer", "linear": "all"}
+
+
+def read_label_scope(value: object, mode: LabelStyleMode) -> LabelScope | None:
+    """The label display scope of ``mode`` that ``value`` names (in any case, spaces around it dropped), or None."""
+
+    name = value.strip().lower() if isinstance(value, str) else None
+    return next((scope for scope in LABEL_SCOPES[mode] if scope == name), None)
+
+
+def _config_label_scope(config: Mapping[str, object], mode: LabelStyleMode) -> LabelScope:
+    """``labels.<mode>.scope`` of ``config`` (the table ``labels.<mode>``); an unknown name is refused."""
+
+    scope = read_label_scope(config.get("scope", "none"), mode)
+    if scope is None:
+        raise ValidationError(f"{LABEL_SCOPE_PATHS[mode]} must be one of: {', '.join(LABEL_SCOPES[mode])}")
+    return scope
+
+
 def _config_bool(value: object, *, path: str) -> bool:
     """``value`` as a switch; anything but ``true`` or ``false`` is refused, naming ``path`` (as
     ``canvas.circular.track_narrowing`` is)."""
@@ -141,18 +169,7 @@ class LabelsLinearConfig:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "LabelsLinearConfig":
         raw = d if isinstance(d, dict) else dict(d)
-        scope_raw = raw.get("scope", "none")
-        if not isinstance(scope_raw, str):
-            raise ValidationError(
-                "labels.linear.scope must be one of: "
-                "none, all, first, orthogroup_top"
-            )
-        scope = scope_raw.strip().lower()
-        if scope not in {"none", "all", "first", "orthogroup_top"}:
-            raise ValidationError(
-                "labels.linear.scope must be one of: "
-                "none, all, first, orthogroup_top"
-            )
+        scope = _config_label_scope(raw, "linear")
         placement_value = raw.get("placement", "auto")
         if not isinstance(placement_value, str):
             raise ValidationError(
@@ -191,18 +208,8 @@ class LabelsCircularConfig:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "LabelsCircularConfig":
         raw = d if isinstance(d, dict) else dict(d)
-        scope_raw = raw.get("scope", "none")
-        if not isinstance(scope_raw, str):
-            raise ValidationError(
-                "labels.circular.scope must be one of: none, outer, both"
-            )
-        scope = scope_raw.strip().lower()
-        if scope not in {"none", "outer", "both"}:
-            raise ValidationError(
-                "labels.circular.scope must be one of: none, outer, both"
-            )
         return cls(
-            scope=cast(CircularLabelScope, scope),
+            scope=cast(CircularLabelScope, _config_label_scope(raw, "circular")),
             placement=normalize_circular_label_placement(raw.get("placement", "horizontal")),
             line=normalize_label_line(raw.get("line", DEFAULT_LABEL_LINE["circular"]), path="labels.circular.line"),
             protection=normalize_label_protection(
@@ -292,9 +299,14 @@ class LabelsConfig:
 __all__ = [
     "LabelsConfig",
     "CircularLabelScope",
+    "LABEL_SCOPES",
+    "LABEL_SCOPE_PATHS",
     "LINEAR_LABEL_SCOPE_RECORDS",
+    "LabelScope",
     "LinearLabelScope",
     "LinearLabelScopeRecords",
+    "SHOWN_LABEL_SCOPE",
+    "read_label_scope",
     "LabelsFilteringConfig",
     "LabelsLengthThresholdConfig",
     "LabelsFontSizeConfig",

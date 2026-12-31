@@ -218,7 +218,7 @@ def test_a_report_with_no_fitting_row_lists_the_ways_to_make_room() -> None:
         "No single change of the label settings fits this map.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
-        "  - shorten the label text with --qualifier_priority (for example gene names only);",
+        "  - shorten label text, using gene names instead of product names (--qualifier_priority CDS=gene);",
         "  - or draw a Linear map (gbdraw linear).",
     ]
     # A row that fits: no ways.

@@ -73,6 +73,7 @@ from .analysis.protein_hsp_bands import LOSATP_MATCH_EXTENTS
 from .io.comparisons import losat_outfmt_columns
 from .io.filenames import given_input_names
 from .config.modify import modify_config_dict
+from .config.models.labels import LABEL_SCOPE_PATHS, LABEL_SCOPES, SHOWN_LABEL_SCOPE
 from .config.models.objects import normalize_pairwise_match_style
 from .config.models.canvas import LINEAR_WRAP_LENGTH_PATH, linear_axis_ruler_applies
 from .features.shapes import FeatureShape, parse_feature_shape_overrides
@@ -915,9 +916,9 @@ def _add_linear_legend_label_args(parser: argparse.ArgumentParser) -> None:
             "--show_labels",
             help="Show labels: no argument or 'all' (all records), 'first' (first record only), 'orthogroup_top' (topmost record containing each gbdraw similarity group), 'none' (no labels). Default: 'none'",
             nargs='?',
-            const="all",
+            const=SHOWN_LABEL_SCOPE["linear"],
             default="none",
-            choices=["all", "first", "orthogroup_top", "none"],
+            choices=LABEL_SCOPES["linear"],
             type=str
         )
     parser.add_argument(
@@ -1698,7 +1699,7 @@ def _linear_override_candidates(
         "objects.depth.fill_color": args.depth_color,
         "canvas.linear.depth_height": args.depth_height,
         **depth_overrides(args),
-        "labels.linear.scope": args.show_labels,
+        LABEL_SCOPE_PATHS["linear"]: args.show_labels,
         "canvas.resolve_overlaps": args.resolve_overlaps,
         "canvas.feature_overlap_tolerance_bp": args.feature_overlap_tolerance_bp,
         "canvas.linear.track_layout": args.track_layout,

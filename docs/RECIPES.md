@@ -485,25 +485,13 @@ gbdraw circular --gbk genome.gb -t highlight.tsv -o output -f svg
 
 ### Prefer gene names over product labels
 
-Create `priority.tsv`:
-
-```tsv
-CDS	gene
-```
-
-Then:
+Pass `--qualifier_priority CDS=gene,product` to take each CDS label from `gene` when present and from `product` otherwise, with no separate file. Repeat `--qualifier_priority` for other feature types; a TSV file still works. For a linear diagram, use `--show_labels` in place of `--labels`.
 
 ```bash
-gbdraw circular --gbk genome.gb --labels --qualifier_priority priority.tsv -o output -f svg
+gbdraw circular --gbk genome.gb --labels --qualifier_priority CDS=gene,product -o output -f svg
 ```
 
 ### Label only named genes with their gene names
-
-Create `priority.tsv` to use gene names instead of product names:
-
-```tsv
-CDS	gene
-```
 
 Create `genes.tsv` to keep labels only for the genes you list:
 
@@ -511,10 +499,10 @@ Create `genes.tsv` to keep labels only for the genes you list:
 CDS	gene	^(dnaA|recA)$
 ```
 
-Then:
+Then draw the diagram with `--qualifier_priority CDS=gene` so each CDS takes its label from `gene` instead of checking `product` first:
 
 ```bash
-gbdraw circular --gbk genome.gb --labels --label_whitelist genes.tsv --qualifier_priority priority.tsv -o output -f svg
+gbdraw circular --gbk genome.gb --labels --label_whitelist genes.tsv --qualifier_priority CDS=gene -o output -f svg
 ```
 
 Replace `dnaA|recA` with your own gene names separated by `|`, keeping `^` and `$` so a short name like `recA` does not also match `recAB`. For a linear diagram, use `--show_labels` in place of `--labels`.

@@ -94,6 +94,15 @@ from gbdraw.layout.similarity_alignment import (
 )
 from gbdraw.config.models import GbdrawConfig
 from gbdraw.config.models.canvas import FIGURE_HEIGHT_PATH, FIGURE_WIDTH_PATH
+from gbdraw.config.models.labels import (
+    LABEL_SCOPE_PATHS,
+    LABEL_SCOPES,
+    SHOWN_LABEL_SCOPE,
+    CircularLabelScope,
+    LabelScope,
+    LinearLabelScope,
+    read_label_scope,
+)
 from gbdraw.config.models.objects import CONSERVATION_COLOR_SCHEME_PATH, ConservationColorScheme
 from gbdraw.comparisons.identity_scale import (
     CIRCULAR_IDENTITY_SCALE_PATH,
@@ -101,6 +110,7 @@ from gbdraw.comparisons.identity_scale import (
     IdentityScale,
     identity_scale_from_config,
 )
+from gbdraw.labels.label_style import LabelStyleMode
 from gbdraw.mode_profiles import (
     CIRCULAR_MODE_PROFILE,
     ComparisonThresholds,
@@ -138,11 +148,21 @@ class FeatureOptions:
 
 @dataclass(frozen=True)
 class LabelOptions:
-    """Optional label filtering and replacement tables."""
+    """Labels on or off, and tables that filter, choose, and replace label text.
+
+    ``show`` (keyword-only) turns labels on or off. ``True`` draws what
+    ``--labels`` (circular: ``outer``) and ``--show_labels`` (linear: ``all``)
+    draw without a value; ``False`` draws none. Or give a name: circular
+    ``none``, ``outer``, ``both``; linear ``none``, ``all``, ``first``,
+    ``orthogroup_top``. ``None`` (default) leaves it to the configuration (no
+    labels by default); any other value wins over ``labels.circular.scope``
+    and ``labels.linear.scope`` in ``config_overrides``.
+    """
 
     whitelist: TableSource | None = None
     qualifier_priority: TableSource | None = None
     overrides: TableSource | None = None
+    show: bool | CircularLabelScope | LinearLabelScope | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -535,18 +555,39 @@ class _CommonOptions:
     preset: Literal["overview"] | None = field(default=None, kw_only=True)
 
 
-def _common_config_overrides(options: _CommonOptions) -> Mapping[str, object] | None:
-    """``config_overrides`` with the figure size fields written as their config leaves."""
+def _shown_label_scope(labels: LabelOptions, mode: LabelStyleMode) -> LabelScope | None:
+    """The label display scope of ``mode`` that ``labels.show`` asks for, or None where it asks for none."""
 
-    sizes = {
+    if labels.show is None:
+        return None
+    if isinstance(labels.show, bool):
+        return SHOWN_LABEL_SCOPE[mode] if labels.show else "none"
+    scope = read_label_scope(labels.show, mode)
+    if scope is None:
+        raise ValidationError(
+            f"LabelOptions.show for a {mode} diagram must be True, False, or one of: {', '.join(LABEL_SCOPES[mode])}; "
+            f"got {labels.show!r}.",
+            diagnostic={"code": "INPUT_INVALID", "reason": "CHOICE"},
+        )
+    return scope
+
+
+def _common_config_overrides(options: _CommonOptions, mode: LabelStyleMode) -> Mapping[str, object] | None:
+    """``config_overrides`` with the figure size fields and ``LabelOptions.show`` written as their config leaves."""
+
+    fields = {
         path: value
-        for path, value in ((FIGURE_WIDTH_PATH, options.figure_width), (FIGURE_HEIGHT_PATH, options.figure_height))
+        for path, value in (
+            (FIGURE_WIDTH_PATH, options.figure_width),
+            (FIGURE_HEIGHT_PATH, options.figure_height),
+            (LABEL_SCOPE_PATHS[mode], _shown_label_scope(options.labels, mode)),
+        )
         if value is not None
     }
-    return {**(options.config_overrides or {}), **sizes} if sizes else options.config_overrides
+    return {**(options.config_overrides or {}), **fields} if fields else options.config_overrides
 
 
-def _validate_common_options(options: _CommonOptions) -> None:
+def _validate_common_options(options: _CommonOptions, mode: LabelStyleMode) -> None:
     expected_types = (
         ("features", options.features, FeatureOptions),
         ("labels", options.labels, LabelOptions),
@@ -558,6 +599,7 @@ def _validate_common_options(options: _CommonOptions) -> None:
             raise ValidationError(
                 f"{field_name} must be {expected_type.__name__}."
             )
+    _shown_label_scope(options.labels, mode)
     if options.preset is not None and options.preset not in OVERVIEW_PRESET_NAMES:
         raise ValidationError(
             f"preset must be one of: {', '.join(OVERVIEW_PRESET_NAMES)}; got {options.preset!r}.",
@@ -595,7 +637,7 @@ class CircularOptions(_CommonOptions):
     origin_feature: str | None = None
 
     def __post_init__(self) -> None:
-        _validate_common_options(self)
+        _validate_common_options(self, "circular")
         object.__setattr__(
             self,
             "thresholds",
@@ -690,7 +732,7 @@ class LinearOptions(_CommonOptions):
     anchor_feature: str | None = None
 
     def __post_init__(self) -> None:
-        _validate_common_options(self)
+        _validate_common_options(self, "linear")
         object.__setattr__(
             self,
             "thresholds",
@@ -993,7 +1035,7 @@ def _base_options(options: _CommonOptions, *, record_count: int, mode: Literal["
     override_table, override_file = _source(labels.overrides, name="label overrides")
     values: dict[str, object] = {
         "config": options.config,
-        "config_overrides": _common_config_overrides(options),
+        "config_overrides": _common_config_overrides(options, mode),
         "colors": _ColorOptions(
             color_table=color_table,
             color_table_file=color_table_file,
@@ -1104,7 +1146,7 @@ def _circular_options(
         if value is not None
     }
     if ring_overrides:
-        values["config_overrides"] = {**(_common_config_overrides(options) or {}), **ring_overrides}
+        values["config_overrides"] = {**(_common_config_overrides(options, "circular") or {}), **ring_overrides}
     values.update(
         conservation_reference=comparison_rings.reference,
         conservation_ring_width=comparison_rings.ring_width,
@@ -1269,7 +1311,7 @@ def _linear_options(
     comparisons = options.comparisons
     if comparisons.identity_scale is not None:
         values["config_overrides"] = {
-            **(_common_config_overrides(options) or {}),
+            **(_common_config_overrides(options, "linear") or {}),
             LINEAR_IDENTITY_SCALE_PATH: list(comparisons.identity_scale),
         }
     values.update(

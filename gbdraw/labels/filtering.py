@@ -2,6 +2,7 @@
 # coding: utf-8
 
 import logging
+import os
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple, Optional
@@ -10,7 +11,7 @@ import pandas as pd
 from pandas import DataFrame
 
 from ..core.text import xml_safe_text
-from ..exceptions import GbdrawError, InputFileError
+from ..exceptions import GbdrawError, InputFileError, ValidationError
 from ..io.filenames import FileParseError, named_input_path
 from ..io.table_text import (
     LEGACY_TABLE_ROWS,
@@ -60,13 +61,14 @@ _LABEL_OVERRIDE_HEADER = (
     "value",
     "label_text",
 )
+_QUALIFIER_PRIORITY_COLS = ["feature_type", "priorities"]
 
 
 def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
     if not filepath:
         return None
 
-    required_cols = ["feature_type", "priorities"]
+    required_cols = _QUALIFIER_PRIORITY_COLS
 
     def checked_rows(df: DataFrame) -> DataFrame:
         refuse_missing_values(df, required_cols, filepath)
@@ -93,6 +95,65 @@ def read_qualifier_priority_file(filepath: str) -> Optional[DataFrame]:
 
     logger.info(f"Successfully loaded qualifier priority from {named_input_path(filepath)}")
     return df
+
+
+class QualifierPrioritySource(NamedTuple):
+    """The qualifier priority a command names: its rules as the table their file would give, or a file to read."""
+
+    table: DataFrame | None
+    file: str | None
+
+
+def _parse_qualifier_priority_rule(rule: str) -> tuple[str, str]:
+    """``TYPE=QUALIFIER,...`` as the two cells of a row of the qualifier priority file."""
+
+    feature_type, priorities = map(strip_table_cell, rule.split("=", 1))
+    if not feature_type:
+        raise ValidationError(
+            f"missing feature type before '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
+        )
+    if not any(map(strip_table_cell, priorities.split(","))):
+        raise ValidationError(
+            f"missing qualifier after '=' in {rule!r}; give TYPE=QUALIFIERS, for example CDS=gene,product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "REQUIRED"},
+        )
+    if "=" in priorities:
+        raise ValidationError(
+            f"more than one '=' in {rule!r}; give one feature type per option and repeat the option: "
+            "--qualifier_priority CDS=gene --qualifier_priority tRNA=product",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    return feature_type, priorities
+
+
+def _is_qualifier_priority_rule(value: str) -> bool:
+    """Whether ``value`` is a rule: it holds ``=``, names no existing file, and has no folder in it."""
+
+    # os.path.isfile, not Path.is_file: a rule may be longer than a file name can be.
+    return "=" in value and not os.path.isfile(value) and not os.path.dirname(value)
+
+
+def parse_qualifier_priority(values: Sequence[str]) -> QualifierPrioritySource:
+    """The values given to ``--qualifier_priority``, in order: rules (``CDS=gene,product``) or files, not both.
+
+    Any value that is no rule is a file, and its reader refuses one that does not exist. The last file counts. Of two
+    rules for one feature type the last one counts, as of two rows of a file.
+    """
+
+    rules = [value for value in values if _is_qualifier_priority_rule(value)]
+    files = [value for value in values if value not in rules]
+    file = files[-1] or None if files else None
+    if not rules:
+        return QualifierPrioritySource(None, file)
+    if file is not None:
+        raise ValidationError(
+            f"cannot combine file {file!r} and rule {rules[0]!r}; put the rule into the file as a tab-separated line, "
+            "or give only rules",
+            diagnostic={"code": "INPUT_INVALID", "reason": "FIELDS"},
+        )
+    rows = [_parse_qualifier_priority_rule(rule) for rule in rules]
+    return QualifierPrioritySource(DataFrame(rows, columns=_QUALIFIER_PRIORITY_COLS), None)
 
 
 def read_filter_list_file(filepath: str) -> Optional[DataFrame]:
@@ -646,6 +707,7 @@ __all__ = [
     "get_label_text",
     "has_forced_label_overrides",
     "label_filter_maps",
+    "parse_qualifier_priority",
     "preprocess_label_filtering",
     "read_filter_list_file",
     "read_label_override_file",
