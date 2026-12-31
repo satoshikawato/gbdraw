@@ -471,7 +471,7 @@ def test_public_web_html_entrypoints_are_not_gitignored() -> None:
     required_html_paths = [
         "gbdraw/web/index.html",
         "gbdraw/web/open-source-notices.html",
-        "gbdraw/web/gallery/index.html",
+        "gbdraw/web/gallery/palettes/index.html",
     ]
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 
@@ -488,13 +488,6 @@ def test_public_web_html_entrypoints_are_not_gitignored() -> None:
             assert result.returncode == 1, (
                 f"{path} must be commit-visible for hosted builds"
             )
-
-
-@pytest.mark.gallery
-def test_gallery_csp_allows_same_origin_tutorial_media() -> None:
-    gallery_index = (WEB_ROOT / "gallery" / "index.html").read_text(encoding="utf-8")
-    assert "media-src 'self';" in gallery_index
-    assert "img-src 'self' data:;" in gallery_index
 
 
 def test_open_source_notices_are_generated() -> None:
@@ -589,23 +582,8 @@ def test_index_uses_title_logo_separately_from_icon_assets() -> None:
 def test_meta_csp_omits_frame_ancestors_header_only_directive() -> None:
     index_html = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     notices_html = (WEB_ROOT / "open-source-notices.html").read_text(encoding="utf-8")
-    gallery_html = (GALLERY_ROOT / "index.html").read_text(encoding="utf-8")
     assert "frame-ancestors" not in index_html
     assert "frame-ancestors" not in notices_html
-    assert "frame-ancestors" not in gallery_html
-
-
-@pytest.mark.gallery
-def test_interactive_gallery_shell_is_sandboxed() -> None:
-    gallery_html = (GALLERY_ROOT / "index.html").read_text(encoding="utf-8")
-
-    assert "default-src 'self';" in gallery_html
-    assert "script-src 'self';" in gallery_html
-    assert "style-src 'self';" in gallery_html
-    assert "frame-src 'self';" in gallery_html
-    assert '<script type="module" src="./gallery.js"></script>' in gallery_html
-    assert 'sandbox="allow-scripts allow-downloads"' in gallery_html
-    assert "allow-same-origin" not in gallery_html
 
 
 @pytest.mark.gallery
@@ -1210,6 +1188,7 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     tmp_path: Path,
 ) -> None:
     from gbdraw._build_support import read_project_version
+    from tools.hosted_pages.page import bundle_file
 
     verify_module, _ = ensure_prepared_browser_wheel()
     cloudflare_module = _load_prepare_cloudflare_pages_module()
@@ -1231,34 +1210,30 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     ]
     assert missing_tutorial_assets == []
 
-    # The app and the Gallery pages load the Google tag and the one same-origin
+    # The app and every other hosted page load the Google tag and the one same-origin
     # script that configures it, and each page's CSP admits the tag's hosts.
     bootstrap = (bundle_path / "hosted-analytics.js").read_text(encoding="utf-8")
     assert "gtag('config', 'G-GG6JMKM02Y');" in bootstrap
-    gallery_csp = (
+    page_csp = (
         "default-src 'self'; connect-src 'self' https://*.google-analytics.com "
         "https://*.analytics.google.com https://*.googletagmanager.com; "
         "script-src 'self' https://*.googletagmanager.com;",
         "img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com;",
     )
-    hosted_pages = {
-        "index.html": (
-            "hosted-analytics.js",
-            (
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googletagmanager.com;",
-                "img-src 'self' data: blob: https://*.google-analytics.com "
-                "https://*.googletagmanager.com;",
-                "connect-src 'self' https://*.google-analytics.com "
-                "https://*.analytics.google.com https://*.googletagmanager.com;",
-            ),
-        ),
-        "gallery/index.html": ("../hosted-analytics.js", gallery_csp),
-        "gallery/palettes/index.html": ("../../hosted-analytics.js", gallery_csp),
-    }
-    assert tuple(hosted_pages) == cloudflare_module.GOOGLE_ANALYTICS_PAGES
-    for page, (bootstrap_src, csp_directives) in hosted_pages.items():
+    app_csp = (
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googletagmanager.com;",
+        "img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com;",
+        "connect-src 'self' https://*.google-analytics.com "
+        "https://*.analytics.google.com https://*.googletagmanager.com;",
+    )
+    sitemap = (bundle_path / "sitemap.xml").read_text(encoding="utf-8")
+    addresses = re.findall(r"<loc>https://gbdraw\.app(/[^<]*)</loc>", sitemap)
+    assert {"/", "/gallery/", "/gallery/lambda_basic_linear", "/gallery/palettes/"} <= set(addresses)
+    for page in ("404.html", *map(bundle_file, addresses)):
+        bootstrap_src = posixpath.relpath("hosted-analytics.js", posixpath.dirname(page) or ".")
+        csp_directives = app_csp if page == "index.html" else page_csp
         page_html = (bundle_path / page).read_text(encoding="utf-8")
-        assert "https://www.googletagmanager.com/gtag/js?id=G-GG6JMKM02Y" in page_html
+        assert page_html.count("https://www.googletagmanager.com/gtag/js?id=G-GG6JMKM02Y") == 1
         assert f'<script async src="{bootstrap_src}"></script>' in page_html
         assert page_html.count(cloudflare_module.HOSTED_ANALYTICS_FLAG) == 1
         assert "cloudflareinsights.com" not in page_html
@@ -1354,8 +1329,10 @@ def test_hosted_analytics_flag_is_set_only_by_the_cloudflare_bundle(
     assert f'name="{cloudflare_module.HOSTED_ANALYTICS_META_NAME}"' in flag
     # A non-hosted build (the package's web assets, a stamped build) has no
     # flag and no Google tag: the source pages hold only the marker.
-    for page in cloudflare_module.GOOGLE_ANALYTICS_PAGES:
-        source_page = (WEB_ROOT / page).read_text(encoding="utf-8")
+    from tools.hosted_pages.site import SITE_PAGES
+
+    for page in SITE_PAGES:
+        source_page = (WEB_ROOT / page.file).read_text(encoding="utf-8")
         assert source_page.count(cloudflare_module.SCRIPT_MARKER) == 1
         assert cloudflare_module.HOSTED_ANALYTICS_META_NAME not in source_page
         assert "googletagmanager" not in source_page
@@ -1509,7 +1486,7 @@ def test_wrangler_uses_cloudflare_bundle_directory() -> None:
     assert 'main = "./gbdraw/web/cloudflare-worker.js"' in wrangler_toml
     assert 'directory = "./dist/cloudflare-pages"' in wrangler_toml
     assert 'binding = "ASSETS"' in wrangler_toml
-    assert 'not_found_handling = "single-page-application"' in wrangler_toml
+    assert 'not_found_handling = "404-page"' in wrangler_toml
     assert '"/gallery/*"' in wrangler_toml
 
 
