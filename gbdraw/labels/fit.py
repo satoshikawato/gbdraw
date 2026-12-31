@@ -841,7 +841,7 @@ _CLI_OPTIONS: Mapping[str, str] = {
     CENTER_RESERVED_RADIUS_PATH: "--center_reserved_radius",
 }
 # The CLI spells the all-outside scope ``out``.
-_CLI_WORDS: Mapping[str, str] = {ALL_OUTSIDE_SCOPE: "out"}
+CLI_WORDS: Mapping[str, str] = {ALL_OUTSIDE_SCOPE: "out"}
 ROW_TITLES: Mapping[LabelFitRowKind, str] = {
     "outward_both": "outward, both directions",
     "outward_vertical": "outward, vertical only",
@@ -985,7 +985,7 @@ _RADIAL_REFUSAL = "need more room than the circular tracks leave"
 # The CLI's ways to make room (CAPACITY-STOP, NO-ROW-WAYS); the Web names its own controls for the same remedies.
 _CLI_CAPACITY_REMEDIES: Mapping[LabelCapacityRemedy, str] = {
     "filter": "label fewer features with --label_blacklist or --label_whitelist;",
-    "label_text": "shorten the label text with --qualifier_priority (for example gene names only);",
+    "label_text": "shorten label text, using gene names instead of product names (--qualifier_priority CDS=gene);",
     "font": "use a smaller --label_font_size;",
     "figure_size": "make the figure larger: {sizes};",
     "linear": "or draw a Linear map (gbdraw linear).",
@@ -1084,7 +1084,7 @@ def label_kind_nouns(record: LabelFitRecord) -> tuple[str, str]:
 
 
 def _cli_value(value: LabelFitValue) -> str:
-    return _CLI_WORDS.get(value, value) if isinstance(value, str) else f"{value:g}"
+    return CLI_WORDS.get(value, value) if isinstance(value, str) else f"{value:g}"
 
 
 def _cli_argument(option: str, value: LabelFitValue) -> str:
@@ -1229,6 +1229,7 @@ def raise_or_warn(
 __all__ = [
     "ALL_OUTSIDE_SCOPE",
     "CENTER_RESERVED_RADIUS_PATH",
+    "CLI_WORDS",
     "DEFINITION_FONT_PATH",
     "DEFINITION_ROW_KINDS",
     "DEFINITION_TEXT_REMEDY",

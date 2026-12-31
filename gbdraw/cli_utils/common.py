@@ -60,6 +60,7 @@ from gbdraw.api.record_planning import (
 )
 from gbdraw.api.requests import RecordCardinality, RecordDisplayOptions
 from gbdraw.features.shapes import parse_feature_shape_assignment
+from gbdraw.labels.filtering import parse_qualifier_priority
 from gbdraw.labels.label_style import (
     DEFAULT_LABEL_LINE,
     DEFAULT_LABEL_PROTECTION,
@@ -1276,12 +1277,14 @@ def add_label_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         '--qualifier_priority',
         help=(
-            "Choose which qualifier supplies each label, such as gene names instead of product names (by default, "
-            "CDS uses product before gene). Use a TSV file with no header and columns: feature_type, priorities "
-            "(comma-separated qualifiers; first present wins). Example: CDS<TAB>gene,product"
+            "Choose which qualifier gives each feature label, such as gene names instead of product names; the "
+            "first qualifier present wins (by default, CDS uses product before gene). Give a rule such as "
+            "CDS=gene,product and repeat the option for more feature types. Or give a TSV file with no header and"
+            " columns: feature_type, priorities (comma-separated). A file and a rule cannot be combined."
         ),
-        type=str,
-        default="")
+        action='append',
+        default=[],
+        metavar='FILE|TYPE=QUALIFIERS')
     parser.add_argument(
         '--label_table',
         help=(
@@ -1501,6 +1504,10 @@ def validate_label_args(parser: argparse.ArgumentParser, args: argparse.Namespac
     """Validate label argument combinations."""
     if args.label_whitelist and args.label_blacklist:
         parser.error("--label_whitelist and --label_blacklist are mutually exclusive.")
+    try:
+        parse_qualifier_priority(args.qualifier_priority)
+    except ValidationError as exc:
+        parser.error(f"argument --qualifier_priority: {exc}")
 
 
 def parse_feature_shape_assignment_arg(value: str) -> str:

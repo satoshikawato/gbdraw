@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1298,7 +1299,8 @@ def _is_embeddable_path(value: object) -> bool:
     text = str(value or "").strip()
     if not text or text.lower() in {"-", "none", "null"}:
         return False
-    return Path(text).is_file()
+    # os.path.isfile, not Path.is_file: a --qualifier_priority rule may be longer than a file name can be.
+    return os.path.isfile(text)
 
 
 def _binding(arg_index: int, slot: str, path: object) -> SessionFileBinding:

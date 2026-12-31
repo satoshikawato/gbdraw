@@ -49,6 +49,7 @@ The `gbdraw` package exports the four functions above, `__version__`, and these 
 | `LabelOptions.whitelist` | path or `DataFrame` | `None` |
 | `LabelOptions.qualifier_priority` | path or `DataFrame` | `None` |
 | `LabelOptions.overrides` | path or `DataFrame` | `None` |
+| `LabelOptions.show` (keyword only) | `True` (Circular `outer`, Linear `all`, matching `--labels` and `--show_labels` without a value), `False` (no labels), a Circular name (`none`, `outer`, `both`), a Linear name (`none`, `all`, `first`, `orthogroup_top`), or `None` (uses `config` and `config_overrides`; no labels by default). Any value other than `None` wins over `labels.circular.scope` and `labels.linear.scope` in `config_overrides`. | `None` |
 | `TitleOptions.text` | string or `None` | `None` |
 | `TitleOptions.position` | `none`, `center`, `top`, `bottom`, or `None` | `None` |
 | `TitleOptions.font_size` | positive number or `None` | `None` |

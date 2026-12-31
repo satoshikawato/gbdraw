@@ -294,6 +294,16 @@ on its feature; labels move away from the axis off each other and off the
 record's definition text, a horizontal label by whole `auto` rows. In both modes region labels keep
 off a feature label's underline and box as off its letters.
 
+`--qualifier_priority` chooses which qualifier gives each feature label; the
+first present wins (by default, `CDS` uses `product` before `gene`). Give a
+rule (`CDS=gene,product`) or a headerless TSV file (`feature_type` and
+comma-separated `priorities`). Repeat the option for more feature types, one
+type per option; if a type is given twice, the last counts. A value that
+includes a directory (such as `run=1/priority.tsv` or `data/a=b.tsv`), or names
+an existing file, is read as a file even if it holds `=`. A file and a rule
+cannot be combined; with several files, the last counts. A saved Session keeps
+the rules.
+
 `--italic_gene_labels` draws in italics each feature label that the qualifier
 priority (`--qualifier_priority`, or the default order) takes from the `gene`
 qualifier. The label stays italic when a `--label_table` row or a feature

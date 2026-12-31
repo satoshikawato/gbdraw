@@ -982,7 +982,7 @@ def test_no_fitting_row_at_a_requested_size_offers_a_larger_figure_without_an_es
         "No single change of the label settings fits this map.",
         "To make room:",
         "  - label fewer features with --label_blacklist or --label_whitelist;",
-        "  - shorten the label text with --qualifier_priority (for example gene names only);",
+        "  - shorten label text, using gene names instead of product names (--qualifier_priority CDS=gene);",
         "  - or draw a Linear map (gbdraw linear).",
     ])
 
@@ -999,7 +999,7 @@ def test_no_fitting_row_at_a_requested_size_offers_a_larger_figure_without_an_es
         assert format_label_fit_report(report).splitlines()[2:] == [
             "To make room:",
             "  - label fewer features with --label_blacklist or --label_whitelist;",
-            "  - shorten the label text with --qualifier_priority (for example gene names only);",
+            "  - shorten label text, using gene names instead of product names (--qualifier_priority CDS=gene);",
             f"  - make the figure larger: increase {words};",
             "  - or draw a Linear map (gbdraw linear).",
         ]

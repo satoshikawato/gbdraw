@@ -11,6 +11,8 @@ import logging
 from pathlib import Path
 from typing import Mapping, Sequence, TypedDict
 
+from pandas import DataFrame
+
 from gbdraw.analysis.feature_density import FeatureDensityTrack
 from gbdraw.annotations.models import AnnotationOptions
 from gbdraw.api.input_summary import (
@@ -31,6 +33,7 @@ from gbdraw.cli_utils.common import (
 from gbdraw.core.typed_list import split_typed_list
 from gbdraw.features.overrides import log_feature_identity_notices
 from gbdraw.features.shapes import FeatureShape
+from gbdraw.labels.filtering import parse_qualifier_priority
 from gbdraw.labels.label_style import LabelStyleMode
 from gbdraw.render.export import parse_formats
 
@@ -179,6 +182,7 @@ class ModeOptionFields(TypedDict):
     feature_placement_table_file: str | None
     feature_override_table_file: str | None
     label_whitelist_file: str | None
+    qualifier_priority_table: DataFrame | None
     qualifier_priority_file: str | None
     label_override_file: str | None
     feature_shapes: dict[str, FeatureShape] | None
@@ -209,6 +213,7 @@ def mode_option_fields(
     """
 
     plot_title = str(args.plot_title or "").strip()
+    qualifier_priority = parse_qualifier_priority(args.qualifier_priority)
     return {
         "colors": ColorOptions(
             color_table_file=args.table or None,
@@ -221,7 +226,8 @@ def mode_option_fields(
         "feature_placement_table_file": args.feature_placement_table,
         "feature_override_table_file": args.feature_override_table,
         "label_whitelist_file": args.label_whitelist or None,
-        "qualifier_priority_file": args.qualifier_priority or None,
+        "qualifier_priority_table": qualifier_priority.table,
+        "qualifier_priority_file": qualifier_priority.file,
         "label_override_file": args.label_table or None,
         "feature_shapes": feature_shapes or None,
         "dinucleotide": args.nt.upper(),

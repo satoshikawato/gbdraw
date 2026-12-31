@@ -225,7 +225,10 @@ and [track placement](./REFERENCE/palettes-feature-rules-labels-shapes-and-track
 
 ### Can I use gene names instead of product descriptions for labels?
 
-Yes. Set qualifier priority so that `gene` precedes `product`. See [feature
+Yes. On the command line, pass `--qualifier_priority CDS=gene,product` to use
+`gene` when present and fall back to `product` (or `CDS=gene` for gene names
+only). You can also set qualifier priority in the web app's label settings, or
+pass a TSV file or Python `DataFrame`. See [feature
 presentation](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#feature-presentation)
 and the [qualifier-priority
 table](./REFERENCE/input-formats-and-tsv-schemas.md#styling-tables).
