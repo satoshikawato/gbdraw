@@ -54,9 +54,10 @@ def test_every_public_markdown_file_has_its_page(pages: list[HostedPage]) -> Non
         for pattern in ("*.md", "TUTORIALS/*.md", "REFERENCE/*.md")
         for path in (REPO_ROOT / "docs").glob(pattern)
     }
-    expected = {documentation.site_address(source) for source in sources - {"docs/GALLERY.md"}}
+    elsewhere = {"docs/GALLERY.md", *(source for source in sources if source.startswith("docs/RELEASE_NOTES_"))}
+    expected = {documentation.site_address(source) for source in sources - elsewhere}
     assert {page.path for page in pages} == expected
-    assert len(pages) == len(expected) == len(sources) - 1
+    assert len(pages) == len(expected) == len(sources - elsewhere)
 
 
 @pytest.mark.parametrize(
@@ -71,6 +72,7 @@ def test_every_public_markdown_file_has_its_page(pages: list[HostedPage]) -> Non
         ("docs/images/t-cli-01/human_mitochondrion.svg", "/docs/images/t-cli-01/human_mitochondrion.svg"),
         ("gbdraw/web/tutorial-data/manifest.json", "/tutorial-data/manifest.json"),
         ("CHANGELOG.md", f"{GITHUB_BLOB}CHANGELOG.md"),
+        ("docs/RELEASE_NOTES_0.14.5.md#fixed", f"{GITHUB_BLOB}docs/RELEASE_NOTES_0.14.5.md#fixed"),
         ("docs/capture/README.md", f"{GITHUB_BLOB}docs/capture/README.md"),
     ],
 )

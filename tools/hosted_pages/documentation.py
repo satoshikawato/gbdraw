@@ -1,7 +1,8 @@
 """The documentation pages of gbdraw.app, written from the Markdown under `docs/`.
 
-Every page of `docs/`, `docs/TUTORIALS/` and `docs/REFERENCE/` has a page here;
-`site_address` is the one rule that says where. The Markdown library is imported
+Every page of `docs/`, `docs/TUTORIALS/` and `docs/REFERENCE/` has a page here,
+but the release notes, which stay on GitHub; `site_address` is the one rule that
+says where. The Markdown library is imported
 where Markdown is read, so that this module loads without it.
 """
 from __future__ import annotations
@@ -64,6 +65,17 @@ class Document:
     """The addresses the page links to, in order."""
 
 
+def _has_page(path: str) -> bool:
+    """Whether a repository file is a page of the documentation on the site."""
+    folder, name = posixpath.split(path)
+    return (
+        folder in PUBLIC_FOLDERS
+        and name.endswith(".md")
+        and not name.startswith("RELEASE_NOTES")
+        and path != GALLERY_PAGE
+    )
+
+
 def site_address(repository_path: str) -> str:
     """The address of a repository file, with its anchor: on this site when the site serves it, else on GitHub."""
     path, mark, anchor = repository_path.partition("#")
@@ -73,7 +85,7 @@ def site_address(repository_path: str) -> str:
     stem, suffix = posixpath.splitext(name)
     if path == GALLERY_PAGE:
         address = "/gallery/"
-    elif folder in PUBLIC_FOLDERS and suffix == ".md":
+    elif _has_page(path):
         page = "" if stem in {"DOCS", "README"} else stem
         address = f"/{folder}/{page}".lower().replace("_", "-")
     elif path.startswith("docs/") and suffix in IMAGE_SUFFIXES:
@@ -236,12 +248,12 @@ def _page(address: str, documents: Mapping[str, Document], tutorials: Iterable[s
 
 def documentation_pages(output_root: Path) -> list[HostedPage]:
     """The documentation's pages, the tutorials first; the images they show or link to go into the bundle."""
-    sources = [
+    files = [
         path.relative_to(REPO_ROOT).as_posix()
         for folder in PUBLIC_FOLDERS
         for path in sorted((REPO_ROOT / folder).glob("*.md"))
     ]
-    documents = {site_address(source): read_document(source) for source in sources if source != GALLERY_PAGE}
+    documents = {site_address(source): read_document(source) for source in filter(_has_page, files)}
     tutorials = tuple(
         dict.fromkeys(
             link for link in documents[TUTORIALS].links if link in documents and link.startswith(TUTORIALS)
