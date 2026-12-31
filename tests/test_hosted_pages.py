@@ -157,7 +157,7 @@ def test_an_example_page_holds_all_its_text(example: Example) -> None:
 def test_the_example_pages_have_the_sections_that_the_hashes_name() -> None:
     # The app opens an example's tutorial by this hash (js/utils/gallery-routes.js, PD-OI-108).
     routes = (WEB_ROOT / "js" / "utils" / "gallery-routes.js").read_text(encoding="utf-8")
-    assert "tutorial: 'Tutorial'" in routes
+    assert "GALLERY_TUTORIAL_HASH = 'Tutorial'" in routes
     for example in EXAMPLES:
         page = parse(example_page(example).body)
         ids = [attributes["id"] for _, attributes in page.elements if "id" in attributes]

@@ -6,7 +6,7 @@
 // carries the address of that tutorial, which the chooser and the notice after
 // Load example link to.
 
-import { GALLERY_TAB_HASHES, galleryExamplePath, galleryTutorialPublished } from '../utils/gallery-routes.js';
+import { GALLERY_TUTORIAL_HASH, galleryExamplePath, galleryTutorialPublished } from '../utils/gallery-routes.js';
 
 /** @typedef {{ text: string, italic: boolean }} GalleryTitlePart */
 /**
@@ -69,7 +69,7 @@ const sameOriginUrl = (reference, catalogUrl) => {
 const tutorialUrlOf = (id, entry, catalogUrl) => {
   if (!galleryTutorialPublished(entry)) return '';
   const galleryRootPath = catalogUrl.pathname.replace(/\/[^/]*$/, '');
-  return new URL(`${galleryExamplePath(galleryRootPath, id)}#${GALLERY_TAB_HASHES.tutorial}`, catalogUrl).href;
+  return new URL(`${galleryExamplePath(galleryRootPath, id)}#${GALLERY_TUTORIAL_HASH}`, catalogUrl).href;
 };
 
 /**
