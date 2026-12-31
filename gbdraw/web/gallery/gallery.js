@@ -221,12 +221,15 @@ const setUpTutorialImages = () => {
       dialog.showModal();
       dialog.focus();
     });
-    image.addEventListener('error', () => {
+    const showFailure = () => {
       const message = document.createElement('p');
       message.className = 'panel-status panel-status--error';
       message.textContent = `Media unavailable: ${link.pathname}`;
       figure.replaceChildren(message);
-    });
+    };
+    // The image is in the HTML, so it may have failed before this script ran.
+    if (image.complete && image.naturalWidth === 0) showFailure();
+    else image.addEventListener('error', showFailure);
   });
 };
 
