@@ -348,6 +348,26 @@ test('Gallery opens the first matching example, at the open tab, when a tag hide
   await expectOpenSection(page, 'Tutorial');
 });
 
+for (const hash of ['', '#Tutorial']) {
+  test(`Gallery keeps the tag filter in its place on a phone when a tag opens another example, at ${hash || 'Preview'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, `${pagePath(exampleOf('HmmtDNA_basic_circular'))}${hash}`, 'load');
+    const filter = page.locator('#tag-filter-list');
+    const filterTop = () => filter.evaluate((element) => element.getBoundingClientRect().top);
+    await filter.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const before = await filterTop();
+    await tagFilter(page, 'LOSAT').click();
+    const [first] = examplesWith(['LOSAT']);
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=LOSAT${hash}`);
+    await page.waitForLoadState('load');
+    // The browser scrolls to the address's section in a frame after the load.
+    await page.evaluate(() => new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }));
+    expect(Math.abs((await filterTop()) - before)).toBeLessThanOrEqual(2);
+  });
+}
+
 test('Gallery opens the list at its top, and where it was when an example was chosen from it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const [chosen, last] = examples.slice(-2);
@@ -363,6 +383,17 @@ test('Gallery opens the list at its top, and where it was when an example was ch
   await expect.poll(listTop).toBe(place);
   // A page opened otherwise shows the top of the list.
   await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(await listTop()).toBe(0);
+  // A click on the open example's card at another tab opens no page, and keeps no place for one.
+  await tabOf(page, 'Tutorial').click();
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  expect(await listTop()).toBeGreaterThan(0);
+  await card(page, chosen).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}#Tutorial`);
+  await page.locator('nav.breadcrumb a').click();
+  await expect(page).toHaveURL(`${baseUrl}/gallery/`);
+  await card(page, last).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(last)}`);
   expect(await listTop()).toBe(0);
 });
 

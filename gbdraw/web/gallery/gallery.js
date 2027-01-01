@@ -89,16 +89,62 @@ const applyTagFilter = () => {
   root.removeAttribute('data-filtering');
 };
 
+// What the next example's page shows of the list, kept for that one page load.
+
+/**
+ * The side list's own scroll, or, where the list moves with the page, the tag filter's place on
+ * the screen.
+ * @typedef {{ listScroll: number } | { filterTop: number }} ListPlace
+ */
+const LIST_PLACE = 'gbdraw-gallery-list-place';
+const listPanel = () => find('.sample-panel', HTMLElement);
+const filterTop = () => find('#tag-filter-list', HTMLElement).getBoundingClientRect().top;
+
+/** @param {ListPlace} place */
+const keepListPlace = (place) => {
+  try {
+    window.sessionStorage.setItem(LIST_PLACE, JSON.stringify(place));
+  } catch {
+    // A browser that keeps no storage opens the next page's list at its top.
+  }
+};
+
+/** The list opens at its top, as when the Gallery was one page, unless the last page kept its place. */
+const showListPlace = () => {
+  let stored = null;
+  try {
+    stored = window.sessionStorage.getItem(LIST_PLACE);
+    window.sessionStorage.removeItem(LIST_PLACE);
+  } catch {
+    return;
+  }
+  if (stored === null) return;
+  /** @type {ListPlace} */
+  const place = JSON.parse(stored);
+  if ('listScroll' in place) {
+    listPanel().scrollTop = place.listScroll;
+    return;
+  }
+  // The browser scrolls to the address's section (gallery.css keeps the page at its top) in the
+  // first frame; a scroll of the page after it ends that.
+  window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    window.scrollBy(0, filterTop() - place.filterTop);
+  }));
+};
+
 /** @param {readonly string[]} tags */
 const chooseTags = (tags) => {
   const address = new URL(window.location.href);
   setTags(address, tags);
   window.history.replaceState(null, '', address);
   applyTagFilter();
-  // A filter that hides the open example opens the first one it shows, at the same tab.
+  // A filter that hides the open example opens the first one it shows, at the same tab. Where the
+  // list moves with the page (one column, not the side column), that page shows the filter where it is.
   const opened = cards.find(({ link }) => link.getAttribute('aria-current') === 'page');
   const first = cards.find(({ row }) => !row.hidden);
-  if (opened?.row.hidden && first) window.location.replace(first.link.href);
+  if (!opened?.row.hidden || !first) return;
+  if (window.getComputedStyle(listPanel()).position !== 'sticky') keepListPlace({ filterTop: filterTop() });
+  window.location.replace(first.link.href);
 };
 
 tagButtons.forEach((button) => {
@@ -242,25 +288,16 @@ const setUpTutorialImages = () => {
   });
 };
 
-const LIST_PLACE = 'gbdraw-gallery-list-place';
-
-/**
- * The side list opens at its top, as when the Gallery was one page; after a choice in it, the next
- * page shows it where it was. A browser that keeps no storage opens it at the top.
- */
-const keepListPlace = () => {
-  const panel = find('.sample-panel', HTMLElement);
-  try {
-    panel.scrollTop = Number(window.sessionStorage.getItem(LIST_PLACE));
-    window.sessionStorage.removeItem(LIST_PLACE);
-  } catch {
-    return;
-  }
-  cards.forEach(({ link }) => link.addEventListener('click', (event) => {
-    if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
-      window.sessionStorage.setItem(LIST_PLACE, String(panel.scrollTop));
-    }
-  }));
+/** A choice of another example in the side list keeps the list's scroll for its page. */
+const keepListScrollOnChoice = () => {
+  const panel = listPanel();
+  cards.filter(({ link }) => link.getAttribute('aria-current') !== 'page').forEach(({ link }) => {
+    link.addEventListener('click', (event) => {
+      if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+        keepListPlace({ listScroll: panel.scrollTop });
+      }
+    });
+  });
 };
 
 applyTagFilter();
@@ -276,5 +313,6 @@ if (document.querySelector('.viewer-panel')) {
     return address.href;
   });
   copyOnClick(find('#copy-command', HTMLButtonElement), () => text(find('#command-block code', HTMLElement)));
-  keepListPlace();
+  showListPlace();
+  keepListScrollOnChoice();
 }
