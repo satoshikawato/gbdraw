@@ -469,12 +469,19 @@ without a set width or height get 14 px when labels have room, else 8 px; those
 with one keep 8 px (6 pt on paper), as do `--label_rendering embedded_only` and
 region labels without their own size.
 
-Horizontal labels have room when 14 px uses at most a quarter of the free
-height outside and inside each, with no overlaps, crossing leader lines, or
-labels on centre text. For radial labels, 14 px must avoid overlaps without
-pushing the ring past the shortest leader lines. gbdraw also uses 8 px if, at
-14 px, a legend or region labels cause conflicts or only a region label warns
-(such as one cut because it is longer than its circle).
+Labels have room at 14 px when the drawn layout keeps feature order with no
+overlaps, crossing leader lines, leaders through another label's name, or
+labels on centre text:
+
+- Horizontal (default): 14 px uses at most a quarter of the free height outside
+  and inside each, and a quick first placement without overlap repair has no
+  overlaps, crossing leaders, or labels on centre text. That check is never
+  drawn and only decides whether normal placement runs; if it fails, a map that
+  would be clean with `--label_font_size 14` gets 8 px.
+- Radial (`--label_placement radial`): 14 px does not push the ring past the
+  shortest leader lines.
+- Neither a legend nor region labels cause conflicts, and no region label warns
+  (such as one cut to fit its circle).
 
 Feature labels share one size per figure (inside, outside, across records): if
 one record lacks room, all get 8 px. No fixed count decides; maps with over 100
