@@ -4214,15 +4214,22 @@ def _assemble_grid_records(grid: _CircularGrid, legend: _CircularGridLegend) -> 
             grid, legend, record_index, scaled_cfgs[record_index], definition_group_ids[record_index], font
         ))
 
-    record_results = [drawn(record_index, grid.inputs.definition_font) for record_index in range(len(records))]
-    label_sizes = {result.label_layout.feature_label_px for result in record_results if result.label_layout} - {None}
-    if len(label_sizes) > 1:
-        # One label size on the canvas: when one record has no room for the larger size ("by_room"), none takes it.
-        grid = grid._replace(inputs=replace(grid.inputs, _label_pass="packed"))
-        record_results = [
-            drawn(index, grid.inputs.definition_font) if result.label_layout and result.label_layout.larger_labels else result
-            for index, result in enumerate(record_results)
-        ]
+    # One label size on the canvas: once a record's labels have no room for the larger size ("by_room"), none takes
+    # it. The records drawn at the larger size before it are drawn again, and those after it no longer try that size.
+    larger_px = float(grid.cfg.labels.font_size.short)
+    record_results: list[CircularAssemblyResult] = []
+    for record_index in range(len(records)):
+        result = drawn(record_index, grid.inputs.definition_font)
+        record_results.append(result)
+        drawn_px = result.label_layout.feature_label_px if result.label_layout else None
+        if grid.inputs._label_pass == "by_room" and drawn_px is not None and drawn_px != larger_px:
+            grid = grid._replace(inputs=replace(grid.inputs, _label_pass="packed"))
+            record_results = [
+                drawn(index, grid.inputs.definition_font)
+                if earlier.label_layout and earlier.label_layout.larger_labels
+                else earlier
+                for index, earlier in enumerate(record_results)
+            ]
     record_results = _one_grid_definition_size(
         record_results,
         float(grid.cfg.objects.definition.circular.font_size),

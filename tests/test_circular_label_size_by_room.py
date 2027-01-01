@@ -564,6 +564,22 @@ def test_a_canvas_draws_one_size_the_one_its_most_crowded_record_has_room_for() 
     assert _multi([crowded, short], "grid") == ({8.0}, [8.0, 8.0])
 
 
+def test_records_after_one_without_room_do_not_try_14_px(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One size per canvas: once a record has no room at 14 px, the records after it are placed at 8 px at once."""
+
+    tried: list[str] = []
+    with_room = circular_assemble._larger_labels_with_room
+
+    def watched(state: Any, *args: Any, **kwargs: Any) -> Any:
+        tried.append(state.record_id)
+        return with_room(state, *args, **kwargs)
+
+    monkeypatch.setattr(circular_assemble, "_larger_labels_with_room", watched)
+    few, crowded = _genome(_spread(9), record_id="few"), _genome(_spread(140), record_id="crowded")
+    assert _multi([crowded, few], "grid") == ({8.0}, [8.0, 8.0])
+    assert tried == ["crowded"]
+
+
 def test_records_on_one_circle_count_as_one() -> None:
     assert _multi([_genome(_spread(9), record_id="a"), _genome(_spread(9), record_id="b")], "one_circle")[0] == {14.0}
     assert _multi([_genome(_spread(70), record_id="a"), _genome(_spread(70), record_id="b")], "one_circle")[0] == {8.0}
