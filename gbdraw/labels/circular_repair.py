@@ -208,10 +208,25 @@ def _runs_through(leader: Sequence[tuple[float, float]], leader_box: Aabb | None
     return _segments_through_rect_interior(zip(leader, leader[1:]), rect) > 0
 
 
+def _far_half(text: TextRect, end: tuple[float, float]) -> TextRect:
+    """The half of a label's text box away from where its own leader ends. The end lies on one edge of the box (the
+    one it is nearest in half widths and half heights), and the box is halved across that edge."""
+
+    (min_x, min_y, max_x, max_y), _ = text
+    mid_x, mid_y = 0.5 * (min_x + max_x), 0.5 * (min_y + max_y)
+    if abs(end[0] - mid_x) * (max_y - min_y) >= abs(end[1] - mid_y) * (max_x - min_x):
+        rect = (min_x, min_y, mid_x, max_y) if end[0] > mid_x else (mid_x, min_y, max_x, max_y)
+    else:
+        rect = (min_x, min_y, max_x, mid_y) if end[1] > mid_y else (min_x, mid_y, max_x, max_y)
+    return rect, Aabb(*rect)
+
+
 def leaders_through_text(labels: Sequence[CircularLabel], total_length: int) -> Through:
-    """The leaders of one record's horizontal labels drawn through another label's text, as (leader of, text of), the
-    way the repair and its yield count them (LP-D59). An embedded label's text sits on its feature and counts for
-    none."""
+    """The leaders of one record's horizontal labels drawn through a label's text, as (leader of, text of): through
+    another label's text the way the repair and its yield count them (LP-D59), and through its own, as (index, index),
+    when it reaches the half of its text away from where it ends (under or through the name; a cut of the corner where
+    it meets the name is not). The repair counts only the first: its moves shape every drawn figure, a set size too.
+    An embedded label's text sits on its feature and counts for none."""
 
     texts = {index: _text_rect(label, total_length) for index, label in enumerate(labels) if not label.get("is_embedded")}
     found: set[tuple[int, int]] = set()
@@ -221,7 +236,7 @@ def leaders_through_text(labels: Sequence[CircularLabel], total_length: int) -> 
         found.update(
             (leader_of, text_of)
             for text_of, text in texts.items()
-            if text_of != leader_of and _runs_through(leader, leader_box, text)
+            if _runs_through(leader, leader_box, text if text_of != leader_of else _far_half(text, leader[-1]))
         )
     return frozenset(found)
 

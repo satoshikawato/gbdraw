@@ -3,10 +3,10 @@
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
 where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
 search places them, have no overlap, no crossing and none on the centre text; as the normal search of a drawn figure
-then places them, they have none of these either, no leader through another label's name and the order of their
-features; and the figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A set size, the
-tracks and the region labels do not follow the room, and neither do the labels of a figure with a requested width or
-height, which are drawn at 8 px.
+then places them, they have none of these either, no leader through a label's name (its own included) and the
+order of their features; and the figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A
+set size, the tracks and the region labels do not follow the room, and neither do the labels of a figure with a
+requested width or height, which are drawn at 8 px.
 """
 
 from __future__ import annotations
@@ -289,6 +289,39 @@ def test_labels_whose_14_px_leaders_run_through_names_are_drawn_at_8_px(
     labels, total_length = _drawn_neighbours(monkeypatch, tmp_path, "NC_002745.gb", names)
     assert _sizes_of(labels) == {8.0}
     assert _leaders_inside_names(labels, total_length) == []
+
+
+def _leaders_through_own_names(labels: Sequence[CircularLabel], total_length: int) -> list[str]:
+    """The labels whose leader reaches the half of their own name away from where it ends (under or through the
+    letters); a cut of the corner where it meets the name does not count."""
+
+    through = []
+    for label in labels:
+        leader = circular_placement.circular_label_shape(label, total_length).leader
+        if label.get("oriented_corners") or not leader:
+            continue
+        min_x, min_y, max_x, max_y = circular_placement._label_bbox_rect(label, total_length, 0.0)
+        (end_x, end_y), mid_x, mid_y = leader[-1], (min_x + max_x) / 2, (min_y + max_y) / 2
+        if abs(end_x - mid_x) * (max_y - min_y) >= abs(end_y - mid_y) * (max_x - min_x):
+            far = (min_x, min_y, mid_x, max_y) if end_x > mid_x else (mid_x, min_y, max_x, max_y)
+        else:
+            far = (min_x, min_y, max_x, mid_y) if end_y > mid_y else (min_x, mid_y, max_x, max_y)
+        if circular_placement._segments_through_rect_interior(zip(leader, leader[1:]), far):
+            through.append(label["label_text"])
+    return through
+
+
+def test_a_14_px_leader_through_its_own_name_is_drawn_at_8_px(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Tobacco, both sides: at 14 px the normal search put rpl14 across the vertical axis from its gene, and its
+    leader ran under its whole name to the far end (review 4, N3). A leader through its own name counts as through
+    any other, so the figure is drawn at 8 px."""
+
+    labels, total_length = _drawn_neighbours(
+        monkeypatch, tmp_path, "NC_001879.gbk",
+        "rps8|rpl14|rpl16|rps3|rpl22|rps19|rpl2|rpl23|ycf2|ndhB|rps7|ndhF|rpl32|ccsA|ndhD|psaC|ndhE",
+    )
+    assert _leaders_through_own_names(labels, total_length) == []
+    assert _sizes_of(labels) == {8.0}
 
 
 def test_14_px_labels_keep_the_order_of_their_genes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
