@@ -1791,9 +1791,15 @@ class _LeaderStep(NamedTuple):
 
 
 def _leader_move_distance(label: CircularLabel, x: float, y: float) -> float:
-    """How far a move takes a label on the page: from its start point to (`x`, `y`). Not the angle step: a label's
-    candidate places are built around its `angle_unwrapped`, which can lie degrees away from its start point."""
+    """How far a move takes a label on the page: from its start point to (`x`, `y`)."""
     return math.hypot(float(x) - float(label.get("start_x", 0.0)), float(y) - float(label.get("start_y", 0.0)))
+
+
+def _text_gap(first: CircularLabel, second: CircularLabel, total_length: int) -> float:
+    """The distance between the text boxes of two labels; 0 when they touch or overlap."""
+    a = _label_bbox_rect(first, total_length, margin_px=0.0)
+    b = _label_bbox_rect(second, total_length, margin_px=0.0)
+    return math.hypot(max(0.0, a[0] - b[2], b[0] - a[2]), max(0.0, a[1] - b[3], b[1] - a[3]))
 
 
 def _nearest_first(
@@ -2008,10 +2014,12 @@ class _LeaderCollisionPass:
     """One pass of the leader collision repair: each label with leader crossings or collisions, worst first, moves
     to its best candidate place, kept in feature order and adding no label overlap.
 
-    When a label has a move of its own, the label that its leader meets (a leader crossing, or a leader through the
-    other's text) may move with it instead: of the label's own move and the moves of the two together, the one that
-    moves the labels least on the page wins, so a label is not sent far away when its partner can step aside
-    (`_pair_step`)."""
+    When a label's own move would take it out of its column (`_leaves_column`), the label that its leader meets (a
+    leader crossing, or a leader through the other's text) may move with it instead: a move of the two together that
+    leaves the set no worse than the label's own move, keeps both labels in their columns and moves them less on the
+    page wins, so a label is not sent far away when its partner can step aside (`_pair_step`).
+
+    A label's angle in the pass is the angle of its start point (`_derive_monotonic_unwrapped_angles`)."""
 
     labels: list[CircularLabel]
     total_length: int
@@ -2140,9 +2148,9 @@ class _LeaderCollisionPass:
         plain_total: int,
         min_gap_total: int,
     ) -> _LeaderStep | None:
-        """What moves for label `label_idx`: its own best place or, when that moves the labels further, a pair move
-        with the label its leader meets; None when the label has no place of its own that lowers its crossings or
-        collisions.
+        """What moves for label `label_idx`: its own best place or, when that takes the label out of its column, a
+        nearer pair move with the label its leader meets; None when the label has no place of its own that lowers its
+        crossings or collisions.
 
         `plain_total` and `min_gap_total` are the label set's plain and min-gap overlap counts.
         """
@@ -2164,7 +2172,8 @@ class _LeaderCollisionPass:
         best = search.best(step_positions, radial_positions, current_score)
         if best is None or (best.score[0] >= line_count and best.score[1] >= collision_count):
             return None
-        pair = self._pair_step(search, best, unwrapped_angles, plain_total, min_gap_total)
+        leaves = self._leaves_column(label_idx, {label_idx: best.candidate})
+        pair = self._pair_step(search, best, unwrapped_angles, plain_total, min_gap_total) if leaves else None
         return pair or _LeaderStep(((label_idx, best),), best.plain_total, best.min_gap_total)
 
     def _meeting(self, label_idx: int, partner_idx: int) -> int:
@@ -2194,8 +2203,9 @@ class _LeaderCollisionPass:
 
         A partner is a label its leader meets. The partner steps to one of its own candidate places, and the label stays
         or steps to one of its places; together they must clear at least the crossings and collisions that `single`
-        clears and add no overlap to the label set. Distances are `_leader_move_distance`; each side's places are
-        judged nearest first, and a pair found bounds the rest.
+        clears, leave the label set no more plain or min-gap overlaps than `single` leaves it, and keep both labels in
+        their columns. Distances are `_leader_move_distance`; each side's places are judged nearest first, and a pair
+        found bounds the rest.
         """
         labels = self.labels
         total_length = self.total_length
@@ -2235,8 +2245,11 @@ class _LeaderCollisionPass:
             now = self._partner_counts(partner_idx, kept, partner_peers)
             line_goal = search.line_count + now[0] - cleared[0]
             collision_goal = search.collision_count + now[1] - cleared[1]
-            plain_budget = search.plain_for_label + now[2]
-            min_gap_budget = search.min_gap_for_label + now[3]
+            # The two labels' overlaps now, and what they may keep: no more than the label's own move leaves the set.
+            plain_now = search.plain_for_label + now[2]
+            min_gap_now = search.min_gap_for_label + now[3]
+            plain_budget = plain_now - plain_total + single.plain_total
+            min_gap_budget = min_gap_now - min_gap_total + single.min_gap_total
             for position in partner_positions:
                 partner_distance = _leader_move_distance(partner, position[2], position[3])
                 if partner_distance >= limit:
@@ -2256,9 +2269,12 @@ class _LeaderCollisionPass:
                 if found is None:
                     continue
                 label_move, label_distance = found
+                after = {partner_idx: place.candidate, label_idx: label_move.candidate}
+                if self._leaves_column(partner_idx, after) or self._leaves_column(label_idx, after):
+                    continue
                 limit = partner_distance + label_distance
-                pair_plain_total = plain_total - plain_budget + label_move.plain_total + moved[2]
-                pair_min_gap_total = min_gap_total - min_gap_budget + label_move.min_gap_total + moved[3]
+                pair_plain_total = plain_total - plain_now + label_move.plain_total + moved[2]
+                pair_min_gap_total = min_gap_total - min_gap_now + label_move.min_gap_total + moved[3]
                 partner_move = _LeaderMove(
                     (moved[0], moved[1], moved[3], position[0], _leader_length_px(place.candidate, total_length)),
                     *place,
@@ -2274,6 +2290,21 @@ class _LeaderCollisionPass:
                     pair_min_gap_total,
                 )
         return best
+
+    def _leaves_column(self, label_idx: int, after: dict[int, CircularLabel]) -> bool:
+        """Whether the labels at their places in `after` (by index) take label `label_idx` out of its column: a
+        neighbour in the arc order whose text stood less than a text line from the label's text stands a line or more
+        from it."""
+        labels = self.labels
+        line = float(labels[label_idx]["height_px"])
+        for neighbour_idx in {(label_idx - 1) % len(labels), (label_idx + 1) % len(labels)} - {label_idx}:
+            now = _text_gap(labels[label_idx], labels[neighbour_idx], self.total_length)
+            moved = _text_gap(
+                after.get(label_idx, labels[label_idx]), after.get(neighbour_idx, labels[neighbour_idx]), self.total_length
+            )
+            if now < line <= moved:
+                return True
+        return False
 
     def _place_at(self, label_idx: int) -> _LeaderPlace:
         """Label `label_idx` where it is, with its geometry."""
@@ -4716,13 +4747,22 @@ def _keep_cyclic_order(angles: list[float], min_gap: float) -> bool:
     return changed
 
 
-def _derive_monotonic_unwrapped_angles(labels: list[CircularLabel], total_length: int) -> list[float]:
-    """Derive monotonically increasing unwrapped angles from current label coordinates."""
+def _derive_monotonic_unwrapped_angles(
+    labels: list[CircularLabel], total_length: int, *, stored: bool = False
+) -> list[float]:
+    """The unwrapped angles of labels in arc order: the first near its target angle, each next above the one before.
+
+    By default a label's angle is the angle of its start point, which every pass after the ellipse stage moves on a
+    circle around the origin (`circle_point`), so the start point is the one owner of where the label is; those passes
+    do not keep `angle_unwrapped` in step with it. With ``stored`` it is `angle_unwrapped`: the ellipse stage's
+    `_HemisphereRefine` and `_LeaderPolish` read the angle on the label ellipse (`_LabelEllipse.start_at`), which is
+    not the start point's angle around the origin.
+    """
     unwrapped_angles: list[float] = []
     prev_unwrapped: float | None = None
 
     for label in labels:
-        if "angle_unwrapped" in label:
+        if stored and "angle_unwrapped" in label:
             angle_raw = float(label["angle_unwrapped"])
         else:
             angle_raw = math.degrees(math.atan2(float(label["start_y"]), float(label["start_x"])))
@@ -5266,7 +5306,7 @@ class _HemisphereRefine:
         self.settings = settings
         self.labels = labels
         self.plain_total = _count_label_overlaps(labels, total_length, use_min_gap=False)
-        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length)
+        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length, stored=True)
         # Peer pruning (output-preserving): the plain predicate is false for labels whose reach boxes are disjoint.
         self.peers = _LabelPeers.of(labels, _reach_pad(1.0))
 
@@ -5562,7 +5602,7 @@ class _LeaderPolish:
         self.labels = labels
         # Peer pruning (output-preserving): both overlap predicates are false for labels whose reach boxes are disjoint.
         self.peers = _LabelPeers.of(labels, _label_reach_pad(labels))
-        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length)
+        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length, stored=True)
         for idx, angle_unwrapped in enumerate(self.angles):
             labels[idx]["angle_unwrapped"] = angle_unwrapped
         plain_overlaps = _count_label_overlaps(labels, total_length, use_min_gap=False)
