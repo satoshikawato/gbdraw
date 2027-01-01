@@ -1,6 +1,7 @@
 """The documentation pages of gbdraw.app (tools/hosted_pages/documentation.py)."""
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import sys
@@ -59,7 +60,8 @@ def test_every_public_markdown_file_has_its_page(pages: list[HostedPage]) -> Non
         ("docs/REFERENCE/README.md#interfaces", "/docs/reference/#interfaces"),
         ("docs/TUTORIALS/compare-genomes-losatn.md#in-python", "/docs/tutorials/compare-genomes-losatn#in-python"),
         ("docs/CLI_Reference.md", "/docs/cli-reference"),
-        ("docs/GALLERY.md", "/gallery/"),
+        # Its static figures are only there (DOCS.md: "static and interactive figures").
+        ("docs/GALLERY.md#web-gallery-examples", f"{GITHUB_BLOB}docs/GALLERY.md#web-gallery-examples"),
         ("docs/images/t-cli-01/human_mitochondrion.svg", "/docs/images/t-cli-01/human_mitochondrion.svg"),
         ("gbdraw/web/tutorial-data/manifest.json", "/tutorial-data/manifest.json"),
         ("CHANGELOG.md", f"{GITHUB_BLOB}CHANGELOG.md"),
@@ -94,11 +96,30 @@ def test_every_page_names_and_describes_itself(bundle: Path, pages: list[HostedP
         assert [value for value, count in Counter(values).items() if count > 1] == []
 
 
+def test_every_page_keeps_its_code_blocks_and_tables(pages: list[HostedPage]) -> None:
+    from markdown_it import MarkdownIt
+
+    markdown = MarkdownIt("commonmark").enable("table")
+    for page in pages:
+        source = re.search(rf'class="doc-source"><a href="{re.escape(GITHUB_BLOB)}([^"]+)"', page.body)
+        assert source, page.path
+        tokens = markdown.parse((REPO_ROOT / source[1]).read_text(encoding="utf-8"))
+        blocks = [html.unescape(code) for code in re.findall(r"<pre><code[^>]*>(.*?)</code></pre>", page.body, re.DOTALL)]
+        assert blocks == [token.content for token in tokens if token.type in {"fence", "code_block"}], page.path
+        cells = [token for token in tokens if token.type in {"th_open", "td_open"}]
+        assert page.body.count("<tr>") == len([token for token in tokens if token.type == "tr_open"]), page.path
+        assert len(re.findall(r"<t[hd][ >]", page.body)) == len(cells), page.path
+        aligned = [str(token.attrs["style"]).removeprefix("text-align:") for token in cells if "style" in token.attrs]
+        assert re.findall(r'<t[hd] class="doc-table__(\w+)"', page.body) == aligned, page.path
+
+
 def test_no_markdown_or_comment_is_left_over(bundle: Path, pages: list[HostedPage]) -> None:
     for page in pages:
         text = _visible_text(bundle, page)
         for leftover in ("](", "|---", "| ---", "**", "<!--", "Documentation home"):
             assert leftover not in text, (page.path, leftover)
+        # A page ends with its own text, not with the lines of links that GitHub readers move by.
+        assert "Back to Home" not in text, page.path
         # The pages' security policy admits no style attribute.
         assert " style=" not in page.body, page.path
 

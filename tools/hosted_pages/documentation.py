@@ -1,7 +1,7 @@
 """The documentation pages of gbdraw.app, written from the Markdown under `docs/`.
 
 Every page of `docs/`, `docs/TUTORIALS/` and `docs/REFERENCE/` has a page here,
-but the release notes, which stay on GitHub; `site_address` is the one rule that
+but the release notes and GALLERY.md, which stay on GitHub; `site_address` is the one rule that
 says where. The Markdown library is imported
 where Markdown is read, so that this module loads without it.
 """
@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PUBLIC_FOLDERS = ("docs", "docs/TUTORIALS", "docs/REFERENCE")
-# The Gallery is this page on the site.
+# No page on the site: links to it go to GitHub, which shows its static figures too (the site's Gallery shows
+# only the interactive ones).
 GALLERY_PAGE = "docs/GALLERY.md"
 IMAGE_SUFFIXES = {".png", ".svg", ".webp"}
 # The images that link cards can show.
@@ -85,9 +86,7 @@ def site_address(repository_path: str) -> str:
         raise ValueError(f"{path} is not in the repository")
     folder, name = posixpath.split(path)
     stem, suffix = posixpath.splitext(name)
-    if path == GALLERY_PAGE:
-        address = "/gallery/"
-    elif _has_page(path):
+    if _has_page(path):
         page = "" if stem in {"DOCS", "README"} else stem
         address = f"/{folder}/{page}".lower().replace("_", "-")
     elif path.startswith("docs/") and suffix in IMAGE_SUFFIXES:
@@ -163,14 +162,14 @@ def _link_address(target: str, source: str) -> str:
 
 
 def _content(tokens: list[Token], source: str) -> list[Token]:
-    """The page's own tokens: without the line of links above the title, which the site's header
-    replaces, without the like line at the end, and without comments."""
+    """The page's own tokens: without the lines of links above the title, which the site's header
+    replaces, without like lines at the end, and without comments."""
     title = next((index for index, token in enumerate(tokens) if token.tag == "h1"), None)
     if title is None:
         raise ValueError(f"{source} has no title")
     first_links = [token.content.split(" | ")[0] for token in tokens[:title] if token.type == "inline"]
     content = tokens[title:]
-    if content[-1].type == "paragraph_close" and content[-2].content.split(" | ")[0] in first_links:
+    while content[-1].type == "paragraph_close" and content[-2].content.split(" | ")[0] in first_links:
         del content[-3:]
     return [token for token in content if not (token.type == "html_block" and _COMMENT_RE.fullmatch(token.content))]
 
