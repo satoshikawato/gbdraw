@@ -88,7 +88,7 @@ class CircularLabelCapacity:
 
 class CircularLabelCapacityExceeded(Exception):
     """A record's horizontal labels need much more room than the map has, so they were not placed (CAPACITY-STOP), or
-    more than the larger Auto size may take (``LARGER_LABEL_ROOM_RATIO``)."""
+    more than the larger Auto size may take (``LARGER_LABEL_ROOM_RATIO``, or a crowd a "brief" search leaves)."""
 
     def __init__(self, capacities: Sequence[CircularLabelCapacity]) -> None:
         super().__init__("Circular labels need much more room than the map has.")

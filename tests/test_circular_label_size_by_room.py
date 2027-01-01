@@ -1,8 +1,8 @@
-"""The Auto size of Circular feature labels follows the room (PD-OI-097, LABEL-SIZE-BY-ROOM).
+"""The Auto size of Circular feature labels follows the room (Product Contract, ROOM-14).
 
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
-where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO`` and the placed labels have
-no overlap, no crossing and none on the centre text, and when the figure ends without a label warning. Otherwise they are
+where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO`` and the labels, as one brief
+search places them, have no overlap, no crossing and none on the centre text, and when the figure ends without a label warning. Otherwise they are
 drawn as with a set 8 px. A set size, the tracks and the region labels do not follow the room, and neither do the
 labels of a figure with a requested width or height, which are drawn at 8 px.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,7 @@ from gbdraw.api.options import (
 from gbdraw.circular import circular_main
 from gbdraw.exceptions import LabelLayoutError, LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.labels import circular as circular_placement
+from gbdraw.labels import circular_repair
 from gbdraw.labels.circular_capacity import (
     LARGER_LABEL_ROOM_RATIO,
     CircularLabelCapacityExceeded,
@@ -180,6 +181,31 @@ def test_labels_the_engine_cannot_place_at_14_px_are_drawn_at_8_px(monkeypatch: 
     monkeypatch.setattr(circular_placement, "place_radial_labels", place)
     assert _drawn_sizes(_genome(_spread(9)), {"labels.circular.placement": "radial"}) == {8.0}
     assert tried == [14.0, 8.0]
+
+
+@pytest.mark.parametrize(
+    "starts", [[GENOME_BP // 3 + 400 * index for index in range(40)], _spread(80)], ids=["40-neighbours", "80-spread"]
+)
+def test_the_try_at_14_px_never_runs_the_long_searches(starts: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dense map took up to 16 times as long as at 8 px while the repair worked on 14 px labels that were then thrown
+    away. The try is one brief search: the repair, the cluster moves and the packer never see labels of 14 px."""
+
+    sizes: list[tuple[str, float]] = []
+
+    def watched(module: Any, name: str, labels_of: Callable[[Any], Sequence[CircularLabel]]) -> None:
+        search = getattr(module, name)
+
+        def run(first: Any, *args: Any, **kwargs: Any) -> Any:
+            sizes.extend((name, float(label["font_size"])) for label in labels_of(first)[:1])
+            return search(first, *args, **kwargs)
+
+        monkeypatch.setattr(module, name, run)
+
+    watched(circular_repair, "repair_circular_labels", lambda labels: labels)
+    watched(circular_placement, "_relax_overlapping_clusters", lambda field: field.labels)
+    watched(circular_placement, "pack_side", lambda labels: labels)
+    _drawn_sizes(_genome(starts))
+    assert [entry for entry in sizes if entry[1] == 14.0] == []
 
 
 def test_labels_inside_their_features_only_keep_8_px() -> None:

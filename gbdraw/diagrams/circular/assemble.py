@@ -3592,8 +3592,10 @@ def _larger_labels_with_room(
 ) -> PlacedCircularLabels | None:
     """A long record's labels at the short records' size when they have room there, else None: horizontal labels
     within the room ratio (``check_larger_labels_room``), radial ones on the ring with the shortest leaders, and none
-    that overlaps, crosses another or lies on the centre text without the packer. Labels drawn inside their features
-    only (``embedded_only``) never take it: it fits inside fewer features."""
+    that overlaps, crosses another or lies on the centre text as one brief search places them (``PlacementSearch``),
+    without the repair and the packer. A dense map would spend most of its time on those only to be drawn at the
+    smaller size. Labels drawn inside their features only (``embedded_only``) never take it: it fits inside fewer
+    features."""
 
     if (
         determine_length_parameter(total_length, profile.config.labels.length_threshold.circular) == "short"
@@ -3602,7 +3604,7 @@ def _larger_labels_with_room(
         return None
     try:
         placed = place_larger(profile)
-    except (CircularLabelCapacityExceeded, LabelLayoutError):
+    except (CircularLabelCapacityExceeded, CircularLabelProbeStopped, LabelLayoutError):
         return None
     fits = circular_label_fits(placed.labels, total_length, definition_text=definition_text)
     has_room = (
