@@ -3592,6 +3592,27 @@ def _with_larger_labels(profile: CircularRenderProfile) -> CircularRenderProfile
     return replace(profile, config=replace(profile.config, labels=replace(labels, font_size=sizes)))
 
 
+def _larger_labels_tried(total_length: int, profile: CircularRenderProfile) -> bool:
+    """Whether a "by_room" pass tries the short records' label size (``_larger_labels_with_room``): a long record's
+    labels, not drawn inside their features only (``embedded_only``: that size fits inside fewer features)."""
+
+    return (
+        determine_length_parameter(total_length, profile.config.labels.length_threshold.circular) != "short"
+        and profile.label_rendering != "embedded_only"
+    )
+
+
+def _inner_ink_read(total_length: int, profile: CircularRenderProfile) -> bool:
+    """Whether the larger size is judged with the ink past the inner labels (``CircularLabelRadii.inner_label_ink``):
+    it is tried, and the labels are horizontal, some of them inside the circle."""
+
+    return (
+        _larger_labels_tried(total_length, profile)
+        and profile.label_placement != "radial"
+        and profile.inner_labels_enabled
+    )
+
+
 def _larger_labels_with_room(
     state: _CircularLabelState,
     profile: CircularRenderProfile,
@@ -3610,16 +3631,14 @@ def _larger_labels_with_room(
     included (``leaders_through_text``; radial labels: ``collision_free``), the labels in the order of their
     features (``labels_keep_feature_order``; radial labels: ``collision_free``), and no inner label whose text box,
     at any angle it spans, reaches past the inner edge of the features (``PlacedCircularLabels.inner_feature_edge``,
-    the edge their clearance keeps them inside) or meets the letters of a scale number
-    (``CircularLabelRadii.scale_numbers``, from the tick group; ``inner_labels_meeting``). An inner label's text grows toward the far side of the circle; an outer
-    label's grows away from it, and radial labels stay on their ring. Labels drawn inside their features only
-    (``embedded_only``) never take it: it fits inside fewer features."""
+    the edge their clearance keeps them inside), past the axis circle at any angle (where no feature is drawn, the
+    circle stands for the ring), or onto the letters of a scale number (both in ``CircularLabelRadii.inner_label_ink``,
+    read only where ``_inner_ink_read`` says; ``inner_labels_meeting``). An inner label's text grows toward the far
+    side of the circle; an outer label's grows away from it, and radial labels stay on their ring. Only what
+    ``_larger_labels_tried`` says tries it."""
 
     total_length = state.total_length
-    if (
-        determine_length_parameter(total_length, profile.config.labels.length_threshold.circular) == "short"
-        or profile.label_rendering == "embedded_only"
-    ):
+    if not _larger_labels_tried(total_length, profile):
         return None
     radial = profile.label_placement == "radial"
 
@@ -3647,21 +3666,26 @@ def _larger_labels_with_room(
             not placed.left_column
             and not leaders_through_text(placed.labels, total_length)
             and labels_keep_feature_order(placed.labels, total_length)
-            and not inner_labels_meeting(
-                placed.labels, total_length, (*placed.inner_feature_edge, *state.label_radii.scale_numbers)
+            and not (
+                _inner_ink_read(total_length, profile)
+                and inner_labels_meeting(
+                    placed.labels, total_length, (*placed.inner_feature_edge, *state.label_radii.inner_label_ink)
+                )
             )
         )
     )
     return placed if drawable else None
 
 
-def _scale_number_letters(
+def _inner_label_ink(
     slot_ink: CircularSlotInkInputs, layout: CircularRadialLayout, geometry: CircularCanvasGeometry
 ) -> tuple[CircularInkRing, ...]:
-    """The ink of each letter of the scale numbers the tick slots of ``layout`` draw (``CircularSlotInk.tick_labels``,
-    from the tick group), as the radial layout reads them."""
+    """What the inner labels of the larger size keep clear of besides the features: the axis circle from the inner
+    edge of its stroke outward, over the whole circle (``CircularAxisLayout.paint_band_px``, the ring the axis group
+    draws at the canvas radius), and the ink of each letter of the scale numbers the tick slots of ``layout`` draw
+    (``CircularSlotInk.tick_labels``, from the tick group), as the radial layout reads them."""
 
-    return tuple(
+    return (CircularInkRing(RadialBand(layout.axis.paint_band_px.inner_px, math.inf)),) + tuple(
         glyph
         for slot in layout.slots
         if slot.renderer == "ticks"
@@ -4628,9 +4652,9 @@ def add_record_on_circular_canvas(
             resolved_slots=radial_layout.slots,
             label_radii=replace(
                 circular_label_radii(radial_layout),
-                scale_numbers=_scale_number_letters(slot_ink, radial_layout, canvas_config.geometry()),
+                inner_label_ink=_inner_label_ink(slot_ink, radial_layout, canvas_config.geometry()),
             )
-            if presentation.label_pass == "by_room" and profile.label_placement != "radial"
+            if presentation.label_pass == "by_room" and _inner_ink_read(display_length, profile)
             else circular_label_radii(radial_layout),
             layout_slots=tuple(layout_slots),
             feature_slot=feature_slot,

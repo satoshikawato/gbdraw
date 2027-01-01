@@ -246,9 +246,10 @@ class CircularLabelRadii:
     inner_reserve_px: float
     # Horizontal outer labels and their leader elbows keep past it (``outer_label_scale_floor_px``).
     outer_floor_px: float = 0.0
-    # The letters of the scale numbers the tick slots draw (from the tick group), which the inner labels of the
-    # larger Auto size keep clear of; given only to a "by_room" pass of horizontal labels.
-    scale_numbers: tuple[CircularInkRing, ...] = ()
+    # What the inner labels of the larger Auto size keep clear of besides the features: the axis circle past the inner
+    # edge of its stroke and the letters of the scale numbers the tick slots draw (from the tick group); given only
+    # where the larger size's gate reads them (``_inner_ink_read`` in the Circular assembler).
+    inner_label_ink: tuple[CircularInkRing, ...] = ()
 
 
 def circular_label_radii(radial_layout: CircularRadialLayout) -> CircularLabelRadii:

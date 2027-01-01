@@ -418,14 +418,38 @@ def test_a_14_px_inner_name_on_a_scale_number_is_drawn_at_8_px(monkeypatch: pyte
     _assert_drawn_as_a_set_8_px(monkeypatch, tmp_path, "MG1655.gbk", "actP|yjcH|acs|ytcB|nrfA|nrfB|nrfC|nrfD")
 
 
-def _assert_drawn_as_a_set_8_px(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gbk: str, names: str) -> None:
+def test_a_14_px_inner_name_across_the_circle_where_no_feature_is_drawn_is_drawn_at_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """S. aureus NCTC 8325 with only the named genes drawn (review 7, S1): where no feature is drawn, nothing but the
+    axis circle stands for the ring, and at 14 px the inner name "imidazole glycerol phosphate synthase subunit HisH"
+    crosses it and ends 51 px outside the map; dev's 8 px stays inside. An inner label past the axis circle, at any
+    angle, has no room."""
+
+    names = (
+        "asnC|cbiO|era|hemH|hisH|miaA|murB|pgi|pheS|pheT|prfC|pyrG|recA|rnhB|rplB|rplE|rplP|rplT|rpsU|ruvB|sdhA|sdhB"
+        "|secE|thrS|trpA|trpD|uvrC"
+    )
+    visibility = tmp_path / "visibility.tsv"
+    visibility.write_text(f"*\tCDS\tgene\t^({names})$\tshow\n*\tCDS\tproduct\t.*\toff\n", encoding="utf-8")
+    _assert_drawn_as_a_set_8_px(
+        monkeypatch, tmp_path, "NC_007795.gb", names,
+        ("--track_type", "middle", "-k", "CDS", "--feature_visibility_table", str(visibility)),
+    )
+
+
+def _assert_drawn_as_a_set_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gbk: str, names: str, options: Sequence[str] = ()
+) -> None:
     """The figure of product names on both sides is drawn at 8 px, with the bytes a set 8 px draws."""
 
     for arm in ("auto", "set-8"):
         (tmp_path / arm).mkdir()
-    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", gbk, names, ("--labels", "both"))
+    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", gbk, names, ("--labels", "both", *options))
     assert _sizes_of(labels) == {8.0}
-    _drawn_neighbours(monkeypatch, tmp_path / "set-8", gbk, names, ("--labels", "both", "--label_font_size", "8"))
+    _drawn_neighbours(
+        monkeypatch, tmp_path / "set-8", gbk, names, ("--labels", "both", *options, "--label_font_size", "8")
+    )
     auto, set_8 = ((tmp_path / arm / "neighbours.svg").read_bytes() for arm in ("auto", "set-8"))
     assert auto == set_8
 
