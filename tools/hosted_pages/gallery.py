@@ -25,8 +25,8 @@ TITLE_SUFFIX = "gbdraw Gallery"
 
 GALLERY_ROOT = Path(__file__).resolve().parents[2] / "gbdraw" / "web" / "gallery"
 GALLERY_ADDRESS = "/gallery/"
-# The one document whose links stay on GitHub: on this site its address is the Gallery itself.
-COMMAND_EXAMPLES = f"{GITHUB_BLOB}docs/GALLERY.md"
+# The command-focused examples; the site has no page of docs/GALLERY.md, so it is on GitHub.
+COMMAND_EXAMPLES = site_address("docs/GALLERY.md")
 GALLERY_MODULES = ("/gallery/gallery.js",)
 # Runs before the page's content is drawn: it names the open tab on <html>.
 TAB_SCRIPT = '    <script src="/gallery/gallery-tab.js"></script>\n'
