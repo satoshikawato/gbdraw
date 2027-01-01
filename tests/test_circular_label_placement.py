@@ -3511,6 +3511,62 @@ def test_resolve_label_leader_line_collisions_reduces_fixture_collisions() -> No
     assert all(unwrapped_angles[i] < unwrapped_angles[i + 1] for i in range(len(unwrapped_angles) - 1))
 
 
+@pytest.mark.circular
+@pytest.mark.parametrize(
+    ("gbk", "names"),
+    [
+        ("MG1655.gbk", "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE"),
+        ("NZ_CP006932.gb", "trmD|rplS|uvrC|truA|rplM|rpsI|topA|rpsB|tsf|infB|rbfA|truB|ribF|rsgA|rpsO|acpS"),
+    ],
+)
+def test_leader_collision_repair_keeps_the_last_label_of_a_column_in_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gbk: str, names: str
+) -> None:
+    """OV-4998: neighbouring genes at 14 px stand in one column, and each label stays next to the one before it.
+
+    The last label's leader ran through the corner of the label before it. No place of that label alone clears it
+    nearer than 20 to 40 degrees away, so the repair threw it far from the column; moving the two labels a few px
+    out together clears the leader, and the column stays whole.
+    """
+    whitelist = tmp_path / "whitelist.tsv"
+    whitelist.write_text(f"CDS\tgene\t^({names})$\n")
+    import gbdraw.circular as circular_cli_module
+
+    drawn: list[tuple[list[dict], int]] = []
+    original = circular_assemble_module.add_labels_group_on_canvas
+
+    def capture(canvas, *args, **kwargs):
+        if kwargs.get("phase") == "leaders":
+            outer = [label for label in kwargs["precalculated_labels"] if not label.get("is_embedded")]
+            drawn.append((outer, int(kwargs["display_length"])))
+        return original(canvas, *args, **kwargs)
+
+    monkeypatch.setattr(circular_assemble_module, "add_labels_group_on_canvas", capture)
+
+    circular_cli_module.circular_main(
+        [
+            "--gbk", str(Path(__file__).parent / "test_inputs" / gbk), "--labels", "out",
+            "--label_font_size", "14", "--label_whitelist", str(whitelist), "-f", "svg", "-o", str(tmp_path / "out"),
+        ]
+    )
+    drawn_labels, total_length = drawn[-1]
+    labels = sorted(drawn_labels, key=lambda label: float(label["middle"]))
+    assert len(labels) == len(names.split("|"))
+    assert {float(label["font_size"]) for label in labels} == {14.0}
+
+    def gap(first: dict, second: dict) -> float:
+        a = circular_labels_module._label_bbox_rect(first, total_length, margin_px=0.0)
+        b = circular_labels_module._label_bbox_rect(second, total_length, margin_px=0.0)
+        return math.hypot(max(0.0, a[0] - b[2], b[0] - a[2]), max(0.0, a[1] - b[3], b[1] - a[3]))
+
+    apart = [
+        (first["label_text"], second["label_text"], round(gap(first, second), 1))
+        for first, second in zip(labels, labels[1:])
+        if gap(first, second) >= float(second["height_px"])
+    ]
+    assert apart == []
+
+
 def test_leader_start_lies_on_bbox_perimeter_without_corner_snap() -> None:
     external_labels, total_length = _load_hmmtdna_external_labels(label_font_size=22.0)
     assert external_labels

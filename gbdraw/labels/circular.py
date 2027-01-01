@@ -8,7 +8,7 @@ from __future__ import annotations
 import heapq
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache, partial
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias, cast, get_args
 
@@ -1755,6 +1755,48 @@ class _LeaderMove(NamedTuple):
     min_gap_total: int
 
 
+class _LeaderPlace(NamedTuple):
+    """A label at a candidate place: the moved copy, its text rectangle at the margin, and its leader segments."""
+
+    candidate: CircularLabel
+    rect: _LeaderRect
+    segments: list[_LeaderSegment]
+    primary_segment: _LeaderSegment
+
+    @classmethod
+    def of(cls, label: CircularLabel, position: _LeaderPosition, total_length: int, margin_px: float) -> _LeaderPlace:
+        _, candidate_angle, candidate_x, candidate_y = position
+        candidate = label.copy()
+        candidate["start_x"] = float(candidate_x)
+        candidate["start_y"] = float(candidate_y)
+        candidate["angle_unwrapped"] = float(candidate_angle)
+        leader_start_x, leader_start_y = _leader_start_point(candidate, total_length)
+        candidate["leader_start_x"] = float(leader_start_x)
+        candidate["leader_start_y"] = float(leader_start_y)
+        return cls(
+            candidate,
+            _label_bbox_rect(candidate, total_length, margin_px=margin_px),
+            _leader_segments(candidate),
+            _primary_leader_segment(candidate),
+        )
+
+
+class _LeaderStep(NamedTuple):
+    """What one turn of the leader collision pass moves: each label index with its new place, and the overlap totals
+    of the label set once they are there."""
+
+    moves: tuple[tuple[int, _LeaderMove], ...]
+    plain_total: int
+    min_gap_total: int
+
+
+def _leader_move_distance(move: _LeaderMoveKind, radius: float) -> float:
+    """How far a move takes a label on the page: the arc of its angle offset at the label's radius, or its outward
+    shift."""
+    kind, amount = move
+    return radius * math.radians(amount) if kind == 0 else amount
+
+
 @dataclass(frozen=True, slots=True)
 class _LeaderShiftSettings:
     """The settings of the leader collision repair, normalized: collision margin, angle step, steps, order gap."""
@@ -1866,22 +1908,15 @@ class _LeaderCandidateSearch:
 
     def _judge(self, position: _LeaderPosition, best_score: _LeaderScore) -> _LeaderMove | None:
         """The label at `position`, if it adds no overlap and ranks below `best_score`; otherwise None."""
-        move, candidate_angle, candidate_x, candidate_y = position
+        move, candidate_angle = position[0], position[1]
         labels = self.labels
         total_length = self.total_length
         label_idx = self.label_idx
         margin_px = self.margin_px
         geometry = self.geometry
-        candidate = labels[label_idx].copy()
-        candidate["start_x"] = float(candidate_x)
-        candidate["start_y"] = float(candidate_y)
-        candidate["angle_unwrapped"] = float(candidate_angle)
-        leader_start_x, leader_start_y = _leader_start_point(candidate, total_length)
-        candidate["leader_start_x"] = float(leader_start_x)
-        candidate["leader_start_y"] = float(leader_start_y)
-        candidate_rect = _label_bbox_rect(candidate, total_length, margin_px=margin_px)
-        candidate_segments = _leader_segments(candidate)
-        candidate_primary_segment = _primary_leader_segment(candidate)
+        candidate, candidate_rect, candidate_segments, candidate_primary_segment = _LeaderPlace.of(
+            labels[label_idx], position, total_length, margin_px
+        )
 
         # Same rejections as counting everything first: a count only has to be exact
         # while it stays within the bound that would reject the candidate.
@@ -1960,7 +1995,12 @@ class _LeaderCandidateSearch:
 @dataclass(frozen=True, slots=True)
 class _LeaderCollisionPass:
     """One pass of the leader collision repair: each label with leader crossings or collisions, worst first, moves
-    to its best candidate place, kept in feature order and adding no label overlap."""
+    to its best candidate place, kept in feature order and adding no label overlap.
+
+    When a label has a move of its own, the label that its leader meets (a leader crossing, or a leader through the
+    other's text) may move with it instead: of the label's own move and the moves of the two together, the one that
+    moves the labels least on the page wins, so a label is not sent far away when its partner can step aside
+    (`_pair_step`)."""
 
     labels: list[CircularLabel]
     total_length: int
@@ -1979,15 +2019,16 @@ class _LeaderCollisionPass:
         for line_count, collision_count, label_idx in self._local_scores():
             if line_count <= 0 and collision_count <= 0:
                 break
-            move = self._best_move(
+            step = self._best_move(
                 label_idx, line_count, collision_count, unwrapped_angles, plain_total, min_gap_total
             )
-            if move is None:
+            if step is None:
                 continue
-            self._apply(label_idx, move)
-            unwrapped_angles[label_idx] = float(move.angle)
-            plain_total = move.plain_total
-            min_gap_total = move.min_gap_total
+            for moved_idx, move in step.moves:
+                self._apply(moved_idx, move)
+                unwrapped_angles[moved_idx] = float(move.angle)
+            plain_total = step.plain_total
+            min_gap_total = step.min_gap_total
             changed = True
         return changed
 
@@ -2023,6 +2064,63 @@ class _LeaderCollisionPass:
         local_scores.sort(key=lambda item: (item[0], item[1]), reverse=True)
         return local_scores
 
+    def _places(
+        self, label_idx: int, unwrapped_angles: list[float]
+    ) -> tuple[float, list[list[_LeaderPosition]], list[_LeaderPosition]] | None:
+        """The radius of label `label_idx` and its angular (per step) and radial candidate places, or None when it has
+        no radius or no room between its neighbours."""
+        label = self.labels[label_idx]
+        start_x = float(label.get("start_x", 0.0))
+        start_y = float(label.get("start_y", 0.0))
+        radius = math.hypot(start_x, start_y)
+        if radius <= 1e-9:
+            return None
+        current_angle = float(unwrapped_angles[label_idx])
+        bounds = _cyclic_order_bounds(unwrapped_angles, label_idx, self.settings.min_order_gap_deg)
+        if bounds[0] >= bounds[1]:
+            return None
+        return (
+            radius,
+            _leader_shift_positions(current_angle, bounds, radius, start_x, self.settings),
+            _leader_radial_positions(label, current_angle, start_x, start_y, radius),
+        )
+
+    def _search(
+        self,
+        label_idx: int,
+        line_count: int,
+        collision_count: int,
+        plain_total: int,
+        min_gap_total: int,
+        sweep_points: list[tuple[float, float]],
+    ) -> _LeaderCandidateSearch:
+        """The candidate search of label `label_idx` where it is, with the peers it can touch at `sweep_points`."""
+        labels = self.labels
+        total_length = self.total_length
+        label = labels[label_idx]
+        current_peers = self.reach.peers(self.reach.text, label_idx)
+        text_peers, crossing_peers, collision_peers = self.reach.sweep_peers(label, label_idx, sweep_points)
+        return _LeaderCandidateSearch(
+            labels=labels,
+            total_length=total_length,
+            margin_px=self.settings.margin_px,
+            geometry=self.geometry,
+            label_idx=label_idx,
+            line_count=line_count,
+            collision_count=collision_count,
+            plain_for_label=_count_local_label_overlaps(
+                labels, total_length, label_idx, label, use_min_gap=False, peers=current_peers
+            ),
+            min_gap_for_label=_count_local_label_overlaps(
+                labels, total_length, label_idx, label, use_min_gap=True, peers=current_peers
+            ),
+            plain_total=plain_total,
+            min_gap_total=min_gap_total,
+            text_peers=text_peers,
+            crossing_peers=crossing_peers,
+            collision_peers=collision_peers,
+        )
+
     def _best_move(
         self,
         label_idx: int,
@@ -2031,65 +2129,257 @@ class _LeaderCollisionPass:
         unwrapped_angles: list[float],
         plain_total: int,
         min_gap_total: int,
-    ) -> _LeaderMove | None:
-        """The place label `label_idx` moves to, or None when no candidate lowers its crossings or collisions.
+    ) -> _LeaderStep | None:
+        """What moves for label `label_idx`: its own best place or, when that moves the labels further, a pair move
+        with the label its leader meets; None when the label has no place of its own that lowers its crossings or
+        collisions.
 
         `plain_total` and `min_gap_total` are the label set's plain and min-gap overlap counts.
         """
-        labels = self.labels
-        total_length = self.total_length
-        label = labels[label_idx]
-        start_x = float(label.get("start_x", 0.0))
-        start_y = float(label.get("start_y", 0.0))
-        radius = math.hypot(start_x, start_y)
-        if radius <= 1e-9:
+        placed = self._places(label_idx, unwrapped_angles)
+        if placed is None:
             return None
-
-        current_angle = float(unwrapped_angles[label_idx])
-        bounds = _cyclic_order_bounds(unwrapped_angles, label_idx, self.settings.min_order_gap_deg)
-        if bounds[0] >= bounds[1]:
-            return None
-
-        step_positions = _leader_shift_positions(current_angle, bounds, radius, start_x, self.settings)
-        radial_positions = _leader_radial_positions(label, current_angle, start_x, start_y, radius)
+        radius, step_positions, radial_positions = placed
         sweep_points = [(item[2], item[3]) for positions in (*step_positions, radial_positions) for item in positions]
         if not sweep_points:
             return None
-        current_peers = self.reach.peers(self.reach.text, label_idx)
-        plain_for_label = _count_local_label_overlaps(
-            labels, total_length, label_idx, label, use_min_gap=False, peers=current_peers
-        )
-        min_gap_for_label = _count_local_label_overlaps(
-            labels, total_length, label_idx, label, use_min_gap=True, peers=current_peers
-        )
+        search = self._search(label_idx, line_count, collision_count, plain_total, min_gap_total, sweep_points)
         current_score: _LeaderScore = (
             line_count,
             collision_count,
-            min_gap_for_label,
+            search.min_gap_for_label,
             (0, 0.0),
-            _leader_length_px(label, total_length),
-        )
-        text_peers, crossing_peers, collision_peers = self.reach.sweep_peers(label, label_idx, sweep_points)
-        search = _LeaderCandidateSearch(
-            labels=labels,
-            total_length=total_length,
-            margin_px=self.settings.margin_px,
-            geometry=self.geometry,
-            label_idx=label_idx,
-            line_count=line_count,
-            collision_count=collision_count,
-            plain_for_label=plain_for_label,
-            min_gap_for_label=min_gap_for_label,
-            plain_total=plain_total,
-            min_gap_total=min_gap_total,
-            text_peers=text_peers,
-            crossing_peers=crossing_peers,
-            collision_peers=collision_peers,
+            _leader_length_px(self.labels[label_idx], self.total_length),
         )
         best = search.best(step_positions, radial_positions, current_score)
         if best is None or (best.score[0] >= line_count and best.score[1] >= collision_count):
             return None
+        pair = self._pair_step(search, best, radius, unwrapped_angles, plain_total, min_gap_total)
+        return pair or _LeaderStep(((label_idx, best),), best.plain_total, best.min_gap_total)
+
+    def _meeting(self, label_idx: int, partner_idx: int) -> int:
+        """Crossings of the two labels' leaders and their leaders through each other's text, where they are."""
+        geometry = self.geometry
+        return _count_local_leader_line_intersections(
+            self.labels, label_idx, primary_segments=geometry.primary_segments, peers=[partner_idx]
+        ) + _count_local_leader_line_collisions(
+            self.labels,
+            self.total_length,
+            label_idx,
+            margin_px=self.settings.margin_px,
+            rects=geometry.rects,
+            segments=geometry.segments,
+            peers=[partner_idx],
+        )
+
+    def _pair_step(
+        self,
+        search: _LeaderCandidateSearch,
+        single: _LeaderMove,
+        radius: float,
+        unwrapped_angles: list[float],
+        plain_total: int,
+        min_gap_total: int,
+    ) -> _LeaderStep | None:
+        """The nearest pair move for the label of `search` that moves the labels less than `single`, its own move.
+
+        A partner is a label its leader meets. The partner steps to one of its own candidate places, and the label stays
+        or steps to one of its places; together they must clear at least the crossings and collisions that `single`
+        clears and add no overlap to the label set. Distances are `_leader_move_distance`; each side's places are
+        judged nearest first, and a pair found bounds the rest.
+        """
+        labels = self.labels
+        total_length = self.total_length
+        margin_px = self.settings.margin_px
+        geometry = self.geometry
+        label_idx = search.label_idx
+        label = labels[label_idx]
+        limit = _leader_move_distance(single.score[3], radius)
+        cleared = (search.line_count - single.score[0], search.collision_count - single.score[1])
+        stay: _LeaderPosition = (
+            (0, 0.0),
+            float(unwrapped_angles[label_idx]),
+            float(label.get("start_x", 0.0)),
+            float(label.get("start_y", 0.0)),
+        )
+        best: _LeaderStep | None = None
+        near_peers = set(self.reach.peers(self.reach.crossing, label_idx)) | set(
+            self.reach.peers(self.reach.collision, label_idx)
+        )
+        for partner_idx in sorted(near_peers):
+            if self._meeting(label_idx, partner_idx) == 0:
+                continue
+            placed = self._places(partner_idx, unwrapped_angles)
+            if placed is None:
+                continue
+            partner_radius, partner_steps, partner_radial = placed
+            partner_positions = sorted(
+                (*(item for positions in partner_steps for item in positions), *partner_radial),
+                key=lambda item: _leader_move_distance(item[0], partner_radius),
+            )
+            if not partner_positions:
+                continue
+            partner = labels[partner_idx]
+            text_peers, crossing_peers, collision_peers = (
+                [idx for idx in peers if idx != label_idx]
+                for peers in self.reach.sweep_peers(
+                    partner, partner_idx, [(item[2], item[3]) for item in partner_positions]
+                )
+            )
+            partner_peers = (text_peers, crossing_peers, collision_peers)
+            now = self._partner_counts(
+                partner_idx,
+                _LeaderPlace(
+                    partner,
+                    geometry.rects[partner_idx],
+                    geometry.segments[partner_idx],
+                    geometry.primary_segments[partner_idx],
+                ),
+                partner_peers,
+            )
+            line_goal = search.line_count + now[0] - cleared[0]
+            collision_goal = search.collision_count + now[1] - cleared[1]
+            plain_budget = search.plain_for_label + now[2]
+            min_gap_budget = search.min_gap_for_label + now[3]
+            for position in partner_positions:
+                partner_distance = _leader_move_distance(position[0], partner_radius)
+                if partner_distance >= limit:
+                    break
+                place = _LeaderPlace.of(partner, position, total_length, margin_px)
+                moved = self._partner_counts(partner_idx, place, partner_peers)
+                if moved[0] > line_goal or moved[1] > collision_goal or moved[2] > plain_budget or moved[3] > min_gap_budget:
+                    continue
+                kept = (
+                    partner,
+                    geometry.rects[partner_idx],
+                    geometry.segments[partner_idx],
+                    geometry.primary_segments[partner_idx],
+                )
+                labels[partner_idx] = place.candidate
+                geometry.rects[partner_idx] = place.rect
+                geometry.segments[partner_idx] = place.segments
+                geometry.primary_segments[partner_idx] = place.primary_segment
+                try:
+                    found = self._pair_label_place(
+                        search, partner_idx, moved, (line_goal, collision_goal, plain_budget, min_gap_budget),
+                        stay, radius, unwrapped_angles, position[1], limit - partner_distance,
+                    )
+                finally:
+                    (
+                        labels[partner_idx],
+                        geometry.rects[partner_idx],
+                        geometry.segments[partner_idx],
+                        geometry.primary_segments[partner_idx],
+                    ) = kept
+                if found is None:
+                    continue
+                label_move, label_distance = found
+                limit = partner_distance + label_distance
+                pair_plain_total = plain_total - plain_budget + label_move.plain_total + moved[2]
+                pair_min_gap_total = min_gap_total - min_gap_budget + label_move.min_gap_total + moved[3]
+                partner_move = _LeaderMove(
+                    (moved[0], moved[1], moved[3], position[0], _leader_length_px(place.candidate, total_length)),
+                    *place,
+                    float(position[1]),
+                    pair_plain_total,
+                    pair_min_gap_total,
+                )
+                best = _LeaderStep(
+                    ((partner_idx, partner_move), (label_idx, label_move._replace(
+                        plain_total=pair_plain_total, min_gap_total=pair_min_gap_total
+                    ))),
+                    pair_plain_total,
+                    pair_min_gap_total,
+                )
         return best
+
+    def _partner_counts(
+        self, partner_idx: int, place: _LeaderPlace, peers: tuple[list[int], list[int], list[int]]
+    ) -> tuple[int, int, int, int]:
+        """The crossings, collisions, plain and min-gap overlaps of label `partner_idx` at `place`, against the text,
+        crossing and collision `peers` (which leave the moving label out)."""
+        labels = self.labels
+        total_length = self.total_length
+        geometry = self.geometry
+        text_peers, crossing_peers, collision_peers = peers
+        return (
+            _count_local_leader_line_intersections(
+                labels,
+                partner_idx,
+                primary_segments=geometry.primary_segments,
+                candidate_segment=place.primary_segment,
+                peers=crossing_peers,
+            ),
+            _count_local_leader_line_collisions(
+                labels,
+                total_length,
+                partner_idx,
+                margin_px=self.settings.margin_px,
+                rects=geometry.rects,
+                segments=geometry.segments,
+                candidate_rect=place.rect,
+                candidate_segments=place.segments,
+                peers=collision_peers,
+            ),
+            _count_local_label_overlaps(
+                labels, total_length, partner_idx, place.candidate, use_min_gap=False, peers=text_peers
+            ),
+            _count_local_label_overlaps(
+                labels, total_length, partner_idx, place.candidate, use_min_gap=True, peers=text_peers
+            ),
+        )
+
+    def _pair_label_place(
+        self,
+        search: _LeaderCandidateSearch,
+        partner_idx: int,
+        moved: tuple[int, int, int, int],
+        goals: tuple[int, int, int, int],
+        stay: _LeaderPosition,
+        radius: float,
+        unwrapped_angles: list[float],
+        partner_angle: float,
+        limit: float,
+    ) -> tuple[_LeaderMove, float] | None:
+        """With the partner at its candidate place (already in `labels` and the geometry): the nearest place of the
+        label, closer than `limit`, that meets the goals with the partner's counts `moved`, or None."""
+        label_idx = search.label_idx
+        line_goal, collision_goal, plain_budget, min_gap_budget = goals
+        angles = list(unwrapped_angles)
+        angles[partner_idx] = partner_angle
+        placed = self._places(label_idx, angles)
+        positions = [stay]
+        if placed is not None:
+            positions += sorted(
+                (*(item for step in placed[1] for item in step), *placed[2]),
+                key=lambda item: _leader_move_distance(item[0], radius),
+            )
+        plain_left = plain_budget - moved[2]
+        min_gap_left = min_gap_budget - moved[3]
+        with_partner = sorted({*search.text_peers, partner_idx})
+        label_search = replace(
+            search,
+            line_count=line_goal - moved[0],
+            collision_count=collision_goal - moved[1],
+            plain_for_label=plain_left,
+            min_gap_for_label=min_gap_left,
+            plain_total=plain_left,
+            min_gap_total=min_gap_left,
+            text_peers=with_partner,
+            crossing_peers=sorted({*search.crossing_peers, partner_idx}),
+            collision_peers=sorted({*search.collision_peers, partner_idx}),
+        )
+        if label_search.line_count < 0 or label_search.collision_count < 0 or plain_left < 0 or min_gap_left < 0:
+            return None
+        bound: _LeaderScore = (label_search.line_count, label_search.collision_count, min_gap_left + 1, (2, 0.0), math.inf)
+        for position in positions:
+            distance = _leader_move_distance(position[0], radius)
+            if distance >= limit:
+                break
+            found = label_search._judge(position, bound)
+            if found is not None:
+                return found, distance
+        return None
 
     def _apply(self, label_idx: int, move: _LeaderMove) -> None:
         """Move label `label_idx` to `move`, with its geometry and reach boxes."""
@@ -2122,7 +2412,8 @@ def _resolve_label_leader_line_collisions(
     max_passes: int,
     min_order_gap_deg: float,
 ) -> list[CircularLabel]:
-    """Reduce label-vs-leader collisions by angular shifts without overlap regressions."""
+    """Reduce leader crossings and leaders through label text by moving labels along their arc or outward (one label,
+    or a label with the label its leader meets; `_LeaderCollisionPass`), without overlap regressions."""
     if len(labels) < 2:
         return labels
 
