@@ -476,11 +476,13 @@ another label's name (or their own label's name for horizontal labels):
 - Horizontal (default): 14 px uses at most a quarter of the free height outside
   and inside each, and a quick first placement without overlap repair has no
   overlaps, crossing leaders, or labels on centre text. That check, never
-  drawn, only decides whether normal placement runs; if it fails or normal
+  drawn, only decides whether normal placement runs. If it fails or normal
   placement moves a label out of its column to keep leaders clear of labels or
   each other (a neighbour's text under one text line away before stands one or
-  more after, outside and inside checked separately), even a map clean or
-  almost clean with `--label_font_size 14` gets 8 px.
+  more after, outside and inside separately), even a map clean or almost clean
+  with `--label_font_size 14` gets 8 px. In normal placement with
+  `--labels both`, no inside label's text box (no margin) may reach past the
+  features' inner edge at any angle it spans or touch a scale number's letters.
 - Radial (`--label_placement radial`): 14 px does not push the ring past the
   shortest leader lines.
 - Neither a legend nor region labels cause conflicts, and no region label warns
