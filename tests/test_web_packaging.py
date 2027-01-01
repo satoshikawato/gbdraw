@@ -24,6 +24,11 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib
 from tests.utils.web_markup import read_english_index
 
 from gbdraw.session_io import (
@@ -1491,7 +1496,11 @@ def test_wrangler_uses_cloudflare_bundle_directory() -> None:
     assert 'directory = "./dist/cloudflare-pages"' in wrangler_toml
     assert 'binding = "ASSETS"' in wrangler_toml
     assert 'not_found_handling = "404-page"' in wrangler_toml
-    assert '"/gallery/*"' in wrangler_toml
+    # The Worker runs first only where it relays large Gallery files ("*" matches deep paths).
+    worker = (REPO_ROOT / "gbdraw" / "web" / "cloudflare-worker.js").read_text(encoding="utf-8")
+    prefixes = re.findall(r"'(/gallery/[a-z]+/)'", worker.partition("const REMOTE_GALLERY_PREFIXES = [")[2].partition("];")[0])
+    assert len(prefixes) == 4
+    assert tomllib.loads(wrangler_toml)["assets"]["run_worker_first"] == [f"{prefix}*" for prefix in prefixes]
 
 
 def test_project_docs_and_citation_metadata_include_preprint_doi() -> None:

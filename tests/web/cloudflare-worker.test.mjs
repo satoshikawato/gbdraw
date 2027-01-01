@@ -9,14 +9,17 @@ const workerSource = await readFile(
 const workerModuleUrl = `data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`;
 const { default: worker } = await import(workerModuleUrl);
 
+// The two files over the static assets' size limit today: an interactive SVG and a Session.
 const RELAYED = 'gallery/examples/large.svg';
+const RELAYED_SESSION = 'gallery/sessions/large.gbdraw-session.json.gz';
 const RELAY_SOURCE = `https://raw.test/commit/${RELAYED}`;
+const SESSION_SOURCE = `https://raw.test/commit/${RELAYED_SESSION}`;
 const assetRequests = [];
 const env = {
   ASSETS: {
     fetch: async (request) => {
       const { pathname, search } = new URL(request.url);
-      if (pathname === '/gallery/remote-assets.json') return Response.json({ [RELAYED]: RELAY_SOURCE });
+      if (pathname === '/gallery/remote-assets.json') return Response.json({ [RELAYED]: RELAY_SOURCE, [RELAYED_SESSION]: SESSION_SOURCE });
       assetRequests.push({ method: request.method, address: pathname + search });
       return new Response(`asset:${pathname}`);
     },
@@ -55,6 +58,12 @@ assert.equal(upstreamRequests.length, 0);
   assert.equal(response.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.equal(response.headers.get('x-frame-options'), null);
-  assert.deepEqual(upstreamRequests, [{ method: 'GET', url: RELAY_SOURCE, range: 'bytes=0-9' }]);
+  assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: RELAY_SOURCE, range: 'bytes=0-9' });
 }
+{
+  const response = await dispatch(`/${RELAYED_SESSION}`);
+  assert.equal(response.headers.get('content-security-policy'), null);
+  assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: SESSION_SOURCE, range: null });
+}
+assert.equal(upstreamRequests.length, 0);
 assert.equal(assetRequests.length, 0);
