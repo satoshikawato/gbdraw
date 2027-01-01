@@ -3565,19 +3565,6 @@ def test_leader_collision_repair_keeps_the_last_label_of_a_column_in_it(
     assert apart == []
 
 
-def test_leader_collision_repair_reads_each_label_angle_from_its_start_point() -> None:
-    """OV-4998: the passes after the ellipse stage move start points and leave `angle_unwrapped` behind (it also holds
-    the ellipse angle, not the angle around the origin), so the leader repair built its candidate places degrees away
-    from the label. Its angles come from the start points; the ellipse stage's readers keep the stored angle."""
-    labels = [
-        {"middle": 1000.0, "start_x": 0.0, "start_y": -300.0, "angle_unwrapped": -80.0},
-        {"middle": 2000.0, "start_x": 300.0, "start_y": 0.0, "angle_unwrapped": 10.0},
-    ]
-    derive = circular_labels_module._derive_monotonic_unwrapped_angles
-    assert derive(labels, 10000) == pytest.approx([-90.0, 0.0])
-    assert derive(labels, 10000, stored=True) == pytest.approx([-80.0, 10.0])
-
-
 def test_leader_start_lies_on_bbox_perimeter_without_corner_snap() -> None:
     external_labels, total_length = _load_hmmtdna_external_labels(label_font_size=22.0)
     assert external_labels

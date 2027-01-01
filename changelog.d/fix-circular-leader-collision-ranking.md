@@ -1,1 +1,1 @@
-- Fixed: a Circular label whose leader touches the label next to it no longer jumps far from its neighbours; the two labels step a few pixels apart instead, so a column of neighbouring names stays together, and the leader repair now tries places around where each label is drawn.
+- Fixed: a Circular label whose leader touches the label next to it no longer jumps far from its neighbours; the two labels step a few pixels apart instead, so a column of neighbouring names stays together.

@@ -1791,7 +1791,8 @@ class _LeaderStep(NamedTuple):
 
 
 def _leader_move_distance(label: CircularLabel, x: float, y: float) -> float:
-    """How far a move takes a label on the page: from its start point to (`x`, `y`)."""
+    """How far a move takes a label on the page: from its start point to (`x`, `y`). Not the angle step: a label's
+    candidate places are built around its `angle_unwrapped`, which can lie degrees away from its start point."""
     return math.hypot(float(x) - float(label.get("start_x", 0.0)), float(y) - float(label.get("start_y", 0.0)))
 
 
@@ -2017,9 +2018,7 @@ class _LeaderCollisionPass:
     When a label's own move would take it out of its column (`_leaves_column`), the label that its leader meets (a
     leader crossing, or a leader through the other's text) may move with it instead: a move of the two together that
     leaves the set no worse than the label's own move, keeps both labels in their columns and moves them less on the
-    page wins, so a label is not sent far away when its partner can step aside (`_pair_step`).
-
-    A label's angle in the pass is the angle of its start point (`_derive_monotonic_unwrapped_angles`)."""
+    page wins, so a label is not sent far away when its partner can step aside (`_pair_step`)."""
 
     labels: list[CircularLabel]
     total_length: int
@@ -4747,22 +4746,13 @@ def _keep_cyclic_order(angles: list[float], min_gap: float) -> bool:
     return changed
 
 
-def _derive_monotonic_unwrapped_angles(
-    labels: list[CircularLabel], total_length: int, *, stored: bool = False
-) -> list[float]:
-    """The unwrapped angles of labels in arc order: the first near its target angle, each next above the one before.
-
-    By default a label's angle is the angle of its start point, which every pass after the ellipse stage moves on a
-    circle around the origin (`circle_point`), so the start point is the one owner of where the label is; those passes
-    do not keep `angle_unwrapped` in step with it. With ``stored`` it is `angle_unwrapped`: the ellipse stage's
-    `_HemisphereRefine` and `_LeaderPolish` read the angle on the label ellipse (`_LabelEllipse.start_at`), which is
-    not the start point's angle around the origin.
-    """
+def _derive_monotonic_unwrapped_angles(labels: list[CircularLabel], total_length: int) -> list[float]:
+    """Derive monotonically increasing unwrapped angles from current label coordinates."""
     unwrapped_angles: list[float] = []
     prev_unwrapped: float | None = None
 
     for label in labels:
-        if stored and "angle_unwrapped" in label:
+        if "angle_unwrapped" in label:
             angle_raw = float(label["angle_unwrapped"])
         else:
             angle_raw = math.degrees(math.atan2(float(label["start_y"]), float(label["start_x"])))
@@ -5306,7 +5296,7 @@ class _HemisphereRefine:
         self.settings = settings
         self.labels = labels
         self.plain_total = _count_label_overlaps(labels, total_length, use_min_gap=False)
-        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length, stored=True)
+        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length)
         # Peer pruning (output-preserving): the plain predicate is false for labels whose reach boxes are disjoint.
         self.peers = _LabelPeers.of(labels, _reach_pad(1.0))
 
@@ -5602,7 +5592,7 @@ class _LeaderPolish:
         self.labels = labels
         # Peer pruning (output-preserving): both overlap predicates are false for labels whose reach boxes are disjoint.
         self.peers = _LabelPeers.of(labels, _label_reach_pad(labels))
-        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length, stored=True)
+        self.angles = _derive_monotonic_unwrapped_angles(labels, total_length)
         for idx, angle_unwrapped in enumerate(self.angles):
             labels[idx]["angle_unwrapped"] = angle_unwrapped
         plain_overlaps = _count_label_overlaps(labels, total_length, use_min_gap=False)
