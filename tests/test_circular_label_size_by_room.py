@@ -1,15 +1,18 @@
 """The Auto size of Circular feature labels follows the room (Product Contract, ROOM-14).
 
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
-where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO`` and the labels, as one brief
-search places them, have no overlap, no crossing and none on the centre text, and when the figure ends without a label warning. Otherwise they are
-drawn as with a set 8 px. A set size, the tracks and the region labels do not follow the room, and neither do the
-labels of a figure with a requested width or height, which are drawn at 8 px.
+where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
+search places them, have no overlap, no crossing and none on the centre text; as the normal search of a drawn figure
+then places them, they have none of these either, no leader through another label's name and the order of their
+features; and the figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A set size, the
+tracks and the region labels do not follow the room, and neither do the labels of a figure with a requested width or
+height, which are drawn at 8 px.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -37,6 +40,7 @@ from gbdraw.api.options import (
     CircularRequestTrackOptions,
 )
 from gbdraw.circular import circular_main
+from gbdraw.diagrams.circular import assemble as circular_assemble
 from gbdraw.exceptions import LabelLayoutError, LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.labels import circular as circular_placement
 from gbdraw.labels import circular_repair
@@ -184,11 +188,16 @@ def test_labels_the_engine_cannot_place_at_14_px_are_drawn_at_8_px(monkeypatch: 
 
 
 @pytest.mark.parametrize(
-    "starts", [[GENOME_BP // 3 + 400 * index for index in range(40)], _spread(80)], ids=["40-neighbours", "80-spread"]
+    ("starts", "room"),
+    [([GENOME_BP // 3 + 400 * index for index in range(40)], False), (_spread(80), False), (_spread(9), True)],
+    ids=["40-neighbours", "80-spread", "9-spread"],
 )
-def test_the_try_at_14_px_never_runs_the_long_searches(starts: list[int], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_only_labels_with_room_reach_the_long_searches_at_14_px(
+    starts: list[int], room: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A dense map took up to 16 times as long as at 8 px while the repair worked on 14 px labels that were then thrown
-    away. The try is one brief search: the repair, the cluster moves and the packer never see labels of 14 px."""
+    away. One brief search first answers whether the labels have room at 14 px: only labels with room are placed there
+    as a drawn figure places them, by the full search and the repair, and the packer never sees labels of 14 px."""
 
     sizes: list[tuple[str, float]] = []
 
@@ -204,8 +213,121 @@ def test_the_try_at_14_px_never_runs_the_long_searches(starts: list[int], monkey
     watched(circular_repair, "repair_circular_labels", lambda labels: labels)
     watched(circular_placement, "_relax_overlapping_clusters", lambda field: field.labels)
     watched(circular_placement, "pack_side", lambda labels: labels)
-    _drawn_sizes(_genome(starts))
-    assert [entry for entry in sizes if entry[1] == 14.0] == []
+    assert _drawn_sizes(_genome(starts)) == {14.0 if room else 8.0}
+    assert {name for name, size in sizes if size == 14.0} == ({"repair_circular_labels"} if room else set())
+
+
+_INPUTS = Path(__file__).parent / "test_inputs"
+
+
+def _drawn_neighbours(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gbk: str, names: str
+) -> tuple[list[CircularLabel], int]:
+    """The external labels ``gbdraw circular --labels both`` draws for a whitelist of neighbouring genes, and the
+    record length."""
+
+    drawn: list[list[CircularLabel]] = []
+    original = circular_assemble.add_labels_group_on_canvas
+
+    def capture(canvas: Any, *args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("phase") == "leaders":
+            drawn.append([label for label in kwargs["precalculated_labels"] if not label.get("is_embedded")])
+        return original(canvas, *args, **kwargs)
+
+    monkeypatch.setattr(circular_assemble, "add_labels_group_on_canvas", capture)
+    whitelist = tmp_path / "names.tsv"
+    whitelist.write_text(f"CDS\tgene\t^({names})$\n", encoding="utf-8")
+    _cli(
+        tmp_path, "neighbours", "--gbk", str(_INPUTS / gbk), "--labels", "both",
+        "--label_whitelist", str(whitelist), "--qualifier_priority", "CDS=gene",
+    )
+    return drawn[-1], len(SeqIO.read(str(_INPUTS / gbk), "genbank").seq)
+
+
+def _sizes_of(labels: Sequence[CircularLabel]) -> set[float]:
+    return {float(label["font_size"]) for label in labels}
+
+
+def _leaders_inside_names(labels: Sequence[CircularLabel], total_length: int) -> list[tuple[str, str]]:
+    """(leader of, name) for each leader more than 3 px inside another label's name."""
+
+    through = []
+    for own in labels:
+        leader = circular_placement.circular_label_shape(own, total_length).leader
+        for other in labels:
+            min_x, min_y, max_x, max_y = circular_placement._label_bbox_rect(other, total_length, 0.0)
+            inside = (min_x + 3.0, min_y + 3.0, max_x - 3.0, max_y - 3.0)
+            if other is not own and circular_placement._segments_through_rect_interior(zip(leader, leader[1:]), inside):
+                through.append((own["label_text"], other["label_text"]))
+    return through
+
+
+def test_a_14_px_leader_runs_through_no_other_name(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The brief search only says whether the labels have room; the normal search places them. As the brief search
+    placed them, the leader of prs ran through the name prmC and that of prmC through glyA. Counted: a leader more
+    than 3 px inside another name."""
+
+    labels, total_length = _drawn_neighbours(
+        monkeypatch, tmp_path, "AP027078.gb", "nusG|rpmG1|cysS|lgt|secA|upp|glyA|prmC|prs|pyrG"
+    )
+    assert _sizes_of(labels) == {14.0}
+    assert _leaders_inside_names(labels, total_length) == []
+
+
+def test_labels_whose_14_px_leaders_run_through_names_are_drawn_at_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """70 names on both sides of S. aureus: at 14 px the normal search leaves the leaders of rnjB and recA through
+    ribF and pgsA (no overlap, no crossing), so the figure is drawn at 8 px."""
+
+    names = (
+        "mhqD|rpmH|codY|narJ|rplI|rpsF|mnhB2|prfA|pfkB|lrgA|gltB|metC|nsaR|ftsL|ausB|greA|tscA|parE|hprK|pflA|fusA|thiD"
+        "|sapep|mnmG|gpG|essA|sbnE|asp2|sroA|ribF|ftsZ|scpB|ptsG|rnjB|nrdG|gatA|pnpS|bioD|rpsC|pcrA|seu|mepR|yqeK|dhaK"
+        "|arlR|recA|thrB|infB|hssS|trpD|gmk|hssR|sufU|fabI|adcA|secA|mvaD|sbnB|pheS|rplM|rnmV|ldmS|cntC|rpmD|czrB|truA"
+        "|murC|mraZ|pgsA|trpA"
+    )
+    labels, total_length = _drawn_neighbours(monkeypatch, tmp_path, "NC_002745.gb", names)
+    assert _sizes_of(labels) == {8.0}
+    assert _leaders_inside_names(labels, total_length) == []
+
+
+def test_14_px_labels_keep_the_order_of_their_genes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """As the brief search placed them, sfaA stood beyond amaP (CIR-ANGLE-ORDER)."""
+
+    labels, total_length = _drawn_neighbours(
+        monkeypatch, tmp_path, "NC_002745.gb", "rocF|lmrS|sepA|sdrM|trhA|sfaC|sfaB|sfaA|sfaD|amaP"
+    )
+    assert _sizes_of(labels) == {14.0}
+
+    def clockwise(label: CircularLabel) -> float:
+        return (math.degrees(math.atan2(float(label["start_y"]), float(label["start_x"]))) + 90.0) % 360.0
+
+    for inner in (False, True):
+        side = [label for label in labels if bool(label.get("is_inner")) == inner]
+        genes = [label["label_text"] for label in sorted(side, key=lambda label: float(label["middle"]))]
+        drawn = [label["label_text"] for label in sorted(side, key=clockwise)]
+        assert any(drawn[at:] + drawn[:at] == genes for at in range(len(drawn))), drawn
+    # The owner the 14 px placement is judged by reads the same order, and a swap of two neighbours breaks it.
+    assert circular_placement.labels_keep_feature_order(labels, total_length)
+    first, second = sorted(labels, key=lambda label: float(label["middle"]))[:2]
+    swapped = [dict(label) for label in labels]
+    for label in swapped:
+        if label["label_text"] in (first["label_text"], second["label_text"]):
+            other = second if label["label_text"] == first["label_text"] else first
+            label["start_x"], label["start_y"] = other["start_x"], other["start_y"]
+    assert not circular_placement.labels_keep_feature_order(swapped, total_length)  # type: ignore[arg-type]
+
+
+def test_a_14_px_placement_out_of_feature_order_is_drawn_at_8_px(monkeypatch: pytest.MonkeyPatch) -> None:
+    judged: list[float] = []
+
+    def out_of_order(labels: Sequence[CircularLabel], total_length: int) -> bool:
+        judged.append(float(labels[0]["font_size"]))
+        return False
+
+    monkeypatch.setattr(circular_assemble, "labels_keep_feature_order", out_of_order)
+    assert _drawn_sizes(_genome(_spread(9))) == {8.0}
+    assert judged == [14.0]
 
 
 def test_labels_inside_their_features_only_keep_8_px() -> None:

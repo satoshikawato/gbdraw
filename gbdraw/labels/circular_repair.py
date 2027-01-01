@@ -189,6 +189,43 @@ def _line_defects(labels: Sequence[CircularLabel], total_length: int) -> list[De
     ]
 
 
+TextRect: TypeAlias = tuple[tuple[float, float, float, float], Aabb]
+
+
+def _text_rect(label: CircularLabel, total_length: int) -> TextRect:
+    """A horizontal label's text box without margins, as a rectangle and as a box."""
+
+    rect = _label_bbox_rect(label, total_length, 0.0)
+    return rect, Aabb(*rect)
+
+
+def _runs_through(leader: Sequence[tuple[float, float]], leader_box: Aabb | None, text: TextRect) -> bool:
+    """Whether a leader polyline passes the inside of a text box; touching its edge does not count."""
+
+    rect, rect_box = text
+    if not leader or not aabbs_touch(leader_box, rect_box):
+        return False
+    return _segments_through_rect_interior(zip(leader, leader[1:]), rect) > 0
+
+
+def leaders_through_text(labels: Sequence[CircularLabel], total_length: int) -> Through:
+    """The leaders of one record's horizontal labels drawn through another label's text, as (leader of, text of), the
+    way the repair and its yield count them (LP-D59). An embedded label's text sits on its feature and counts for
+    none."""
+
+    texts = {index: _text_rect(label, total_length) for index, label in enumerate(labels) if not label.get("is_embedded")}
+    found: set[tuple[int, int]] = set()
+    for leader_of, label in enumerate(labels):
+        leader = circular_label_shape(label, total_length).leader
+        leader_box = bounding_aabb(leader)
+        found.update(
+            (leader_of, text_of)
+            for text_of, text in texts.items()
+            if text_of != leader_of and _runs_through(leader, leader_box, text)
+        )
+    return frozenset(found)
+
+
 def _no_drawn_parts(_label: CircularLabel) -> tuple[Polygon, ...]:
     return ()
 
@@ -387,16 +424,12 @@ class _Repair:
         (min_x, min_y), _, (max_x, max_y), _ = _label_fit_box(label, self.total_length)
         return finite_aabb(min_x, min_y, max_x, max_y)
 
-    def _text_rect(self, label: CircularLabel) -> tuple[tuple[float, float, float, float], Aabb]:
-        rect = _label_bbox_rect(label, self.total_length, 0.0)
-        return rect, Aabb(*rect)
-
     def _refresh(self) -> None:
         """Recompute every engine leader end (they depend on the neighbours) and the geometry."""
 
         assign_leader_start_points([self.labels[index] for index in self.external], self.total_length)
         self.geometry = [self._geometry_of(label) for label in self.labels]
-        self.text_rects = {index: self._text_rect(self.labels[index]) for index in self.external}
+        self.text_rects = {index: _text_rect(self.labels[index], self.total_length) for index in self.external}
         self._local_cache: dict[tuple[int, ...], frozenset[Defect]] = {}
         self._through_cache: dict[tuple[int, ...], Through] = {}
 
@@ -472,7 +505,7 @@ class _Repair:
     def _through(self, moved: Moved, geometry: dict[int, _Geometry]) -> Through:
         """Leaders drawn through another label's text, for pairs that involve a moved label."""
 
-        rects = {index: self._text_rect(label) for index, label in moved.items()}
+        rects = {index: _text_rect(label, self.total_length) for index, label in moved.items()}
         found: set[tuple[int, int]] = set()
         for index in geometry:
             for other in self.peers[index]:
@@ -480,11 +513,8 @@ class _Repair:
                     if not self.movable[text_of]:
                         continue  # an embedded label's text sits on its feature
                     leader_geometry = geometry.get(leader_of, self.geometry[leader_of])
-                    leader = leader_geometry.shape.leader
-                    rect, rect_box = rects.get(text_of, self.text_rects[text_of])
-                    if not leader or not aabbs_touch(leader_geometry.leader_box, rect_box):
-                        continue
-                    if _segments_through_rect_interior(zip(leader, leader[1:]), rect):
+                    text = rects.get(text_of, self.text_rects[text_of])
+                    if _runs_through(leader_geometry.shape.leader, leader_geometry.leader_box, text):
                         found.add((leader_of, text_of))
         return frozenset(found)
 
@@ -1243,6 +1273,7 @@ __all__ = [
     "RecordDefects",
     "RegionLabelOverlaps",
     "defect_count",
+    "leaders_through_text",
     "make_way_for_region_labels",
     "record_defects",
     "repair_circular_labels",

@@ -77,18 +77,25 @@ from ...labels.circular import (
     CircularLabelProbeStopped,
     CircularLabelRadii,
     DrawnLabelPass,
+    LargerLabelPass,
     PlacedCircularLabels,
     assign_leader_start_points,
     circular_label_fits,
     circular_label_font_size,
     circular_label_shape,
+    labels_keep_feature_order,
     minimum_bbox_gap_px,
     circular_label_radii,
     prepare_label_list,
     x_overlap,
     y_overlap,
 )
-from ...labels.circular_repair import make_way_for_region_labels, record_defects, too_close_on_one_line
+from ...labels.circular_repair import (
+    leaders_through_text,
+    make_way_for_region_labels,
+    record_defects,
+    too_close_on_one_line,
+)
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout, font_grid
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
@@ -3538,7 +3545,7 @@ def _place_circular_labels(
 
     font_size = (
         float(label_profile.config.labels.font_size.short)
-        if label_pass == "larger"
+        if label_pass == "room" or label_pass == "larger"
         else circular_label_font_size(label_profile.config, state.total_length)
     )
     return prepare_label_list(
@@ -3585,34 +3592,56 @@ def _with_larger_labels(profile: CircularRenderProfile) -> CircularRenderProfile
 
 
 def _larger_labels_with_room(
-    place_larger: Callable[[CircularRenderProfile], PlacedCircularLabels],
+    state: _CircularLabelState,
     profile: CircularRenderProfile,
-    total_length: int,
-    definition_text: Sequence[Aabb],
+    candidate_caches: dict[float, CircularLabelCandidateCache],
 ) -> PlacedCircularLabels | None:
-    """A long record's labels at the short records' size when they have room there, else None: horizontal labels
-    within the room ratio (``check_larger_labels_room``), radial ones on the ring with the shortest leaders, and none
-    that overlaps, crosses another or lies on the centre text as one brief search places them (``PlacementSearch``),
-    without the repair and the packer. A dense map would spend most of its time on those only to be drawn at the
-    smaller size. Labels drawn inside their features only (``embedded_only``) never take it: it fits inside fewer
-    features."""
+    """A long record's labels at the short records' size when they have room there, else None.
 
+    One brief search ("room", ``PlacementSearch``) answers whether they have room: horizontal labels within the room
+    ratio (``check_larger_labels_room``), radial ones on the ring with the shortest leaders, and none that overlaps,
+    crosses another or lies on the centre text as that search places them. A dense map would otherwise spend most of
+    its time on the long searches only to be drawn at the smaller size. Labels with room are then placed as any drawn
+    figure places them ("larger": the full search and the repair, no packer); radial labels are placed so already. That
+    placement is returned when it still has none of these, no leader through another label's name
+    (``leaders_through_text``; radial labels: ``collision_free``) and the labels in the order of their features
+    (``labels_keep_feature_order``; radial labels: ``collision_free``). Labels drawn inside their features only
+    (``embedded_only``) never take it: it fits inside fewer features."""
+
+    total_length = state.total_length
     if (
         determine_length_parameter(total_length, profile.config.labels.length_threshold.circular) == "short"
         or profile.label_rendering == "embedded_only"
     ):
         return None
+    radial = profile.label_placement == "radial"
+
+    def place_larger(label_pass: LargerLabelPass) -> PlacedCircularLabels:
+        return _place_circular_labels(state, profile, label_pass=label_pass, candidate_caches=candidate_caches)
+
+    def has_room(placed: PlacedCircularLabels) -> bool:
+        fits = circular_label_fits(placed.labels, total_length, definition_text=state.definition_text)
+        return (
+            placed.radial.ring_push_px <= RADIAL_GROWTH_TOLERANCE_PX
+            and placed.radial.collision_free
+            and all(fit.fits for fit in fits.values())
+        )
+
     try:
-        placed = place_larger(profile)
+        room = place_larger("room")
+        if not has_room(room):
+            return None
+        placed = room if radial else place_larger("larger")
     except (CircularLabelCapacityExceeded, CircularLabelProbeStopped, LabelLayoutError):
         return None
-    fits = circular_label_fits(placed.labels, total_length, definition_text=definition_text)
-    has_room = (
-        placed.radial.ring_push_px <= RADIAL_GROWTH_TOLERANCE_PX
-        and placed.radial.collision_free
-        and all(fit.fits for fit in fits.values())
+    drawable = has_room(placed) and (
+        radial
+        or (
+            not leaders_through_text(placed.labels, total_length)
+            and labels_keep_feature_order(placed.labels, total_length)
+        )
     )
-    return placed if has_room else None
+    return placed if drawable else None
 
 
 @dataclass(frozen=True)
@@ -3712,10 +3741,7 @@ def circular_labels(
 
     slots = list(layout_slots)
     capacity: tuple[CircularLabelCapacity, ...] = ()
-    larger = _larger_labels_with_room(
-        partial(_place_circular_labels, state(), label_pass="larger", candidate_caches=candidate_caches),
-        profile, total_length, definition_text,
-    ) if label_pass == "by_room" else None
+    larger = _larger_labels_with_room(state(), profile, candidate_caches) if label_pass == "by_room" else None
     try:
         placed = larger or _place_circular_labels(
             state(), profile, label_pass=label_pass, candidate_caches=candidate_caches

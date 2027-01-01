@@ -101,8 +101,8 @@ DenseOuterRows: TypeAlias = Literal["spaced", "legacy"]
 PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
 # How far a horizontal placement searches for free places. "probe" stops when its dense outer rows overlap, for a caller
 # that asks only whether the labels fit. "brief" stops there too, and when a side's labels still overlap after one sweep:
-# it leaves out the searches that loosen a crowd (wider angles, cluster moves, retries, long separations). Labels with
-# room find their places without them, and on a crowded map they take most of the time.
+# it leaves out the searches that loosen a crowd (wider angles, cluster moves, retries, long separations), which take
+# most of the time on a crowded map. It only answers whether the labels have room; no figure draws its places.
 PlacementSearch: TypeAlias = Literal["full", "probe", "brief"]
 # The most passes of one fixed-radius separation (`_FixedRadiiRun`) in a full and in a brief search.
 SEPARATION_PASSES: Mapping[PlacementSearch, int] = {"full": 120, "probe": 120, "brief": 10}
@@ -114,13 +114,15 @@ SEPARATION_PASSES: Mapping[PlacementSearch, int] = {"full": 120, "probe": 120, "
 # on none. A figure-size search draws its passes with "todays" first, then "packed_to_fit" (CP-D11), and draws a
 # refusal for its labels with "packed", as a figure without a requested size is drawn (OV-4449).
 # "by_room" is for labels nobody gave a size: a long record's labels take the short records' larger size where they
-# have room at it, else they are drawn as "packed" draws them. "larger" is the brief placement at that size: it is
-# neither repaired nor packed, because labels that need either have no room.
+# have room at it, else they are drawn as "packed" draws them. At that size "room" is the brief search that answers
+# whether they have room, and "larger" the placement a drawn figure gets, repaired as any and never packed.
 DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed", "by_room"]
-CircularLabelPass: TypeAlias = Literal["probe", "larger"] | DrawnLabelPass
+LargerLabelPass: TypeAlias = Literal["room", "larger"]
+CircularLabelPass: TypeAlias = Literal["probe"] | LargerLabelPass | DrawnLabelPass
 # The skips each drawn label pass tries the packer on: read by the placement (`_drawn_placement`) and by the
 # figure-size search, which reuses a "todays" pass as the "packed_to_fit" pass when it skipped none of these.
-PACKED_SKIPS: Mapping[DrawnLabelPass, tuple[PackerSkip, ...]] = {
+PACKED_SKIPS: Mapping[Literal["larger"] | DrawnLabelPass, tuple[PackerSkip, ...]] = {
+    "larger": (),
     "todays": (),
     "packed_to_fit": ("fit",),
     "packed": ("fit", "refusal"),
@@ -4841,7 +4843,7 @@ class _InnerBlockShiftSearch:
         )
 
 
-def _labels_keep_strict_order(label_list: list[CircularLabel], total_length: int) -> bool:
+def _labels_keep_strict_order(label_list: Sequence[CircularLabel], total_length: int) -> bool:
     """The labels' angles, unwrapped near their features, increase strictly in feature order."""
     ordered = sort_labels(label_list)
     prev_unwrapped: float | None = None
@@ -4853,6 +4855,17 @@ def _labels_keep_strict_order(label_list: list[CircularLabel], total_length: int
             return False
         prev_unwrapped = angle_unwrapped
     return True
+
+
+def labels_keep_feature_order(labels: Sequence[CircularLabel], total_length: int) -> bool:
+    """Whether each side's horizontal external labels stand in the order of their features around the circle
+    (CIR-ANGLE-ORDER, `_labels_keep_strict_order`). Embedded labels sit on their features."""
+
+    external = [label for label in labels if not label.get("is_embedded")]
+    return all(
+        _labels_keep_strict_order([label for label in external if bool(label.get("is_inner")) == inner], total_length)
+        for inner in (False, True)
+    )
 
 
 def _inner_fixed_radii_fallback(
@@ -6311,7 +6324,7 @@ def prepare_label_list(
 
     With ``label_pass`` "probe" (a fit search), horizontal placement raises
     :class:`CircularLabelProbeStopped` as soon as the dense outer candidate
-    overlaps, because such a layout does not fit. With "larger" it searches
+    overlaps, because such a layout does not fit. With "room" it searches
     only briefly (``PlacementSearch``) and returns what it placed, or raises that or
     ``CircularLabelCapacityExceeded``. Otherwise slight defects of
     the final horizontal layout are repaired locally (LP-D57), and the packer may place them as far as
@@ -6327,12 +6340,12 @@ def prepare_label_list(
     With ``record_id`` (a drawn placement, not a probe), horizontal outer and
     inner labels are first read against the room around the map
     (:func:`~gbdraw.labels.circular_capacity.check_label_capacity`), which may
-    raise ``CircularLabelCapacityExceeded`` or warn before they are placed; with ``label_pass`` "larger" they are
+    raise ``CircularLabelCapacityExceeded`` or warn before they are placed; with a ``LargerLabelPass`` they are
     read against the room that size may take (:func:`~gbdraw.labels.circular_capacity.check_larger_labels_room`).
     """
     cfg = profile.config
     probe = label_pass == "probe"
-    search: PlacementSearch = "probe" if probe else "brief" if label_pass == "larger" else "full"
+    search: PlacementSearch = "probe" if probe else "brief" if label_pass == "room" else "full"
     prepared = _PreparedLabels()
     embedded_labels, outer_labels, inner_labels = prepared.embedded, prepared.outer, prepared.inner
     if label_filtering is None:
@@ -6610,7 +6623,7 @@ def prepare_label_list(
         ),
         font_size=font_size,
     )
-    if label_pass == "larger":
+    if label_pass == "room" or label_pass == "larger":
         check_larger_labels_room(capacities)
     elif record_id is not None and not probe and label_capacity_checked():
         check_label_capacity(record_id, capacities)
@@ -6788,7 +6801,7 @@ def prepare_label_list(
                 break
             if dense_outer_rows == "legacy":
                 final_labels = embedded_labels + attempt_labels
-    if label_pass == "probe" or label_pass == "larger":
+    if label_pass == "probe" or label_pass == "room":
         return PlacedCircularLabels(final_labels)
     # LP-D57 repair (Q7: not in probes; Q2: not the spaced attempt), then the packer (CP-D04).
     return _drawn_placement(
@@ -6832,7 +6845,7 @@ def _drawn_placement(
     *,
     pack: Callable[[PackerLook, int], PackedSides | None],
     place: Callable[[PackedSides], list[CircularLabel]],
-    label_pass: DrawnLabelPass,
+    label_pass: Literal["larger"] | DrawnLabelPass,
 ) -> PlacedCircularLabels:
     """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
 
@@ -6893,6 +6906,8 @@ __all__ = [
     "improved_label_placement_fc",
     "CircularLabelPass",
     "DrawnLabelPass",
+    "LargerLabelPass",
+    "labels_keep_feature_order",
     "PACKED_SKIPS",
     "PlacedCircularLabels",
     "label_arc",
