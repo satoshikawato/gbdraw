@@ -13,7 +13,7 @@ from pathlib import Path
 from tools.hosted_pages.page import ORIGIN, SITE_IMAGE, HostedPage, bundle_file, head_tags, shortened
 
 # The file that the site serves at SITE_IMAGE.
-SITE_IMAGE_SOURCE = Path(__file__).resolve().parents[2] / "examples" / "gbdraw_social_preview.png"
+SITE_IMAGE_SOURCE = Path(__file__).resolve().with_name("social-preview.png")
 _TITLE_RE = re.compile(r"^[ \t]*<title>[^<]*</title>\n", re.MULTILINE)
 _BODY_RE = re.compile(r"</head>\n<body\b[^>]*>\n")
 
