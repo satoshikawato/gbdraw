@@ -479,8 +479,8 @@ another label's name (or their own label's name for horizontal labels):
   drawn, only decides whether normal placement runs; if it fails or normal
   placement moves a label out of its column to keep leaders clear of labels or
   each other (a neighbour's text under one text line away before stands one or
-  more after), even a map clean or almost clean with `--label_font_size 14`
-  gets 8 px.
+  more after, outside and inside checked separately), even a map clean or
+  almost clean with `--label_font_size 14` gets 8 px.
 - Radial (`--label_placement radial`): 14 px does not push the ring past the
   shortest leader lines.
 - Neither a legend nor region labels cause conflicts, and no region label warns
