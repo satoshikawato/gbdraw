@@ -325,19 +325,37 @@ def test_a_14_px_leader_through_its_own_name_is_drawn_at_8_px(monkeypatch: pytes
     assert _sizes_of(labels) == {8.0}
 
 
+@pytest.mark.parametrize(
+    ("gbk", "names", "options"),
+    [
+        (
+            "MG1655.gbk",
+            "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE",
+            ("--labels", "out"),
+        ),
+        (
+            "AP027132.gb",
+            "argS|atpA|atpD|atpG|atpH|cas1|copA|deoD|dinP|dnaC|eno|fbaA|ffh|glcK|glpK|glpO|gltX|lacA|lacB|ligA|lysS|nadE"
+            "|rpmE|rpsP|rpsR|secA|smpB|ssb|treA|ychF",
+            ("--labels", "both", "--track_type", "spreadout"),
+        ),
+    ],
+    ids=["outer", "both-sides"],
+)
 def test_a_14_px_label_the_leader_repair_takes_out_of_its_column_is_drawn_at_8_px(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    gbk: str, names: str, options: tuple[str, ...], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """E. coli, outer labels with product names: at 14 px the leader collision repair swung the last label of a
-    column 39 degrees away from it, with a 443 px leader (review 4, N1). A label the repair takes out of its column
-    counts as no room, so the figure is the one a set 8 px draws."""
+    """At 14 px the leader collision repair took a label out of its column, so the figure is the one a set 8 px
+    draws. E. coli, outer product names: the repair swung the last label of a column 39 degrees away from it, with a
+    443 px leader (review 4, N1). AP027132, product names on both sides: the repair moved "NH(3)-dependent NAD(+)
+    synthetase" 153 px, 3.3 to 22.6 px from its neighbour on its own side (a line is 15.6 px); its neighbour in the
+    arc order stands on the other side (review 5, F1)."""
 
-    names = "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE"
     for arm in ("auto", "set-8"):
         (tmp_path / arm).mkdir()
-    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", "MG1655.gbk", names, ("--labels", "out"))
+    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", gbk, names, options)
     assert _sizes_of(labels) == {8.0}
-    _drawn_neighbours(monkeypatch, tmp_path / "set-8", "MG1655.gbk", names, ("--labels", "out", "--label_font_size", "8"))
+    _drawn_neighbours(monkeypatch, tmp_path / "set-8", gbk, names, (*options, "--label_font_size", "8"))
     auto, set_8 = ((tmp_path / arm / "neighbours.svg").read_bytes() for arm in ("auto", "set-8"))
     assert auto == set_8
 

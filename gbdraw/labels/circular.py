@@ -2132,15 +2132,18 @@ class _LeaderCollisionPass:
         return best
 
     def _leaves_column(self, label_idx: int, candidate: CircularLabel) -> bool:
-        """Whether moving label `label_idx` to `candidate` takes it out of its column: a neighbour in the arc order
-        whose text stood less than a text line (the label's height) from the label's text stands a line or more from
-        it."""
+        """Whether moving label `label_idx` to `candidate` takes it out of its column: a neighbour on its side (outer
+        or inner, as `labels_keep_feature_order` separates them), in the arc order, whose text stood less than a text
+        line (the label's height) from the label's text stands a line or more from it."""
         labels = self.labels
         label = labels[label_idx]
+        inner = bool(label.get("is_inner"))
+        side = [idx for idx, other in enumerate(labels) if bool(other.get("is_inner")) == inner]
+        place = side.index(label_idx)
         line = float(label["height_px"])
         return any(
             _text_gap(label, labels[idx], self.total_length) < line <= _text_gap(candidate, labels[idx], self.total_length)
-            for idx in {(label_idx - 1) % len(labels), (label_idx + 1) % len(labels)} - {label_idx}
+            for idx in {side[place - 1], side[(place + 1) % len(side)]} - {label_idx}
         )
 
     def _apply(self, label_idx: int, move: _LeaderMove) -> None:

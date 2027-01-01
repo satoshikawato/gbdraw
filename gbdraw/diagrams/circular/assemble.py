@@ -3604,8 +3604,8 @@ def _larger_labels_with_room(
     its time on the long searches only to be drawn at the smaller size. Labels with room are then placed as any drawn
     figure places them ("larger": the full search and the repair, no packer); radial labels are placed so already. That
     placement is returned when it still has none of these, no label that the leader collision repair took out of its
-    column (``PlacedCircularLabels.left_column``: after the move, a neighbour in the arc order whose text stood less
-    than a text line from the label's stands a line or more from it), no leader through a label's name, its own
+    column (``PlacedCircularLabels.left_column``: after the move, a neighbour on its side, outer or inner, in the arc
+    order, whose text stood less than a text line from the label's stands a line or more from it), no leader through a label's name, its own
     included (``leaders_through_text``; radial labels: ``collision_free``) and the labels in the order of their
     features (``labels_keep_feature_order``; radial labels: ``collision_free``). Labels drawn inside their features
     only (``embedded_only``) never take it: it fits inside fewer features."""
