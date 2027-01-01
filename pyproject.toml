@@ -38,7 +38,7 @@ dependencies = [
 [project.optional-dependencies]
 export = ["cairosvg"]
 typecheck = ["mypy==2.4.1"]
-hosted-pages = ["markdown-it-py==4.4.0", "mdurl==0.1.2"]
+hosted-pages = ["markdown-it-py==4.4.0", "mdurl==0.1.2", "Pillow==11.2.1"]
 dev = [
     "build",
     "cairosvg",

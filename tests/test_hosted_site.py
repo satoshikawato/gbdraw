@@ -14,7 +14,8 @@ import pytest
 from tests.utils.parsed_page import parse
 from tools.hosted_pages import write_hosted_pages
 from tools.hosted_pages.links import broken_links
-from tools.hosted_pages.page import HostedPage, bundle_file, write_page
+from tools.hosted_pages.page import SITE_IMAGE, HostedPage, bundle_file, write_page
+from tools.hosted_pages.site import SITE_IMAGE_SOURCE
 
 pytestmark = pytest.mark.recipe
 
@@ -101,6 +102,16 @@ def test_llms_txt_lists_the_sitemap_with_the_pages_own_words(bundle: Path) -> No
     faq = parse((bundle / "docs/faq.html").read_text(encoding="utf-8"))
     (described,) = [tag["content"] for tag in faq.attributes("meta") if tag.get("name") == "description"]
     assert re.search(rf"^- \[.+\]\(https://gbdraw\.app/docs/faq\): {re.escape(described or '')}$", text, re.MULTILINE)
+
+
+def test_the_link_card_is_the_readme_image_scaled_down(bundle: Path) -> None:
+    from PIL import Image, ImageChops, ImageStat
+
+    with Image.open(bundle / SITE_IMAGE.removeprefix("/")) as card, Image.open(SITE_IMAGE_SOURCE) as source:
+        assert (card.size, card.mode) == ((1200, 660), "RGB")
+        # Against a plain average of each 4x4 block: the same picture, up to the filter's edges.
+        difference = ImageChops.difference(card, source.convert("RGB").reduce(4))
+    assert max(ImageStat.Stat(difference).mean) < 2
 
 
 def test_robots_txt_keeps_no_crawler_out_and_names_the_sitemap(bundle: Path) -> None:

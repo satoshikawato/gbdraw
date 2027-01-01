@@ -5,15 +5,15 @@ from __future__ import annotations
 
 import html
 import re
-import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from tools.hosted_pages.page import ORIGIN, SITE_IMAGE, HostedPage, bundle_file, head_tags, shortened
 
-# The file that the site serves at SITE_IMAGE.
-SITE_IMAGE_SOURCE = Path(__file__).resolve().with_name("social-preview.png")
+# The site's link card, served at SITE_IMAGE, is the README's image scaled down when the bundle is built.
+SITE_IMAGE_SOURCE = Path(__file__).resolve().parents[2] / "examples" / "gbdraw_social_preview.png"
+SITE_IMAGE_SIZE = (1200, 660)
 _TITLE_RE = re.compile(r"^[ \t]*<title>[^<]*</title>\n", re.MULTILINE)
 _BODY_RE = re.compile(r"</head>\n<body\b[^>]*>\n")
 
@@ -128,7 +128,12 @@ def not_found_page() -> HostedPage:
 
 def write_site_files(output_root: Path, pages: Sequence[SitePage | HostedPage]) -> None:
     """Write robots.txt, which keeps no crawler out, the sitemap and llms.txt of the given pages, and the card image."""
-    shutil.copyfile(SITE_IMAGE_SOURCE, output_root / SITE_IMAGE.removeprefix("/"))
+    # The `hosted-pages` extra pins Pillow; the build installs it.
+    from PIL import Image
+
+    with Image.open(SITE_IMAGE_SOURCE) as image:
+        card = image.convert("RGB").resize(SITE_IMAGE_SIZE, Image.Resampling.LANCZOS)
+    card.save(output_root / SITE_IMAGE.removeprefix("/"), optimize=True)
     (output_root / "robots.txt").write_text(
         f"User-agent: *\nAllow: /\n\nSitemap: {ORIGIN}/sitemap.xml\n", encoding="utf-8"
     )
