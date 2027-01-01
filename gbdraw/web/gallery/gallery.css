@@ -900,12 +900,13 @@ html:not([data-tab]) .needs-script {
     outline-offset: 3px;
 }
 
+/* The page gives each image the size it is shown at, at most (tools/hosted_pages/gallery.py), so
+   that its place is kept before it loads; the border adds 1 px on each side. */
 .tutorial-media img {
     display: block;
-    width: auto;
-    max-width: 100%;
+    box-sizing: content-box;
+    max-width: calc(100% - 2px);
     height: auto;
-    max-height: 520px;
     object-fit: contain;
     border: 1px solid var(--line);
     border-radius: 6px;

@@ -348,19 +348,26 @@ test('Gallery opens the first matching example, at the open tab, when a tag hide
   await expectOpenSection(page, 'Tutorial');
 });
 
-for (const hash of ['', '#Tutorial']) {
-  test(`Gallery keeps the tag filter in its place on a phone when a tag opens another example, at ${hash || 'Preview'}`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await open(page, `${pagePath(exampleOf('HmmtDNA_basic_circular'))}${hash}`, 'load');
+for (const { width, height, id, tag, hash, filterAt } of [
+  { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '', filterAt: 0 },
+  { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '#Tutorial', filterAt: 0 },
+  // Tutorial images above the filter load after the page is placed. Two examples match, so the page
+  // ends soon after the filter (at 747 px): the filter is placed below that.
+  { width: 768, height: 1024, id: 'lambda_basic_linear', tag: 'Multi-record', hash: '#Tutorial', filterAt: 800 }
+]) {
+  test(`Gallery keeps the tag filter in its place in one column when a tag opens another example, at ${hash || 'Preview'}, ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, `${pagePath(exampleOf(id))}${hash}`, 'load');
     const filter = page.locator('#tag-filter-list');
     const filterTop = () => filter.evaluate((element) => element.getBoundingClientRect().top);
     await filter.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    if (filterAt) await page.evaluate((shift) => window.scrollBy(0, shift), (await filterTop()) - filterAt);
     const before = await filterTop();
-    await tagFilter(page, 'LOSAT').click();
-    const [first] = examplesWith(['LOSAT']);
-    await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=LOSAT${hash}`);
-    await page.waitForLoadState('load');
-    // The browser scrolls to the address's section in a frame after the load.
+    await tagFilter(page, tag).click();
+    const [first] = examplesWith([tag]);
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=${encodeURIComponent(tag)}${hash}`);
+    // The browser scrolls to the address's section in a frame after the load; the images near the filter load then.
+    await page.waitForLoadState('networkidle');
     await page.evaluate(() => new Promise((done) => {
       requestAnimationFrame(() => requestAnimationFrame(done));
     }));

@@ -22,6 +22,7 @@ from tools.hosted_pages.gallery import (
     Step,
     Tutorial,
     check_shape,
+    TUTORIAL_IMAGE_HEIGHT,
     gallery_pages,
     read_color_rule_guide,
     read_examples,
@@ -230,6 +231,22 @@ def test_the_interactive_figure_is_sandboxed_and_waits_for_the_script() -> None:
         assert frame["sandbox"] == "allow-scripts allow-downloads"
         # A source in the HTML would fetch up to 27 MB on a page without JavaScript.
         assert "src" not in frame
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
+def test_every_image_of_an_example_page_has_the_size_of_its_file(example: Example) -> None:
+    """The browser keeps an image's place before it loads; tutorial images are shown at most so tall."""
+    from PIL import Image
+
+    images = parse(example_page(example).body).attributes("img")
+    assert len(images) > 2
+    for image in images:
+        source = image["src"] or ""
+        with Image.open(WEB_ROOT / source.removeprefix("/")) as file:
+            width, height = file.size
+        tutorial = source.startswith("/gallery/media/")
+        shown = round(width * min(1, TUTORIAL_IMAGE_HEIGHT / height)) if tutorial else width
+        assert (image["width"], image["height"]) == (str(shown), str(round(shown * height / width))), source
 
 
 def test_gallery_links_stay_on_the_site() -> None:

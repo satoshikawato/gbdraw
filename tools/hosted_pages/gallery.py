@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from html import escape
 from pathlib import Path
 from typing import Literal, TypedDict, cast, get_args, get_origin, get_type_hints, is_typeddict
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, unquote, urljoin
 
 from tools.hosted_pages.documentation import site_address
 from tools.hosted_pages.page import GITHUB_BLOB, HostedPage, plain_text
@@ -28,6 +28,8 @@ GALLERY_ADDRESS = "/gallery/"
 # The command-focused examples; the site has no page of docs/GALLERY.md, so it is on GitHub.
 COMMAND_EXAMPLES = site_address("docs/GALLERY.md")
 GALLERY_MODULES = ("/gallery/gallery.js",)
+# A tutorial image is shown at most this tall; its 1 px border (gallery.css) makes the box 520 px.
+TUTORIAL_IMAGE_HEIGHT = 518
 # Runs before the page's content is drawn: it names the open tab on <html>.
 TAB_SCRIPT = '    <script src="/gallery/gallery-tab.js"></script>\n'
 
@@ -223,6 +225,24 @@ def _link(label: str, reference: str, css: str = "") -> str:
     return f'<a{attributes} href="{escape(_address(reference))}">{escape(label)}</a>'
 
 
+def image_size(address: str, max_height: float = float("inf")) -> tuple[int, int]:
+    """The size a Gallery image is shown at, at most: its file's, scaled down to `max_height`."""
+    # The `hosted-pages` extra pins Pillow; the build installs it.
+    from PIL import Image
+
+    with Image.open(GALLERY_ROOT / unquote(address.removeprefix(GALLERY_ADDRESS))) as image:
+        width, height = image.size
+    shown = round(width * min(1, max_height / height))
+    # The height follows the rounded width, so that the size keeps the file's proportions.
+    return shown, round(shown * height / width)
+
+
+def _size_attributes(address: str, max_height: float = float("inf")) -> str:
+    """The image's width and height, so that the browser keeps its place before it loads."""
+    width, height = image_size(address, max_height)
+    return f'width="{width}" height="{height}"'
+
+
 def _file_attributes(reference: str) -> str:
     """The attributes of a link that saves a file under its own name."""
     address = _address(reference)
@@ -252,12 +272,14 @@ def _table(table: Table | None) -> str:
 
 
 def _media(media: Media) -> str:
-    source = escape(_address(media["src"]))
+    address = _address(media["src"])
+    source = escape(address)
     caption = escape(media["caption"])
+    size = _size_attributes(address, TUTORIAL_IMAGE_HEIGHT)
     return (
         '<figure class="tutorial-media">'
         f'<a class="tutorial-media__button" href="{source}" aria-label="Open full-size image: {caption}">'
-        f'<img src="{source}" alt="{escape(media["alt"])}" loading="lazy"></a>'
+        f'<img src="{source}" alt="{escape(media["alt"])}" {size} loading="lazy"></a>'
         f"<figcaption>{caption}</figcaption></figure>\n"
     )
 
@@ -384,10 +406,11 @@ def _card(example: Example, opened: Example | None) -> str:
         else ""
     )
     tags = "".join(f'<span class="tag">{tag}</span>' for tag in example["tags"])
+    thumbnail = _address(example["thumbnail"])
     return (
         f'<li><a class="sample-card" href="{_example_address(example)}"{current}>\n'
-        f'<img class="sample-card__thumb" src="{escape(_address(example["thumbnail"]))}" alt="" '
-        'width="640" height="360" loading="lazy">\n'
+        f'<img class="sample-card__thumb" src="{escape(thumbnail)}" alt="" {_size_attributes(thumbnail)} '
+        'loading="lazy">\n'
         f'<span class="sample-card__body"><span class="sample-card__title">{_markup(example["title"])}</span>\n'
         f'<span class="sample-card__description">{_markup(example["description"])}</span>\n'
         f'{made}<span class="tag-row">{tags}</span></span></a></li>\n'
@@ -480,7 +503,7 @@ def _example_page(example: Example, examples: Sequence[Example], guide: ColorRul
 </div>
 
 <section id="Preview" class="tab-panel" aria-labelledby="preview-tab">
-<img class="static-preview" src="{preview}" alt="{escape(alt)}" loading="lazy">
+<img class="static-preview" src="{preview}" alt="{escape(alt)}" {_size_attributes(preview)} loading="lazy">
 <div class="frame-wrap needs-script">
 <div id="frame-loading" class="frame-loading" role="status">Loading selected SVG...</div>
 <iframe id="demo-frame" class="demo-frame" sandbox="allow-scripts allow-downloads" title="Interactive gbdraw SVG: {escape(title)}"></iframe>
