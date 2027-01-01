@@ -470,8 +470,8 @@ with one keep 8 px (6 pt on paper), as do `--label_rendering embedded_only` and
 region labels without their own size.
 
 Labels have room at 14 px when the drawn layout keeps feature order with no
-overlaps, crossing leader lines, leaders through another label's name, or
-labels on centre text:
+overlaps, crossing leader lines, labels on centre text, or leaders through
+another label's name (or their own label's name for horizontal labels):
 
 - Horizontal (default): 14 px uses at most a quarter of the free height outside
   and inside each, and a quick first placement without overlap repair has no
