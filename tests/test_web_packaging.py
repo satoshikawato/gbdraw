@@ -673,9 +673,10 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert entry["inputSummary"]
         assert "estimatedTime" not in entry
         assert isinstance(entry["displayOrder"], int)
-        assert entry["commandKind"] in {"runnable", "provenance"}
+        assert entry["commandKind"] == "runnable"
+        assert entry["svgType"] == "interactive"
         assert entry["commandNote"]
-        assert not entry.get("interactiveStep")
+        assert "interactiveStep" not in entry
         assert entry["tags"] == expected_tags[entry["id"]]
         assert entry["command"].startswith("gbdraw ")
         assert "interactive-svg" not in entry["command"]
@@ -722,79 +723,73 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert "window.top" not in svg_source
         assert "window.opener" not in svg_source
 
-        if entry.get("svgType") == "static":
-            assert 'data-gbdraw-interactive-svg="true"' not in svg_source
-            assert "gbdraw-interactive-feature-script" not in svg_source
-        else:
-            assert 'data-gbdraw-interactive-svg="true"' in svg_source
-            assert "gbdraw-interactive-feature-metadata" in svg_source
-            assert "gbdraw-interactive-feature-script" in svg_source
-            assert 'data-popup-mode="rich"' in svg_source
-            assert "data-gbdraw-original-viewbox" in svg_source
-            payload = _gallery_svg_metadata(svg_source)
-            assert payload["schema"] == FEATURE_CATALOG_SCHEMA_BY_SESSION_VERSION[CURRENT_SESSION_VERSION]
-            assert len(payload["items"]) == 1
-            item = payload["items"][0]
-            biological_features = item["biologicalFeatures"]
-            rendered_features = item["features"]
-            assert biological_features
-            assert rendered_features
-            assert any(feature.get("qualifiers") for feature in biological_features)
-            assert all(
-                isinstance(feature.get("start"), int)
-                and isinstance(feature.get("end"), int)
-                for feature in biological_features
-            )
-            assert all(
-                "location_parts" not in feature
-                or (
-                    isinstance(feature["location_parts"], list)
-                    and feature["location_parts"]
-                    and all(
-                        isinstance(part, dict) for part in feature["location_parts"]
-                    )
+        assert 'data-gbdraw-interactive-svg="true"' in svg_source
+        assert "gbdraw-interactive-feature-metadata" in svg_source
+        assert "gbdraw-interactive-feature-script" in svg_source
+        assert 'data-popup-mode="rich"' in svg_source
+        assert "data-gbdraw-original-viewbox" in svg_source
+        payload = _gallery_svg_metadata(svg_source)
+        assert payload["schema"] == FEATURE_CATALOG_SCHEMA_BY_SESSION_VERSION[CURRENT_SESSION_VERSION]
+        assert len(payload["items"]) == 1
+        item = payload["items"][0]
+        biological_features = item["biologicalFeatures"]
+        rendered_features = item["features"]
+        assert biological_features
+        assert rendered_features
+        assert any(feature.get("qualifiers") for feature in biological_features)
+        assert all(
+            isinstance(feature.get("start"), int)
+            and isinstance(feature.get("end"), int)
+            for feature in biological_features
+        )
+        assert all(
+            "location_parts" not in feature
+            or (
+                isinstance(feature["location_parts"], list)
+                and feature["location_parts"]
+                and all(
+                    isinstance(part, dict) for part in feature["location_parts"]
                 )
-                for feature in biological_features
             )
-            sequence_sources = item.get("sequenceSources", [])
-            assert all(
-                feature.get("nucleotide_sequence")
-                or (
-                    isinstance(feature.get("sequenceSourceIndex"), int)
-                    and 0 <= feature["sequenceSourceIndex"] < len(sequence_sources)
-                    and sequence_sources[feature["sequenceSourceIndex"]].get("sequence")
-                )
-                for feature in biological_features
+            for feature in biological_features
+        )
+        sequence_sources = item.get("sequenceSources", [])
+        assert all(
+            feature.get("nucleotide_sequence")
+            or (
+                isinstance(feature.get("sequenceSourceIndex"), int)
+                and 0 <= feature["sequenceSourceIndex"] < len(sequence_sources)
+                and sequence_sources[feature["sequenceSourceIndex"]].get("sequence")
             )
-            biological_keys = {
-                (feature["recordKey"], feature["biologicalFeatureId"])
-                for feature in biological_features
-            }
+            for feature in biological_features
+        )
+        biological_keys = {
+            (feature["recordKey"], feature["biologicalFeatureId"])
+            for feature in biological_features
+        }
+        assert all(
+            (feature["recordKey"], feature["biologicalFeatureId"])
+            in biological_keys
+            for feature in rendered_features
+        )
+        for group in item["orthogroups"]:
+            assert group["members"]
             assert all(
-                (feature["recordKey"], feature["biologicalFeatureId"])
+                (member["recordKey"], member["biologicalFeatureId"])
                 in biological_keys
-                for feature in rendered_features
+                for member in group["members"]
             )
-            for group in item["orthogroups"]:
-                assert group["members"]
-                assert all(
-                    (member["recordKey"], member["biologicalFeatureId"])
-                    in biological_keys
-                    for member in group["members"]
-                )
-            for match in item["comparisonMatches"]:
-                for role in ("query", "subject"):
-                    record_key = match.get(f"{role}RecordKey")
-                    feature_id = match.get(f"{role}BiologicalFeatureId")
-                    if record_key or feature_id:
-                        assert (record_key, feature_id) in biological_keys
+        for match in item["comparisonMatches"]:
+            for role in ("query", "subject"):
+                record_key = match.get(f"{role}RecordKey")
+                feature_id = match.get(f"{role}BiologicalFeatureId")
+                if record_key or feature_id:
+                    assert (record_key, feature_id) in biological_keys
 
         assert thumbnail_header.startswith(b"RIFF")
         assert b"WEBP" in thumbnail_header
         _assert_white_gallery_thumbnail(thumbnail_path)
 
-    provenance = [entry for entry in examples if entry["commandKind"] == "provenance"]
-    assert provenance == []
     collinear = next(
         entry for entry in examples if entry["id"] == "hepatoplasmataceae_collinear"
     )

@@ -70,14 +70,11 @@ class GallerySessionExample:
     workflow: str
     input_summary: str
     display_order: int
-    command_kind: str
     command_note: str
     feature_sources: tuple[str, ...] = ()
     sync_result_svg: bool = True
-    interactive_svg: bool = True
     compressed_metadata: bool = False
     compressed_session: bool = False
-    interactive_step: str = ""
     source_note: str = "Session JSON and generated SVG output are stored with the gallery assets."
     command: str = ""
     # Refresh builds the Session from ``command`` and its declared inputs
@@ -271,7 +268,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Make a first circular map",
         input_summary="1 GenBank file",
         display_order=10,
-        command_kind="runnable",
         command_note="Download HmmtDNA.gbk from the Files tab, then run this command in the same directory.",
         command=HMMTDNA_BASIC_COMMAND,
     ),
@@ -289,7 +285,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Make a first linear map",
         input_summary="1 GenBank file",
         display_order=20,
-        command_kind="runnable",
         command_note="Download NC_001416.gb from the Files tab, then run this command in the same directory.",
         command=LAMBDA_BASIC_COMMAND,
     ),
@@ -308,7 +303,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add an AT skew track",
         input_summary="1 GenBank + 1 qualifier TSV",
         display_order=30,
-        command_kind="runnable",
         command_note="Download both HmmtDNA.gbk and HmmtDNA_qualifier_priority.tsv from Files before running the command.",
         command=HMMTDNA_ATSKEW_COMMAND,
     ),
@@ -328,7 +322,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Mark genome regions",
         input_summary="1 GenBank + 2 TSV files",
         display_order=40,
-        command_kind="runnable",
         command_note="Download NC_001879.gbk and the two Gallery TSV files, then run the command in the same directory.",
         command=TOBACCO_CHLOROPLAST_COMMAND,
         session_from_command=True,
@@ -349,7 +342,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Draw every replicon on one canvas",
         input_summary="1 multi-record GenBank file",
         display_order=50,
-        command_kind="runnable",
         command_note="Download the pinned RefSeq assembly named in Files; no sequence search is required.",
         command=VNIG_COMMAND,
         session_from_command=True,
@@ -371,7 +363,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare gene order",
         input_summary="5 GenBank files",
         display_order=60,
-        command_kind="runnable",
         command_note="Download the five accession-pinned GenBank inputs from Files. The command runs LOSATP locally.",
         command=HEPATOPLASMATACEAE_COLLINEAR_COMMAND,
         compressed_session=True,
@@ -391,7 +382,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Align replicons at their replication origin",
         input_summary="2 multi-record GenBank files; 4 chromosomes",
         display_order=65,
-        command_kind="runnable",
         command_note=(
             "Run from a source checkout: the records table is under "
             "examples/ and reads the two GBFF files under tests/test_inputs/."
@@ -424,7 +414,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Group similar proteins",
         input_summary="5 GenBank files",
         display_order=70,
-        command_kind="runnable",
         command_note="Download the five accession-pinned GenBank inputs from Files. The CLI value remains orthogroup for compatibility.",
         compressed_session=True,
         source_note=GZIP_SESSION_SOURCE_NOTE,
@@ -447,7 +436,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare gene clusters by protein similarity",
         input_summary="5 GenBank + 3 color/label TSV files",
         display_order=80,
-        command_kind="runnable",
         command_note=(
             "Files provides the five MIBiG records and three TSV files. "
             "The saved Session retains the reviewed alignment and comparison result."
@@ -469,7 +457,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare many genomes by protein similarity",
         input_summary="9 GenBank + 2 color TSV files",
         display_order=90,
-        command_kind="runnable",
         command_note="Download the nine accession-pinned records and both repository-managed color tables from Files.",
         command=MAJANIVIRUS_COMMAND,
         compressed_session=True,
@@ -1451,10 +1438,7 @@ def _read_or_create_source_svg(
     else:
         source = _session_result_svg(session, example)
     migrated = _migrate_legacy_multipart_feature_ids(source, session)
-    if example.interactive_svg:
-        _validate_source_feature_ids(example, session, migrated)
-    else:
-        ET.fromstring(migrated)
+    _validate_source_feature_ids(example, session, migrated)
     if migrated != existing_source:
         example.source_svg_path.write_text(migrated, encoding="utf-8")
     return migrated
@@ -1468,25 +1452,22 @@ def _write_gallery_svg(
     result_index, result = _session_result(session, example)
     result_name = str(result.get("name") or "")
     catalog = _session_feature_catalog(session)
-    output = source
-    if example.interactive_svg:
-        output = enrich_svg(
-            source,
-            context=(
-                None
-                if catalog is not None
-                else _session_interactive_context(
-                    session,
-                    result_index=result_index,
-                    result_name=result_name,
-                )
-            ),
-            result_index=result_index,
-            result_name=result_name,
-            feature_catalog=catalog,
-        )
-    if example.interactive_svg:
-        _validate_gallery_svg_orthogroups(example, output)
+    output = enrich_svg(
+        source,
+        context=(
+            None
+            if catalog is not None
+            else _session_interactive_context(
+                session,
+                result_index=result_index,
+                result_name=result_name,
+            )
+        ),
+        result_index=result_index,
+        result_name=result_name,
+        feature_catalog=catalog,
+    )
+    _validate_gallery_svg_orthogroups(example, output)
     if example.compressed_metadata:
         root = ET.fromstring(output)
         metadata = next(
@@ -1507,13 +1488,12 @@ def _write_gallery_svg(
         metadata.set("data-encoding", "gzip-base64")
         metadata.text = base64.b64encode(compressed).decode("ascii")
         output = ET.tostring(root, encoding="unicode")
-    if example.interactive_svg:
-        measurements = _validate_interactive_svg_size(example, output)
-        if example.compressed_metadata:
-            print(
-                f"Gallery artifact metrics [{example.id}]: "
-                f"{_format_artifact_measurements(measurements)}"
-            )
+    measurements = _validate_interactive_svg_size(example, output)
+    if example.compressed_metadata:
+        print(
+            f"Gallery artifact metrics [{example.id}]: "
+            f"{_format_artifact_measurements(measurements)}"
+        )
     example.gallery_svg_path.write_text(output, encoding="utf-8")
 
 
@@ -1647,7 +1627,12 @@ def _render_thumbnail(
 def _validate_source_assets(example: GallerySessionExample) -> None:
     missing = [
         str(path.relative_to(REPO_ROOT))
-        for path in (example.session_path, example.output_svg_path, example.source_svg_path)
+        for path in (
+            example.session_path,
+            example.output_svg_path,
+            example.source_svg_path,
+            GALLERY_ROOT / "tutorials" / f"{example.id}.json",
+        )
         if not path.exists()
     ]
     if missing:
@@ -1688,7 +1673,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
             "title": example.title,
             "tags": list(example.tags),
             "svg": example.gallery_svg_ref,
-            "svgType": "interactive" if example.interactive_svg else "static",
+            "svgType": "interactive",
             "session": example.session_ref,
             "thumbnail": example.thumbnail_ref,
             "sourceSession": str(example.session_path.relative_to(REPO_ROOT)),
@@ -1698,19 +1683,16 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
             "featureSources": list(example.feature_sources) or _session_feature_sources(session),
             "fileSizeLabel": _format_size(example.gallery_svg_path.stat().st_size),
             "command": _example_command(example, session),
-            "commandKind": example.command_kind,
+            "commandKind": "runnable",
             "commandNote": example.command_note,
             "description": example.description,
             "workflow": example.workflow,
             "inputSummary": example.input_summary,
             "displayOrder": example.display_order,
+            # tools/hosted_pages/gallery.py reads every entry as interactive, runnable and with a tutorial.
+            "tutorial": f"./tutorials/{example.id}.json",
+            "tutorialStatus": "ready",
         }
-        tutorial_path = GALLERY_ROOT / "tutorials" / f"{example.id}.json"
-        if tutorial_path.exists():
-            entry["tutorial"] = f"./tutorials/{example.id}.json"
-            entry["tutorialStatus"] = "ready"
-        if example.interactive_step:
-            entry["interactiveStep"] = example.interactive_step
         payload.append(entry)
         del session, source
 
