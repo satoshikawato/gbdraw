@@ -6,14 +6,19 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from html.parser import HTMLParser
 from importlib import metadata
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tools import prepare_cloudflare_pages
 from tools.hosted_pages import documentation
 from tools.hosted_pages.page import GITHUB_BLOB, SITE_IMAGE, HostedPage, bundle_file, plain_text, write_page
+
+if TYPE_CHECKING:
+    from markdown_it.token import Token
 
 pytestmark = pytest.mark.recipe
 
@@ -96,7 +101,54 @@ def test_every_page_names_and_describes_itself(bundle: Path, pages: list[HostedP
         assert [value for value, count in Counter(values).items() if count > 1] == []
 
 
-def test_every_page_keeps_its_code_blocks_and_tables(pages: list[HostedPage]) -> None:
+class _ListItems(HTMLParser):
+    """The own text of each list item, in order, without the code blocks inside it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.items: list[str] = []
+        self.open: list[int] = []
+        self.in_code_block = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "li":
+            self.open.append(len(self.items))
+            self.items.append("")
+        self.in_code_block |= tag == "pre"
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "li":
+            self.open.pop()
+        self.in_code_block &= tag != "pre"
+
+    def handle_data(self, data: str) -> None:
+        if self.open and not self.in_code_block:
+            self.items[self.open[-1]] += data
+
+
+def _markdown_list_items(tokens: list[Token]) -> list[str]:
+    """The own text of each list item of a Markdown text, in order."""
+    items: list[str] = []
+    open_items: list[int] = []
+    for token in tokens:
+        if token.type == "list_item_open":
+            open_items.append(len(items))
+            items.append("")
+        elif token.type == "list_item_close":
+            open_items.pop()
+        elif token.type == "inline" and open_items:
+            texts = {"text": None, "code_inline": None, "softbreak": " ", "hardbreak": " "}
+            items[open_items[-1]] += " " + "".join(
+                texts[child.type] or child.content for child in token.children or [] if child.type in texts
+            )
+    return items
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_every_page_keeps_its_code_blocks_tables_and_list_items(pages: list[HostedPage]) -> None:
     from markdown_it import MarkdownIt
 
     markdown = MarkdownIt("commonmark").enable("table")
@@ -111,6 +163,10 @@ def test_every_page_keeps_its_code_blocks_and_tables(pages: list[HostedPage]) ->
         assert len(re.findall(r"<t[hd][ >]", page.body)) == len(cells), page.path
         aligned = [str(token.attrs["style"]).removeprefix("text-align:") for token in cells if "style" in token.attrs]
         assert re.findall(r'<t[hd] class="doc-table__(\w+)"', page.body) == aligned, page.path
+        article = page.body.partition('<article class="doc-article">')[2].partition("</article>")[0]
+        items = _ListItems()
+        items.feed(article)
+        assert [_words(item) for item in items.items] == [_words(item) for item in _markdown_list_items(tokens)], page.path
 
 
 def test_no_markdown_or_comment_is_left_over(bundle: Path, pages: list[HostedPage]) -> None:
