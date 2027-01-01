@@ -83,6 +83,7 @@ from ...labels.circular import (
     circular_label_fits,
     circular_label_font_size,
     circular_label_shape,
+    labels_apart_from_their_column,
     labels_keep_feature_order,
     minimum_bbox_gap_px,
     circular_label_radii,
@@ -3603,12 +3604,13 @@ def _larger_labels_with_room(
     crosses another or lies on the centre text as that search places them. A dense map would otherwise spend most of
     its time on the long searches only to be drawn at the smaller size. Labels with room are then placed as any drawn
     figure places them ("larger": the full search and the repair, no packer); radial labels are placed so already. That
-    placement is returned when it still has none of these, no label that the leader collision repair took out of its
-    column (``PlacedCircularLabels.left_column``: after the move, a neighbour in the arc order whose text stood less
-    than a text line from the label's stands a line or more from it), no leader through a label's name, its own
-    included (``leaders_through_text``; radial labels: ``collision_free``) and the labels in the order of their
-    features (``labels_keep_feature_order``; radial labels: ``collision_free``). Labels drawn inside their features
-    only (``embedded_only``) never take it: it fits inside fewer features."""
+    placement is returned when it still has none of these, no label apart from its column (two neighbours of a side
+    whose texts stand a text line or more further apart than at their own features, ``labels_apart_from_their_column``;
+    or a label the leader collision repair took out of its column, ``PlacedCircularLabels.left_column``: after the
+    move, a neighbour in the arc order whose text stood less than a text line from the label's stands a line or more
+    from it), no leader through a label's name, its own included (``leaders_through_text``) and the labels in the order
+    of their features (``labels_keep_feature_order``); radial labels are judged by ``collision_free`` instead of these.
+    Labels drawn inside their features only (``embedded_only``) never take it: it fits inside fewer features."""
 
     total_length = state.total_length
     if (
@@ -3640,6 +3642,7 @@ def _larger_labels_with_room(
         radial
         or (
             not placed.left_column
+            and not labels_apart_from_their_column(placed.labels, total_length)
             and not leaders_through_text(placed.labels, total_length)
             and labels_keep_feature_order(placed.labels, total_length)
         )
