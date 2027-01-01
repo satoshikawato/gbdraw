@@ -1797,6 +1797,15 @@ def _leader_move_distance(move: _LeaderMoveKind, radius: float) -> float:
     return radius * math.radians(amount) if kind == 0 else amount
 
 
+def _nearest_first(placed: tuple[float, list[list[_LeaderPosition]], list[_LeaderPosition]]) -> list[_LeaderPosition]:
+    """The angular and radial places of `_LeaderCollisionPass._places`, nearest first by `_leader_move_distance`."""
+    radius, step_positions, radial_positions = placed
+    return sorted(
+        (*(item for positions in step_positions for item in positions), *radial_positions),
+        key=lambda item: _leader_move_distance(item[0], radius),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class _LeaderShiftSettings:
     """The settings of the leader collision repair, normalized: collision margin, angle step, steps, order gap."""
@@ -2191,7 +2200,6 @@ class _LeaderCollisionPass:
         labels = self.labels
         total_length = self.total_length
         margin_px = self.settings.margin_px
-        geometry = self.geometry
         label_idx = search.label_idx
         label = labels[label_idx]
         limit = _leader_move_distance(single.score[3], radius)
@@ -2212,11 +2220,8 @@ class _LeaderCollisionPass:
             placed = self._places(partner_idx, unwrapped_angles)
             if placed is None:
                 continue
-            partner_radius, partner_steps, partner_radial = placed
-            partner_positions = sorted(
-                (*(item for positions in partner_steps for item in positions), *partner_radial),
-                key=lambda item: _leader_move_distance(item[0], partner_radius),
-            )
+            partner_radius = placed[0]
+            partner_positions = _nearest_first(placed)
             if not partner_positions:
                 continue
             partner = labels[partner_idx]
@@ -2227,16 +2232,8 @@ class _LeaderCollisionPass:
                 )
             )
             partner_peers = (text_peers, crossing_peers, collision_peers)
-            now = self._partner_counts(
-                partner_idx,
-                _LeaderPlace(
-                    partner,
-                    geometry.rects[partner_idx],
-                    geometry.segments[partner_idx],
-                    geometry.primary_segments[partner_idx],
-                ),
-                partner_peers,
-            )
+            kept = self._place_at(partner_idx)
+            now = self._partner_counts(partner_idx, kept, partner_peers)
             line_goal = search.line_count + now[0] - cleared[0]
             collision_goal = search.collision_count + now[1] - cleared[1]
             plain_budget = search.plain_for_label + now[2]
@@ -2249,28 +2246,14 @@ class _LeaderCollisionPass:
                 moved = self._partner_counts(partner_idx, place, partner_peers)
                 if moved[0] > line_goal or moved[1] > collision_goal or moved[2] > plain_budget or moved[3] > min_gap_budget:
                     continue
-                kept = (
-                    partner,
-                    geometry.rects[partner_idx],
-                    geometry.segments[partner_idx],
-                    geometry.primary_segments[partner_idx],
-                )
-                labels[partner_idx] = place.candidate
-                geometry.rects[partner_idx] = place.rect
-                geometry.segments[partner_idx] = place.segments
-                geometry.primary_segments[partner_idx] = place.primary_segment
+                self._put(partner_idx, place)
                 try:
                     found = self._pair_label_place(
                         search, partner_idx, moved, (line_goal, collision_goal, plain_budget, min_gap_budget),
                         stay, radius, unwrapped_angles, position[1], limit - partner_distance,
                     )
                 finally:
-                    (
-                        labels[partner_idx],
-                        geometry.rects[partner_idx],
-                        geometry.segments[partner_idx],
-                        geometry.primary_segments[partner_idx],
-                    ) = kept
+                    self._put(partner_idx, kept)
                 if found is None:
                     continue
                 label_move, label_distance = found
@@ -2292,6 +2275,24 @@ class _LeaderCollisionPass:
                     pair_min_gap_total,
                 )
         return best
+
+    def _place_at(self, label_idx: int) -> _LeaderPlace:
+        """Label `label_idx` where it is, with its geometry."""
+        geometry = self.geometry
+        return _LeaderPlace(
+            self.labels[label_idx],
+            geometry.rects[label_idx],
+            geometry.segments[label_idx],
+            geometry.primary_segments[label_idx],
+        )
+
+    def _put(self, label_idx: int, place: _LeaderPlace) -> None:
+        """Set label `label_idx` and its geometry to `place` (a trial place of the pair search, or back where it was)."""
+        geometry = self.geometry
+        self.labels[label_idx] = place.candidate
+        geometry.rects[label_idx] = place.rect
+        geometry.segments[label_idx] = place.segments
+        geometry.primary_segments[label_idx] = place.primary_segment
 
     def _partner_counts(
         self, partner_idx: int, place: _LeaderPlace, peers: tuple[list[int], list[int], list[int]]
@@ -2348,12 +2349,7 @@ class _LeaderCollisionPass:
         angles = list(unwrapped_angles)
         angles[partner_idx] = partner_angle
         placed = self._places(label_idx, angles)
-        positions = [stay]
-        if placed is not None:
-            positions += sorted(
-                (*(item for step in placed[1] for item in step), *placed[2]),
-                key=lambda item: _leader_move_distance(item[0], radius),
-            )
+        positions = [stay, *(_nearest_first(placed) if placed is not None else ())]
         plain_left = plain_budget - moved[2]
         min_gap_left = min_gap_budget - moved[3]
         with_partner = sorted({*search.text_peers, partner_idx})
