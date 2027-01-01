@@ -236,12 +236,20 @@ const setUpTabs = () => {
   markOpenTab();
 };
 
+const frame = () => find('#demo-frame', HTMLIFrameElement);
+const frameLoading = () => find('#frame-loading', HTMLElement);
+
+/** Load the open example's figure, again too. */
+const loadFigure = () => {
+  frameLoading().hidden = false;
+  frame().src = find('#open-link', HTMLAnchorElement).href;
+};
+
 const setUpFigure = () => {
-  const frame = find('#demo-frame', HTMLIFrameElement);
-  frame.addEventListener('load', () => {
-    find('#frame-loading', HTMLElement).hidden = true;
+  frame().addEventListener('load', () => {
+    frameLoading().hidden = true;
   });
-  frame.src = find('#open-link', HTMLAnchorElement).href;
+  loadFigure();
 };
 
 const setUpTutorialImages = () => {
@@ -288,14 +296,21 @@ const setUpTutorialImages = () => {
   });
 };
 
-/** A choice of another example in the side list keeps the list's scroll for its page. */
-const keepListScrollOnChoice = () => {
+/**
+ * A choice of another example in the side list keeps the list's scroll for its page. The open
+ * example's card opens no page: as when the Gallery was one page, it loads the figure again.
+ */
+const setUpCardChoice = () => {
   const panel = listPanel();
-  cards.filter(({ link }) => link.getAttribute('aria-current') !== 'page').forEach(({ link }) => {
+  cards.forEach(({ link }) => {
     link.addEventListener('click', (event) => {
-      if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (link.getAttribute('aria-current') !== 'page') {
         keepListPlace({ listScroll: panel.scrollTop });
+        return;
       }
+      event.preventDefault();
+      loadFigure();
     });
   });
 };
@@ -314,5 +329,5 @@ if (document.querySelector('.viewer-panel')) {
   });
   copyOnClick(find('#copy-command', HTMLButtonElement), () => text(find('#command-block code', HTMLElement)));
   showListPlace();
-  keepListScrollOnChoice();
+  setUpCardChoice();
 }

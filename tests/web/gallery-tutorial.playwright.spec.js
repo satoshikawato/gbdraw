@@ -384,6 +384,15 @@ test('Gallery opens the list at its top, and where it was when an example was ch
   // A page opened otherwise shows the top of the list.
   await page.reload({ waitUntil: 'domcontentloaded' });
   expect(await listTop()).toBe(0);
+  // A click on the open example's card opens no page; it loads the figure again, and the list stays.
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  const openPlace = await listTop();
+  expect(openPlace).toBeGreaterThan(0);
+  const navigated = page.waitForEvent('framenavigated');
+  await card(page, chosen).click();
+  expect(await navigated).not.toBe(page.mainFrame());
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}`);
+  expect(await listTop()).toBe(openPlace);
   // A click on the open example's card at another tab opens no page, and keeps no place for one.
   await tabOf(page, 'Tutorial').click();
   await card(page, chosen).scrollIntoViewIfNeeded();
