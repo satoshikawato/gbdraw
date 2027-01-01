@@ -56,14 +56,21 @@ number is refused. A px is a CSS px, 96 per inch. The size is the whole figure,
 legend and title included.
 
 gbdraw lays the figure out again to fit; line widths, the legend, padding, set
-font sizes, and all Linear text keep their size. Two automatic Circular sizes
-can change: feature labels of genomes 75 kb or longer are 8 px at any set size
-(even larger than Auto, which can draw 14 px), and the 18 px centre text shrinks
-if it would lie on a track. Set `--label_font_size` or `--definition_font_size`
-to keep a size. The figure fills the requested size to within 3 px, and the rest
-is added evenly to both sides. A requested size takes precedence over the length
-it sets: `canvas.linear.width` for Linear and `canvas.circular.radius` for
-Circular, where a set value is only the starting point.
+font sizes, numbers along the genome, and all Linear text keep their size,
+while automatic Circular sizes can change unless set:
+
+- Feature labels of genomes 75 kb or longer are 8 px at any set size, even
+  larger than Auto, which can draw 14 px (set `--label_font_size`).
+- The 18 px centre text shrinks if it would lie on a track (set
+  `--definition_font_size`).
+- GC content and depth axis numbers, when shown, follow track thickness between
+  5 and 8 px, shrinking with the thinner tracks of a smaller circle (set
+  `--gc_content_tick_font_size` or `--depth_tick_font_size`).
+
+The figure fills the requested size to within 3 px, and the rest is added evenly
+to both sides. A requested size takes precedence over the length it sets:
+`canvas.linear.width` for Linear and `canvas.circular.radius` for Circular,
+where a set value is only the starting point.
 
 - **Linear:** the sequence width (`canvas.linear.width`) changes to fill the
   requested width. A requested height adds room above and below; it does not
