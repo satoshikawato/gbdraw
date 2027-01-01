@@ -866,7 +866,13 @@ def test_the_packer_runs_for_movable_defects_next_to_an_overlap_among_embedded_l
 
     def placement(labels: list[CircularLabel], label_pass: DrawnLabelPass = "packed") -> PlacedCircularLabels:
         return circular_module._drawn_placement(
-            labels, total_length, definition, (), pack=pack, place=lambda _sides: cleared, label_pass=label_pass
+            PlacedCircularLabels(labels),
+            total_length,
+            definition,
+            (),
+            pack=pack,
+            place=lambda _sides: cleared,
+            label_pass=label_pass,
         )
 
     drawn = placement(labels).labels

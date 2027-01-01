@@ -3,10 +3,10 @@
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
 where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
 search places them, have no overlap, no crossing and none on the centre text; as the normal search of a drawn figure
-then places them, they have none of these either, no leader through a label's name (its own included) and the
-order of their features; and the figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A
-set size, the tracks and the region labels do not follow the room, and neither do the labels of a figure with a
-requested width or height, which are drawn at 8 px.
+then places them, they have none of these either, no label that its leader collision repair took out of its column,
+no leader through a label's name (its own included) and the order of their features; and the figure ends without a
+label warning. Otherwise they are drawn as with a set 8 px. A set size, the tracks and the region labels do not follow
+the room, and neither do the labels of a figure with a requested width or height, which are drawn at 8 px.
 """
 
 from __future__ import annotations
@@ -221,10 +221,14 @@ _INPUTS = Path(__file__).parent / "test_inputs"
 
 
 def _drawn_neighbours(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gbk: str, names: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    gbk: str,
+    names: str,
+    options: Sequence[str] = ("--labels", "both", "--qualifier_priority", "CDS=gene"),
 ) -> tuple[list[CircularLabel], int]:
-    """The external labels ``gbdraw circular --labels both`` draws for a whitelist of neighbouring genes, and the
-    record length."""
+    """The external labels ``gbdraw circular`` draws with ``options`` (both sides, gene names) for a whitelist of
+    neighbouring genes, into ``neighbours.svg``, and the record length."""
 
     drawn: list[list[CircularLabel]] = []
     original = circular_assemble.add_labels_group_on_canvas
@@ -237,10 +241,7 @@ def _drawn_neighbours(
     monkeypatch.setattr(circular_assemble, "add_labels_group_on_canvas", capture)
     whitelist = tmp_path / "names.tsv"
     whitelist.write_text(f"CDS\tgene\t^({names})$\n", encoding="utf-8")
-    _cli(
-        tmp_path, "neighbours", "--gbk", str(_INPUTS / gbk), "--labels", "both",
-        "--label_whitelist", str(whitelist), "--qualifier_priority", "CDS=gene",
-    )
+    _cli(tmp_path, "neighbours", "--gbk", str(_INPUTS / gbk), "--label_whitelist", str(whitelist), *options)
     return drawn[-1], len(SeqIO.read(str(_INPUTS / gbk), "genbank").seq)
 
 
@@ -322,6 +323,23 @@ def test_a_14_px_leader_through_its_own_name_is_drawn_at_8_px(monkeypatch: pytes
     )
     assert _leaders_through_own_names(labels, total_length) == []
     assert _sizes_of(labels) == {8.0}
+
+
+def test_a_14_px_label_the_leader_repair_takes_out_of_its_column_is_drawn_at_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """E. coli, outer labels with product names: at 14 px the leader collision repair swung the last label of a
+    column 39 degrees away from it, with a 443 px leader (review 4, N1). A label the repair takes out of its column
+    counts as no room, so the figure is the one a set 8 px draws."""
+
+    names = "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE"
+    for arm in ("auto", "set-8"):
+        (tmp_path / arm).mkdir()
+    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", "MG1655.gbk", names, ("--labels", "out"))
+    assert _sizes_of(labels) == {8.0}
+    _drawn_neighbours(monkeypatch, tmp_path / "set-8", "MG1655.gbk", names, ("--labels", "out", "--label_font_size", "8"))
+    auto, set_8 = ((tmp_path / arm / "neighbours.svg").read_bytes() for arm in ("auto", "set-8"))
+    assert auto == set_8
 
 
 def test_14_px_labels_keep_the_order_of_their_genes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
