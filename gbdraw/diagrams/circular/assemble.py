@@ -83,6 +83,7 @@ from ...labels.circular import (
     circular_label_fits,
     circular_label_font_size,
     circular_label_shape,
+    inner_labels_meeting,
     labels_keep_feature_order,
     minimum_bbox_gap_px,
     circular_label_radii,
@@ -3606,9 +3607,13 @@ def _larger_labels_with_room(
     placement is returned when it still has none of these, no label that the leader collision repair took out of its
     column (``PlacedCircularLabels.left_column``: after the move, a neighbour on its side, outer or inner, in the arc
     order, whose text stood less than a text line from the label's stands a line or more from it), no leader through a label's name, its own
-    included (``leaders_through_text``; radial labels: ``collision_free``) and the labels in the order of their
-    features (``labels_keep_feature_order``; radial labels: ``collision_free``). Labels drawn inside their features
-    only (``embedded_only``) never take it: it fits inside fewer features."""
+    included (``leaders_through_text``; radial labels: ``collision_free``), the labels in the order of their
+    features (``labels_keep_feature_order``; radial labels: ``collision_free``), and no inner label whose text box,
+    at any angle it spans, reaches past the inner edge of the features (``PlacedCircularLabels.inner_feature_edge``,
+    the edge their clearance keeps them inside) or meets the letters of a scale number
+    (``CircularLabelRadii.scale_numbers``, from the tick group; ``inner_labels_meeting``). An inner label's text grows toward the far side of the circle; an outer
+    label's grows away from it, and radial labels stay on their ring. Labels drawn inside their features only
+    (``embedded_only``) never take it: it fits inside fewer features."""
 
     total_length = state.total_length
     if (
@@ -3642,9 +3647,27 @@ def _larger_labels_with_room(
             not placed.left_column
             and not leaders_through_text(placed.labels, total_length)
             and labels_keep_feature_order(placed.labels, total_length)
+            and not inner_labels_meeting(
+                placed.labels, total_length, (*placed.inner_feature_edge, *state.label_radii.scale_numbers)
+            )
         )
     )
     return placed if drawable else None
+
+
+def _scale_number_letters(
+    slot_ink: CircularSlotInkInputs, layout: CircularRadialLayout, geometry: CircularCanvasGeometry
+) -> tuple[CircularInkRing, ...]:
+    """The ink of each letter of the scale numbers the tick slots of ``layout`` draw (``CircularSlotInk.tick_labels``,
+    from the tick group), as the radial layout reads them."""
+
+    return tuple(
+        glyph
+        for slot in layout.slots
+        if slot.renderer == "ticks"
+        for text in slot_ink(layout, geometry, slot.id).tick_labels
+        for glyph in text.glyphs
+    )
 
 
 @dataclass(frozen=True)
@@ -4603,7 +4626,12 @@ def add_record_on_circular_canvas(
             geometry=canvas_config.geometry(),
             # The labels read the centre band only as their inner reserve (OV-2103).
             resolved_slots=radial_layout.slots,
-            label_radii=circular_label_radii(radial_layout),
+            label_radii=replace(
+                circular_label_radii(radial_layout),
+                scale_numbers=_scale_number_letters(slot_ink, radial_layout, canvas_config.geometry()),
+            )
+            if presentation.label_pass == "by_room" and profile.label_placement != "radial"
+            else circular_label_radii(radial_layout),
             layout_slots=tuple(layout_slots),
             feature_slot=feature_slot,
             feature_lane_direction=feature_lane_direction,

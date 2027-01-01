@@ -56,7 +56,9 @@ from ..layout.circular import (
     feature_block_intervals,
     feature_radii_for_object,
     feature_radius_intervals,
+    RadialBand,
 )
+from ..layout.circular_ink import CircularInkRing, box_meets_ink
 from ..layout.spatial import (
     Aabb,
     bounding_aabb,
@@ -141,6 +143,9 @@ class PlacedCircularLabels(NamedTuple):
     # The labels (``stable_id``) the leader collision repair of this placement took out of their column
     # (`_resolve_label_leader_line_collisions`); a packed placement's leaders are not repaired.
     left_column: tuple[str, ...] = ()
+    # The features the inner labels keep inside, from their inner edge outward (`inner_feature_edge_ink`); only the
+    # "larger" pass, whose placement the larger Auto size judges, reads them.
+    inner_feature_edge: tuple[CircularInkRing, ...] = ()
 
 
 class CircularLabelProbeStopped(Exception):
@@ -241,6 +246,9 @@ class CircularLabelRadii:
     inner_reserve_px: float
     # Horizontal outer labels and their leader elbows keep past it (``outer_label_scale_floor_px``).
     outer_floor_px: float = 0.0
+    # The letters of the scale numbers the tick slots draw (from the tick group), which the inner labels of the
+    # larger Auto size keep clear of; given only to a "by_room" pass of horizontal labels.
+    scale_numbers: tuple[CircularInkRing, ...] = ()
 
 
 def circular_label_radii(radial_layout: CircularRadialLayout) -> CircularLabelRadii:
@@ -2806,6 +2814,34 @@ def _stabilize_inner_label_clearance(
     )
     labels = _enforce_inner_label_maximum_middle_radius(labels, total_length)
     return labels
+
+
+def inner_feature_edge_ink(
+    feature_inner_radius_intervals: Sequence[tuple[float, float, float]], total_length: int
+) -> tuple[CircularInkRing, ...]:
+    """The features as the inner labels keep inside them (the intervals `_stabilize_inner_label_clearance` reads):
+    past the inner edge of each feature block, over the arc of the block."""
+
+    return tuple(
+        CircularInkRing(RadialBand(inner, math.inf), start / total_length, end / total_length)
+        for start, end, inner in feature_inner_radius_intervals
+    )
+
+
+def inner_labels_meeting(
+    labels: Sequence[CircularLabel], total_length: int, ink: Sequence[CircularInkRing]
+) -> tuple[str, ...]:
+    """The inner horizontal labels (``stable_id``) whose text box, without margins as the overlap counts read it,
+    meets ``ink`` on a ray from the centre (``box_meets_ink``), at any of the angles the text spans."""
+
+    if not ink:
+        return ()
+    return tuple(
+        str(label["stable_id"])
+        for label in labels
+        if label.get("is_inner") and not label.get("is_embedded") and not label.get("oriented_corners")
+        and box_meets_ink(Aabb(*_label_bbox_rect(label, total_length, 0.0)), ink, threshold_px=0.0)
+    )
 
 
 def _resolve_outer_label_overlaps_with_fixed_radii(
@@ -6668,6 +6704,18 @@ def prepare_label_list(
         check_label_capacity(record_id, capacities)
 
     separate_outer = partial(_resolve_outer_label_overlaps_with_fixed_radii, search=search)
+    # The inner edge of the features the inner labels name: their clearance reads it, and the "larger" pass hands it on.
+    inner_feature_intervals = partial(
+        _build_inner_feature_radius_intervals,
+        feature_dict,
+        total_length,
+        radius,
+        track_ratio,
+        profile,
+        feature_track_ratio_factor_override=feature_track_ratio_factor_override,
+        feature_layout=label_lanes.inner,
+        track_preset=track_type,
+    )
 
     def place_external_labels(
         dense_outer_rows: DenseOuterRows, packed: PackedSides | None = None
@@ -6703,18 +6751,7 @@ def prepare_label_list(
             else None
         )
         feature_inner_radius_intervals: list[tuple[float, float, float]] | None = (
-            _build_inner_feature_radius_intervals(
-                feature_dict,
-                total_length,
-                radius,
-                track_ratio,
-                profile,
-                feature_track_ratio_factor_override=feature_track_ratio_factor_override,
-                feature_layout=label_lanes.inner,
-                track_preset=track_type,
-            )
-            if lane_clearance
-            else None
+            inner_feature_intervals() if lane_clearance else None
         )
         # OV-3301, OV-3320: a track between the features and the outer labels holds them off as a feature track would.
         if room is not None and room.outer_floor_px > 0.0:
@@ -6834,7 +6871,7 @@ def prepare_label_list(
     if label_pass == "probe" or label_pass == "room":
         return placed
     # LP-D57 repair (Q7: not in probes; Q2: not the spaced attempt), then the packer (CP-D04).
-    return _drawn_placement(
+    drawn = _drawn_placement(
         placed,
         total_length,
         definition_text,
@@ -6848,6 +6885,9 @@ def prepare_label_list(
         place=lambda packed: embedded_labels + place_external_labels("legacy", packed).labels,
         label_pass=label_pass,
     )
+    if label_pass == "larger" and inner_labels_enabled:
+        return drawn._replace(inner_feature_edge=inner_feature_edge_ink(inner_feature_intervals(), total_length))
+    return drawn
 
 
 def _first_fitting_rows(
@@ -6945,6 +6985,8 @@ __all__ = [
     "CircularLabelProbeStopped",
     "CircularLabelRadii",
     "circular_label_radii",
+    "inner_feature_edge_ink",
+    "inner_labels_meeting",
     "calculate_angle_degrees",
     "circular_label_defects",
     "circular_label_fits",

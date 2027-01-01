@@ -4,8 +4,8 @@ When no surface sets the label size, the labels of a record of 75 kb or more are
 where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
 search places them, have no overlap, no crossing and none on the centre text; as the normal search of a drawn figure
 then places them, they have none of these either, no label that its leader collision repair took out of its column,
-no leader through a label's name (its own included) and the order of their features; and the figure ends without a
-label warning. Otherwise they are drawn as with a set 8 px. A set size, the tracks and the region labels do not follow
+no leader through a label's name (its own included), the order of their features and no inner label past the inner
+edge of the features or on a scale number at the angles its text spans; and the figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A set size, the tracks and the region labels do not follow
 the room, and neither do the labels of a figure with a requested width or height, which are drawn at 8 px.
 """
 
@@ -397,6 +397,37 @@ def test_a_14_px_placement_out_of_feature_order_is_drawn_at_8_px(monkeypatch: py
     monkeypatch.setattr(circular_assemble, "labels_keep_feature_order", out_of_order)
     assert _drawn_sizes(_genome(_spread(9))) == {8.0}
     assert judged == [14.0]
+
+
+def test_a_14_px_inner_name_over_the_features_on_the_far_side_is_drawn_at_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Tobacco, six product names on both sides: at 14 px the inner name "ATP-dependent Clp protease proteolytic subunit"
+    grows toward the far side of the circle and covers the features there, 31.6 px past their inner edge (review 6,
+    S1). An inner label past the inner edge of the features at the angles its text spans has no room, so the figure
+    is the one a set 8 px draws."""
+
+    _assert_drawn_as_a_set_8_px(monkeypatch, tmp_path, "NC_001879.gbk", "psaJ|rpl33|rps18|rpl20|clpP|psbB")
+
+
+def test_a_14_px_inner_name_on_a_scale_number_is_drawn_at_8_px(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """E. coli, eight product names on both sides: at 14 px the inner name "DUF485 domain-containing inner membrane
+    protein YjcH" runs over the scale number "0.5 Mbp"; dev's 8 px figure keeps it short of the number (review 6,
+    S1). An inner label on a scale number has no room, as the letters of the numbers are drawn."""
+
+    _assert_drawn_as_a_set_8_px(monkeypatch, tmp_path, "MG1655.gbk", "actP|yjcH|acs|ytcB|nrfA|nrfB|nrfC|nrfD")
+
+
+def _assert_drawn_as_a_set_8_px(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, gbk: str, names: str) -> None:
+    """The figure of product names on both sides is drawn at 8 px, with the bytes a set 8 px draws."""
+
+    for arm in ("auto", "set-8"):
+        (tmp_path / arm).mkdir()
+    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", gbk, names, ("--labels", "both"))
+    assert _sizes_of(labels) == {8.0}
+    _drawn_neighbours(monkeypatch, tmp_path / "set-8", gbk, names, ("--labels", "both", "--label_font_size", "8"))
+    auto, set_8 = ((tmp_path / arm / "neighbours.svg").read_bytes() for arm in ("auto", "set-8"))
+    assert auto == set_8
 
 
 def test_labels_inside_their_features_only_keep_8_px() -> None:
