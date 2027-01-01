@@ -206,7 +206,7 @@ def _markup(text: str) -> str:
 
 def _address(reference: str) -> str:
     """The address of a link or file that the Gallery's data names relative to `/gallery/`."""
-    if reference.startswith(GITHUB_BLOB) and reference.partition("#")[0] != COMMAND_EXAMPLES:
+    if reference.startswith(GITHUB_BLOB):
         return site_address(reference.removeprefix(GITHUB_BLOB))
     return urljoin(GALLERY_ADDRESS, reference).replace(f"{GALLERY_ADDRESS}#", GALLERY_ADDRESS)
 
