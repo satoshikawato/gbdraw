@@ -6,7 +6,7 @@ import { createAutoValueDisplay, formatBp } from '../../gbdraw/web/js/app/auto-v
 import { createCircularTrackSlotEditor } from '../../gbdraw/web/js/app/circular-track-slots.js';
 import {
   circularDrawingRegionNote, circularDrawingWindowRows, circularEstimateLengths, circularFormCrop, circularRequestDiagrams, linearCardRegion,
-  redrawsShownCircularResults, regionClampNote, requestLabelsKeepLongSize
+  redrawsShownCircularResults, regionClampNote, requestLabelsKeepLongSize, shownCircularRecordKeys
 } from '../../gbdraw/web/js/services/record-options.js';
 
 import { createDefaultAdv, createDefaultForm } from '../../gbdraw/web/js/services/session-active-config-contract.js';
@@ -231,14 +231,16 @@ const MITOGENOME = Object.freeze([{ identity: 'mito', selector: '#1', record_id:
  * The width estimate of the first row of `renderer` that the track editor shows before Generate.
  * @param {DiscoveredRecords} records @param {ReturnType<typeof circularDrawing>} drawing @param {string} renderer
  */
-const slotWidthEstimate = (records, drawing, renderer, shownRequest = null, resultIndex = 0) => {
+const slotWidthEstimate = (records, drawing, renderer, shownRequest = null, resultIndex = 0, geometry = null) => {
   const state = withDrawings({
     mode: 'circular', ...drawing,
     form: { ...createDefaultForm(), ...drawing.form }, adv: { ...createDefaultAdv('circular'), ...drawing.adv }
   });
   const editor = createCircularTrackSlotEditor({
     state,
-    estimateRecordLengths: () => circularEstimateLengths(circularRequestDiagrams(records, drawing), shownRequest, resultIndex)
+    estimateRecordLengths: () => circularEstimateLengths(
+      circularRequestDiagrams(records, drawing), shownCircularRecordKeys(shownRequest, geometry), resultIndex
+    )
   });
   editor.normalizeCircularTrackSlots(state);
   const row = state.adv.circular_track_slots.findIndex((/** @type {{ renderer: string }} */ slot) => slot.renderer === renderer);
@@ -246,8 +248,8 @@ const slotWidthEstimate = (records, drawing, renderer, shownRequest = null, resu
   return editor.circularTrackSlotGeometryAutoText(state.adv.circular_track_slots[row], row, 'width');
 };
 /** @param {DiscoveredRecords} records @param {ReturnType<typeof circularDrawing>} drawing */
-const featureWidthEstimate = (records, drawing, shownRequest = null, resultIndex = 0) => (
-  slotWidthEstimate(records, drawing, 'features', shownRequest, resultIndex)
+const featureWidthEstimate = (records, drawing, shownRequest = null, resultIndex = 0, geometry = null) => (
+  slotWidthEstimate(records, drawing, 'features', shownRequest, resultIndex, geometry)
 );
 
 test('OV-518: a record cropped to a region is drawn at the length of the region', () => {
@@ -380,6 +382,12 @@ test('OV-519: the track preview estimates the shown Result by its record, not it
   // the next Generate draws the same record among the others of a batch.
   const single = { mode: 'circular', grouping: 'single', records: [{ recordKey: 'record-2' }] };
   assert.equal(featureWidthEstimate(three, circularDrawing(), single, 0), '≈ 18.5 px (estimate)');
+  // A request record of cardinality `all` draws its whole file: the Results' geometry names the record each one draws.
+  const file = three.map((record, index) => ({ ...record, identity: `record-1:${index + 1}` }));
+  const wholeFile = { mode: 'circular', grouping: 'batch', records: [{ recordKey: 'record-1', cardinality: 'all' }] };
+  const geometry = { records: file.map(({ identity }, resultIndex) => ({ resultIndex, recordIndex: 0, recordKey: identity })) };
+  assert.equal(featureWidthEstimate(file, circularDrawing(), wholeFile, 1, geometry), '≈ 18.5 px (estimate)');
+  assert.equal(featureWidthEstimate(file, circularDrawing(), wholeFile, 2, geometry), '≈ 37 px (estimate)');
   // A Linear Result names no Circular record.
   assert.equal(featureWidthEstimate(three, firstOff, { ...batch, mode: 'linear' }, 1), '≈ 18.5 px (estimate)');
 });
@@ -711,8 +719,8 @@ test('a drawn size speaks for the next Generate only while it draws the records 
   const canvas = circularRequestDiagrams(SHORT_AND_LONG, circularDrawing({ multi_record_canvas: true }));
   const separate = circularRequestDiagrams(SHORT_AND_LONG, circularDrawing());
   const [both] = canvas.map(({ recordKeys }) => recordKeys);
-  const request = (/** @type {string} */ grouping, /** @type {string[]} */ keys, mode = 'circular') => (
-    { mode, grouping, records: keys.map((recordKey) => ({ recordKey })) }
+  const request = (/** @type {string} */ grouping, /** @type {string[]} */ keys, mode = 'circular') => shownCircularRecordKeys(
+    { mode, grouping, records: keys.map((recordKey) => ({ recordKey, cardinality: 'exactly_one' })) }, null
   );
   assert.equal(redrawsShownCircularResults(canvas, request('grid', both)), true);
   assert.equal(redrawsShownCircularResults(canvas, request('grid', [...both].reverse())), true, 'another order');
@@ -720,7 +728,7 @@ test('a drawn size speaks for the next Generate only while it draws the records 
   assert.equal(redrawsShownCircularResults(separate, request('grid', both)), false, 'the canvas is now two diagrams');
   assert.equal(redrawsShownCircularResults(separate, request('grid', both.slice(0, 1))), false, 'a diagram more');
   assert.equal(redrawsShownCircularResults(separate, request('batch', both)), true, 'one Result per record');
-  assert.equal(redrawsShownCircularResults(canvas, null), false, 'no Result');
+  assert.equal(redrawsShownCircularResults(canvas, shownCircularRecordKeys(null, null)), false, 'no Result');
   assert.equal(redrawsShownCircularResults(canvas, request('grid', both, 'linear')), false, 'a Linear Result');
   assert.equal(redrawsShownCircularResults([], request('grid', both)), true, 'a loaded Session: its records are not read yet');
 });

@@ -278,7 +278,8 @@ import {
   buildDisambiguatedRecordEntries,
   circularEstimateLengths,
   circularRequestDiagrams,
-  formatRecordLength
+  formatRecordLength,
+  shownCircularRecordKeys
 } from '../services/record-options.js';
 import {
   setLinearRecordRow as updateLinearRecordRow
@@ -1601,7 +1602,8 @@ export const createAppSetup = () => {
     return drawing ? circularRequestDiagrams(drawing.circularRecordList.value, drawing) : [];
   });
   const circularEstimateRecordLengths = computed(() => circularEstimateLengths(
-    circularDiagrams.value, getCommittedCanonicalRenderRequest(), state.selectedResultIndex.value
+    circularDiagrams.value, shownCircularRecordKeys(getCommittedCanonicalRenderRequest(), state.trackSlotResolvedGeometry.value),
+    state.selectedResultIndex.value
   ));
   const readCircularEstimateLengths = () => circularEstimateRecordLengths.value;
   const circularTrackSlotEditor = createCircularTrackSlotEditor({

@@ -4641,7 +4641,8 @@ def _checked_circular_drawing(
 
     def verify(overrides: Mapping[str, LabelFitValue]) -> LabelFitVerification:
         try:
-            # A row is verified with the full placement and no capacity check, so the rows stay as they were.
+            # A row is verified as it would be drawn, with the full placement and no capacity check. Labels nobody sized
+            # are then drawn by room too, so a row may fit at the larger Auto size what it does not fit at the config's.
             with label_capacity_unchecked():
                 verified = drawn_figure(drawn.cfg, overrides)
         except ValidationError as error:

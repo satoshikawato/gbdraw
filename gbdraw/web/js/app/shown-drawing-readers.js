@@ -16,7 +16,7 @@ import { cardHoldsRecordKey } from '../services/record-draw-selection.js';
 import { requestLinearWrapLeaf, shownLinearWrap, wrapFormValue } from '../services/linear-wrap-form.js';
 import {
   circularDrawingRegionNote, circularDrawingWindowRows, draftLabelsKeepLongSize, linearCardRegion, redrawsShownCircularResults,
-  regionClampNote, requestLabelsKeepLongSize
+  regionClampNote, requestLabelsKeepLongSize, shownCircularRecordKeys
 } from '../services/record-options.js';
 import { createLinearCardWindowReaders } from './linear-card-window-readers.js';
 import { cardDrawnRecords, cardFileRecordFacts } from '../services/linear-card-windows.js';
@@ -117,7 +117,7 @@ const shownAutoFonts = (state, showsOwnResult, getCommittedCanonicalRenderReques
     /** @param {Parameters<typeof redrawsShownCircularResults>[0]} diagrams the diagrams the next Generate draws */
     shownLabelFontPx: (diagrams) => {
       const request = getCommittedCanonicalRenderRequest();
-      return request !== null && redrawsShownCircularResults(diagrams, request)
+      return request !== null && redrawsShownCircularResults(diagrams, shownCircularRecordKeys(request, state.trackSlotResolvedGeometry.value))
         && requestLabelsKeepLongSize(request) === draftLabelsKeepLongSize(state.activeDrawing())
         ? shownAutoFontPx('labelFontSizePx') : null;
     }

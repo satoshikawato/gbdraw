@@ -28,6 +28,7 @@ from gbdraw.api.diagram import (
     assemble_circular_diagram_from_record,
     build_circular_diagram,
     build_circular_multi_diagram,
+    label_fit_row,
 )
 from gbdraw.api.options import (
     AnnotationOptions,
@@ -36,7 +37,7 @@ from gbdraw.api.options import (
     CircularRequestTrackOptions,
 )
 from gbdraw.circular import circular_main
-from gbdraw.exceptions import LabelLayoutError, LabelLeadersCrossWarning
+from gbdraw.exceptions import LabelLayoutError, LabelLeadersCrossWarning, LabelsDoNotFitError
 from gbdraw.labels import circular as circular_placement
 from gbdraw.labels.circular_capacity import (
     LARGER_LABEL_ROOM_RATIO,
@@ -46,6 +47,7 @@ from gbdraw.labels.circular_capacity import (
     circular_label_capacity,
 )
 from gbdraw.labels.circular_types import CircularLabel, CircularLabelLayoutResult
+from gbdraw.render.document import drawing_size
 from tests.utils.render_stage_equivalence import EquivalenceHarness
 
 pytestmark = pytest.mark.circular
@@ -125,6 +127,12 @@ def test_a_set_size_is_kept(size: float) -> None:
     config = apply_config_overrides(None, overrides)
     drawing = build_circular_diagram(_genome(_spread(9)), options=_options(config=config))
     assert _label_sizes(drawing.tostring()) == {size}
+
+
+def test_a_full_config_with_a_pair_of_its_own_sets_the_size() -> None:
+    config = apply_config_overrides(None, {"labels.font_size.short": 12.0, "labels.font_size.long": 9.0})
+    drawing = build_circular_diagram(_genome(_spread(9)), options=_options(config=config))
+    assert _label_sizes(drawing.tostring()) == {9.0}
 
 
 def test_the_low_level_assembler_draws_the_size_its_config_holds() -> None:
@@ -228,6 +236,34 @@ def test_a_14_px_figure_that_ends_with_a_label_warning_is_drawn_at_8_px() -> Non
     auto = drawn({})
     assert _label_sizes(auto) == {8.0}
     assert auto == drawn({"labels.font_size.short": 14.0, "labels.font_size.long": 8.0})
+
+
+def test_a_notice_about_the_centre_text_leaves_the_labels_at_14_px() -> None:
+    """A definition text over a track depends on the map, not on the labels' size (``definition_only``)."""
+
+    record = _genome(_spread(5), record_id="a_record_with_a_long_name")
+    tracks = {"canvas.show_gc": True, "canvas.show_skew": True}
+    with pytest.warns(LabelLeadersCrossWarning, match="1 definition line does not fit at 40 px"):
+        assert _drawn_sizes(record, {**tracks, "objects.definition.circular.font_size": 40.0}) == {14.0}
+
+
+def test_a_row_offered_with_a_refusal_is_the_figure_its_values_draw() -> None:
+    """Rows are verified at the size they would be drawn at. 60 inner labels leave no room for 14 px, and at 8 px two
+    labels inside overlapping features meet; outside the map all have room at 14 px, where one feature is too narrow
+    for its label. So "--labels out" is offered, and at 8 px it would not be."""
+
+    record = _genome(_spread(60), strand=-1)
+    record.features += [
+        SeqFeature(FeatureLocation(30_000 - half, 30_000 + half, strand=1), type="CDS", qualifiers={"product": [f"label{half}"]})
+        for half in (4_000, 2_000)
+    ]
+    both = {"labels.circular.scope": "both"}
+    with pytest.raises(LabelsDoNotFitError) as raised:
+        build_circular_diagram(record, options=_options(both))
+    row = label_fit_row(raised.value, "labels_out")
+    assert row is not None and row.status == "found" and row.values == OUTER
+    drawing = build_circular_diagram(record, options=_options({**both, **row.values}))
+    assert _label_sizes(drawing.tostring()) == {14.0} and drawing_size(drawing) == row.canvas_size
 
 
 # --- where the drawn size is kept ------------------------------------------------------------------
