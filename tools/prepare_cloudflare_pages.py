@@ -50,9 +50,11 @@ GALLERY_REMOTE_ASSET_PATTERNS = (
 # (gbdraw/web/js/utils/hosted-build.js reads it by this name).
 HOSTED_ANALYTICS_META_NAME = "gbdraw-hosted-analytics"
 HOSTED_ANALYTICS_FLAG = f'<meta name="{HOSTED_ANALYTICS_META_NAME}" content="google-analytics-4">'
-# Every hosted page loads Google Analytics, at SCRIPT_MARKER in its head. The
-# same-origin script, written only into the bundle, configures the tag for all
-# of them (the generated pages' CSP allows no inline script).
+# The app and every page that tools/hosted_pages writes or describes load Google
+# Analytics, at SCRIPT_MARKER in their head. The same-origin script, written only
+# into the bundle, configures the tag for all of them (the generated pages' CSP
+# allows no inline script); the pages name it root-absolute, which also holds for
+# the 404 page, the answer at every depth.
 GOOGLE_ANALYTICS_BOOTSTRAP = "hosted-analytics.js"
 # The hosts the Google tag needs, by CSP directive.
 GOOGLE_ANALYTICS_CSP_SOURCES = {
@@ -207,12 +209,11 @@ gtag('config', '{measurement_id}');
 """
 
 
-def _render_google_analytics_script(measurement_id: str, page: str) -> str:
-    bootstrap = posixpath.relpath(GOOGLE_ANALYTICS_BOOTSTRAP, posixpath.dirname(page) or ".")
+def _render_google_analytics_script(measurement_id: str) -> str:
     return f"""    {HOSTED_ANALYTICS_FLAG}
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id={measurement_id}"></script>
-    <script async src="{bootstrap}"></script>"""
+    <script async src="/{GOOGLE_ANALYTICS_BOOTSTRAP}"></script>"""
 
 
 def _allow_google_analytics_in_csp(page_html: str) -> str:
@@ -297,7 +298,7 @@ def build_cloudflare_pages_bundle(
         page_html = _replace_once(
             page_path.read_text(encoding="utf-8"),
             SCRIPT_MARKER,
-            _render_google_analytics_script(google_analytics_measurement_id, page),
+            _render_google_analytics_script(google_analytics_measurement_id),
         )
         page_path.write_text(_allow_google_analytics_in_csp(page_html), encoding="utf-8")
     index_path = output_root / "index.html"

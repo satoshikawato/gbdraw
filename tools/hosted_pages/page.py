@@ -48,6 +48,9 @@ class HostedPage:
     """The addresses of the ES modules the page runs."""
     stylesheets: tuple[str, ...] = field(default=())
     """The addresses of the style sheets the page adds to the site's."""
+    indexed: bool = True
+    """Whether search engines may list the page at its address; the 404 page, which answers at every
+    unknown address, names none and asks not to be listed."""
 
 
 def bundle_file(path: str) -> str:
@@ -74,7 +77,7 @@ def shortened(text: str, limit: int = DESCRIPTION_LIMIT) -> str:
     return text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:") + " …"
 
 
-def head_tags(*, path: str, title: str, description: str, image: str) -> str:
+def head_tags(*, path: str, title: str, description: str, image: str, indexed: bool = True) -> str:
     """The tags that tell search engines and link cards what the page is."""
     text = {
         "description": html.escape(shortened(description)),
@@ -82,15 +85,16 @@ def head_tags(*, path: str, title: str, description: str, image: str) -> str:
         "url": html.escape(ORIGIN + path),
         "image": html.escape(ORIGIN + image),
     }
+    canonical = f'<link rel="canonical" href="{text["url"]}">' if indexed else '<meta name="robots" content="noindex">'
+    url = f'    <meta property="og:url" content="{text["url"]}">\n' if indexed else ""
     return f"""    <title>{text["title"]}</title>
     <meta name="description" content="{text["description"]}">
-    <link rel="canonical" href="{text["url"]}">
+    {canonical}
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="gbdraw">
     <meta property="og:title" content="{text["title"]}">
     <meta property="og:description" content="{text["description"]}">
-    <meta property="og:url" content="{text["url"]}">
-    <meta property="og:image" content="{text["image"]}">
+{url}    <meta property="og:image" content="{text["image"]}">
     <meta name="twitter:card" content="summary_large_image">
 """
 
@@ -119,7 +123,9 @@ def render_page(page: HostedPage) -> str:
     modules = "".join(f'    <script type="module" src="{module}"></script>\n' for module in page.modules)
     stylesheets = "".join(f'    <link rel="stylesheet" href="{sheet}">\n' for sheet in page.stylesheets)
     title = titled(page.title, page.title_suffix)
-    tags = head_tags(path=page.path, title=title, description=page.description, image=page.image)
+    tags = head_tags(
+        path=page.path, title=title, description=page.description, image=page.image, indexed=page.indexed
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>

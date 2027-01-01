@@ -1232,11 +1232,11 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     addresses = re.findall(r"<loc>https://gbdraw\.app(/[^<]*)</loc>", sitemap)
     assert {"/", "/gallery/", "/gallery/lambda_basic_linear", "/gallery/palettes/"} <= set(addresses)
     for page in ("404.html", *map(bundle_file, addresses)):
-        bootstrap_src = posixpath.relpath("hosted-analytics.js", posixpath.dirname(page) or ".")
         csp_directives = app_csp if page == "index.html" else page_csp
         page_html = (bundle_path / page).read_text(encoding="utf-8")
         assert page_html.count("https://www.googletagmanager.com/gtag/js?id=G-GG6JMKM02Y") == 1
-        assert f'<script async src="{bootstrap_src}"></script>' in page_html
+        # Root-absolute: the 404 page answers at every depth (/docs/nope).
+        assert '<script async src="/hosted-analytics.js"></script>' in page_html
         assert page_html.count(cloudflare_module.HOSTED_ANALYTICS_FLAG) == 1
         assert "cloudflareinsights.com" not in page_html
         assert "GOOGLE_ANALYTICS_SCRIPT" not in page_html

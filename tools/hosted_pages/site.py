@@ -122,6 +122,7 @@ def not_found_page() -> HostedPage:
             <li><a href="/docs/">Read the documentation</a></li>
         </ul>
     </main>""",
+        indexed=False,
     )
 
 

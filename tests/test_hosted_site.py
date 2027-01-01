@@ -71,6 +71,7 @@ def test_every_address_of_the_sitemap_has_a_described_page(bundle: Path) -> None
         (canonical,) = [link["href"] for link in page.attributes("link") if link["rel"] == "canonical"]
         assert canonical == meta["og:url"] == f"https://gbdraw.app{address}"
         assert (meta["og:image"] or "").startswith("https://gbdraw.app/")
+        assert "robots" not in meta, address
         titles.append(title)
         descriptions.append(meta["description"])
     assert len(titles) == len(set(titles))
@@ -108,10 +109,15 @@ def test_robots_txt_keeps_no_crawler_out_and_names_the_sitemap(bundle: Path) -> 
     assert not [line for line in lines if line.lower().startswith("disallow")]
 
 
-def test_the_404_page_is_outside_the_sitemap(bundle: Path) -> None:
+def test_the_404_page_is_outside_the_sitemap_and_the_index(bundle: Path) -> None:
     page = parse((bundle / "404.html").read_text(encoding="utf-8"))
     assert "Page not found" in page.text
     assert "/404" not in (bundle / "sitemap.xml").read_text(encoding="utf-8")
+    # It answers at every unknown address, so it names no address of its own.
+    assert [link for link in page.attributes("link") if link.get("rel") == "canonical"] == []
+    meta = {tag.get("name") or tag.get("property"): tag.get("content") for tag in page.attributes("meta")}
+    assert "og:url" not in meta
+    assert meta["robots"] == "noindex"
 
 
 def test_generated_pages_allow_only_same_origin_content(bundle: Path) -> None:
