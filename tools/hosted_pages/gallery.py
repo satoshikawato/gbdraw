@@ -455,9 +455,6 @@ def _example_page(example: Example, examples: Sequence[Example], guide: ColorRul
         image=preview,
         modules=GALLERY_MODULES,
         body=f"""{TAB_SCRIPT}    <main class="gallery-layout">
-<aside class="sample-panel" aria-labelledby="sample-list-title">
-{_example_list(examples, example)}</aside>
-
 <section class="viewer-panel">
 <nav class="breadcrumb" aria-label="Breadcrumb"><a href="{GALLERY_ADDRESS}">Gallery</a> › {_markup(example["title"])}</nav>
 <div class="viewer-header">
@@ -521,6 +518,9 @@ def _example_page(example: Example, examples: Sequence[Example], guide: ColorRul
 {_files(example, tutorial)}</div>
 </section>
 </section>
+
+<aside class="sample-panel" aria-labelledby="sample-list-title">
+{_example_list(examples, example)}</aside>
     </main>""",
     )
 

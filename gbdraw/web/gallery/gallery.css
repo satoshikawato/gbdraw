@@ -136,9 +136,11 @@ h1 {
     color: var(--muted);
 }
 
+/* An example's page holds the example first and the list after it; on a wide screen the list stands on the left. */
 .gallery-layout {
     display: grid;
     grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    grid-template-areas: "list example";
     gap: 18px;
     max-width: 1800px;
     min-height: calc(100vh - 58px);
@@ -152,6 +154,7 @@ h1 {
 }
 
 .sample-panel {
+    grid-area: list;
     position: sticky;
     top: 18px;
     align-self: start;
@@ -423,6 +426,7 @@ button.tag[aria-pressed="true"] {
 }
 
 .viewer-panel {
+    grid-area: example;
     display: grid;
     grid-template-rows: auto auto auto auto;
     gap: 12px;
@@ -1020,6 +1024,7 @@ html:not([data-tab]) .needs-script {
 
     .gallery-layout {
         grid-template-columns: 1fr;
+        grid-template-areas: "example" "list";
         padding: 16px;
     }
 
