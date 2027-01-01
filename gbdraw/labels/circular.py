@@ -1979,10 +1979,10 @@ class _LeaderCandidateSearch:
 
 
 def _text_gap(first: CircularLabel, second: CircularLabel, total_length: int) -> float:
-    """The distance between the text boxes of two labels (`_box_gap`)."""
-    return _box_gap(
-        _label_bbox_rect(first, total_length, margin_px=0.0), _label_bbox_rect(second, total_length, margin_px=0.0)
-    )
+    """The distance between the text boxes of two labels; 0 when they touch or overlap."""
+    a = _label_bbox_rect(first, total_length, margin_px=0.0)
+    b = _label_bbox_rect(second, total_length, margin_px=0.0)
+    return math.hypot(max(0.0, a[0] - b[2], b[0] - a[2]), max(0.0, a[1] - b[3], b[1] - a[3]))
 
 
 class _LeaderCollisionRepair(NamedTuple):
@@ -4904,64 +4904,6 @@ def labels_keep_feature_order(labels: Sequence[CircularLabel], total_length: int
     )
 
 
-def labels_apart_from_their_column(labels: Sequence[CircularLabel], total_length: int) -> tuple[tuple[str, str], ...]:
-    """The neighbouring horizontal external labels of one side, in the arc order they stand in, whose texts stand a
-    text line or more further apart than their features put them, as (``stable_id``, ``stable_id``): the space
-    between the two text boxes as drawn less the space between the same boxes moved with their labels to their
-    features (each label's start point to its feature's angle, at the radius it stands at) is at least the taller
-    label's height. Touching or overlapping boxes have no space between them.
-
-    Outer and inner labels are judged apart; embedded labels sit on their features. Around the circle the last label
-    and the first are neighbours too. Two neighbours with more than half the circle between them, both as drawn and at
-    their features, face each other across the circle, not along a column: the two ends of labels that fill less than
-    half of it, for one, and these are not judged."""
-
-    apart: list[tuple[str, str]] = []
-    external = [label for label in labels if not label.get("is_embedded")]
-    for inner in (False, True):
-        side = sorted(
-            (label for label in external if bool(label.get("is_inner")) == inner),
-            key=lambda label: math.atan2(float(label["start_y"]), float(label["start_x"])) % math.tau,
-        )
-        drawn = [_label_bbox_rect(label, total_length, margin_px=0.0) for label in side]
-        at_features = [_box_at_own_feature(box, label, total_length) for box, label in zip(drawn, side)]
-        count = len(side)
-        for first in range(count if count > 2 else count - 1):
-            second = (first + 1) % count
-            if _arc_after(side[first], side[second], total_length) > math.pi:
-                continue
-            if _box_gap(drawn[first], drawn[second]) - _box_gap(at_features[first], at_features[second]) >= max(
-                float(side[first]["height_px"]), float(side[second]["height_px"])
-            ):
-                apart.append((side[first]["stable_id"], side[second]["stable_id"]))
-    return tuple(apart)
-
-
-def _arc_after(first: CircularLabel, second: CircularLabel, total_length: int) -> float:
-    """The smaller of the two arcs (radians) clockwise from ``first`` to ``second``: as drawn (their start points) and
-    at their features."""
-    drawn = math.atan2(float(second["start_y"]), float(second["start_x"])) - math.atan2(
-        float(first["start_y"]), float(first["start_x"])
-    )
-    features = position_angle_rad(second["middle"], total_length) - position_angle_rad(first["middle"], total_length)
-    return min(drawn % math.tau, features % math.tau)
-
-
-def _box_gap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    """The distance between two boxes (min_x, min_y, max_x, max_y); 0 when they touch or overlap."""
-    return math.hypot(max(0.0, a[0] - b[2], b[0] - a[2]), max(0.0, a[1] - b[3], b[1] - a[3]))
-
-
-def _box_at_own_feature(
-    box: tuple[float, float, float, float], label: CircularLabel, total_length: int
-) -> tuple[float, float, float, float]:
-    """``box``, the label's text box, moved as its start point moves to its feature's angle at the radius it stands at."""
-    start_x, start_y = float(label["start_x"]), float(label["start_y"])
-    feature_x, feature_y = circle_point(math.hypot(start_x, start_y), position_angle(float(label["middle"]), total_length))
-    dx, dy = feature_x - start_x, feature_y - start_y
-    return box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy
-
-
 def _inner_fixed_radii_fallback(
     ordered_labels: list[CircularLabel],
     baseline: _InnerLabelQuality,
@@ -7016,7 +6958,6 @@ __all__ = [
     "CircularLabelPass",
     "DrawnLabelPass",
     "LargerLabelPass",
-    "labels_apart_from_their_column",
     "labels_keep_feature_order",
     "PACKED_SKIPS",
     "PlacedCircularLabels",

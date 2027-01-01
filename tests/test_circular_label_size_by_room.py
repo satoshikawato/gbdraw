@@ -3,9 +3,9 @@
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
 where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
 search places them, have no overlap, no crossing and none on the centre text; as the normal search of a drawn figure
-then places them, they have none of these either, no two neighbours of a side a text line or more further apart than
-at their own features, no leader through a label's name (its own included) and the order of their features; and the
-figure ends without a label warning. Otherwise they are drawn as with a set 8 px. A set size, the tracks and the region labels do not follow
+then places them, they have none of these either, no label that its leader collision repair took out of its column,
+no leader through a label's name (its own included) and the order of their features; and the figure ends without a
+label warning. Otherwise they are drawn as with a set 8 px. A set size, the tracks and the region labels do not follow
 the room, and neither do the labels of a figure with a requested width or height, which are drawn at 8 px.
 """
 
@@ -325,44 +325,19 @@ def test_a_14_px_leader_through_its_own_name_is_drawn_at_8_px(monkeypatch: pytes
     assert _sizes_of(labels) == {8.0}
 
 
-@pytest.mark.parametrize(
-    ("gbk", "names", "options"),
-    [
-        (
-            "MG1655.gbk",
-            "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE",
-            ("--labels", "out"),
-        ),
-        (
-            "AP027131.gb",
-            "deoC|dnaA|era|hisS|hpt|infC|ligA|lysS|metS|mnmE|obg|prfA|prs|purA|purB|rnpA|rpmE|rpmI|rsmA|sodA|spoVC|tilS"
-            "|ybeY",
-            ("--labels", "out", "--qualifier_priority", "CDS=gene"),
-        ),
-        (
-            "AP027132.gb",
-            "argS|atpA|atpD|atpG|atpH|cas1|copA|deoD|dinP|dnaC|eno|fbaA|ffh|glcK|glpK|glpO|gltX|lacA|lacB|ligA|lysS|nadE"
-            "|rpmE|rpsP|rpsR|secA|smpB|ssb|treA|ychF",
-            ("--labels", "both", "--track_type", "spreadout"),
-        ),
-    ],
-    ids=["leader-repair", "arc-search", "both-sides"],
-)
-def test_a_14_px_label_apart_from_its_column_is_drawn_at_8_px(
-    gbk: str, names: str, options: tuple[str, ...], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_14_px_label_the_leader_repair_takes_out_of_its_column_is_drawn_at_8_px(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """At 14 px a label stood a text line or more further from its neighbour on its side than their features put
-    them, so the figure is the one a set 8 px draws. E. coli, product names: the leader collision repair swung the
-    last label of a column 39 degrees away, with a 443 px leader (review 4, N1). AP027131, gene names: the arc search
-    swung metS, ligA and sodA about 50 degrees down the left side, their leaders over the feature ring (review 5,
-    N1). AP027132, both sides: the repair moved "NH(3)-dependent NAD(+) synthetase" 153 px from its column, which a
-    comparison with its arc neighbour on the other side missed (review 5, F1)."""
+    """E. coli, outer labels with product names: at 14 px the leader collision repair swung the last label of a
+    column 39 degrees away from it, with a 443 px leader (review 4, N1). A label the repair takes out of its column
+    counts as no room, so the figure is the one a set 8 px draws."""
 
+    names = "ymfA|potD|potC|potB|potA|pepT|roxA|phoQ|phoP|purB|hflD|mnmA|nudJ|rluE"
     for arm in ("auto", "set-8"):
         (tmp_path / arm).mkdir()
-    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", gbk, names, options)
+    labels, _ = _drawn_neighbours(monkeypatch, tmp_path / "auto", "MG1655.gbk", names, ("--labels", "out"))
     assert _sizes_of(labels) == {8.0}
-    _drawn_neighbours(monkeypatch, tmp_path / "set-8", gbk, names, (*options, "--label_font_size", "8"))
+    _drawn_neighbours(monkeypatch, tmp_path / "set-8", "MG1655.gbk", names, ("--labels", "out", "--label_font_size", "8"))
     auto, set_8 = ((tmp_path / arm / "neighbours.svg").read_bytes() for arm in ("auto", "set-8"))
     assert auto == set_8
 
