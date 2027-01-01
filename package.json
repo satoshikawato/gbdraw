@@ -14,9 +14,9 @@
     "test:web:vibrio-generate": "playwright test --config=tests/web/playwright/vibrio.config.js"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
     "axe-core": "4.14.1",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
