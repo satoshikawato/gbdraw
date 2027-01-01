@@ -481,8 +481,9 @@ another label's name (or their own label's name for horizontal labels):
   each other (a neighbour's text under one text line away before stands one or
   more after, outside and inside separately), even a map clean or almost clean
   with `--label_font_size 14` gets 8 px. In normal placement with
-  `--labels both`, no inside label's text box (no margin) may reach past the
-  features' inner edge at any angle it spans or touch a scale number's letters.
+  `--labels both`, no inside label's text box (no margin) may reach the inner
+  edge of the features or the axis circle's stroke at any angle (even where no
+  feature is drawn), or touch a scale number's letters.
 - Radial (`--label_placement radial`): 14 px does not push the ring past the
   shortest leader lines.
 - Neither a legend nor region labels cause conflicts, and no region label warns
