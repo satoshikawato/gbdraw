@@ -216,11 +216,11 @@ def _example_address(example: Example) -> str:
 
 
 def _link(label: str, reference: str, css: str = "") -> str:
-    address = _address(reference)
     attributes = f' class="{css}"' if css else ""
-    if "://" in address:
+    # What the data names by a full address, the documentation too, opens in a new tab; a Gallery page in its place.
+    if "://" in reference:
         attributes += ' target="_blank" rel="noopener"'
-    return f'<a{attributes} href="{escape(address)}">{escape(label)}</a>'
+    return f'<a{attributes} href="{escape(_address(reference))}">{escape(label)}</a>'
 
 
 def _file_attributes(reference: str) -> str:

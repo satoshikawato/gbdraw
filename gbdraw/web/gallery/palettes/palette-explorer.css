@@ -254,3 +254,9 @@
         min-height: 320px;
     }
 }
+
+.noscript {
+    margin: 18px 24px;
+    color: #8a1f1f;
+    font-weight: 700;
+}

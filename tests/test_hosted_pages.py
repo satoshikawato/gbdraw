@@ -4,8 +4,11 @@ The pages hold their text in the HTML, so these tests read them without a browse
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin
 
 import pytest
 
@@ -109,6 +112,102 @@ def test_an_example_page_holds_all_its_text(example: Example) -> None:
     assert len(page.attributes("h1")) == 1
     current = [link["href"] for link in page.attributes("a") if link.get("aria-current") == "page"]
     assert current == [f"/gallery/{example['id']}"]
+
+
+class _Links(HTMLParser):
+    """The links of an HTML fragment: their attributes and their text."""
+
+    def __init__(self, markup: str) -> None:
+        super().__init__()
+        self.links: list[tuple[dict[str, str | None], str]] = []
+        self._open = False
+        self.feed(markup)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.links.append((dict(attrs), ""))
+            self._open = True
+
+    def handle_endtag(self, tag: str) -> None:
+        self._open = self._open and tag != "a"
+
+    def handle_data(self, data: str) -> None:
+        if self._open:
+            attributes, text = self.links[-1]
+            self.links[-1] = (attributes, text + data)
+
+
+def example_section(example: Example) -> str:
+    """The open example's part of its page, without the side list, which repeats every example's texts."""
+    body = example_page(example).body
+    return body[body.index('<section class="viewer-panel">') : body.index('<aside class="sample-panel"')]
+
+
+def inner_html(markup: str, element_id: str) -> str:
+    found = re.search(rf'<(\w+) id="{element_id}"[^>]*>(.*?)</\1>', markup, re.DOTALL)
+    assert found, element_id
+    return found[2]
+
+
+def tab_panel(markup: str, section: str) -> str:
+    """A tab's section of an example's part, up to the next tab's; the sections hold sections of their own."""
+    start = markup.index(f'<section id="{section}"')
+    end = markup.find('<section id="', start + 1)
+    return markup[start : end if end > 0 else None]
+
+
+def _italics(markup: str) -> list[str]:
+    return re.findall(r"<i>(.*?)</i>", markup)
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
+def test_an_example_page_heads_its_section_with_its_own_title_description_and_meta(example: Example) -> None:
+    section = example_section(example)
+    for element_id, value in (("selected-title", example["title"]), ("selected-description", example["description"])):
+        shown = inner_html(section, element_id)
+        assert plain_text(shown) == plain_text(value)
+        # Taxon names are italic, not literal markup.
+        assert _italics(shown) == _italics(value)
+    assert plain_text(inner_html(section, "selected-meta")) == f"{example['workflow']} · {example['inputSummary']}"
+    preview = f"/gallery/previews/{example['id']}.png"
+    assert [image["src"] for image in parse(tab_panel(section, "Preview")).attributes("img")] == [preview]
+    assert example_page(example).image == preview
+    assert (WEB_ROOT / preview.removeprefix("/")).is_file()
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
+def test_an_example_page_links_each_input_to_its_source(example: Example) -> None:
+    section = example_section(example)
+    for panel in ("Tutorial", "Files"):
+        links = [(attributes["href"], text, attributes.get("target")) for attributes, text in _Links(tab_panel(section, panel)).links]
+        for download in read_tutorial(example)["downloads"]:
+            accession = download.get("accession")
+            label = ": ".join(filter(None, (download["source"], accession)))
+            address = urljoin("/gallery/", download.get("href") or f"https://www.ncbi.nlm.nih.gov/nuccore/{accession}")
+            assert (address, label, "_blank" if "://" in address else None) in links, (panel, label)
+
+
+def test_the_download_sources_name_the_revision_and_the_file_that_the_session_uploads() -> None:
+    def sources(example_id: str) -> list[tuple[str | None, str]]:
+        files = tab_panel(example_section(next(e for e in EXAMPLES if e["id"] == example_id)), "Files")
+        return [(attributes["href"], text) for attributes, text in _Links(files).links]
+
+    # RefSeq re-annotates NZ_CP006932.1 in place: the link names the revision the Session uploads.
+    revision = "https://www.ncbi.nlm.nih.gov/sviewer/viewer.cgi?tool=portal&save=file&db=nuccore&report=gbwithparts"
+    assert (
+        f"{revision}&id=NZ_CP006932.1&sat=60&satkey=39275474",
+        "NCBI Nucleotide revision: NZ_CP006932.1",
+    ) in sources("hepatoplasmataceae_collinear")
+    mibig = "https://mibig.secondarymetabolites.org/repository/BGC0000708.5/BGC0000708.gbk"
+    assert (mibig, "MIBiG repository") in sources("BGC0000708-BGC0000713")
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
+def test_related_documentation_opens_in_a_new_tab_and_gallery_links_in_the_same(example: Example) -> None:
+    links = {text: attributes for attributes, text in _Links(tab_panel(example_section(example), "Tutorial")).links}
+    for entry in read_tutorial(example)["related"]:
+        opens_a_tab = ("_blank", "noopener") if "://" in entry["href"] else (None, None)
+        assert (links[entry["label"]].get("target"), links[entry["label"]].get("rel")) == opens_a_tab, entry
 
 
 def test_the_example_pages_have_the_sections_that_the_hashes_name() -> None:

@@ -33,6 +33,8 @@ const exampleOf = (id) => {
   if (!example) throw new Error(`The Gallery has no example ${id}.`);
   return example;
 };
+const plainText = (markup) => markup.replace(/<\/?i>/g, '');
+const italics = (markup) => Array.from(markup.matchAll(/<i>(.*?)<\/i>/g), (match) => match[1]);
 const examplesWith = (tags) => examples.filter((example) => tags.every((tag) => example.tags.includes(tag)));
 
 // The site's own writer makes the pages, as in the hosted bundle.
@@ -191,9 +193,12 @@ for (const example of examples) {
     await open(page, `/gallery/#${example.id}`);
     await expect(page).toHaveURL(`${baseUrl}${pagePath(example)}`);
     await expectOpenSection(page, 'Preview');
-    // Each example is a page load, so the list scrolls to the open one.
     await expect(card(page, example)).toHaveAttribute('aria-current', 'page');
-    await expect(card(page, example)).toBeInViewport();
+    // The title and the description show their italics, not the markup.
+    for (const [id, markup] of [['#selected-title', example.title], ['#selected-description', example.description]]) {
+      await expect(page.locator(id)).toHaveText(plainText(markup));
+      await expect(page.locator(`${id} i`)).toHaveText(italics(markup));
+    }
 
     const figure = page.frameLocator('#demo-frame');
     await expect(figure.locator('svg[data-gbdraw-interactive-svg="true"]')).toBeVisible({ timeout: 30_000 });
@@ -333,6 +338,34 @@ test('Gallery tags filter the list and stay chosen on another page and after a r
   await expect(page).toHaveURL(`${baseUrl}/gallery/`);
 });
 
+test('Gallery opens the first matching example, at the open tab, when a tag hides the open one', async ({ page }) => {
+  await open(page, `${pagePath(exampleOf('HmmtDNA_basic_circular'))}#Tutorial`);
+  await tagFilter(page, 'LOSAT').click();
+  const [first] = examplesWith(['LOSAT']);
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=LOSAT#Tutorial`);
+  await expect(card(page, first)).toHaveAttribute('aria-current', 'page');
+  await expectFilteredBy(page, ['LOSAT']);
+  await expectOpenSection(page, 'Tutorial');
+});
+
+test('Gallery opens the list at its top, and where it was when an example was chosen from it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [chosen, last] = examples.slice(-2);
+  const panel = page.locator('.sample-panel');
+  const listTop = () => panel.evaluate((element) => element.scrollTop);
+  await open(page, pagePath(last));
+  expect(await listTop()).toBe(0);
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  const place = await listTop();
+  expect(place).toBeGreaterThan(0);
+  await card(page, chosen).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}`);
+  await expect.poll(listTop).toBe(place);
+  // A page opened otherwise shows the top of the list.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(await listTop()).toBe(0);
+});
+
 test('Gallery keeps the open example when no example has the chosen tags', async ({ page }) => {
   const path = pagePath(exampleOf('HmmtDNA_basic_circular'));
   await open(page, path);
@@ -356,7 +389,8 @@ test('Gallery copies the address of the open tab and the command', async ({ page
     });
   });
   const example = exampleOf('HmmtDNA_ATskew');
-  await open(page, `${pagePath(example)}#Command`);
+  // The address holds the chosen tags; the copied one does not.
+  await open(page, `${pagePath(example)}?tags=${example.tags[0]}#Command`);
   for (const [button, copied] of [
     [page.locator('#copy-link'), `${baseUrl}${pagePath(example)}#Command`],
     [page.locator('#copy-command'), example.command]
@@ -373,7 +407,8 @@ test('Gallery copies the address of the open tab and the command', async ({ page
 test('Gallery opens tutorial images at natural size in a modal', async ({ page }) => {
   const address = `${pagePath(exampleOf('BGC0000708-BGC0000713'))}#Tutorial`;
   await open(page, address);
-  const image = page.locator('#Tutorial img[src$="manual-12-01-orthogroup-popup.webp"]');
+  const ownImage = page.locator('img[src$="manual-12-01-orthogroup-popup.webp"]');
+  const image = page.locator('#Tutorial').locator(ownImage);
   await image.scrollIntoViewIfNeeded();
   await expect.poll(() => isLoaded(image)).toBe(true);
   const naturalSize = await image.evaluate((element) => [element.naturalWidth, element.naturalHeight]);
@@ -384,11 +419,20 @@ test('Gallery opens tutorial images at natural size in a modal', async ({ page }
   const fullSize = dialog.getByRole('img');
   await expect.poll(() => isLoaded(fullSize)).toBe(true);
   expect(await fullSize.evaluate((element) => [element.clientWidth, element.clientHeight])).toEqual(naturalSize);
-  // The image is a link to its file, for a browser without JavaScript.
   await expect(page).toHaveURL(`${baseUrl}${address}`);
 
   await fullSize.click();
   await expect(dialog).toBeHidden();
+  // With the page's script the image is a button: Enter and Space open it.
+  const button = page.locator('#Tutorial .tutorial-media__button').filter({ has: ownImage });
+  await expect(button).toHaveRole('button');
+  for (const key of ['Enter', 'Space']) {
+    await button.focus();
+    await page.keyboard.press(key);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
 });
 
 for (const arrival of ['after', 'before']) {
@@ -507,6 +551,19 @@ test('Gallery pages fit a mobile viewport', async ({ page }) => {
   }
 });
 
+test('Gallery shows the open example first on a phone, and right of the list on a wide screen', async ({ page }) => {
+  const boxes = () => page.evaluate(() => ['#selected-title', '.sample-panel']
+    .map((selector) => document.querySelector(selector).getBoundingClientRect().toJSON()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, pagePath(exampleOf('tobacco-chloroplast')));
+  await expect(page.locator('#selected-title')).toBeInViewport();
+  const [title, list] = await boxes();
+  expect(title.bottom).toBeLessThanOrEqual(list.top);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideTitle, wideList] = await boxes();
+  expect(wideList.right).toBeLessThanOrEqual(wideTitle.left);
+});
+
 test.describe('without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
@@ -524,6 +581,7 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('button:visible:enabled')).toHaveCount(0);
     await expect(page.locator('iframe:visible')).toHaveCount(0);
     const figure = page.locator('#Preview img');
+    await expect(figure).toHaveAttribute('src', `/gallery/previews/${first.id}.png`);
     await expect(figure).toBeVisible();
     await expect.poll(() => isLoaded(figure)).toBe(true);
 
@@ -532,5 +590,13 @@ test.describe('without JavaScript', () => {
     await expect(image).toHaveAttribute('href', await image.locator('img').getAttribute('src') ?? '');
     await card(page, second).click();
     await expect(page).toHaveURL(`${baseUrl}${pagePath(second)}`);
+  });
+
+  test('The palettes page sets its notice apart', async ({ page }) => {
+    await open(page, '/gallery/palettes/');
+    const notice = page.locator('p.noscript');
+    await expect(notice).toHaveCSS('color', 'rgb(138, 31, 31)');
+    await expect(notice).toHaveCSS('font-weight', '700');
+    await expect(notice).toHaveCSS('margin', '18px 24px');
   });
 });

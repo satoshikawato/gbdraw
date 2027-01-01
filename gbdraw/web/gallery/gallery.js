@@ -95,6 +95,10 @@ const chooseTags = (tags) => {
   setTags(address, tags);
   window.history.replaceState(null, '', address);
   applyTagFilter();
+  // A filter that hides the open example opens the first one it shows, at the same tab.
+  const opened = cards.find(({ link }) => link.getAttribute('aria-current') === 'page');
+  const first = cards.find(({ row }) => !row.hidden);
+  if (opened?.row.hidden && first) window.location.replace(first.link.href);
 };
 
 tagButtons.forEach((button) => {
@@ -211,11 +215,16 @@ const setUpTutorialImages = () => {
   });
 
   document.querySelectorAll('.tutorial-media').forEach((figure) => {
+    // Without the script the image is a link to its file; with it, a button that Enter and Space press.
     const link = find('a', HTMLAnchorElement, figure);
     const image = find('img', HTMLImageElement, figure);
-    link.addEventListener('click', (event) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = link.className;
+    button.setAttribute('aria-label', link.getAttribute('aria-label') ?? '');
+    button.append(image);
+    link.replaceWith(button);
+    button.addEventListener('click', () => {
       fullSize.src = link.href;
       fullSize.alt = image.alt;
       dialog.showModal();
@@ -233,11 +242,25 @@ const setUpTutorialImages = () => {
   });
 };
 
-/** Each example is a page load, so the side panel scrolls to the open one. */
-const showOpenCard = () => {
+const LIST_PLACE = 'gbdraw-gallery-list-place';
+
+/**
+ * The side list opens at its top, as when the Gallery was one page; after a choice in it, the next
+ * page shows it where it was. A browser that keeps no storage opens it at the top.
+ */
+const keepListPlace = () => {
   const panel = find('.sample-panel', HTMLElement);
-  const card = find('.sample-card[aria-current="page"]', HTMLAnchorElement);
-  panel.scrollTop = card.offsetTop - (panel.clientHeight - card.offsetHeight) / 2;
+  try {
+    panel.scrollTop = Number(window.sessionStorage.getItem(LIST_PLACE));
+    window.sessionStorage.removeItem(LIST_PLACE);
+  } catch {
+    return;
+  }
+  cards.forEach(({ link }) => link.addEventListener('click', (event) => {
+    if (!(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+      window.sessionStorage.setItem(LIST_PLACE, String(panel.scrollTop));
+    }
+  }));
 };
 
 applyTagFilter();
@@ -247,7 +270,11 @@ if (document.querySelector('.viewer-panel')) {
   setUpTabs();
   setUpFigure();
   setUpTutorialImages();
-  copyOnClick(find('#copy-link', HTMLButtonElement), () => window.location.href);
+  copyOnClick(find('#copy-link', HTMLButtonElement), () => {
+    const address = new URL(window.location.href);
+    setTags(address, []);
+    return address.href;
+  });
   copyOnClick(find('#copy-command', HTMLButtonElement), () => text(find('#command-block code', HTMLElement)));
-  showOpenCard();
+  keepListPlace();
 }
