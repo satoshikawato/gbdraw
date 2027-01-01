@@ -1554,15 +1554,18 @@ layout](command-line.md#record-selection-and-layout) for the matching rules.
 ### Figure size
 
 **Figure size**, first in the **Layout** card of both modes, draws the figure to
-a requested **Width** and **Height**, as `--figure_width` and
-`--figure_height` do (see [Figure size and PNG
+a requested **Width** and **Height**, as `--figure_width` and `--figure_height`
+do (see [Figure size and PNG
 DPI](output-formats-and-export.md#figure-size-and-png-dpi)). Each side is a
 number and a unit, mm, cm, in, or px; an empty number is Auto, and both start
 Auto, which draws the figure as before. The size is the whole figure, legend and
-title included; fonts and line widths keep their size and the map is fitted.
-It applies on Generate. One edit is one History step, a Session saves the size
-as entered, Duplicate and New drawing with this style copy it, and Reset
-Settings returns it to Auto.
+title included; the map is fitted, while line widths, set font sizes, and all
+Linear text keep their size. In Circular, Auto **Label Font Size** uses 8 px for
+genomes 75 kb or longer, and Auto **Default font size** (under **Record
+Labels**) lets center text shrink from 18 px to avoid tracks. The size applies
+on Generate. One edit is one History step, a Session saves the size as entered,
+Duplicate and New drawing with this style copy it, and Reset Settings returns it
+to Auto.
 
 Under the field, the line shows the size of the shown Result: in the requested
 unit and px ("Figure: 180 × 143.2 mm (680 × 541 px)"), or in px and mm for a

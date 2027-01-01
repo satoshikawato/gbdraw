@@ -462,21 +462,24 @@ TSV schemas](input-formats-and-tsv-schemas.md#styling-tables).
 
 ### Automatic Circular label size
 
-By default, Circular feature labels are 14 px under 75 kb (the longest record
-decides on a multi-record canvas). At 75 kb or longer, figures without a set
-width or height get 14 px when labels have room, else 8 px; those with one keep
-8 px (6 pt on paper at 0.75 pt per px) however few labels appear, as do
-`--label_rendering embedded_only` and region labels without their own size.
+By default, Circular feature labels are 14 px under 75 kb: the sum of record
+lengths decides on one circle (`--one_circle`), and the longest record on a
+multi-record canvas (`--multi_record_canvas`). At 75 kb or longer, figures
+without a set width or height get 14 px when labels have room, else 8 px; those
+with one keep 8 px (6 pt on paper), as do `--label_rendering embedded_only` and
+region labels without their own size.
 
 Horizontal labels have room when 14 px uses at most a quarter of the free
 height outside and inside each, with no overlaps, crossing leader lines, or
-labels on the centre text. Radial labels have room when 14 px leaves no
-overlaps without pushing the label ring past the shortest leader lines. If a
-legend or region labels leave 14 px labels in each other's way, gbdraw uses
-8 px.
+labels on centre text. For radial labels, 14 px must avoid overlaps without
+pushing the ring past the shortest leader lines. gbdraw also uses 8 px if, at
+14 px, a legend or region labels cause conflicts or only a region label warns
+(such as one cut because it is longer than its circle).
 
 Feature labels share one size per figure (inside, outside, across records): if
-one record lacks room, or adding labels crosses the limit, all get 8 px.
+one record lacks room, all get 8 px. No fixed count decides; maps with over 100
+labels can get 14 px when room allows. At 14 px fewer names fit inside
+features; names inside at 8 px can stand outside with leader lines.
 
 Set `--label_font_size` to keep one size across figures (Python
 `config_overrides`: `labels.font_size.short`, `labels.font_size.long`; Web:

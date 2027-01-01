@@ -1,6 +1,8 @@
-- Changed: Circular maps of genomes 75 kb or longer without a set figure width,
-  height, or label size now draw feature labels at 14 px when they have room,
-  else 8 px (`--label_rendering embedded_only` and region labels without their
-  own size keep 8 px). Earlier Sessions without a set size show their saved
-  figure; the next Generate can draw 14 px. Pass `--label_font_size 8` to keep
-  8 px.
+- Changed: Circular maps (>= 75 kb) without set figure or label sizes now draw
+  14 px feature labels when room allows, else 8 px
+  (`--label_rendering embedded_only` and region labels without their own size
+  keep 8 px). Fewer names fit inside features at 14 px; some stand outside with
+  leader lines. Earlier Sessions without a label size open as saved in the web
+  app until Generate; `gbdraw render --session` and `gbdraw circular --session`
+  always redraw and can use 14 px; stored sizes stay. Pass
+  `--label_font_size 8` to keep 8 px.
