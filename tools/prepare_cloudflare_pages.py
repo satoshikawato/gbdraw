@@ -55,15 +55,14 @@ GOOGLE_ANALYTICS_CSP_SOURCES = {
     ),
 }
 _CSP_META_RE = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"')
+# The bundle's static files. The Gallery outputs are not among them: the Worker
+# (gbdraw/web/cloudflare-worker.js) relays them from the Release and writes
+# their headers, the interactive figures' frame rules included.
 ISOLATION_HEADERS = """/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
   Content-Security-Policy: frame-ancestors 'none'
-
-/gallery/examples/*
-  ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'self'
 
 /llms.txt
   Content-Type: text/plain; charset=utf-8

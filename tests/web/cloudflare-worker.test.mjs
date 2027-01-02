@@ -166,7 +166,9 @@ const reset = () => {
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.equal(response.headers.get('cross-origin-embedder-policy'), 'require-corp');
   assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin');
-  assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+  // The Gallery page loads the figure into a sandboxed frame, whose origin is opaque: Firefox
+  // refuses a same-origin figure there (OV-5001).
+  assert.equal(response.headers.get('cross-origin-resource-policy'), 'cross-origin');
   // The browser revalidates every load, so a deploy that changes the file is seen at once.
   assert.equal(response.headers.get('cache-control'), 'public, no-cache');
   assert.deepEqual(upstreamCalls.map(({ url, method }) => [url, method]), [[remoteAssets['gallery/examples/example.svg'].url, 'GET']]);
@@ -203,6 +205,8 @@ const reset = () => {
     assert.equal(response.headers.get('content-type'), type, path);
     assert.equal(response.headers.get('content-security-policy'), null, path);
     assert.equal(response.headers.get('content-disposition'), null, path);
+    // No frame loads these: they stay same-origin.
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin', path);
   }
 }
 

@@ -30,6 +30,10 @@ const CONTENT_TYPES = [
   // A Session file; downloaded as is, as the static assets served it.
   ['.gbdraw', 'application/octet-stream'],
 ];
+// The interactive figures, which the Gallery page loads into a sandboxed frame
+// (tools/hosted_pages/gallery.py). The frame's origin is opaque, and Firefox
+// refuses a file marked same-origin there, so these alone are cross-origin.
+const SANDBOXED_FRAME_PREFIX = '/gallery/examples/';
 const SVG_CONTENT_SECURITY_POLICY = [
   "default-src 'self' data: blob:",
   "script-src 'unsafe-inline'",
@@ -86,7 +90,10 @@ const relayHeaders = (pathname, etag, source = new Headers()) => {
   headers.set('Cache-Control', REMOTE_CACHE_CONTROL);
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  headers.set(
+    'Cross-Origin-Resource-Policy',
+    pathname.startsWith(SANDBOXED_FRAME_PREFIX) ? 'cross-origin' : 'same-origin'
+  );
   if (pathname.endsWith('.svg')) {
     headers.set('Content-Security-Policy', SVG_CONTENT_SECURITY_POLICY);
   }

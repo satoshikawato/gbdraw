@@ -1463,9 +1463,6 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     assert "Cross-Origin-Embedder-Policy: require-corp" in headers
     assert "Cross-Origin-Resource-Policy: same-origin" in headers
     assert "Content-Security-Policy: frame-ancestors 'none'" in headers
-    assert "/gallery/examples/*" in headers
-    assert "! Content-Security-Policy" in headers
-    assert "frame-ancestors 'self'" in headers
     _assert_gallery_outputs_relayed_from_the_release(bundle_path)
 
 
