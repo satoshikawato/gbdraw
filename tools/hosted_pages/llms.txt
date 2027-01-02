@@ -21,7 +21,7 @@ SVG is the default format (`-f svg` may be omitted); add `-f png` or `-f svg,png
 - Linear comparison from a BLAST table (needs neither LOSAT nor NCBI BLAST+): `gbdraw linear --gbk genome1.gb genome2.gb -b comparison.out -o output`
 - Linear comparison running LOSAT directly (every Bioconda install includes native LOSAT; PyPI and source installs do not, so run `gbdraw setup-losat` or have LOSAT or NCBI BLAST+ on `PATH`): `gbdraw linear --gbk genome1.gb genome2.gb --losat losatn -o output`
 - Local browser app: `gbdraw gui`
-- Redraw a saved Session: `gbdraw render --session project.gbdraw-session.json`
+- Redraw a saved Session (a `.gbdraw` ZIP file from `--save_session` or the web app; `--session` also reads older plain or gzip JSON Sessions by content; `--session_output` converts an older Session to a `.gbdraw` file and refuses names ending in `.json` or `.json.gz`): `gbdraw render --session project.gbdraw`
 - [Recipes](https://gbdraw.app/docs/recipes): ready commands for gene names as labels ("Prefer gene names over product labels"), coloring chosen genes ("Highlight specific genes"), hiding GC content, GC skew, and the legend, GFF3 + FASTA input, comparisons, and multiple output formats.
 - [Input formats and TSV schemas](https://gbdraw.app/docs/reference/input-formats-and-tsv-schemas): exact columns of the TSV files (color table, label and qualifier-priority tables, depth, records, and comparisons tables), plus GenBank, DDBJ, EMBL, and GFF3 + FASTA rules.
 - [CLI Reference](https://gbdraw.app/docs/cli-reference) and [Tutorials](https://gbdraw.app/docs/tutorials/): full option inventory and step-by-step figures.
