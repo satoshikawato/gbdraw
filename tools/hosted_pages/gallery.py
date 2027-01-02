@@ -377,11 +377,7 @@ def _tutorial(tutorial: Tutorial, guide: ColorRuleGuide) -> str:
 def _files(example: Example, tutorial: Tutorial) -> str:
     artifacts = (
         ("Interactive SVG", example["svg"], example["sourceOutput"]),
-        (
-            "Session JSON (gzip)" if example["session"].endswith(".gz") else "Session JSON",
-            example["session"],
-            example["sourceSession"],
-        ),
+        ("Session file (.gbdraw)", example["session"], example["sourceSession"]),
         ("Thumbnail", example["thumbnail"], "Gallery thumbnail image."),
     )
     rows = "".join(

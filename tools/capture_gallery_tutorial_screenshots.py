@@ -423,11 +423,11 @@ def add_capture_contract_validation(
             result.errors.append(
                 f"{context.label}: capture.replayThrough must name a manual step from 1 to this step."
             )
-        if as_text(capture.get("source")).lower() not in {"webapp", "web-app", "app"}:
+        if as_text(capture.get("source")) != "webapp":
             result.errors.append(f"{context.label}: capture.replayThrough needs a webapp capture.")
 
     if "freshPage" in capture:
-        if capture.get("freshPage") is not True or as_text(capture.get("source")).lower() not in {"webapp", "web-app", "app"}:
+        if capture.get("freshPage") is not True or as_text(capture.get("source")) != "webapp":
             result.errors.append(f"{context.label}: capture.freshPage must be true on a webapp capture.")
         if "replayThrough" in capture or as_text(capture.get("session")):
             result.errors.append(f"{context.label}: capture.freshPage excludes session and replayThrough.")
@@ -2623,8 +2623,7 @@ def capture_operation(page, sample: dict[str, Any], operation: dict[str, Any], b
         print(f"crop edges moved off text (CSS px, outward positive): {json.dumps(moves)}", flush=True)
     clip = cleared
     assert_crop_edges_cut_no_text(clip, boxes, dimensions)
-    if as_text(capture.get("source")).lower() in {"webapp", "web-app", "app"}:
-        assert_capture_records_read(page)
+    assert_capture_records_read(page)
     assert_capture_app_state(page, capture)
     assert_capture_visible_contract(page, capture, clip)
     save_webp(page.screenshot(type="png", clip=clip), target, quality)

@@ -408,7 +408,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add a read-depth track",
         input_summary="1 GenBank + 1 depth TSV",
         display_order=45,
-        command_kind="runnable",
         command_note="Download AP027133.gb and the depth table from Files, then run this command in the same directory.",
         command=HEPATOPLASMA_SCABRUM_DEPTH_COMMAND,
     ),
@@ -427,7 +426,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add comparison rings and mark islands",
         input_summary="1 GenBank + 3 FASTA + 1 region TSV",
         display_order=47,
-        command_kind="runnable",
         command_note=(
             "Download the four genomes and ecoli_o157_sakai_islands.tsv from Files, then run this command in "
             "the same directory."
@@ -580,7 +578,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Find a locus in other genomes",
         input_summary="3 GenBank + 3 color/label TSV files",
         display_order=100,
-        command_kind="runnable",
         command_note=(
             "Download the Session file with the Session button, then run this command in the same directory. "
             "The Session holds the input files and the color and label tables."
@@ -602,7 +599,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Find a plasmid in other genomes",
         input_summary="3 GenBank + 3 color/label TSV files",
         display_order=110,
-        command_kind="runnable",
         command_note=(
             "Download the Session file with the Session button, then run this command in the same directory. "
             "The Session holds the input files and the color and label tables."

@@ -40,19 +40,19 @@ The 155,943-bp tobacco chloroplast genome with its large single-copy region (LSC
 
 ### Read depth around a bacterial genome (<i>Ca.</i> Hepatoplasma scabrum)
 
-<a href="https://gbdraw.app/gallery/#hepatoplasma_scabrum_depth"><img src="../gbdraw/web/gallery/thumbnails/hepatoplasma_scabrum_depth.webp" alt="Circular map of Ca. Hepatoplasma scabrum with a blue read-depth ring between the gene ring and the GC content and GC skew rings" width="640"></a>
+<a href="https://gbdraw.app/gallery/hepatoplasma_scabrum_depth"><img src="../gbdraw/web/gallery/thumbnails/hepatoplasma_scabrum_depth.webp" alt="Circular map of Ca. Hepatoplasma scabrum with a blue read-depth ring between the gene ring and the GC content and GC skew rings" width="640"></a>
 
 The 606,194-bp genome of <i>Ca.</i> Hepatoplasma scabrum Ps-JP with a ring of mean read depth from sequencing run DRR394922, drawn from a table of 1-kbp means, inside the gene ring and outside the GC content and GC skew rings. The depth scale ends at 80x. Coverage stays near 20x around the genome, with one sharp peak to about 75x near 246 kbp.
 
-[Open in the interactive Gallery](https://gbdraw.app/gallery/#hepatoplasma_scabrum_depth)
+[Open in the interactive Gallery](https://gbdraw.app/gallery/hepatoplasma_scabrum_depth)
 
 ### Strain-specific islands in whole-genome comparison rings (<i>Escherichia coli</i> O157:H7 Sakai)
 
-<a href="https://gbdraw.app/gallery/#ecoli_o157_sakai_rings"><img src="../gbdraw/web/gallery/thumbnails/ecoli_o157_sakai_rings.webp" alt="Circular map of the Escherichia coli O157:H7 Sakai chromosome with three comparison rings and six named plum tints that run from the gene ring through the rings" width="640"></a>
+<a href="https://gbdraw.app/gallery/ecoli_o157_sakai_rings"><img src="../gbdraw/web/gallery/thumbnails/ecoli_o157_sakai_rings.webp" alt="Circular map of the Escherichia coli O157:H7 Sakai chromosome with three comparison rings and six named plum tints that run from the gene ring through the rings" width="640"></a>
 
 The 5,498,578-bp chromosome of <i>Escherichia coli</i> O157:H7 Sakai with three nucleotide identity rings from one LOSATN search in the browser: O157:H7 EDL933, K-12 MG1655, and the uropathogenic strain CFT073. EDL933 covers almost the whole chromosome, while K-12 and CFT073 leave many gaps, several at the same places. Six of them are tinted across the rings and named: the Stx1 and Stx2 phages, which carry the Shiga toxin genes, the tellurite resistance island, the LEE island, a phage with effector genes, and a prophage that EDL933 also lacks.
 
-[Open in the interactive Gallery](https://gbdraw.app/gallery/#ecoli_o157_sakai_rings)
+[Open in the interactive Gallery](https://gbdraw.app/gallery/ecoli_o157_sakai_rings)
 
 ### Every replicon of a multi-replicon bacterial genome on one canvas (<i>Vibrio nigripulchritudo</i>)
 
@@ -104,19 +104,19 @@ Nine majanivirus genomes from penaeid shrimp, one per row, linked by LOSATP simi
 
 ### One locus found in three <i>Bacillus velezensis</i> genomes
 
-<a href="https://gbdraw.app/gallery/#bacillus_velezensis_fengycin"><img src="../gbdraw/web/gallery/thumbnails/bacillus_velezensis_fengycin.webp" alt="The fengycin locus of three Bacillus velezensis genomes in rows, the draft assembly's four contig windows numbered, joined by protein-similarity links" width="640"></a>
+<a href="https://gbdraw.app/gallery/bacillus_velezensis_fengycin"><img src="../gbdraw/web/gallery/thumbnails/bacillus_velezensis_fengycin.webp" alt="The fengycin locus of three Bacillus velezensis genomes in rows, the draft assembly's four contig windows numbered, joined by protein-similarity links" width="640"></a>
 
 A 77.7-kbp locus of <i>Bacillus velezensis</i> FZB42 with its five non-ribosomal peptide synthetase genes, selected on the whole chromosome and found with Find in other files in the complete genome of strain CBMB205 and in the 74-contig draft assembly of strain SK19.001. CBMB205 holds the locus in one window on the reverse strand; SK19.001 holds it in pieces on four contigs, which share its row as numbered windows listed under the row name. LOSATP similarity groups link the genes, and a color table marks non-ribosomal peptide synthetases, transporters, and transcriptional regulators by product name. Follow the red synthetase genes across the contig ends of the draft assembly.
 
-[Open in the interactive Gallery](https://gbdraw.app/gallery/#bacillus_velezensis_fengycin)
+[Open in the interactive Gallery](https://gbdraw.app/gallery/bacillus_velezensis_fengycin)
 
 ### An AHPND plasmid found in two more <i>Vibrio parahaemolyticus</i> genomes
 
-<a href="https://gbdraw.app/gallery/#vibrio_parahaemolyticus_pva1"><img src="../gbdraw/web/gallery/thumbnails/vibrio_parahaemolyticus_pva1.webp" alt="The AHPND plasmid of three Vibrio parahaemolyticus genomes in rows, the draft assembly's contig windows numbered, joined by protein-similarity links" width="640"></a>
+<a href="https://gbdraw.app/gallery/vibrio_parahaemolyticus_pva1"><img src="../gbdraw/web/gallery/thumbnails/vibrio_parahaemolyticus_pva1.webp" alt="The AHPND plasmid of three Vibrio parahaemolyticus genomes in rows, the draft assembly's contig windows numbered, joined by protein-similarity links" width="640"></a>
 
 The 68.8-kbp AHPND plasmid of <i>Vibrio parahaemolyticus</i> 19-021-D1, found with Find in other files in the plasmid of strain 20-082A3 and in the 97-contig draft assembly of strain CAVP11. The search window starts at 63,090 and runs across the origin to 63,089, in an intergenic gap, so no gene is cut. The 20-082A3 plasmid is one window across its own origin on the reverse strand; CAVP11 holds the plasmid on three contigs. Colors mark the <i>pirA</i> and <i>pirB</i> toxin genes by locus tag, and conjugative transfer, transposases and recombinases, and replication and mobilization genes by product name; 20-082A3 lacks <i>pirA</i>.
 
-[Open in the interactive Gallery](https://gbdraw.app/gallery/#vibrio_parahaemolyticus_pva1)
+[Open in the interactive Gallery](https://gbdraw.app/gallery/vibrio_parahaemolyticus_pva1)
 
 ## More figures
 

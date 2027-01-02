@@ -203,6 +203,15 @@ def test_the_download_sources_name_the_revision_and_the_file_that_the_session_up
     assert (mibig, "MIBiG repository") in sources("BGC0000708-BGC0000713")
 
 
+def test_the_files_panel_names_the_session_file() -> None:
+    # A Gallery Session is a Session file (.gbdraw, receipt session.file-container).
+    for example in EXAMPLES:
+        links = _Links(tab_panel(example_section(example), "Files")).links
+        assert (f"/gallery/{example['session'][2:]}", "Session file (.gbdraw)") in [
+            (attributes["href"], text) for attributes, text in links
+        ], example["id"]
+
+
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
 def test_related_documentation_opens_in_a_new_tab_and_gallery_links_in_the_same(example: Example) -> None:
     links = {text: attributes for attributes, text in _Links(tab_panel(example_section(example), "Tutorial")).links}
