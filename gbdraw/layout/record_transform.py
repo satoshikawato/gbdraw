@@ -50,12 +50,14 @@ def past_end_reading(
 ) -> PastEndReading:
     """How a feature part past ``record``'s end reads (the ``reading`` of
     ``gbdraw.io.record_fit.fit_features_to_record``): a part that runs past the end is a span over the origin in a
-    Circular diagram (``circle_diagram``), which draws every record as a circle, or when the record is drawn circular
-    (:func:`drawn_circular`, by its display option ``is_circular``, else the topology its file of ``source_kind``
-    states); a part one turn on is the same bases one turn back only on a record drawn circular, the record itself
-    and not the diagram (OV-4798; on any other record it does not fit, D-199). The one rule for record planning's
-    fit, the prepared-records cache key, the Web feature listing and the protein readers that take records outside
-    record planning."""
+    diagram that draws each record as a circle of its own (``circle_diagram``: Circular, not one circle, where each
+    record is an arc of the circle; ``gbdraw.api.request_render._draws_circle_per_record`` decides it for a request),
+    or when the record is drawn circular (:func:`drawn_circular`, by its display option ``is_circular``, else the
+    topology its file of ``source_kind`` states); so on one circle a part past the end of a record not drawn circular
+    does not fit, as in Linear (OV-4930). A part one turn on is the same bases one turn back only on a record drawn
+    circular, the record itself and not the diagram (OV-4798; on any other record it does not fit, D-199). The one
+    rule for record planning's fit, the prepared-records cache key, the Web feature listing and the protein readers
+    that take records outside record planning."""
 
     circular = drawn_circular(is_circular, detected_topology(record, source_kind))
     return PastEndReading(over_origin=circle_diagram or circular, circular=circular)
@@ -70,9 +72,9 @@ def fit_as_drawn(
     source_fits: SourceFits | None = None,
 ) -> FittedRecord:
     """``record`` with the features the drawing of its mode reads: those that fit it (``fit_features_to_record``)
-    by :func:`past_end_reading`, so in a Circular diagram, or when the record is drawn circular (its display
-    option ``is_circular``, else the topology its file of ``source_kind`` states), a part past its end reads as a
-    span over its origin; otherwise it does not fit. The one fit of record planning and of every reader that takes
+    by :func:`past_end_reading`, so in a diagram that draws each record as a circle of its own (``circle_diagram``;
+    not one circle), or when the record is drawn circular (its display option ``is_circular``, else the topology its
+    file of ``source_kind`` states), a part past its end reads as a span over its origin; otherwise it does not fit. The one fit of record planning and of every reader that takes
     records outside it. ``source_fits`` holds one fit per record that crops were cut from, so N crops of one
     record fit their source once."""
 

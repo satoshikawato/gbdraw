@@ -27,8 +27,8 @@ class PastEndReading(NamedTuple):
     """How a record reads a feature part that lies past its end (``location_fits_record``), decided once per record
     and drawing by ``gbdraw.layout.record_transform.past_end_reading``."""
 
-    # A part that starts in the record and runs past its end is a span over the origin: in a Circular diagram,
-    # which draws every record as a circle, and on a record drawn circular.
+    # A part that starts in the record and runs past its end is a span over the origin: in a diagram that draws each
+    # record as a circle of its own (Circular, not one circle), and on a record drawn circular.
     over_origin: bool
     # The record itself is circular (drawn circular): a part one turn on is the same bases one turn back (OV-4798).
     # Implies ``over_origin``.
@@ -152,7 +152,8 @@ def fit_features_to_record(
     over the origin (GFF3 writes one so); where the record itself is circular (``reading.circular``) a part one turn
     on is too, as NCBI writes a part over the origin (OV-4798). Both are kept as written; Circular and Linear draw
     them as the join over the origin they are (``location_over_origin``). On any other record such parts do not fit,
-    with the warning that names them (D-199). A record whose features all fit is returned as it is. Otherwise
+    with the warning that names them (D-199): in Linear, and on one circle (``--one_circle``), where each record is
+    an arc of the circle and not a circle of its own, a record not drawn circular (OV-4930). A record whose features all fit is returned as it is. Otherwise
     the kept features are copies that carry their source identity (index, location facts and hash), as the GFF3 type
     filter's copies do, so edits and colors still find each one. The record keeps the features left out
     (``FEATURES_OUTSIDE_RECORD_ANNOTATION``), and so do its crops, so a fit of one names them too.

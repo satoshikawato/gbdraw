@@ -1354,6 +1354,15 @@ def _draws_one_circle(request: DiagramRequest) -> bool:
     )
 
 
+def _draws_circle_per_record(request: DiagramRequest) -> bool:
+    """Whether ``request`` draws each record as a circle of its own: a Circular diagram or batch does, one circle
+    does not (each record is an arc of the circle), nor does Linear. The one reading of record planning's fit and of
+    the prepared-records key (``past_end_reading``'s ``circle_diagram``): on one circle a part past the end of a
+    record not drawn circular is left out, as in Linear (OV-4930)."""
+
+    return not isinstance(request, LinearDiagramRequest) and not _draws_one_circle(request)
+
+
 def _prepare_diagram_inputs(request: DiagramRequest) -> PreparedDiagramInputs:
     if not isinstance(
         request,
@@ -1600,11 +1609,11 @@ def _normalize_request_records(
             gff_keep_all_features=inputs.gff_keep_all_features,
             loaders=_render_source_loaders(),
             parsed_sources=inputs.parsed_sources,
-            fit="circular" if circle_diagram else "linear",
+            fit="own_circles" if circle_diagram else "as_drawn",
             file_names=request.file_names,
         )
 
-    circle_diagram = not isinstance(request, LinearDiagramRequest)
+    circle_diagram = _draws_circle_per_record(request)
     if not prepared_input_cache_active():
         return resolve()
     source_specs = tuple(
@@ -1641,7 +1650,8 @@ def _normalize_request_records(
     input_keys = tuple(_record_input_preparation_key(item) for item in request.records)
     collection_key = _record_collection_preparation_key(request)
     # How each record reads a feature part past its end decides whether that part fits, by the rule record planning
-    # fits by (``past_end_reading``); a record read alike in both modes keeps its hit across a mode switch.
+    # fits by (``past_end_reading``); a record read alike in both modes, or on one circle and a grid, keeps its hit
+    # across the switch.
     circle_key = tuple(
         tuple(
             past_end_reading(circle_diagram, item.display.is_circular, record, _source_details(item.source)[0])

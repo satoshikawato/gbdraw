@@ -793,6 +793,47 @@ def test_gff_fasta_type_filter_is_part_of_the_resolved_key_not_the_parsed_key(tm
     assert _metrics(shown_diagnostics)["parsedSourceParseCount"] == 0
 
 
+@pytest.mark.parametrize("one_circle_first", [False, True], ids=["grid-then-one-circle", "one-circle-then-grid"])
+def test_one_circle_reads_a_part_past_the_end_of_a_linear_record_under_its_own_resolved_key(
+    tmp_path: Path, one_circle_first: bool,
+) -> None:
+    """A Circular grid draws a linear record as a circle, so a CDS past its end is a span over its origin; one circle
+    draws it as an arc and leaves that CDS out (OV-4930). The prepared-records key reads the reading, so neither
+    request reuses the records the other resolved."""
+    record = _record("linear_rec")
+    record.annotations["topology"] = "linear"
+    record.features.append(
+        SeqFeature(FeatureLocation(700, 760, strand=1), type="CDS", qualifiers={"locus_tag": ["past"]}),
+    )
+    path = tmp_path / "linear.gb"
+    _write_genbank(path, (record,))
+    identities = {path: PreparedResourceIdentity("record-1-genbank", "render-resource-1", path.stat().st_size)}
+    cache = PreparedBiologicalInputCache()
+
+    def request(record_layout: str) -> CircularDiagramRequest:
+        return CircularDiagramRequest(
+            records=(RecordInput(source=GenBankInputSource(path), record_key="record-1"),),
+            options=CircularDiagramOptions(),
+            layout=CircularMultiRecordOptions(record_layout=record_layout, one_circle_min_length=0),
+        )
+
+    def tags(layout: str) -> tuple[set[str], dict[str, int]]:
+        diagnostics: dict[str, object] = {"metrics": {}}
+        with cache.transaction(resource_paths=identities, diagnostics=diagnostics):
+            [resolved] = normalize_request_records(request(layout))
+        return {tag for feature in resolved.features for tag in feature.qualifiers.get("locus_tag", ())}, _metrics(
+            diagnostics
+        )
+
+    order = ("one_circle", "grid") if one_circle_first else ("grid", "one_circle")
+    results = dict((layout, tags(layout)) for layout in order)
+
+    assert "past" in results["grid"][0]
+    assert "past" not in results["one_circle"][0]
+    assert results[order[1]][1]["resolvedRecordBuildCount"] == 1
+    assert results[order[1]][1].get("resolvedRecordCacheHitCount", 0) == 0
+
+
 def test_comparison_fasta_cache_reuses_only_nonempty_sources(tmp_path: Path) -> None:
     fasta_path = tmp_path / "comparison.fasta"
     fasta_path.write_text(">comparison\nATGATGATG\n", encoding="utf-8")
