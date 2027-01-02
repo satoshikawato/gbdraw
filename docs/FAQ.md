@@ -2,6 +2,10 @@
 
 # Frequently asked questions
 
+Find answers to common questions about drawing genome diagrams with gbdraw.
+Choose a workflow, see how it runs without uploading your genome files, and fix
+label, comparison, and export problems.
+
 ## Choosing a workflow
 
 ### Should I use the hosted app, local GUI, CLI, or Python?

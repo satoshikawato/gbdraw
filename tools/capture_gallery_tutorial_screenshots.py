@@ -476,8 +476,7 @@ def add_capture_contract_validation(
     if not data_dependent:
         return
 
-    source = as_text(capture.get("source")).lower()
-    if source not in {"webapp", "web-app", "app"}:
+    if as_text(capture.get("source")) != "webapp":
         result.errors.append(
             f"{context.label}: data-dependent capture source must be webapp."
         )
@@ -2421,7 +2420,9 @@ def assert_capture_visible_contract(
 
 
 def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: dict[str, Any]) -> None:
-    source = as_text(capture.get("source")).lower() or "gallery"
+    source = as_text(capture.get("source"))
+    if source != "webapp":
+        raise RuntimeError(f"Unsupported capture source: {source}")
     viewport = capture.get("viewport") if isinstance(capture.get("viewport"), dict) else DEFAULT_VIEWPORT
     page.set_viewport_size(
         {
@@ -2430,50 +2431,35 @@ def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: d
         }
     )
 
-    if source == "gallery":
-        page.goto(f"{base_url}/gallery/#{sample['id']}", wait_until="domcontentloaded")
-        tab = as_text(capture.get("tab")) or "tutorial"
-        if tab != "preview":
-            page.locator(f"[data-gallery-tab='{tab}']").click()
-        panel_selector = {
-            "preview": "#preview-panel",
-            "tutorial": "#tutorial-content",
-            "command": "#command-panel",
-            "files": "#files-content",
-        }.get(tab, "#tutorial-content")
-        page.locator(panel_selector).wait_for(state="visible")
-    elif source in {"webapp", "web-app", "app"}:
-        page.goto(f"{base_url}/", wait_until="domcontentloaded")
-        wait_for_app_shell(page)
-        # capture.freshPage: a reader's new page, before any example is loaded.
-        session_ref = "" if capture.get("freshPage") is True else (
-            as_text(capture.get("session")) or as_text(sample.get("session"))
+    page.goto(f"{base_url}/", wait_until="domcontentloaded")
+    wait_for_app_shell(page)
+    # capture.freshPage: a reader's new page, before any example is loaded.
+    session_ref = "" if capture.get("freshPage") is True else (
+        as_text(capture.get("session")) or as_text(sample.get("session"))
+    )
+    session_path = resolve_gallery_reference(session_ref)
+    if session_path is not None and session_path.exists():
+        load_web_app_session(page, session_path)
+        dismiss_session_notice(page)
+        # A loaded Session folds its Linear File cards. A reader's own pick in a
+        # card's uploader leaves that card open, so the capture opens them all; a
+        # step that adds files in the zone folds the card again.
+        page.evaluate(
+            "() => document.querySelectorAll('[data-linear-source-fold]')"
+            ".forEach((fold) => { fold.open = true; })"
         )
-        session_path = resolve_gallery_reference(session_ref)
-        if session_path is not None and session_path.exists():
-            load_web_app_session(page, session_path)
-            dismiss_session_notice(page)
-            # A loaded Session folds its Linear File cards. A reader's own pick in a
-            # card's uploader leaves that card open, so the capture opens them all; a
-            # step that adds files in the zone folds the card again.
-            page.evaluate(
-                "() => document.querySelectorAll('[data-linear-source-fold]')"
-                ".forEach((fold) => { fold.open = true; })"
-            )
-            # The uploader offers the files of a loaded Session (**Files in this Session**). A
-            # tutorial reader uploaded the files and has no Session, so no capture shows it
-            # (OV-3330); `add_step_text_validation` keeps every step from naming it.
-            page.add_style_tag(content=f"{SESSION_FILE_CHOOSER_SELECTOR} {{ display: none !important; }}")
-        replay_through = capture.get("replayThrough")
-        if isinstance(replay_through, int):
-            replay_tutorial_steps(page, sample, replay_through, session_path)
-        # After the replay, so the read meets the settings of the reader's step, as an upload
-        # does: a read that finds one record opens the single-record panel only when those
-        # settings allow it.
-        if session_path is not None and session_path.exists():
-            inspect_shown_records(page)
-    else:
-        raise RuntimeError(f"Unsupported capture source: {source}")
+        # The uploader offers the files of a loaded Session (**Files in this Session**). A
+        # tutorial reader uploaded the files and has no Session, so no capture shows it
+        # (OV-3330); `add_step_text_validation` keeps every step from naming it.
+        page.add_style_tag(content=f"{SESSION_FILE_CHOOSER_SELECTOR} {{ display: none !important; }}")
+    replay_through = capture.get("replayThrough")
+    if isinstance(replay_through, int):
+        replay_tutorial_steps(page, sample, replay_through, session_path)
+    # After the replay, so the read meets the settings of the reader's step, as an upload
+    # does: a read that finds one record opens the single-record panel only when those
+    # settings allow it.
+    if session_path is not None and session_path.exists():
+        inspect_shown_records(page)
 
     open_capture_details(page, capture.get("openDetails"))
 

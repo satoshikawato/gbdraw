@@ -72,9 +72,9 @@ def test_bundle_headers_cache_each_pinned_vendor_file() -> None:
 
 
 def test_missing_vendor_path_matches_no_immutable_rule() -> None:
-    # Workers static assets answer a missing path with the single-page-app
-    # index.html (wrangler.toml `not_found_handling`); an immutable rule that
-    # matched it would let a browser keep that page a year.
+    # Workers static assets answer a missing path with the 404 page
+    # (wrangler.toml `not_found_handling`); an immutable rule that matched it
+    # would let a browser keep that page a year.
     cloudflare = _load_cloudflare_module()
     prefixes, pinned = cloudflare._read_immutable_assets_manifest()
     immutable_paths = {

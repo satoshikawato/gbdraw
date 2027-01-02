@@ -322,7 +322,7 @@ def test_gallery_page_mirrors_the_web_gallery() -> None:
     assert headings == [example["title"] for example in examples]
     for example in examples:
         assert example["description"] in gallery
-        assert f"https://gbdraw.app/gallery/#{example['id']}" in gallery
+        assert f"https://gbdraw.app/gallery/{example['id']}" in gallery
         assert example["thumbnail"].removeprefix("./") in gallery
 
 

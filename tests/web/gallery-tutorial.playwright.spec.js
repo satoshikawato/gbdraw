@@ -1,7 +1,13 @@
+// The behavior of the Gallery's pages, `/gallery/` and `/gallery/<id>`, and of the palettes page.
+// tools/hosted_pages/gallery.py writes the first two, and tests/test_hosted_pages.py reads their text;
+// here only what a browser does with them. Elements are found by id, role, address, or by the data that
+// the pages are written from, never by their wording.
 const { test, expect } = require('@playwright/test');
-const { createReadStream, existsSync, readFileSync, statSync } = require('node:fs');
+const { execFileSync } = require('node:child_process');
+const { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } = require('node:fs');
 const { createServer } = require('node:http');
-const { extname, join, normalize, resolve, sep } = require('node:path');
+const { tmpdir } = require('node:os');
+const { basename, extname, join, normalize, resolve } = require('node:path');
 const { gunzipSync } = require('node:zlib');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
@@ -12,89 +18,114 @@ const contentTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.mp4': 'video/mp4',
-  '.ogg': 'video/ogg',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
-  '.webm': 'video/webm',
   '.webp': 'image/webp'
 };
 
+const readGalleryJson = (name) => JSON.parse(readFileSync(join(webRoot, 'gallery', name), 'utf8'));
+const examples = readGalleryJson('examples.json');
+const pagePath = (example) => `/gallery/${example.id}`;
+/** The address of a file that the catalog or a tutorial names relative to `/gallery/`. */
+const fileAddress = (reference) => new URL(reference, 'http://site/gallery/').pathname;
+const exampleOf = (id) => {
+  const example = examples.find((entry) => entry.id === id);
+  if (!example) throw new Error(`The Gallery has no example ${id}.`);
+  return example;
+};
+const plainText = (markup) => markup.replace(/<\/?i>/g, '');
+const italics = (markup) => Array.from(markup.matchAll(/<i>(.*?)<\/i>/g), (match) => match[1]);
+const examplesWith = (tags) => examples.filter((example) => tags.every((tag) => example.tags.includes(tag)));
+
+// The site's own writer makes the pages, as in the hosted bundle.
+const WRITE_GALLERY_PAGES = `
+import sys
+from pathlib import Path
+from tools.hosted_pages.gallery import gallery_pages
+from tools.hosted_pages.page import write_page
+for page in gallery_pages():
+    write_page(Path(sys.argv[1]), page)
+`;
+
+let pagesRoot;
 let server;
 let baseUrl;
 
-const readGalleryExamples = () =>
-  JSON.parse(readFileSync(join(webRoot, 'gallery/examples.json'), 'utf8'));
-
-const readTutorialJson = (filename) =>
-  readFileSync(join(webRoot, 'gallery/tutorials', filename), 'utf8');
-
-const readTutorialWithOperationMedia = () => {
-  const tutorial = JSON.parse(readTutorialJson('hepatoplasmataceae_collinear.json'));
-  ['manualSteps', 'colorRules', 'postGenerationEdits'].forEach((sectionName) => {
-    (tutorial[sectionName] || []).forEach((step) => {
-      if (step && typeof step === 'object') delete step.operations;
-    });
-  });
-  tutorial.manualSteps[0].operations = [
-    {
-      title: 'Select Linear mode',
-      body: 'Use Linear mode before adding the five GenBank inputs.',
-      media: {
-        src: './media/hepatoplasmataceae_collinear/manual-05-01-open-pairwise.webp',
-        alt: 'Pairwise Comparisons settings cropped as an operation-level tutorial screenshot.',
-        caption: 'Operation-level media uses the same image path as the current tutorial.'
-      }
-    }
-  ];
-  return JSON.stringify(tutorial);
+/** The file at an address: a generated page, else a file of the Web app's folder. */
+const fileAt = (address) => {
+  const path = normalize(decodeURIComponent(address));
+  const name = path.endsWith('/') ? `${path}index.html` : extname(path) ? path : `${path}.html`;
+  return [pagesRoot, webRoot].map((root) => join(root, name))
+    .find((file) => statSync(file, { throwIfNoEntry: false })?.isFile());
 };
 
 test.beforeAll(async () => {
-  await new Promise((resolveServer, rejectServer) => {
-    server = createServer((request, response) => {
-      const url = new URL(request.url || '/', 'http://127.0.0.1');
-      const requestedPath = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.(?:\/|\\|$))+/, '');
-      const isGalleryViewRoute = /^[/\\]gallery[/\\][^/.]+$/.test(requestedPath);
-      const filePath = isGalleryViewRoute
-        ? join(webRoot, 'gallery', 'index.html')
-        : resolve(webRoot, requestedPath.replace(/^[/\\]+/, ''));
-      if (!filePath.startsWith(`${webRoot}${sep}`) && filePath !== webRoot) {
-        response.writeHead(403);
-        response.end('Forbidden');
-        return;
-      }
-
-      if (!existsSync(filePath)) {
-        response.writeHead(404);
-        response.end('Not found');
-        return;
-      }
-
-      const finalPath = statSync(filePath).isDirectory() ? join(filePath, 'index.html') : filePath;
-      if (!existsSync(finalPath)) {
-        response.writeHead(404);
-        response.end('Not found');
-        return;
-      }
-
-      response.writeHead(200, {
-        'Content-Type': contentTypes[extname(finalPath)] || 'application/octet-stream'
-      });
-      createReadStream(finalPath).pipe(response);
-    });
-    server.once('error', rejectServer);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      baseUrl = `http://127.0.0.1:${address.port}`;
-      resolveServer();
-    });
+  pagesRoot = mkdtempSync(join(tmpdir(), 'gbdraw-gallery-pages-'));
+  execFileSync('python3', ['-c', WRITE_GALLERY_PAGES, pagesRoot], { cwd: repoRoot, stdio: 'pipe' });
+  server = createServer((request, response) => {
+    const file = fileAt(new URL(request.url || '/', 'http://site').pathname);
+    if (!file) {
+      response.writeHead(404);
+      response.end('Not found');
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': contentTypes[extname(file)] || 'application/octet-stream' });
+    createReadStream(file).pipe(response);
   });
+  await new Promise((resolveServer, rejectServer) => {
+    server.once('error', rejectServer);
+    server.listen(0, '127.0.0.1', resolveServer);
+  });
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
 });
 
 test.afterAll(async () => {
   await new Promise((resolveClose) => server.close(resolveClose));
+  rmSync(pagesRoot, { recursive: true });
 });
+
+let pageErrors;
+
+test.beforeEach(({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+});
+
+test.afterEach(() => {
+  expect(pageErrors).toEqual([]);
+});
+
+const open = (page, address, waitUntil = 'domcontentloaded') => page.goto(`${baseUrl}${address}`, { waitUntil });
+const tabOf = (page, section) => page.locator(`[role="tab"][aria-controls="${section}"]`);
+const card = (page, example) => page.locator(`#sample-list a.sample-card[href*="${pagePath(example)}"]`);
+const visibleCards = (page) => page.locator('#sample-list a.sample-card:visible');
+const tagFilter = (page, tag) => page.locator('#tag-filter-list').getByRole('button', { name: tag, exact: true });
+const isLoaded = (image) => image.evaluate((element) => element.complete && element.naturalWidth > 0);
+/** The sections of an example's page, in the order of its tabs. */
+const sectionsOf = (page) => page.getByRole('tab').evaluateAll(
+  (tabs) => tabs.map((tab) => tab.getAttribute('aria-controls'))
+);
+
+const expectOpenSection = async (page, section) => {
+  await expect(page.locator('.tab-panel:visible')).toHaveCount(1);
+  await expect(page.locator(`#${section}`)).toBeVisible();
+  await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveCount(1);
+  await expect(tabOf(page, section)).toHaveAttribute('aria-selected', 'true');
+};
+
+const expectFilteredBy = async (page, tags) => {
+  const shown = examplesWith(tags);
+  await expect(visibleCards(page)).toHaveCount(shown.length);
+  for (const example of shown) await expect(card(page, example)).toBeVisible();
+  await expect(page.locator('#tag-filter-list [aria-pressed="true"]')).toHaveCount(tags.length);
+  for (const tag of tags) await expect(tagFilter(page, tag)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#no-tag-matches')).toBeVisible({ visible: shown.length === 0 });
+  await expect(page.locator('#clear-tag-filters')).toBeVisible({ visible: tags.length > 0 });
+  const counts = tags.length ? [shown.length, examples.length] : [examples.length];
+  await expect.poll(async () => (await page.locator('#sample-count').innerText()).match(/\d+/g)?.map(Number))
+    .toEqual(counts);
+  expect(new URL(page.url()).searchParams.getAll('tags')).toEqual(tags);
+};
 
 test('Circular Palette Explorer recolors one semantic SVG across all built-in palettes', async ({ page }) => {
   await page.goto(`${baseUrl}/gallery/palettes/`, { waitUntil: 'domcontentloaded' });
@@ -148,199 +179,368 @@ test('Circular Palette Explorer recolors one semantic SVG across all built-in pa
   )).toBe(false);
 });
 
-test('Gallery routes a sample path and tab hash while preserving Preview defaults', async ({ page }) => {
-  await page.goto(`${baseUrl}/gallery/HmmtDNA_basic_circular#Tutorial`, { waitUntil: 'domcontentloaded' });
+// The largest screenshot of these tutorials is the finished figure, at a width that shows its labels.
+const FINISHED_FIGURES = {
+  HmmtDNA_basic_circular: ['manual-04-01-final-preview.webp', 3000],
+  lambda_basic_linear: ['manual-05-01-final-preview.webp', 4000],
+  hepatoplasmataceae_collinear: ['manual-07-03-collinear-overview.webp', 4000],
+  majanivirus_orthogroup: ['manual-07-01-orthogroup-preview.webp', 4000],
+  'tobacco-chloroplast': ['manual-08-02-chloroplast-preview.webp', 3000]
+};
 
-  const tutorialTab = page.getByRole('tab', { name: 'Tutorial' });
-  await expect(tutorialTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Tutorial' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { name: 'Create your first circular genome figure' })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  const finalPreview = tutorialPanel.locator('img[src$="manual-04-01-final-preview.webp"]');
-  await expect(finalPreview).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="thumbnails/HmmtDNA_basic_circular.webp"]')).toHaveCount(0);
-  await finalPreview.scrollIntoViewIfNeeded();
-  await expect.poll(() => finalPreview.evaluate((element) => element.naturalWidth)).toBeGreaterThan(3000);
-  await expect(page).toHaveURL(`${baseUrl}/gallery/HmmtDNA_basic_circular#Tutorial`);
+for (const example of examples) {
+  test(`Gallery example ${example.id} opens from its old address with its figure, images and files`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await open(page, `/gallery/#${example.id}`);
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(example)}`);
+    await expectOpenSection(page, 'Preview');
+    await expect(card(page, example)).toHaveAttribute('aria-current', 'page');
+    // The title and the description show their italics, not the markup.
+    for (const [id, markup] of [['#selected-title', example.title], ['#selected-description', example.description]]) {
+      await expect(page.locator(id)).toHaveText(plainText(markup));
+      await expect(page.locator(`${id} i`)).toHaveText(italics(markup));
+    }
 
-  await page.getByRole('tab', { name: 'Command' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Command' })).toBeVisible();
-  await expect(page).toHaveURL(`${baseUrl}/gallery/HmmtDNA_basic_circular#Command`);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('tabpanel', { name: 'Command' })).toBeVisible();
+    const figure = page.frameLocator('#demo-frame');
+    await expect(figure.locator('svg[data-gbdraw-interactive-svg="true"]')).toBeVisible({ timeout: 30_000 });
+    await expect(figure.locator('#gbdraw-viewport-controls')).toBeVisible();
+    await expect(page.locator('#frame-loading')).toBeHidden();
 
-  await page.getByRole('tab', { name: 'Preview' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Preview' })).toBeVisible();
-  await expect(page).toHaveURL(`${baseUrl}/gallery/HmmtDNA_basic_circular`);
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('tabpanel', { name: 'Preview' })).toBeVisible();
+    await tabOf(page, 'Tutorial').click();
+    const images = page.locator('#Tutorial .tutorial-media img');
+    await expect(images).not.toHaveCount(0);
+    for (const image of await images.all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect.poll(() => isLoaded(image), { timeout: 15_000 }).toBe(true);
+    }
+    if (example.id in FINISHED_FIGURES) {
+      const [name, width] = FINISHED_FIGURES[example.id];
+      expect(await images.and(page.locator(`[src$="/${name}"]`)).evaluate((image) => image.naturalWidth))
+        .toBeGreaterThan(width);
+    }
 
-  await page.goto(`${baseUrl}/gallery/#HmmtDNA_basic_circular`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Preview' })).toBeVisible();
-  await expect(page).toHaveURL(`${baseUrl}/gallery/#HmmtDNA_basic_circular`);
-});
+    await tabOf(page, 'Files').click();
+    for (const file of [example.svg, example.session, example.thumbnail]) {
+      const link = page.locator(`#Files a[href="${fileAddress(file)}"]`);
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute('download', basename(file));
+    }
+  });
+}
 
-test('Lambda tutorial shows how to disable LOSAT with No comparison', async ({ page }) => {
-  await page.goto(`${baseUrl}/gallery/#lambda_basic_linear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(
-    tutorialPanel.getByText('Turn off sequence comparisons', { exact: true })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByText(/Choose No comparison before generating/)).toBeVisible();
-  const finalPreview = tutorialPanel.locator('img[src$="manual-05-01-final-preview.webp"]');
-  await expect(finalPreview).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="thumbnails/lambda_basic_linear.webp"]')).toHaveCount(0);
-  await finalPreview.scrollIntoViewIfNeeded();
-  await expect.poll(() => finalPreview.evaluate((element) => element.naturalWidth)).toBeGreaterThan(4000);
-
-  const noComparisonImage = tutorialPanel.locator(
-    'img[src$="manual-02-03-no-comparison.webp"]'
-  );
-  await expect(noComparisonImage).toHaveCount(1);
-  await noComparisonImage.scrollIntoViewIfNeeded();
-  await expect
-    .poll(() => noComparisonImage.evaluate((element) => element.complete && element.naturalWidth > 0))
-    .toBe(true);
-});
-
-test('Gallery renders the Hepatoplasmataceae tutorial and files panels', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#selected-title')).toHaveText('Shared gene order between neighboring genomes (Hepatoplasmataceae)');
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Show where neighboring Hepatoplasmataceae genomes keep the same gene order' })
-  ).toBeVisible();
-  await expect(page.getByText('Reproduce the figure')).toBeVisible();
-  // Progressive steps: Generate with the defaults, then LOSATP once, identity colors, and the layout (TV-D20).
-  await expect(page.getByText('Generate with the defaults')).toBeVisible();
-  await expect(page.getByText('Find collinear blocks with LOSATP')).toBeVisible();
-  await expect(page.getByText('Color the blocks by identity', { exact: true })).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(tutorialPanel.getByRole('heading', { name: 'Quick reproduce' })).toHaveCount(0);
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(15);
-  await expect(mediaImages.first()).toHaveAttribute('src', /manual-01-01-linear-mode\.webp$/);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-upload-row-context.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-five-file-upload-order.webp"]')).toHaveCount(0);
-  for (const name of ['manual-04-01-default-preview', 'manual-05-04-collinear-preview', 'manual-06-02-identity-preview']) {
-    await expect(tutorialPanel.locator(`img[src$="${name}.webp"]`)).toHaveCount(1);
-  }
-  await expect(tutorialPanel.locator('img[src$="manual-07-02-layout-overview.webp"]')).toHaveCount(1);
-  const finalPreview = tutorialPanel.locator('img[src$="manual-07-03-collinear-overview.webp"]');
-  await expect(finalPreview).toHaveCount(1);
-  await finalPreview.scrollIntoViewIfNeeded();
-  await expect.poll(() => finalPreview.evaluate((element) => element.naturalWidth)).toBeGreaterThan(4000);
-  await expect(tutorialPanel.locator('img[src$="manual-08-01-collinear-block-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="post-01-01-feature-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-06-01-generate.webp"]')).toHaveCount(0);
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
+test('Gallery index lists the examples; a card opens its page and Back returns', async ({ page }) => {
+  await open(page, '/gallery/');
+  expect(await visibleCards(page).evaluateAll((links) => links.map((link) => link.getAttribute('href'))))
+    .toEqual(examples.map((example) => `${baseUrl}${pagePath(example)}`));
+  for (const thumbnail of await visibleCards(page).locator('img').all()) {
+    await thumbnail.scrollIntoViewIfNeeded();
+    await expect.poll(() => isLoaded(thumbnail)).toBe(true);
   }
 
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('AP027078.gb')).toBeVisible();
-  await expect(filesPanel.getByText('NZ_CP006932.gb')).toBeVisible();
-  // RefSeq re-annotates NZ_CP006932.1 in place: the link names the revision the Session uploads.
-  await expect(filesPanel.getByRole('link', { name: 'NCBI Nucleotide revision: NZ_CP006932.1' }))
-    .toHaveAttribute('href', /id=NZ_CP006932\.1&sat=60&satkey=39275474$/);
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
+  const [first, second] = examples;
+  await card(page, first).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}`);
+  await expectOpenSection(page, 'Preview');
+  // The next example opens at the same tab, and Back returns to the tab that was open.
+  await tabOf(page, 'Tutorial').click();
+  await card(page, second).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(second)}#Tutorial`);
+  await expectOpenSection(page, 'Tutorial');
+  await page.goBack({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}#Tutorial`);
+  await expectOpenSection(page, 'Tutorial');
+  await page.goBack({ waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(`${baseUrl}/gallery/`);
+  await expect(visibleCards(page)).toHaveCount(examples.length);
 });
 
-test('Gallery renders the two-species Vibrio multi-record tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
+test('Gallery opens every tab of an example by click and by address', async ({ page }) => {
+  const path = pagePath(exampleOf('HmmtDNA_basic_circular'));
+  await open(page, path);
+  const sections = await sectionsOf(page);
+  expect(sections).toContain('Preview');
+  // From the last to the first, so that every click changes the tab.
+  for (const section of sections.toReversed()) {
+    const address = `${baseUrl}${path}${section === 'Preview' ? '' : `#${section}`}`;
+    await tabOf(page, section).click();
+    await expectOpenSection(page, section);
+    await expect(page).toHaveURL(address);
+    // On a new load the section comes from the address alone.
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expectOpenSection(page, section);
+    await expect(page).toHaveURL(address);
+  }
+  for (const section of sections) {
+    await page.evaluate((hash) => { window.location.hash = hash; }, section);
+    await expectOpenSection(page, section);
+  }
+});
 
-  await page.goto(`${baseUrl}/gallery/#vibrio-harveyi-group-collinear`, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#selected-title')).toHaveText(
-    'Collinearity analysis of multi-replicon bacterial genomes (Vibrio spp.)'
-  );
-  // Taxon names in the description are italic, not literal markup.
-  await expect(page.locator('#selected-description i').first()).toHaveText('Vibrio');
-  await expect(page.locator('#selected-description')).not.toContainText('<i>');
+for (const width of [1440, 390]) {
+  test(`Gallery opens a tutorial by its address at the top of the page at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, `${pagePath(exampleOf('hepatoplasmataceae_collinear'))}#Tutorial`, 'load');
+    await expectOpenSection(page, 'Tutorial');
+    // The browser scrolls to the address's section in a frame after the load.
+    await page.evaluate(() => new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+}
 
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(
-    tutorialPanel.getByRole('heading', {
-      name: 'Collinearity analysis of multi-replicon bacterial genomes (Vibrio spp.)'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.locator('.tutorial-summary i').first()).toHaveText('Vibrio');
-  // One File at a time with File defaults (D-03); the tables show the text to type, markup included.
-  // Progressive previews follow each Generate (D-01).
-  await expect(
-    tutorialPanel.getByRole('row', { name: /^1 GCF_000196095\.1 <i>Vibrio parahaemolyticus<\/i> RIMD 2210633 NC_004603\.1, NC_004605\.1$/ })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: /^2 GCF_000354175\.2 <i>Vibrio alginolyticus<\/i> NBRC 15630 NC_022349\.1, NC_022359\.1$/ })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByText('Auto hides Accession and Length / Coordinates')).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'LOSATP mode Collinear blocks' })).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Diagonal drift 2' })).toBeVisible();
-  await expect(tutorialPanel.getByText('Generate reuses the LOSAT results, so only the drawing changes.')).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: /NC_022359\.1 product RctB WP_005374502\.1 430,232/ })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Layout Track Layout Above' })).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Titles & Record Labels Name / Species style Size 18, Bold' })).toBeVisible();
-  await expect(tutorialPanel.getByText('Few blocks cross from chromosome I')).toBeVisible();
-  await expect(tutorialPanel.getByText("Check Display start in each record's Record options in its File card.")).toBeVisible();
+test('Gallery tab controls support keyboard navigation', async ({ page }) => {
+  await open(page, pagePath(exampleOf('HmmtDNA_basic_circular')));
+  const sections = await sectionsOf(page);
+  const last = sections.at(-1);
+  const steps = [
+    ['ArrowRight', sections[1]],
+    ['ArrowRight', sections[2]],
+    ['End', last],
+    ['ArrowRight', sections[0]],
+    ['ArrowLeft', last],
+    ['Home', sections[0]]
+  ];
+  await tabOf(page, sections[0]).focus();
+  for (const [key, section] of steps) {
+    await page.keyboard.press(key);
+    await expect(tabOf(page, section)).toBeFocused();
+    await expectOpenSection(page, section);
+  }
+});
 
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(16);
-  for (const name of [
-    'manual-02-01-file1-defaults',
-    'manual-03-01-file2-defaults',
-    'manual-04-01-default-preview',
-    'manual-05-05-unrotated-blocks',
-    'manual-06-01-search-dnaa',
-    'manual-06-02-rotate-start',
-    'manual-07-01-search-rctb',
-    'manual-08-01-rotated-blocks',
-    'manual-09-01-rectangle-features',
-    'manual-10-01-collinear-overview'
+test('Gallery tags filter the list and stay chosen on another page and after a reload', async ({ page }) => {
+  await open(page, '/gallery/');
+  await expectFilteredBy(page, []);
+  await tagFilter(page, 'Linear').click();
+  await expectFilteredBy(page, ['Linear']);
+  await tagFilter(page, 'LOSAT').click();
+  await expectFilteredBy(page, ['Linear', 'LOSAT']);
+
+  const example = exampleOf('vibrio-harveyi-group-collinear');
+  await card(page, example).click();
+  await expect(page).toHaveURL(new RegExp(`${pagePath(example)}\\?`));
+  await expectFilteredBy(page, ['Linear', 'LOSAT']);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expectFilteredBy(page, ['Linear', 'LOSAT']);
+
+  // The open example's own tags are the same filter.
+  const ownTag = page.locator('#selected-tags').getByRole('button', { name: 'Multi-record', exact: true });
+  await ownTag.click();
+  await expect(ownTag).toHaveAttribute('aria-pressed', 'true');
+  await expectFilteredBy(page, ['Linear', 'LOSAT', 'Multi-record']);
+  await page.locator('nav.breadcrumb a').click();
+  await expect(page).toHaveURL(/\/gallery\/\?/);
+  await expectFilteredBy(page, ['Linear', 'LOSAT', 'Multi-record']);
+  await tagFilter(page, 'Linear').click();
+  await expectFilteredBy(page, ['LOSAT', 'Multi-record']);
+  await page.locator('#clear-tag-filters').click();
+  await expectFilteredBy(page, []);
+  await expect(page).toHaveURL(`${baseUrl}/gallery/`);
+});
+
+test('Gallery opens the first matching example, at the open tab, when a tag hides the open one', async ({ page }) => {
+  await open(page, `${pagePath(exampleOf('HmmtDNA_basic_circular'))}#Tutorial`);
+  await tagFilter(page, 'LOSAT').click();
+  const [first] = examplesWith(['LOSAT']);
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=LOSAT#Tutorial`);
+  await expect(card(page, first)).toHaveAttribute('aria-current', 'page');
+  await expectFilteredBy(page, ['LOSAT']);
+  await expectOpenSection(page, 'Tutorial');
+});
+
+for (const { width, height, id, tag, hash, filterAt } of [
+  { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '', filterAt: 0 },
+  { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '#Tutorial', filterAt: 0 },
+  // Tutorial images above the filter load after the page is placed. Two examples match, so the page
+  // ends soon after the filter (at 747 px): the filter is placed below that.
+  { width: 768, height: 1024, id: 'lambda_basic_linear', tag: 'Multi-record', hash: '#Tutorial', filterAt: 800 }
+]) {
+  test(`Gallery keeps the tag filter in its place in one column when a tag opens another example, at ${hash || 'Preview'}, ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, `${pagePath(exampleOf(id))}${hash}`, 'load');
+    const filter = page.locator('#tag-filter-list');
+    const filterTop = () => filter.evaluate((element) => element.getBoundingClientRect().top);
+    await filter.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    if (filterAt) await page.evaluate((shift) => window.scrollBy(0, shift), (await filterTop()) - filterAt);
+    const before = await filterTop();
+    await tagFilter(page, tag).click();
+    const [first] = examplesWith([tag]);
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=${encodeURIComponent(tag)}${hash}`);
+    // The browser scrolls to the address's section in a frame after the load; the images near the filter load then.
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => new Promise((done) => {
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }));
+    expect(Math.abs((await filterTop()) - before)).toBeLessThanOrEqual(2);
+  });
+}
+
+test('Gallery opens the list at its top, and where it was when an example was chosen from it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [chosen, last] = examples.slice(-2);
+  const panel = page.locator('.sample-panel');
+  const listTop = () => panel.evaluate((element) => element.scrollTop);
+  await open(page, pagePath(last));
+  expect(await listTop()).toBe(0);
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  const place = await listTop();
+  expect(place).toBeGreaterThan(0);
+  await card(page, chosen).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}`);
+  await expect.poll(listTop).toBe(place);
+  // A page opened otherwise shows the top of the list.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  expect(await listTop()).toBe(0);
+  // A click on the open example's card opens no page; it loads the figure again, and the list stays.
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  const openPlace = await listTop();
+  expect(openPlace).toBeGreaterThan(0);
+  const navigated = page.waitForEvent('framenavigated');
+  await card(page, chosen).click();
+  expect(await navigated).not.toBe(page.mainFrame());
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}`);
+  expect(await listTop()).toBe(openPlace);
+  // A click on the open example's card at another tab opens no page, and keeps no place for one.
+  await tabOf(page, 'Tutorial').click();
+  await card(page, chosen).scrollIntoViewIfNeeded();
+  expect(await listTop()).toBeGreaterThan(0);
+  await card(page, chosen).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(chosen)}#Tutorial`);
+  await page.locator('nav.breadcrumb a').click();
+  await expect(page).toHaveURL(`${baseUrl}/gallery/`);
+  await card(page, last).click();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(last)}`);
+  expect(await listTop()).toBe(0);
+});
+
+test('Gallery keeps the open example when no example has the chosen tags', async ({ page }) => {
+  const path = pagePath(exampleOf('HmmtDNA_basic_circular'));
+  await open(page, path);
+  await tagFilter(page, 'Circular').click();
+  await tagFilter(page, 'LOSAT').click();
+  expect(examplesWith(['Circular', 'LOSAT'])).toEqual([]);
+  await expectFilteredBy(page, ['Circular', 'LOSAT']);
+  expect(new URL(page.url()).pathname).toBe(path);
+  await expect(page.locator('#Preview')).toBeVisible();
+
+  // A tag that no example has is not a filter.
+  await open(page, '/gallery/?tags=no-such-tag');
+  await expect(visibleCards(page)).toHaveCount(examples.length);
+});
+
+test('Gallery copies the address of the open tab and the command', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => { window.__copiedText = text; } },
+      configurable: true
+    });
+  });
+  const example = exampleOf('HmmtDNA_ATskew');
+  // The address holds the chosen tags; the copied one does not.
+  await open(page, `${pagePath(example)}?tags=${example.tags[0]}#Command`);
+  for (const [button, copied] of [
+    [page.locator('#copy-link'), `${baseUrl}${pagePath(example)}#Command`],
+    [page.locator('#copy-command'), example.command]
   ]) {
-    await expect(tutorialPanel.locator(`img[src$="vibrio-harveyi-group-collinear/${name}.webp"]`)).toHaveCount(1);
+    const label = await button.innerText();
+    await button.click();
+    await expect.poll(() => page.evaluate(() => window.__copiedText)).toBe(copied);
+    // The button says so for a moment.
+    await expect(button).not.toHaveText(label);
+    await expect(button).toHaveText(label);
   }
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(
-      () => image.evaluate((element) => element.complete && element.naturalWidth > 0),
-      { timeout: 30_000 }
-    ).toBe(true);
-  }
+});
 
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('GCF_000196095.1_ASM19609v1_genomic.gbff')).toBeVisible();
-  await expect(filesPanel.getByText('GCF_000354175.2_ASM35417v2_genomic.gbff')).toBeVisible();
-  const svgLink = filesPanel.getByRole('link', { name: 'Interactive SVG', exact: true });
-  await expect(svgLink).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-  const sample = readGalleryExamples().find((entry) => entry.id === 'vibrio-harveyi-group-collinear');
-  expect(sample?.svgType).toBe('interactive');
-  expect(sample?.svg).toBe('./examples/vibrio-harveyi-group-collinear.svg');
-  const svgPath = join(webRoot, 'gallery/examples/vibrio-harveyi-group-collinear.svg');
+test('Gallery opens tutorial images at natural size in a modal', async ({ page }) => {
+  const address = `${pagePath(exampleOf('BGC0000708-BGC0000713'))}#Tutorial`;
+  await open(page, address);
+  const ownImage = page.locator('img[src$="manual-12-01-orthogroup-popup.webp"]');
+  const image = page.locator('#Tutorial').locator(ownImage);
+  await image.scrollIntoViewIfNeeded();
+  await expect.poll(() => isLoaded(image)).toBe(true);
+  const naturalSize = await image.evaluate((element) => [element.naturalWidth, element.naturalHeight]);
+
+  await image.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const fullSize = dialog.getByRole('img');
+  await expect.poll(() => isLoaded(fullSize)).toBe(true);
+  expect(await fullSize.evaluate((element) => [element.clientWidth, element.clientHeight])).toEqual(naturalSize);
+  await expect(page).toHaveURL(`${baseUrl}${address}`);
+
+  await fullSize.click();
+  await expect(dialog).toBeHidden();
+  // With the page's script the image is a button: Enter and Space open it.
+  const button = page.locator('#Tutorial .tutorial-media__button').filter({ has: ownImage });
+  await expect(button).toHaveRole('button');
+  for (const key of ['Enter', 'Space']) {
+    await button.focus();
+    await page.keyboard.press(key);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+});
+
+for (const arrival of ['after', 'before']) {
+  test(`Gallery names a tutorial image that fails ${arrival} the page's script runs`, async ({ page }) => {
+    const example = exampleOf('hepatoplasmataceae_collinear');
+    const [step] = readGalleryJson(example.tutorial).manualSteps;
+    const source = fileAddress(step.operations[0].media.src);
+    let failed;
+    const failure = new Promise((resolveFailure) => { failed = resolveFailure; });
+    page.on('requestfailed', (request) => {
+      if (new URL(request.url()).pathname === source) failed();
+    });
+    await page.route(`**${source}`, (route) => route.abort());
+    if (arrival === 'before') {
+      await page.route('**/gallery/gallery.js', async (route) => {
+        await failure;
+        await route.continue();
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 2400 });
+    await open(page, `${pagePath(example)}${arrival === 'before' ? '#Tutorial' : ''}`);
+    await tabOf(page, 'Tutorial').click();
+    const figure = page.locator('#Tutorial .tutorial-media').first();
+    await expect(figure).toContainText(source);
+    await expect(figure.locator('img')).toHaveCount(0);
+    // The images that did not fail, and those not asked for yet, stay.
+    await expect(page.locator('#Tutorial .panel-status--error')).toHaveCount(1);
+    await expect(page.locator('#Tutorial .tutorial-media img').first()).toBeVisible();
+  });
+}
+
+test('Gallery keeps input file names on one line in the tutorial tables', async ({ page }) => {
+  const example = exampleOf('BGC0000708-BGC0000713');
+  const names = readGalleryJson(example.tutorial).downloads
+    .map((download) => download.targetName).filter((name) => name.endsWith('.gbk'));
+  await open(page, `${pagePath(example)}#Tutorial`);
+  const lines = await page.locator('#Tutorial .tutorial-table td').evaluateAll((cells, wanted) => cells
+    .filter((cell) => wanted.includes(cell.textContent.trim()))
+    .map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return [cell.textContent.trim(), range.getClientRects().length];
+    }), names);
+  expect(lines).toEqual(names.map((name) => [name, 1]));
+});
+
+test('Gallery shows the region annotations of the chloroplast example', async ({ page }) => {
+  await open(page, pagePath(exampleOf('tobacco-chloroplast')));
+  const figure = page.frameLocator('#demo-frame');
+  for (const id of ['lsc', 'irb', 'ssc', 'ira', 'irb_tint']) {
+    await expect(figure.locator(`[data-gbdraw-annotation-id="${id}"]`)).toHaveCount(1);
+  }
+});
+
+test('The two-species Vibrio figure holds the data of its features and comparison blocks', () => {
+  const svgPath = join(webRoot, 'gallery', exampleOf('vibrio-harveyi-group-collinear').svg);
+  expect(statSync(svgPath).size).toBeLessThan(40 * 1024 * 1024);
   const svgSource = readFileSync(svgPath, 'utf8');
   expect(svgSource).toContain('gbdraw-interactive-feature-script');
-  expect(svgSource).toContain('data-gbdraw-interactive-svg="true"');
   expect(svgSource).toContain('data-encoding="gzip-base64"');
-  expect(statSync(svgPath).size).toBeLessThan(40 * 1024 * 1024);
   const encodedMetadata = svgSource.match(
     /<metadata[^>]*id="gbdraw-interactive-feature-metadata"[^>]*>([^<]+)<\/metadata>/
   )?.[1];
@@ -351,856 +551,100 @@ test('Gallery renders the two-species Vibrio multi-record tutorial and media', a
   expect(metadata.items[0].features).toHaveLength(9_375);
   // File-level LOSATP databases (PD-OI-018 revision 4) yield 113 blocks; chaining (#1498, #1499) joined two.
   expect(metadata.items[0].comparisonMatches).toHaveLength(113);
-  await page.getByRole('tab', { name: 'Preview' }).click();
-  await expect(page.locator('#preview-note')).toContainText('JavaScript-enabled');
-  await expect(page.locator('#demo-frame')).toHaveAttribute('title', /Interactive gbdraw SVG/);
-  const previewFrame = page.frameLocator('#demo-frame');
-  await expect(previewFrame.locator('svg[data-gbdraw-interactive-svg="true"]')).toBeVisible({
-    timeout: 30_000
+});
+
+/** What does not fit a phone: a control over its neighbor, or an element past the page's or its box's edge. */
+const layoutIssues = (page) => page.evaluate(() => {
+  const name = (element) => `${element.tagName}.${element.className}#${element.id} ${element.textContent.trim()}`;
+  const visible = (selector) => Array.from(document.querySelectorAll(selector)).filter((e) => e.checkVisibility());
+  const overlaps = visible('.viewer-actions, .tab-bar, .site-nav').flatMap((parent) => {
+    const children = Array.from(parent.children).filter((child) => child.checkVisibility());
+    return children.flatMap((left, index) => children.slice(index + 1).filter((right) => {
+      const [a, b] = [left.getBoundingClientRect(), right.getBoundingClientRect()];
+      return a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+    }).map((right) => `${name(left)} / ${name(right)}`));
   });
-  await expect(previewFrame.locator('#gbdraw-viewport-controls')).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
+  const { clientWidth, scrollWidth } = document.documentElement;
+  const overflowing = visible(
+    'h1, h2, h3, p, .action-button, .tab-button, .sample-card, .tutorial-step__title, .tutorial-media img, '
+    + '.download-title, .file-title, .command-panel pre'
+  ).filter((element) => {
+    const { left, right, width } = element.getBoundingClientRect();
+    return left < -1 || right > clientWidth + 1 || width > element.parentElement.getBoundingClientRect().width + 1;
+  }).map(name);
+  return { overlaps, overflowing, pageOverflow: scrollWidth > clientWidth + 1 };
 });
+const NO_LAYOUT_ISSUES = { overlaps: [], overflowing: [], pageOverflow: false };
 
-test('Gallery renders the Hepatoplasmataceae orthogroup tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_orthogroup`, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#selected-title')).toHaveText('Protein similarity groups across five genomes (Hepatoplasmataceae)');
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Group similar proteins across five Hepatoplasmataceae genomes' })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(tutorialPanel.getByRole('row', { name: 'LOSATP mode Similarity groups' })).toBeVisible();
-  await expect(
-    tutorialPanel.getByText(
-      'gbdraw builds its similarity groups from searches across all record pairs, then draws links between adjacent displayed records.'
-    )
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Min identity (%) 0' })).toBeVisible();
-  await expect(page.getByText('gbdraw group ID, display name, and the count of genes and records')).toBeVisible();
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(11);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-upload-row-context.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-five-file-upload-order.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-05-02-layout-overview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-07-01-orthogroup-overview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-08-01-orthogroup-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="post-02-01-feature-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-04-01-orthogroups-mode.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-06-01-generate.webp"]')).toHaveCount(0);
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('AP027078.gb')).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery renders the aminoglycoside BGC tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#BGC0000708-BGC0000713`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /Aminoglycoside biosynthetic gene clusters/i })).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Compare five aminoglycoside biosynthetic gene clusters' })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(tutorialPanel.getByRole('heading', { name: 'Color rule basics' })).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'CDS gene ^dnaA$ #d95f02 DnaA'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByText(/color the genes by it in the color scheme of the MIBiG website/)).toBeVisible();
-  await expect(tutorialPanel.getByRole('columnheader', { name: 'Feature' }).first()).toBeVisible();
-  await expect(tutorialPanel.getByRole('columnheader', { name: 'Qualifier' }).first()).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'CDS gene_kind biosynthetic$ #d03535 Core biosynthetic genes'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Palette orange' }).first()).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Default Colors › CDS feature color #dddddd' })).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Min identity (%) 30 (default 0)' })).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: 'File 5 › Record options › Reverse complement On' })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Layout › Separate Strands Off' }).first()).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: 'Features › Arrow Geometry › Head Length Ratio 0.64' }).first()
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: 'Features › Arrow Geometry › Shaft Width Ratio 0.6' }).first()
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', { name: 'Titles & Record Labels › Accession › Style 20; #7b7c7d' }).first()
-  ).toBeVisible();
-  await expect(tutorialPanel.getByText('Generate reuses the LOSAT results, so only the drawing changes.')).toBeVisible();
-  const bgc0708MibigHref = 'https://mibig.secondarymetabolites.org/repository/BGC0000708.5/BGC0000708.gbk';
-  await expect(tutorialPanel.locator(`a[href="${bgc0708MibigHref}"]`)).toHaveText('MIBiG repository');
-  const filenameCells = await tutorialPanel.locator('.tutorial-table').evaluateAll((tables) => {
-    const cells = tables.flatMap((table) => Array.from(table.querySelectorAll('td')));
-    return cells
-      .filter((cell) => /^BGC00007\d{2}\.gbk$/.test(cell.textContent.trim()))
-      .map((cell) => {
-        const range = document.createRange();
-        range.selectNodeContents(cell);
-        const lineCount = Array.from(range.getClientRects()).filter(
-          (rect) => rect.width > 0 && rect.height > 0
-        ).length;
-        range.detach();
-        return {
-          text: cell.textContent.trim(),
-          overflowWrap: getComputedStyle(cell).overflowWrap,
-          lineCount
-        };
-      });
-  });
-  expect(filenameCells).toEqual([
-    { text: 'BGC0000708.gbk', overflowWrap: 'normal', lineCount: 1 },
-    { text: 'BGC0000709.gbk', overflowWrap: 'normal', lineCount: 1 },
-    { text: 'BGC0000711.gbk', overflowWrap: 'normal', lineCount: 1 },
-    { text: 'BGC0000712.gbk', overflowWrap: 'normal', lineCount: 1 },
-    { text: 'BGC0000713.gbk', overflowWrap: 'normal', lineCount: 1 }
-  ]);
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(23);
-  // One preview per Generate (steps 4, 5, 6, 9, 10, 11) and after Apply (step 7).
-  for (const name of [
-    'manual-04-01-preview-defaults.webp',
-    'manual-05-03-preview-losatp.webp',
-    'manual-06-02-preview-reversed.webp',
-    'manual-07-04-preview-aligned.webp',
-    'manual-09-02-preview-colors.webp',
-    'manual-10-02-preview-labels.webp',
-    'manual-11-04-preview-final.webp',
-    'manual-02-01-file1-defaults.webp',
-    'manual-03-01-file5-defaults.webp',
-    'manual-05-02-select-losatp-orthogroups.webp',
-    'manual-06-01-reverse-bgc0000713.webp',
-    'manual-07-02-anchor-candidates.webp',
-    'manual-12-01-orthogroup-popup.webp',
-    'manual-08-01-feature-popup.webp'
-  ]) {
-    await expect(tutorialPanel.locator(`img[src$="${name}"]`)).toHaveCount(1);
-  }
-  for (const retired of [
-    'manual-02-01-record-text-row.webp',
-    'manual-03-02-runtime-reproducibility.webp',
-    'manual-03-03-first-comparison-boundary.webp',
-    'manual-03-04-first-raw-result.webp',
-    'manual-04-03-track-layout-middle.webp',
-    'manual-06-02-record-labels.webp',
-    'manual-08-04-aligned-preview.webp',
-    'manual-08-01-specific-rules-all.webp',
-    'manual-08-02-preview-colors.webp',
-    'manual-09-01-show-labels-first.webp',
-    'manual-09-02-preview-labels.webp',
-    'manual-10-01-arrow-shaft-width.webp',
-    'manual-10-02-scale-style-ruler.webp',
-    'manual-10-03-plot-title.webp',
-    'manual-10-04-preview-final.webp',
-    'manual-11-01-orthogroup-popup.webp',
-    'manual-12-01-feature-popup.webp'
-  ]) {
-    await expect(tutorialPanel.locator(`img[src$="${retired}"]`)).toHaveCount(0);
-  }
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('BGC0000708.gbk')).toBeVisible();
-  await expect(filesPanel.locator(`a[href="${bgc0708MibigHref}"]`)).toHaveText('MIBiG repository');
-  await expect(filesPanel.getByText('BGC0000713.gbk')).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery restores the tobacco chloroplast region-annotation example', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#tobacco-chloroplast`, { waitUntil: 'domcontentloaded' });
-  await expect(
-    page.getByRole('heading', { name: /Quadripartite structure of a chloroplast genome/i })
-  ).toBeVisible();
-  const preview = page.frameLocator('#demo-frame');
-  await expect(preview.locator('[data-gbdraw-annotation-id="lsc"]')).toHaveCount(1);
-  await expect(preview.locator('[data-gbdraw-annotation-id="irb"]')).toHaveCount(1);
-  await expect(preview.locator('[data-gbdraw-annotation-id="ssc"]')).toHaveCount(1);
-  await expect(preview.locator('[data-gbdraw-annotation-id="ira"]')).toHaveCount(1);
-  await expect(preview.locator('[data-gbdraw-annotation-id="irb_tint"]')).toHaveCount(1);
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(
-    tutorialPanel.getByRole('heading', { name: 'Annotate the four regions of a tobacco chloroplast genome' })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByText('Switch to Circular mode', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByText('Generate with the defaults', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByText('Import the four regions and put them on a ring', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByText('Tint the regions', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Circular Label Placement Radial' })).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'plastome_tint Annotations Annotation set: plastome_tint; Annotation placement: overlay; Enabled drawable anchor: features; Annotation layer: underlay; Cover anchor: on; Extend to: gc_content; Show annotation labels: off; Padding: 0'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'plastome_regions Annotations Inside axis 0.65 ×R 20 px Annotation set: plastome_regions; Show annotation labels: on; Overflow: Compress; Padding: 1; Inner and Outer gap: 1'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Multi-Record Canvas Off' })).toBeVisible();
-  const tutorialImages = tutorialPanel.getByRole('img');
-  await expect(tutorialImages).toHaveCount(17);
-  await expect(tutorialPanel.locator('img[src$="thumbnails/tobacco-chloroplast.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-03-01-default-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-06-01-region-annotations.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-07-01-custom-track-slots.webp"]')).toHaveCount(1);
-  const finalPreview = tutorialPanel.locator('img[src$="manual-08-02-chloroplast-preview.webp"]');
-  await expect(finalPreview).toHaveCount(1);
-  await finalPreview.scrollIntoViewIfNeeded();
-  await expect.poll(() => finalPreview.evaluate((element) => element.naturalWidth)).toBeGreaterThan(3000);
-  for (let idx = 0; idx < await tutorialImages.count(); idx += 1) {
-    const image = tutorialImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('NC_001879.gbk')).toBeVisible();
-  await expect(filesPanel.getByText('nicotiana-tabacum-regions-span.tsv')).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery renders the human mitochondrial AT skew tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#HmmtDNA_ATskew`, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#selected-title')).toHaveText('Strand composition of the human mitochondrial genome (AT skew)');
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Add an AT skew ring to the human mitochondrial genome map' })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(tutorialPanel.getByText('Generate with the defaults', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByText('Build a custom track stack', { exact: true })).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Multi-Record Canvas Off' })).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'gc_content Dinucleotide content inside Width: 0.1'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'Dinucleotide AT'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'Legend label AT skew'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('row', { name: 'Stack position Last, after a_skew_2' })).toBeVisible();
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(17);
-  await expect(tutorialPanel.locator('img[src$="manual-03-01-default-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-07-01-middle-template.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-07-02-middle-stack-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-09-02-atskew-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-10-01-feature-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-10-01-feature-popup.webp"]')).toHaveAttribute(
-    'alt',
-    /highlighted l-rRNA feature/
-  );
-  const atSkewSlotImage = tutorialPanel.locator('img[src$="manual-08-01-at-skew-slot-context.webp"]');
-  const tickTrackImage = tutorialPanel.locator('img[src$="manual-09-01-tick-track-context.webp"]');
-  await expect(atSkewSlotImage).toHaveCount(1);
-  await expect(tickTrackImage).toHaveCount(1);
-  // Tutorial media load lazily: bring each image into view before reading its size.
-  await atSkewSlotImage.scrollIntoViewIfNeeded();
-  await expect.poll(() => atSkewSlotImage.evaluate((element) => element.naturalHeight)).toBeGreaterThan(1000);
-  await tickTrackImage.scrollIntoViewIfNeeded();
-  await expect.poll(() => tickTrackImage.evaluate((element) => element.naturalHeight)).toBeGreaterThan(800);
-  await expect.poll(() => atSkewSlotImage.evaluate((element) => element.naturalWidth)).toBeLessThanOrEqual(1000);
-  await expect.poll(() => tickTrackImage.evaluate((element) => element.naturalWidth)).toBeLessThanOrEqual(1000);
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('HmmtDNA.gbk', { exact: true })).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery renders the majanivirus orthogroup tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#majanivirus_orthogroup`, { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#selected-title')).toHaveText('Protein similarity across nine majanivirus genomes');
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Link similar proteins across nine majanivirus genomes' })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'LOSATP mode Similarity groups'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'Specific rule CDS product wsv.*-like protein #89d1fa WSSV-like proteins'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'Specific rule CDS product baculoviral IAP repeat-containing protein #ffff00 BIRP'
-    })
-  ).toBeVisible();
-  await expect(tutorialPanel.getByRole('cell', { name: 'unmatched CDS' })).toBeVisible();
-  await expect(tutorialPanel.getByText('Treat 32 as a requested maximum')).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: '1 MjeNMV.gb Marsupenaeus japonicus endogenous nimavirus'
-    })
-  ).toBeVisible();
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(11);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-upload-row-label-context.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-02-01-nine-file-upload-order.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-05-01-record-labels.webp"]')).toHaveCount(0);
-  const finalPreview = tutorialPanel.locator('img[src$="manual-07-01-orthogroup-preview.webp"]');
-  await expect(finalPreview).toHaveCount(1);
-  await finalPreview.scrollIntoViewIfNeeded();
-  await expect.poll(() => finalPreview.evaluate((element) => element.naturalWidth)).toBeGreaterThan(4000);
-  const finalPreviewSize = await finalPreview.evaluate((element) => ({
-    width: element.naturalWidth,
-    height: element.naturalHeight
-  }));
-  expect(finalPreviewSize.width / finalPreviewSize.height).toBeGreaterThan(3.8);
-  await expect(tutorialPanel.locator('img[src$="manual-08-01-orthogroup-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-09-01-files-tab.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-03-03-thread-threshold-settings.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-04-02-legend-position-right.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-03-02-losatp-orthogroups.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-04-03-pairwise-match.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-06-01-specific-rules-all.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-06-01-color-rule-wssv-like.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-06-02-color-rule-birp.webp"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-06-03-color-rule-recombinase.webp"]')).toHaveCount(0);
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('MjeNMV.gb')).toBeVisible();
-  await expect(filesPanel.getByText('MejoMJNV.gb')).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery renders the Vibrio multi-record tutorial and media', async ({ page }) => {
-  const pageErrors = [];
-  page.on('pageerror', (error) => pageErrors.push(error.message));
-
-  await page.goto(`${baseUrl}/gallery/#Vnig_TUMSAT-TG-2018`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /Vibrio nigripulchritudo/i })).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', {
-      name: 'Vibrio nigripulchritudo chromosomes and plasmids on one canvas'
-    })
-  ).toBeVisible();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(tutorialPanel.getByRole('heading', { name: 'Requirements' })).toHaveCount(0);
-  await expect(tutorialPanel.getByRole('heading', { name: 'Color rule basics' })).toHaveCount(0);
-  await expect(tutorialPanel.getByRole('heading', { name: 'Color rules' })).toHaveCount(0);
-  await expect(tutorialPanel.getByRole('heading', { name: 'Post-generation edits' })).toHaveCount(0);
-  await expect(tutorialPanel.getByText('Upload the GenBank file')).toBeVisible();
-  await expect(tutorialPanel.getByText('Generate with the defaults')).toBeVisible();
-  await expect(tutorialPanel.getByText('Put the plasmids in their own row')).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('row', {
-      name: 'Record Order, record #3 (pVNTG1) Row 2'
-    })
-  ).toBeVisible();
-  const mediaImages = tutorialPanel.getByRole('img');
-  await expect(mediaImages).toHaveCount(10);
-  await expect(tutorialPanel.locator('img[src$="manual-03-01-default-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-04-01-record-order.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-04-02-plasmid-row-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-05-02-orchid-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-06-02-multirecord-preview.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src$="manual-07-01-feature-popup.webp"]')).toHaveCount(1);
-  await expect(tutorialPanel.locator('img[src*="/post-"]')).toHaveCount(0);
-  await expect(tutorialPanel.locator('img[src$="manual-04-02-record-positions.webp"]')).toHaveCount(0);
-  for (let idx = 0; idx < await mediaImages.count(); idx += 1) {
-    const image = mediaImages.nth(idx);
-    await image.scrollIntoViewIfNeeded();
-    await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-  }
-
-  await page.getByRole('tab', { name: 'Files' }).click();
-  const filesPanel = page.getByRole('tabpanel', { name: 'Files' });
-  await expect(filesPanel.getByText('GCF_015097735.1_ASM1509773v1_genomic.gbff')).toBeVisible();
-  await expect(filesPanel.getByRole('link', { name: 'Session file (.gbdraw)', exact: true })).toBeVisible();
-
-  expect(pageErrors).toEqual([]);
-});
-
-test('Gallery keeps command panel usable when a tutorial fetch fails', async ({ page }) => {
-  await page.route('**/tutorials/Vnig_TUMSAT-TG-2018.json', (route) =>
-    route.fulfill({
-      status: 404,
-      contentType: 'application/json; charset=utf-8',
-      body: '{}'
-    })
-  );
-
-  await page.goto(`${baseUrl}/gallery/#Vnig_TUMSAT-TG-2018`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /Vibrio nigripulchritudo/i })).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(page.getByText('Could not load tutorial (404).')).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Command' }).click();
-  await expect(page.getByText('gbdraw circular -o Vnig_TUMSAT-TG-2018')).toBeVisible();
-});
-
-test('Gallery shows an inline fallback when tutorial media fails to load', async ({ page }) => {
-  await page.route('**/media/hepatoplasmataceae_collinear/manual-01-01-linear-mode.webp', (route) =>
-    route.fulfill({
-      status: 404,
-      contentType: 'image/webp',
-      body: ''
-    })
-  );
-
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Show where neighboring Hepatoplasmataceae genomes keep the same gene order' })
-  ).toBeVisible();
-  await page.locator('#tutorial-panel .tutorial-media').first().scrollIntoViewIfNeeded();
-  await expect(
-    page.getByText('Media unavailable: ./media/hepatoplasmataceae_collinear/manual-01-01-linear-mode.webp')
-  ).toBeVisible();
-  await expect(page.getByText('Reproduce the figure')).toBeVisible();
-});
-
-test('Gallery renders operation media and keeps it inside a mobile viewport', async ({ page }) => {
+test('Gallery pages fit a mobile viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/tutorials/hepatoplasmataceae_collinear.json', (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json; charset=utf-8',
-      body: readTutorialWithOperationMedia()
-    });
-  });
+  await open(page, '/gallery/');
+  await expect(visibleCards(page)).toHaveCount(examples.length);
+  expect(await layoutIssues(page)).toEqual(NO_LAYOUT_ISSUES);
 
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-
-  const operation = page.locator('#tutorial-panel .tutorial-operation').first();
-  await expect(operation.getByText('Select Linear mode')).toBeVisible();
-  await expect(operation.getByText('Use Linear mode before adding the five GenBank inputs.')).toBeVisible();
-  const image = operation.getByRole('img');
-  await expect(image).toHaveAttribute('src', /manual-05-01-open-pairwise\.webp$/);
-  await expect(
-    operation.getByText('Operation-level media uses the same image path as the current tutorial.')
-  ).toBeVisible();
-  await image.scrollIntoViewIfNeeded();
-  await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-
-  const overflow = await image.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    const parentRect = element.parentElement.getBoundingClientRect();
-    return rect.width > parentRect.width + 1 || rect.right > document.documentElement.clientWidth + 1;
-  });
-  expect(overflow).toBe(false);
-});
-
-test('Gallery opens tutorial images at natural size in a modal', async ({ page }) => {
-  await page.goto(`${baseUrl}/gallery/#BGC0000708-BGC0000713`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  const image = tutorialPanel.locator('img[src$="manual-12-01-orthogroup-popup.webp"]');
-  await expect(image).toHaveCount(1);
-  await image.scrollIntoViewIfNeeded();
-  await expect.poll(() => image.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-
-  const previewImageSize = await image.evaluate((element) => ({
-    naturalHeight: element.naturalHeight,
-    naturalWidth: element.naturalWidth
-  }));
-
-  await image.click();
-
-  const dialog = page.locator('.tutorial-lightbox');
-  await expect(dialog).toHaveAttribute('open', '');
-  await expect(dialog.locator(':scope > *')).toHaveCount(1);
-  await expect(dialog.locator('.tutorial-lightbox__shell, .tutorial-lightbox__header, .tutorial-lightbox__caption')).toHaveCount(0);
-  await expect(dialog.getByRole('button')).toHaveCount(0);
-
-  const fullSizeImage = dialog.getByRole('img');
-  await expect(fullSizeImage).toHaveAttribute('src', /manual-12-01-orthogroup-popup\.webp$/);
-  await expect.poll(() => fullSizeImage.evaluate((element) => element.complete && element.naturalWidth > 0)).toBe(true);
-
-  const fullSizeImageSize = await fullSizeImage.evaluate((element) => {
-    return {
-      displayHeight: element.clientHeight,
-      displayWidth: element.clientWidth,
-      naturalHeight: element.naturalHeight,
-      naturalWidth: element.naturalWidth
-    };
-  });
-  expect(fullSizeImageSize.naturalWidth).toBe(previewImageSize.naturalWidth);
-  expect(fullSizeImageSize.naturalHeight).toBe(previewImageSize.naturalHeight);
-  expect(Math.abs(fullSizeImageSize.displayWidth - previewImageSize.naturalWidth)).toBeLessThanOrEqual(1);
-  expect(Math.abs(fullSizeImageSize.displayHeight - previewImageSize.naturalHeight)).toBeLessThanOrEqual(1);
-
-  await fullSizeImage.click();
-  await expect(dialog).not.toHaveAttribute('open', '');
-});
-
-test('Gallery copy link button copies the selected sample URL', async ({ page }) => {
-  await page.addInitScript(() => {
-    let copiedText = '';
-    Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: async (text) => {
-          copiedText = String(text);
-          window.__copiedGalleryLink = copiedText;
-        },
-        readText: async () => copiedText
-      },
-      configurable: true
-    });
-  });
-
-  await page.goto(`${baseUrl}/gallery/#HmmtDNA_ATskew`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await page.getByRole('button', { name: 'Copy' }).click();
-
-  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__copiedGalleryLink)).toBe(
-    `${baseUrl}/gallery/HmmtDNA_ATskew#Tutorial`
-  );
-});
-
-test('Gallery uses workflow tags and runnable commands', async ({ page }) => {
-  await page.goto(`${baseUrl}/gallery/`, { waitUntil: 'domcontentloaded' });
-
-  const cards = page.locator('.sample-card');
-  await expect(cards).toHaveCount(14);
-  await expect(cards.nth(0)).not.toContainText('Beginner');
-  await expect(cards.nth(0)).not.toContainText('Under 5 min');
-  await expect(cards.nth(0).locator('.tag')).toHaveText(['Circular', 'Interactive SVG']);
-  await expect(cards.nth(0)).toContainText('Make a first circular map');
-  await expect(cards.nth(1)).toContainText('Make a first linear map');
-
-  const tagFilters = page.getByRole('group', { name: 'Filter by tag' });
-  await tagFilters.getByRole('button', { name: 'Linear', exact: true }).click();
-  await expect(cards).toHaveCount(8);
-  await expect(page.locator('#sample-count')).toHaveText('8 of 14 examples');
-  await tagFilters.getByRole('button', { name: 'LOSAT', exact: true }).click();
-  await expect(cards).toHaveCount(7);
-  await expect(page.locator('#sample-count')).toHaveText('7 of 14 examples');
-  await expect(cards.locator('.tag-row')).toContainText(Array(7).fill('LOSAT'));
-  await tagFilters.getByRole('button', { name: 'Circular', exact: true }).click();
-  await expect(cards).toHaveCount(0);
-  await expect(page.locator('#no-tag-matches')).toBeVisible();
-  await expect(page.locator('#sample-count')).toHaveText('0 of 14 examples');
-  await page.getByRole('button', { name: 'Clear', exact: true }).click();
-  await expect(cards).toHaveCount(14);
-  await expect(page.locator('#sample-count')).toHaveText('14 examples');
-
-  const harveyiCard = page.locator('[data-sample-id="vibrio-harveyi-group-collinear"]');
-  await expect(harveyiCard.locator('.tag')).toHaveText([
-    'Linear',
-    'Multi-record',
-    'Collinear groups',
-    'LOSAT',
-    'Interactive SVG'
-  ]);
-  await harveyiCard.click();
-  await page.locator('#selected-tags').getByRole('button', { name: 'Multi-record' }).click();
-  await expect(cards).toHaveCount(4);
-  await expect(tagFilters.getByRole('button', { name: 'Multi-record' })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
-  await page.getByRole('button', { name: 'Clear', exact: true }).click();
-  await page.locator('[data-sample-id="HmmtDNA_basic_circular"]').click();
-
-  await page.getByRole('tab', { name: 'Command' }).click();
-  await expect(page.getByText('Runnable', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Copy command' })).toBeEnabled();
-  await expect(page.locator('#command-block')).toContainText('-f interactive_svg');
-
-});
-
-test('Gallery tab controls support keyboard navigation', async ({ page }) => {
-  await page.goto(`${baseUrl}/gallery/#Vnig_TUMSAT-TG-2018`, { waitUntil: 'domcontentloaded' });
-
-  const previewTab = page.getByRole('tab', { name: 'Preview' });
-  const tutorialTab = page.getByRole('tab', { name: 'Tutorial' });
-  const commandTab = page.getByRole('tab', { name: 'Command' });
-  const filesTab = page.getByRole('tab', { name: 'Files' });
-
-  await previewTab.focus();
-  await page.keyboard.press('ArrowRight');
-  await expect(tutorialTab).toBeFocused();
-  await expect(tutorialTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tabpanel', { name: 'Tutorial' })).toBeVisible();
-
-  await page.keyboard.press('ArrowRight');
-  await expect(commandTab).toBeFocused();
-  await expect(commandTab).toHaveAttribute('aria-selected', 'true');
-
-  await page.keyboard.press('End');
-  await expect(filesTab).toBeFocused();
-  await expect(filesTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#files-panel')).not.toHaveAttribute('hidden', '');
-  await expect.poll(() => page.locator('#preview-panel').evaluate((panel) => getComputedStyle(panel).display)).toBe('none');
-
-  await page.keyboard.press('Home');
-  await expect(previewTab).toBeFocused();
-  await expect(previewTab).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => page.locator('#files-panel').evaluate((panel) => getComputedStyle(panel).display)).toBe('none');
-
-  await page.keyboard.press('ArrowLeft');
-  await expect(filesTab).toBeFocused();
-  await expect(filesTab).toHaveAttribute('aria-selected', 'true');
-});
-
-test('Gallery tutorial media fits a mobile viewport', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-
-  const mediaImages = page.locator('#tutorial-panel .tutorial-media img');
-  await expect(mediaImages).toHaveCount(15);
-  await mediaImages.last().scrollIntoViewIfNeeded();
-  const overflowingImages = await mediaImages.evaluateAll((images) =>
-    images
-      .map((image) => {
-        const rect = image.getBoundingClientRect();
-        const parentRect = image.parentElement.getBoundingClientRect();
-        return rect.width > parentRect.width + 1 || rect.right > document.documentElement.clientWidth + 1;
-      })
-      .filter(Boolean)
-  );
-  expect(overflowingImages).toEqual([]);
-});
-
-test('Gallery respects tutorialStatus draft and planned states', async ({ page }) => {
-  let tutorialFetchCount = 0;
-  await page.route('**/gallery/examples.json', (route) => {
-    const examples = readGalleryExamples().map((entry) => {
-      if (entry.id === 'hepatoplasmataceae_collinear') {
-        return { ...entry, tutorialStatus: 'planned' };
-      }
-      if (entry.id === 'Vnig_TUMSAT-TG-2018') {
-        return { ...entry, tutorialStatus: 'draft' };
-      }
-      return entry;
-    });
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json; charset=utf-8',
-      body: JSON.stringify(examples)
-    });
-  });
-  await page.route('**/tutorials/hepatoplasmataceae_collinear.json', (route) => {
-    tutorialFetchCount += 1;
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json; charset=utf-8',
-      body: readTutorialJson('hepatoplasmataceae_collinear.json')
-    });
-  });
-
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(page.getByRole('heading', { name: 'Tutorial planned' })).toBeVisible();
-  await expect(page.getByText('A step-by-step web tutorial is not available')).toBeVisible();
-  expect(tutorialFetchCount).toBe(0);
-
-  await page.locator('[data-sample-id="Vnig_TUMSAT-TG-2018"]').click();
-  await expect(page.getByRole('heading', { name: 'Tutorial draft' })).toBeVisible();
-  await expect(page.getByText('not published in the public Gallery yet')).toBeVisible();
-});
-
-test('Gallery can preview draft tutorials when explicitly enabled', async ({ page }) => {
-  await page.route('**/gallery/examples.json', (route) => {
-    const examples = readGalleryExamples().map((entry) =>
-      entry.id === 'Vnig_TUMSAT-TG-2018' ? { ...entry, tutorialStatus: 'draft' } : entry
-    );
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json; charset=utf-8',
-      body: JSON.stringify(examples)
-    });
-  });
-
-  await page.goto(`${baseUrl}/gallery/?showDraftTutorials=1#Vnig_TUMSAT-TG-2018`, {
-    waitUntil: 'domcontentloaded'
-  });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', {
-      name: 'Vibrio nigripulchritudo chromosomes and plasmids on one canvas'
-    })
-  ).toBeVisible();
-});
-
-test('Gallery ignores stale tutorial fetch results after sample changes', async ({ page }) => {
-  let releaseCollinearTutorial;
-  let resolveCollinearRequestFinished;
-  const collinearRequestStarted = new Promise((resolveStarted) => {
-    page.route('**/tutorials/hepatoplasmataceae_collinear.json', async (route) => {
-      resolveStarted();
-      await new Promise((resolveRelease) => {
-        releaseCollinearTutorial = resolveRelease;
-      });
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json; charset=utf-8',
-        body: readTutorialJson('hepatoplasmataceae_collinear.json')
-      });
-      resolveCollinearRequestFinished();
-    });
-  });
-  const collinearRequestFinished = new Promise((resolveFinished) => {
-    resolveCollinearRequestFinished = resolveFinished;
-  });
-
-  await page.goto(`${baseUrl}/gallery/#hepatoplasmataceae_collinear`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await collinearRequestStarted;
-  await expect(page.getByText('Loading tutorial for')).toBeVisible();
-
-  await page.locator('[data-sample-id="Vnig_TUMSAT-TG-2018"]').click();
-  const tutorialPanel = page.getByRole('tabpanel', { name: 'Tutorial' });
-  await expect(
-    tutorialPanel.getByRole('heading', {
-      name: 'Vibrio nigripulchritudo chromosomes and plasmids on one canvas'
-    })
-  ).toBeVisible();
-
-  releaseCollinearTutorial();
-  await collinearRequestFinished;
-  await expect(
-    tutorialPanel.getByRole('heading', {
-      name: 'Vibrio nigripulchritudo chromosomes and plasmids on one canvas'
-    })
-  ).toBeVisible();
-  await expect(
-    tutorialPanel.getByRole('heading', {
-      name: 'Show where neighboring Hepatoplasmataceae genomes keep the same gene order'
-    })
-  ).toHaveCount(0);
-});
-
-test('Gallery mobile controls and tutorial text do not overlap or overflow', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${baseUrl}/gallery/#Vnig_TUMSAT-TG-2018`, { waitUntil: 'domcontentloaded' });
-  await page.getByRole('tab', { name: 'Tutorial' }).click();
-  await expect(
-    page.getByRole('heading', {
-      name: 'Vibrio nigripulchritudo chromosomes and plasmids on one canvas'
-    })
-  ).toBeVisible();
-
-  const layoutIssues = await page.evaluate(() => {
-    const overlaps = [];
-    const checkedParents = ['.viewer-actions', '.tab-bar'];
-    checkedParents.forEach((selector) => {
-      const parent = document.querySelector(selector);
-      if (!parent) return;
-      const children = Array.from(parent.children).filter((child) => !child.hidden);
-      for (let leftIndex = 0; leftIndex < children.length; leftIndex += 1) {
-        for (let rightIndex = leftIndex + 1; rightIndex < children.length; rightIndex += 1) {
-          const leftRect = children[leftIndex].getBoundingClientRect();
-          const rightRect = children[rightIndex].getBoundingClientRect();
-          const hasOverlap =
-            leftRect.left < rightRect.right - 1 &&
-            leftRect.right > rightRect.left + 1 &&
-            leftRect.top < rightRect.bottom - 1 &&
-            leftRect.bottom > rightRect.top + 1;
-          if (hasOverlap) {
-            overlaps.push(`${selector}: ${children[leftIndex].textContent} / ${children[rightIndex].textContent}`);
-          }
+  // The most images, and the longest input file names.
+  for (const id of ['hepatoplasmataceae_collinear', 'Vnig_TUMSAT-TG-2018']) {
+    await open(page, pagePath(exampleOf(id)));
+    for (const section of await sectionsOf(page)) {
+      await tabOf(page, section).click();
+      await expectOpenSection(page, section);
+      if (section === 'Tutorial') {
+        for (const image of await page.locator('#Tutorial .tutorial-media img').all()) {
+          await image.scrollIntoViewIfNeeded();
+          await expect.poll(() => isLoaded(image)).toBe(true);
         }
       }
-    });
+      expect(await layoutIssues(page), `${id} ${section}`).toEqual(NO_LAYOUT_ISSUES);
+    }
+  }
+});
 
-    const viewportWidth = document.documentElement.clientWidth;
-    const overflowing = Array.from(
-      document.querySelectorAll(
-        '.viewer-actions .action-button, .tab-button, #selected-title, .tutorial-step__title, .tutorial-step__body, .download-title, .file-title'
-      )
-    )
-      .map((element) => {
-        const rect = element.getBoundingClientRect();
-        return rect.left < -1 || rect.right > viewportWidth + 1
-          ? `${element.tagName.toLowerCase()}.${element.className || element.id}`
-          : '';
-      })
-      .filter(Boolean);
+test('Gallery shows the open example first on a phone, and right of the list on a wide screen', async ({ page }) => {
+  const boxes = () => page.evaluate(() => ['#selected-title', '.sample-panel']
+    .map((selector) => document.querySelector(selector).getBoundingClientRect().toJSON()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, pagePath(exampleOf('tobacco-chloroplast')));
+  await expect(page.locator('#selected-title')).toBeInViewport();
+  const [title, list] = await boxes();
+  expect(title.bottom).toBeLessThanOrEqual(list.top);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [wideTitle, wideList] = await boxes();
+  expect(wideList.right).toBeLessThanOrEqual(wideTitle.left);
+});
 
-    return {
-      overlaps,
-      overflowing,
-      documentOverflow:
-        document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
-    };
+test.describe('without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('Gallery shows every example and section, and no control that does nothing', async ({ page }) => {
+    const [first, second] = examples;
+    await open(page, '/gallery/');
+    await expect(visibleCards(page)).toHaveCount(examples.length);
+    await expect(page.locator('button:visible')).toHaveCount(0);
+
+    await card(page, first).click();
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}`);
+    const sections = page.locator('.tab-panel');
+    await expect(sections).toHaveCount(4);
+    for (const section of await sections.all()) await expect(section).toBeVisible();
+    await expect(page.locator('button:visible:enabled')).toHaveCount(0);
+    await expect(page.locator('iframe:visible')).toHaveCount(0);
+    const figure = page.locator('#Preview img');
+    await expect(figure).toHaveAttribute('src', `/gallery/previews/${first.id}.png`);
+    await expect(figure).toBeVisible();
+    await expect.poll(() => isLoaded(figure)).toBe(true);
+
+    // The images are links to their files, and the cards lead on.
+    const image = page.locator('#Tutorial .tutorial-media a').first();
+    await expect(image).toHaveAttribute('href', await image.locator('img').getAttribute('src') ?? '');
+    await card(page, second).click();
+    await expect(page).toHaveURL(`${baseUrl}${pagePath(second)}`);
   });
 
-  expect(layoutIssues).toEqual({
-    overlaps: [],
-    overflowing: [],
-    documentOverflow: false
+  test('The palettes page sets its notice apart', async ({ page }) => {
+    await open(page, '/gallery/palettes/');
+    const notice = page.locator('p.noscript');
+    await expect(notice).toHaveCSS('color', 'rgb(138, 31, 31)');
+    await expect(notice).toHaveCSS('font-weight', '700');
+    await expect(notice).toHaveCSS('margin', '18px 24px');
   });
 });

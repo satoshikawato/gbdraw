@@ -2,11 +2,15 @@
 
 # Generated command-line option inventory
 
-This generated inventory mirrors the current command help from
-`python -m gbdraw.cli` and lists every available option and default. For
-curated command behavior, input boundaries, and error semantics, use the
-[command-line reference](./REFERENCE/command-line.md), which documents current
-CLI semantics.
+Look up every gbdraw command-line option and its default for circular and linear
+genome diagrams and saved Sessions. Check exact flag names and accepted values
+before writing a command.
+
+The option lists for `circular`, `linear`, and `render` mirror the current help
+from `python -m gbdraw.cli`, while the surrounding notes and table-file sections
+are written by hand. For curated command behavior, input boundaries, and error
+semantics, use the [command-line reference](./REFERENCE/command-line.md), which
+documents current CLI semantics.
 
 Every diagram run writes a base `.svg` and any additional requested formats.
 Both commands validate that complete target set before rendering and refuse to

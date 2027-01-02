@@ -2,6 +2,10 @@
 
 # Web app
 
+Use the gbdraw web app to draw and edit circular and linear genome diagrams in
+your browser without uploading genome files. This page covers layout controls,
+genome comparisons, and saved Sessions.
+
 The hosted application at [gbdraw.app](https://gbdraw.app/) and local
 `gbdraw gui` command expose the same single-page interface.
 
@@ -744,7 +748,7 @@ you left it. **Add numeric series** and a series **Remove**
 add no row.
 
 An enabled Depth row whose series has no file, for example a row with a width,
-spacing, or ID you set after a Linear File's numeric series file is cleared, shows "Depth track '<id>' has no logical Depth
+spacing, or ID you set after a Linear File's numeric series file is cleared, shows "Depth track '\<id>' has no logical Depth
 source." **Generate Diagram** then stops on that row. Add a file, or disable or
 remove the row. A Session whose inactive custom stack has no Depth row does not
 gain one when you turn the stack on; use **Reset**.
@@ -1717,7 +1721,7 @@ the number of features drawn with it (**Counting features…** until the color
 rules are matched), the color, and where the color comes from: the color rule
 or rules that draw the row, the feature type's default color, or colors set on
 individual features. **Color** and **Legend name** edit the row as the Legend
-tab does, with the same **Merge into "<name>"**, **Keep both**, or **Cancel**
+tab does, with the same **Merge into "\<name>"**, **Keep both**, or **Cancel**
 choice for a name another row uses, and **Remove from legend** moves the row to the Legend tab's
 **Deleted items**. On a row that the feature type's default color draws, **Color**
 sets that type's default color, as **Legend item** in the **Color Change Scope**
@@ -1783,7 +1787,7 @@ such as a pan of the figure, is not a click: wherever it ends, it opens no
 feature or match popup and selects or clears no feature. Use the visible **Apply** action to make an edit part of the
 editor state. Renaming a legend entry, with or without features, to the name of another
 entry of a different color or feature type, or of a deleted entry, opens the
-**Legend Name Conflict** dialog with **Merge into "<name>"**, **Keep both**, or
+**Legend Name Conflict** dialog with **Merge into "\<name>"**, **Keep both**, or
 **Cancel**. The name of a specific color rule asks the same way, also when
 the rule draws no legend entry, and **Merge** takes the color of the name you
 merge into. **Keep both** keeps the name you typed, and every row of that name
@@ -2219,7 +2223,7 @@ features, the shown tracks, the palette, or the color table change.
   same way; either choice drops the queued palette and applies at once.
 - **Reset** in **Default colors** asks before it discards your colors. Editing
   a color in the list asks nothing.
-- In the popup's color scope dialog, **Legend item "<type>"** sets that
+- In the popup's color scope dialog, **Legend item "\<type>"** sets that
   feature type's default color when the Legend row's caption is the feature
   type and no specific color rule or per-feature color draws a feature of the
   row. Every feature of that type without its own color or rule takes it, also

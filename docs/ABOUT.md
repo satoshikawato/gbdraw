@@ -2,6 +2,10 @@
 
 # About `gbdraw`
 
+See how to cite gbdraw, a free and open-source genome diagram generator for
+microbes and organelles, in your research. This page also lists project links
+and acknowledgments.
+
 ## How to cite
 
 If you use `gbdraw` in your research, please cite the preprint:
@@ -14,8 +18,8 @@ DOI: [https://doi.org/10.64898/2026.04.07.716863](https://doi.org/10.64898/2026.
 
 Project links:
 
-- GitHub: https://github.com/satoshikawato/gbdraw/
-- Web app: https://gbdraw.app/
+- GitHub: <https://github.com/satoshikawato/gbdraw/>
+- Web app: <https://gbdraw.app/>
 - [0.14.5 release notes](./RELEASE_NOTES_0.14.5.md),
   [0.14.4 release notes](./RELEASE_NOTES_0.14.4.md),
   [0.14.3 release notes](./RELEASE_NOTES_0.14.3.md),

@@ -2,6 +2,10 @@
 
 # Session and request compatibility
 
+Check whether a saved gbdraw Session still opens and redraws your genome diagram
+in a newer release. Learn what a Session keeps, how older files load, and which
+options were renamed or removed.
+
 Current writers emit session version 51 and canonical `renderRequest` schema 10.
 A Session is one `.gbdraw` file (see [The Session file](#the-session-file)).
 Session 51 lists the drawings of a project in `drawings`. The Web app and Python

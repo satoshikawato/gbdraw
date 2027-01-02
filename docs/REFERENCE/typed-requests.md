@@ -2,7 +2,9 @@
 
 # Typed request reference
 
-The `gbdraw.api` namespace exposes explicit input, planning, rendering, output, analysis-artifact, table, track, and session types and functions for pipelines and integrations. Use the package-root [Python API](python-api.md) for ordinary in-memory drawing.
+Build Python pipelines and integrations with the typed request interface in gbdraw. Plan genome diagram runs, check output paths before writing, and load or replay saved Sessions.
+
+The `gbdraw.api` namespace exposes explicit input, planning, rendering, output, analysis-artifact, table, track, and Session types and functions. Use the package-root [Python API](python-api.md) for ordinary in-memory drawing.
 
 ## Request models
 

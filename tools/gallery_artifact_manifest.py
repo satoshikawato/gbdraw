@@ -128,6 +128,7 @@ def gallery_artifact_paths(examples: tuple[GallerySessionExample, ...] | None = 
                 example.source_svg_path,
                 example.gallery_svg_path,
                 example.thumbnail_path,
+                example.preview_path,
             }
         )
     return tuple(sorted(paths, key=_relative))
@@ -219,6 +220,7 @@ def _catalog_inventory() -> tuple[list[str], dict[Path, set[str]], set[str]]:
         "sources": {f"{example_id}.svg" for example_id in example_ids},
         "examples": {f"{example_id}.svg" for example_id in example_ids},
         "thumbnails": {f"{example_id}.webp" for example_id in example_ids},
+        "previews": {f"{example_id}.png" for example_id in example_ids},
     }
     membership = {
         GALLERY_ROOT / folder: {f"gallery/{folder}/{name}" for name in names}

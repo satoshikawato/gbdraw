@@ -2,11 +2,15 @@
 
 # Recipes
 
-These are command templates for common tasks. Supply the required inputs from
-one working directory and verify record identifiers before adapting a
-template. For version-pinned, clean-directory workflows, use the
-[Tutorials](./TUTORIALS/README.md). The [command-line technical
-documentation](./REFERENCE/command-line.md) describes exact option behavior.
+Start from gbdraw command-line templates to draw circular and linear genome
+diagrams. Find examples for comparing genomes, customizing colors and labels,
+and exporting figures.
+
+Supply the required inputs from one working directory and check record
+identifiers before adapting a template. For version-pinned, clean-directory
+workflows, use the [Tutorials](./TUTORIALS/README.md). The [command-line
+technical documentation](./REFERENCE/command-line.md) describes exact option
+behavior.
 
 ## Contents
 
