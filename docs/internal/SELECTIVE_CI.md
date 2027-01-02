@@ -171,6 +171,14 @@ counted under [Smoke inventory](#smoke-inventory-and-regression-retention). When
 PR plan requires `web-pr-smoke`, the `gallery` job also runs the common-nine Gallery
 first-Generate parity command, `npm run test:web:gallery-publication`;
 `tests/ci/ci-impact-cli.test.mjs` keeps that command out of `web-pr-smoke`.
+On every pull request and `dev` run of the `gallery` job, its step `Project the
+Gallery Sessions` runs `node tests/web/session-request.test.mjs --project-session`
+on each `gbdraw/web/gallery/sessions/*.gbdraw` file, and fails when none is
+there. A pull request that changes the Gallery Sessions (class `gallery`)
+therefore checks their projection before it merges.
+`tests/ci/ci-impact-cli.test.mjs` pins that no other `Tests` job projects them and that
+the pull request plan of a Gallery input and the `dev` tier both require this
+job.
 The `web-contracts-pr` and `web-pr-smoke` jobs execute in parallel instead of
 sharing one 15-minute serialized budget. Both jobs keep independent working
 directories, dependency installs, wheels, and browser state. The contracts job
@@ -394,7 +402,7 @@ that run's evidence for the jobs both tiers run with the same command:
 | `Tests` job on `dev` | Why the pull request job is the same |
 | --- | --- |
 | `recipes-standard`, `lint` | Same steps on both events |
-| `gallery` | Same pytest step; the pull request job may add the Gallery parity steps |
+| `gallery` | Same pytest and Gallery Session projection steps; the pull request job may add the Gallery parity steps |
 | `playwright-functional` | The same tree gives the same 18 planned lists; a pull request plan has no leaf tests, so each shard runs its whole list |
 
 The other dev jobs always run: `core` (Python 3.10 to 3.14; pull requests
