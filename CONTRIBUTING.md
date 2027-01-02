@@ -162,8 +162,8 @@ tool that places, uploads, and deletes them:
 
 - Input files of 2 MiB or more under `tests/test_inputs/` and `examples/`,
   listed in `tests/test_data.json` and kept in a test-data Release.
-- Gallery outputs: the Sessions, source and example SVGs, and tutorial media
-  under `gbdraw/web/gallery/`, listed (rows with an `asset`) in
+- Gallery outputs: the Sessions, source and example SVGs, preview PNGs, and
+  tutorial media under `gbdraw/web/gallery/`, listed (rows with an `asset`) in
   `gbdraw/web/gallery/artifact-manifest.json` and kept in the
   `gallery-assets` Release.
 
@@ -180,7 +180,7 @@ and every Playwright configuration run it at start; a plain `node --test` run
 and other tools do not, so run it once after you clone, and again after each
 rebase or merge of `dev` that changes either manifest.
 
-A Playwright spec reads these files, and the four Gallery output folders,
+A Playwright spec reads these files, and the five Gallery output folders,
 inside a test, never at module load: `playwright test --list` loads the specs
 without the global setup, and the CI impact job lists them in a checkout that
 lacks the files. `tests/ci/release-files.test.mjs` lists every Playwright
@@ -199,7 +199,7 @@ Placed files are hard links to read-only cache entries: a tool that rewrites
 one replaces the file instead of writing into it.
 
 `fetch` replaces a file that differs from the manifest, or removes a file
-under the four Gallery output folders that the manifest no longer names, only
+under the five Gallery output folders that the manifest no longer names, only
 when your cache holds the file's bytes, and lists the files it removed. An
 unchanged copy of a Gallery output saved there under a new name is removed
 too: to start a new example from a copy, edit the copy elsewhere and move it

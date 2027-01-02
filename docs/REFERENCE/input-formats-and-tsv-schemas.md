@@ -2,9 +2,9 @@
 
 # Input formats and TSV schemas
 
-gbdraw reads GenBank, DDBJ, EMBL, and paired GFF3 and FASTA files for genome
-diagrams. See how it parses records and how to format TSV files for BLAST hits,
-depth tracks, or colors and labels.
+gbdraw reads GenBank, DDBJ, EMBL, paired GFF3 and FASTA, or FASTA alone for
+genome diagrams. See how it parses records and how to format TSV files for
+BLAST hits, depth tracks, or colors and labels.
 
 ## Sequence and annotation files
 
