@@ -536,6 +536,7 @@ def test_the_worker_nucleotide_fasta_of_a_window_across_the_origin_is_the_cli_se
     from gbdraw.comparisons.losat_jobs import losat_search_frame_fasta
 
     [_query, subject] = _records(1)
+    subject.description = "a record with a description"
     path = tmp_path / "subject.gb"
     SeqIO.write([subject], path, "genbank")
     extracted = json.loads(str(_web_helpers()["extract_first_fasta"](str(path), "genbank", "600-250:origin")))
@@ -543,7 +544,47 @@ def test_the_worker_nucleotide_fasta_of_a_window_across_the_origin_is_the_cli_se
     [unit] = crop_then_reverse_records([subject], parse_region_specs(["600-250:origin"]), [False], **IN_MEMORY)[0][0]
     sequence = "".join(extracted["fasta"].splitlines()[1:])
     assert sequence == str(subject.seq[599:] + subject.seq[:250])
-    assert sequence == "".join(losat_search_frame_fasta(unit).text().splitlines()[1:])
+    # The whole text, header included: the page hashes it into the raw LOSAT cache key the CLI computes (OV-4903).
+    assert extracted["fasta"] == losat_search_frame_fasta(unit).text()
+    assert extracted["fasta"].startswith(f">{subject.id}\n")
+
+
+def test_the_worker_nucleotide_fasta_of_a_lower_case_fasta_file_is_the_cli_search_frame(tmp_path: Path) -> None:
+    """The Worker writes the sequence lines upper case, as the CLI does, whatever case the file holds."""
+
+    from gbdraw.comparisons.losat_jobs import losat_search_frame_fasta
+
+    [_query, subject] = _records(1)
+    path = tmp_path / "subject.fa"
+    bases = str(subject.seq).lower()
+    path.write_text(
+        f">{subject.id} a lower-case copy\n" + "".join(f"{bases[i:i + 70]}\n" for i in range(0, len(bases), 70)),
+        encoding="utf-8",
+    )
+    extracted = json.loads(str(_web_helpers()["extract_first_fasta"](str(path), "fasta", "600-250:origin", None, "0", True)))
+    assert "error" not in extracted, extracted.get("error")
+    [read] = SeqIO.parse(path, "fasta")
+    [unit] = crop_then_reverse_records(
+        [read], parse_region_specs(["600-250:origin"]), [False], is_circular=True, source_kind="fasta"
+    )[0][0]
+    assert extracted["fasta"] == losat_search_frame_fasta(unit).text()
+    assert extracted["fasta"].split("\n", 1)[1] == extracted["fasta"].split("\n", 1)[1].upper()
+
+
+def test_the_worker_nucleotide_fasta_of_a_whole_genbank_record_is_the_cli_search_frame(tmp_path: Path) -> None:
+    """With no window, the header is the record's id alone, as the CLI writes it."""
+
+    from gbdraw.comparisons.losat_jobs import losat_search_frame_fasta
+
+    [_query, subject] = _records(1)
+    subject.description = "a record with a description"
+    path = tmp_path / "subject.gb"
+    SeqIO.write([subject], path, "genbank")
+    extracted = json.loads(str(_web_helpers()["extract_first_fasta"](str(path), "genbank")))
+    assert "error" not in extracted, extracted.get("error")
+    assert extracted["fasta"] == losat_search_frame_fasta(SeqIO.read(path, "genbank")).text()
+    assert extracted["fasta"].startswith(f">{subject.id}\n")
+    assert (extracted["record_id"], extracted["record_length"]) == (subject.id, len(subject.seq))
 
 
 # The record's display option decides whether it is circular, else the topology its file states (D-28): the Worker

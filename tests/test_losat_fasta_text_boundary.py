@@ -31,6 +31,7 @@ CALLERS: dict[str, int] = {
     "gbdraw/web_support/sequence_search.py::read_search_queries": 1,
     # The Worker's protein extraction reply, which the page passes to the LOSAT Wasm module.
     "gbdraw/web/js/app/python-helpers.js::extract_cds_protein_fasta": 1,
+    "gbdraw/web/js/app/python-helpers.js::extract_first_fasta": 1,
 }
 
 
