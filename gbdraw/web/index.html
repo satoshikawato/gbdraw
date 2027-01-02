@@ -4863,7 +4863,7 @@
                         <summary :aria-label="t('Layout')"><settings-section-title section="layout"></settings-section-title> <setting-note setting="layout"></setting-note> <help-tip :text="t('Control track placement and layout-related options.')"></help-tip></summary>
                         <div class="mt-2 space-y-3 pt-2 border-t border-slate-200">
                             <div class="text-xs space-y-1" data-figure-size-field>
-                                <span class="input-label text-[10px] mb-1">{{ t('Figure size') }} <help-tip id="help-figure-size" :text="t('The size of the whole figure, legend and title included. The map is fitted to it; font sizes and line widths stay as set. Leave a side empty for Auto.')"></help-tip></span>
+                                <span class="input-label text-[10px] mb-1">{{ t('Figure size') }} <help-tip id="help-figure-size" :text="t('Size includes legend and title. The map is fitted; line widths, set fonts, and Linear text keep their size. Circular Auto text, such as feature labels, center text, and GC or depth axis numbers, can change size. Leave a side empty for Auto.')"></help-tip></span>
                                 <div class="grid grid-cols-[minmax(3rem,max-content)_minmax(0,1fr)_auto] items-center gap-1">
                                     <label for="figure-width" class="text-[11px] text-slate-600">{{ t('Width') }}</label>
                                     <span class="hint-width-field min-w-0"><span data-hint-width aria-hidden="true"></span>

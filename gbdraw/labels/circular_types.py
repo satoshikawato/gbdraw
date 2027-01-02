@@ -122,9 +122,7 @@ class CircularLabel(_CircularLabelRequired, total=False):
       contact as fractions of the ink box);
     - radial placement: ``placement``, ``placed_angle_deg``, ``text_x``,
       ``text_y``, ``rotation_deg``, ``text_anchor``, ``dominant_baseline``,
-      ``oriented_corners``, ``aabb_local``;
-    - radial layout summary: ``required_radius_growth_px``,
-      ``layout_collision_counts``.
+      ``oriented_corners``, ``aabb_local``.
     """
 
     is_inner: bool
@@ -153,17 +151,20 @@ class CircularLabel(_CircularLabelRequired, total=False):
     dominant_baseline: str
     oriented_corners: tuple[Point, ...]
     aabb_local: AabbTuple
-    required_radius_growth_px: float
-    layout_collision_counts: tuple[int, int, int, int]
 
 
 @dataclass(frozen=True)
 class CircularLabelLayoutResult:
-    """Complete placement result consumed by rendering and canvas orchestration."""
+    """Complete placement result consumed by rendering and canvas orchestration.
+
+    ``required_radius_growth_px`` is how much larger a circle inner labels need. ``ring_push_px`` is how far the outer
+    or the inner label ring stands off the radius it has with the shortest leaders: 0 where the labels have room there.
+    """
 
     labels: tuple[CircularLabel, ...]
     content_bounds: AabbTuple | None
     required_radius_growth_px: float = 0.0
+    ring_push_px: float = 0.0
     text_collision_count: int = 0
     leader_text_collision_count: int = 0
     leader_crossing_count: int = 0

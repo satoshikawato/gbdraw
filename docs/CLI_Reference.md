@@ -365,8 +365,11 @@ options:
                         center definition (default: 30). A narrower track, or
                         a typed width, is not narrowed.
   --label_font_size LABEL_FONT_SIZE
-                        Label font size (optional; default: 14 (px) for
-                        genomes < 75 kb, 8 (px) for genomes >= 75 kb)
+                        Label font size in px (optional). Default: 14 for
+                        genomes < 75 kb; for >= 75 kb, 14 when feature labels
+                        have room, no figure size is set, and
+                        --label_rendering is not embedded_only, else 8. Set it
+                        to keep one size.
   -f, --format FORMAT   Output file formats, comma-separated: svg,
                         interactive_svg, png, pdf, eps, ps (default: svg).
                         PNG, PDF, EPS, and PS require CairoSVG; install with:
@@ -374,15 +377,21 @@ options:
   --figure_width LENGTH|auto
                         Width of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
-                        The figure is laid out again to fit (the Linear
-                        sequence width or the Circular radius changes); fonts
-                        and line widths keep their size. Default: auto.
+                        The map is fitted (Linear sequence width or Circular
+                        radius changes). Line widths, Linear text, and set
+                        font sizes keep their size. In Circular, unless set,
+                        feature labels (>= 75 kb) are 8 px, center text
+                        shrinks to avoid tracks, and GC content or depth axis
+                        numbers scale (5 to 8 px). Default: auto.
   --figure_height LENGTH|auto
                         Height of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
-                        The figure is laid out again to fit (the Linear
-                        sequence width or the Circular radius changes); fonts
-                        and line widths keep their size. Default: auto.
+                        The map is fitted (Linear sequence width or Circular
+                        radius changes). Line widths, Linear text, and set
+                        font sizes keep their size. In Circular, unless set,
+                        feature labels (>= 75 kb) are 8 px, center text
+                        shrinks to avoid tracks, and GC content or depth axis
+                        numbers scale (5 to 8 px). Default: auto.
   --dpi DPI             PNG resolution in pixels per inch (positive integer;
                         default: 300, or with --session the PNG DPI the
                         Session saved; 96 draws one pixel per SVG pixel). PNG
@@ -2186,15 +2195,21 @@ options:
   --figure_width LENGTH|auto
                         Width of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
-                        The figure is laid out again to fit (the Linear
-                        sequence width or the Circular radius changes); fonts
-                        and line widths keep their size. Default: auto.
+                        The map is fitted (Linear sequence width or Circular
+                        radius changes). Line widths, Linear text, and set
+                        font sizes keep their size. In Circular, unless set,
+                        feature labels (>= 75 kb) are 8 px, center text
+                        shrinks to avoid tracks, and GC content or depth axis
+                        numbers scale (5 to 8 px). Default: auto.
   --figure_height LENGTH|auto
                         Height of the whole figure, legend and title included,
                         with a unit: mm, cm, in, or px (for example 180mm).
-                        The figure is laid out again to fit (the Linear
-                        sequence width or the Circular radius changes); fonts
-                        and line widths keep their size. Default: auto.
+                        The map is fitted (Linear sequence width or Circular
+                        radius changes). Line widths, Linear text, and set
+                        font sizes keep their size. In Circular, unless set,
+                        feature labels (>= 75 kb) are 8 px, center text
+                        shrinks to avoid tracks, and GC content or depth axis
+                        numbers scale (5 to 8 px). Default: auto.
   --dpi DPI             PNG resolution in pixels per inch (positive integer;
                         default: 300, or with --session the PNG DPI the
                         Session saved; 96 draws one pixel per SVG pixel). PNG

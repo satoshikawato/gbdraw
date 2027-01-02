@@ -1463,19 +1463,19 @@ def test_radial_preflight_replans_final_slot_without_stale_assignment(monkeypatc
         return result
     def capture_labels(*args, **kwargs):
         result = real_labels(*args, **kwargs)
-        layouts.append((kwargs, result.labels))
+        layouts.append((kwargs, result.labels, result.radial))
         return result
     def capture_candidates(*args, **kwargs):
-        result = real_candidates(*args, **kwargs)
-        candidates.append(result)
-        return result
+        candidates.append(kwargs["font_size"])
+        return real_candidates(*args, **kwargs)
     monkeypatch.setattr(placement, "plan_feature_placements", capture_plan)
     monkeypatch.setattr(assembly, "prepare_label_list", capture_labels)
     monkeypatch.setattr(assembly, "_region_labels_on_other_tracks", capture_drawn)
     monkeypatch.setattr(labels, "build_circular_label_candidates", capture_candidates)
     first = plan_request(request).build().tostring()
     assert [slot.direction for slot, _, _ in plans] == ["inside", "outside"]
-    assert len(candidates) == 1  # Text/source candidates are independent of final lane geometry.
+    # Text/source candidates are independent of final lane geometry: once per label size, the larger one tried first.
+    assert candidates == [14.0, 8.0]
     final = plans[-1][1]
     assert all(f.placement is final[key] for key, f in plans[-1][2].items())
     assert all(a.side == "outward" for a in final.values())
@@ -1496,7 +1496,7 @@ def test_radial_preflight_replans_final_slot_without_stale_assignment(monkeypatc
     feature_slot = next(slot for slot in drawn[-1].slots if slot.renderer == "features")
     assert feature_slot.reserved_band_px.inner_px <= layout.all_band_px.inner_px
     assert feature_slot.reserved_band_px.outer_px >= layout.all_band_px.outer_px
-    assert max(label.get("required_radius_growth_px", 0) for label in layouts[-1][1]) <= 1e-3
+    assert layouts[-1][2].labels and layouts[-1][2].required_radius_growth_px <= 1e-3
     plans.clear()
     second = plan_request(request).build().tostring()
     assert second == first

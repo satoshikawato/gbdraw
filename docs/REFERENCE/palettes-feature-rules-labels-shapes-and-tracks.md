@@ -460,6 +460,44 @@ The schemas for default-color, specific-color, qualifier-priority,
 label-filter, label-override, and visibility tables are in [Input formats and
 TSV schemas](input-formats-and-tsv-schemas.md#styling-tables).
 
+### Automatic Circular label size
+
+By default, Circular feature labels are 14 px under 75 kb: the sum of record
+lengths decides on one circle (`--one_circle`), and the longest record on a
+multi-record canvas (`--multi_record_canvas`). At 75 kb or longer, figures
+without a set width or height get 14 px when labels have room, else 8 px; those
+with one keep 8 px (6 pt on paper), as do `--label_rendering embedded_only` and
+region labels without their own size.
+
+Labels have room at 14 px when the drawn layout keeps feature order with no
+overlaps, crossing leader lines, labels on centre text, or leaders through
+another label's name (or their own label's name for horizontal labels):
+
+- Horizontal (default): 14 px uses at most a quarter of the free height outside
+  and inside each, and a quick first placement without overlap repair has no
+  overlaps, crossing leaders, or labels on centre text. That check, never
+  drawn, only decides whether normal placement runs. If it fails or normal
+  placement moves a label out of its column to keep leaders clear of labels or
+  each other (a neighbour's text under one text line away before stands one or
+  more after, outside and inside separately), even a map clean or almost clean
+  with `--label_font_size 14` gets 8 px. In normal placement with
+  `--labels both`, no inside label's text box (no margin) may reach the inner
+  edge of the features or the axis circle's stroke at any angle (even where no
+  feature is drawn), or touch a scale number's letters.
+- Radial (`--label_placement radial`): 14 px does not push the ring past the
+  shortest leader lines.
+- Neither a legend nor region labels cause conflicts, and no region label warns
+  (such as one cut to fit its circle).
+
+Feature labels share one size per figure (inside, outside, across records): if
+one record lacks room, all get 8 px. No fixed count decides; maps with over 100
+labels can get 14 px when room allows. At 14 px fewer names fit inside
+features; names inside at 8 px can stand outside with leader lines.
+
+Set `--label_font_size` to keep one size across figures (Python
+`config_overrides`: `labels.font_size.short`, `labels.font_size.long`; Web:
+**Label Font Size**).
+
 ## Labels that do not fit
 
 After a figure is laid out, gbdraw checks every drawn label: Circular outer,

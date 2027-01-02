@@ -2,7 +2,7 @@
 /** @import { DrawingState } from '../state.js' */
 /** @import { TrackSlotRow } from '../services/track-slot-validation.js' */
 /** @import { AutoLengthPurpose, CircularDiagramRecords } from '../services/record-options.js' */
-import { circularDiagramAutoLengths } from '../services/record-options.js';
+import { circularDiagramAutoLengths, draftLabelsKeepLongSize } from '../services/record-options.js';
 import { drawsOneCircle } from '../services/one-circle-layout.js';
 import {
   circularAutoWidthsPx,
@@ -167,7 +167,9 @@ const normalizeLengthParam = (value) => {
  *   longest drawn axis of the shown Result that drew this draft (Python's `drawnAxisLength`), null while it is not
  *   known; undefined while no record is cut, so the axis is the longest record
  * @property {() => number | null} circularDefinitionDrawnPx the size the shown Circular Result of this drawing drew
- *   an Auto definition at when Python drew it smaller than the start size (`drawnDefinitionFontPx`), else null
+ *   an Auto definition at when Python drew it smaller than the start size (`drawnAutoFontPx`), else null
+ * @property {() => number | null} circularLabelDrawnPx the size the shown Circular Result drew its Auto labels at, while
+ *   the next Generate draws its records (`redrawsShownCircularResults`) by the same size rule, else null
  */
 /** @type {WeakMap<RecordLengthState, DrawnLengthSources>} */
 const drawnLengthSources = new WeakMap();
@@ -607,6 +609,20 @@ const scaleIntervalText = (state) => {
   return interval ? withAuto(formatBp(interval)) : t('by record length (auto)');
 };
 
+// Circular labels nobody sized take the short records' size on a short record, and on a long one where they have room
+// for it. Python alone measures the room, so until it drew these records the text of a long one names both sizes,
+// except where the room does not count (`draftLabelsKeepLongSize`).
+/** @param {RecordLengthState} state @param {DrawingState} drawing */
+const circularLabelFontSizeText = (state, drawing) => {
+  const sizes = DEFAULTS.circular.labelFontSizePx;
+  const sizeClass = activeCircularLengthParam(state, drawing);
+  const drawn = sizeClass === 'short' ? null : drawnLengthSources.get(state)?.circularLabelDrawnPx() ?? null;
+  if (drawn !== null) return withAuto(formatPx(drawn));
+  return sizeClass === 'long' && !draftLabelsKeepLongSize(drawing)
+    ? withAuto(`${roundDisplayNumber(sizes.long)} / ${formatPx(sizes.short)}`)
+    : formatShortLong(sizes, formatPx, sizeClass);
+};
+
 // Linear labels take the size class of the records in the label scope, which
 // can differ from the class of the diagram (OV-493).
 /** @param {RecordLengthState} state @param {DrawingState} drawing */
@@ -671,7 +687,7 @@ const autoTextByKey = (state, drawing, key, context = null) => {
     case 'lineStrokeWidth': return lengthDependentPx(state, drawing, DEFAULTS.feature.lineStrokeWidthPx);
     case 'labelFontSize':
       return String(state?.mode?.value || state?.mode || 'circular') === 'circular'
-        ? lengthDependentPx(state, drawing, DEFAULTS.circular.labelFontSizePx)
+        ? circularLabelFontSizeText(state, drawing)
         : linearLabelFontSizeText(state, drawing);
     case 'labelRendering': return t('per label');
     case 'linearLabelPlacement': return linearLabelPlacementText(drawing);
@@ -709,7 +725,7 @@ const autoTextByKey = (state, drawing, key, context = null) => {
 export const createAutoValueDisplay = (state, sources = {}) => {
   drawnLengthSources.set(state, {
     circularDiagrams: () => [], linearRecordLengths: () => [], linearWrappedAxisLength: () => undefined,
-    circularDefinitionDrawnPx: () => null, ...sources
+    circularDefinitionDrawnPx: () => null, circularLabelDrawnPx: () => null, ...sources
   });
   /**
    * @param {string} key

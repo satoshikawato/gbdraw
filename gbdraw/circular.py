@@ -800,7 +800,11 @@ def _circular_parser() -> argparse.ArgumentParser:
     _add_circular_center_args(parser)
     parser.add_argument(
         '--label_font_size',
-        help=f'Label font size (optional; default: 14 ({SVG_SIZE_UNIT}) for genomes < 75 kb, 8 ({SVG_SIZE_UNIT}) for genomes >= 75 kb)',
+        help=(
+            f'Label font size in {SVG_SIZE_UNIT} (optional). Default: 14 for genomes < 75 kb; for >= 75 kb, 14'
+            ' when feature labels have room, no figure size is set, and --label_rendering is not '
+            'embedded_only, else 8. Set it to keep one size.'
+        ),
         type=argparse_float)
     _add_format_arg(parser)
     _add_figure_size_args(parser)

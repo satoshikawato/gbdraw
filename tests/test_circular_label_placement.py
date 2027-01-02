@@ -190,6 +190,7 @@ def _random_label_set(
         middle_radius = feature_radius * 0.75 if is_inner else radius * 0.95
         label = {
             "label_text": "x",
+            "stable_id": f"label{len(labels)}",
             "middle": middle,
             "start_x": label_radius * math.cos(angle + jitter),
             "start_y": label_radius * math.sin(angle + jitter),
@@ -3487,7 +3488,7 @@ def test_resolve_label_leader_line_collisions_reduces_fixture_collisions() -> No
     before_overlaps = _count_overlaps_with_min_gap(labels, total_length)
     assert before_collisions > 0
 
-    optimized = circular_labels_module._resolve_label_leader_line_collisions(
+    optimized, _left_column = circular_labels_module._resolve_label_leader_line_collisions(
         labels,
         total_length,
         margin_px=circular_labels_module.LEADER_LABEL_COLLISION_MARGIN_PX,

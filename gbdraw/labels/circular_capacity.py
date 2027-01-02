@@ -53,6 +53,9 @@ CAPACITY_LEVER_RATIO = 1.0
 # The ratio is a lower bound of the room any placement with its anchors on the ellipse needs, so a side over
 # this cannot be packed on it (the order-preserving packer is not tried, CP-D04).
 PACKABLE_RATIO = 1.0
+# Labels nobody gave a size take the short records' larger one on a long record when each side needs at most this
+# many times the room at that size. Up to 0.24 the measured figures look clean, from 0.30 they look full.
+LARGER_LABEL_ROOM_RATIO = 0.25
 
 CapacityLevel: TypeAlias = Literal["fits", "near", "over"]
 
@@ -84,7 +87,8 @@ class CircularLabelCapacity:
 
 
 class CircularLabelCapacityExceeded(Exception):
-    """A record's horizontal labels need much more room than the map has, so they were not placed (CAPACITY-STOP)."""
+    """A record's horizontal labels need much more room than the map has, so they were not placed (CAPACITY-STOP), or
+    more than the larger Auto size may take (``LARGER_LABEL_ROOM_RATIO``, or a crowd a "brief" search leaves)."""
 
     def __init__(self, capacities: Sequence[CircularLabelCapacity]) -> None:
         super().__init__("Circular labels need much more room than the map has.")
@@ -215,6 +219,15 @@ def sides_packable(capacities: Sequence[CircularLabelCapacity]) -> bool:
     return all(capacity.record.ratio <= PACKABLE_RATIO for capacity in capacities)
 
 
+def check_larger_labels_room(capacities: Sequence[CircularLabelCapacity]) -> None:
+    """Raise :class:`CircularLabelCapacityExceeded` when a side's labels, of the larger Auto size, need over
+    ``LARGER_LABEL_ROOM_RATIO``. The ratio adds up a whole side, so a crowd at one place shows only once they are placed."""
+
+    over = [capacity for capacity in capacities if capacity.record.ratio > LARGER_LABEL_ROOM_RATIO]
+    if over:
+        raise CircularLabelCapacityExceeded(over)
+
+
 def check_label_capacity(record_id: str, capacities: Sequence[CircularLabelCapacity]) -> None:
     """Stop a record whose labels need much more room than the map has, or warn for the sides near the limit.
 
@@ -246,9 +259,11 @@ __all__ = [
     "CircularLabelCapacity",
     "CircularLabelCapacityExceeded",
     "HorizontalLabelKind",
+    "LARGER_LABEL_ROOM_RATIO",
     "LabelArc",
     "PACKABLE_RATIO",
     "check_label_capacity",
+    "check_larger_labels_room",
     "circular_label_capacity",
     "label_capacity_checked",
     "label_capacity_progress",

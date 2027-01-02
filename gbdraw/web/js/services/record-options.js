@@ -1,11 +1,15 @@
 // @ts-check
 /** @import { LinearSeqWindow } from './drawing/inputs.js' */
-import { circularRecordsOff, circularRecordsToDraw, recordOrderRows, recordSelectorNumber } from './record-draw-selection.js';
+import { cardHoldsRecordKey, circularRecordsOff, circularRecordsToDraw, recordOrderRows, recordSelectorNumber } from './record-draw-selection.js';
 import { pythonStrip } from '../utils/python-spaces.js';
 /** @import { NamedCardRecords } from './record-draw-selection.js' */
 /** @import { CircularListRecord } from './record-discovery.js' */
 /** @import { CircleLengths, CircleLengthsDraft } from './one-circle-layout.js' */
 import { draftCircleLengths, drawsOneCircle } from './one-circle-layout.js';
+import { requestedFigureSize } from './figure-size-form.js';
+/** @import { CanonicalRecord, CanonicalRenderRequest } from '../contracts/request.generated.js' */
+/** @import { ResolvedTrackSlotGeometry } from '../contracts/session.generated.js' */
+/** @import { FigureLengthFormValue } from './figure-size-form.js' */
 import { diagnosticError } from '../utils/error-normalization.js';
 import { numberText } from '../utils/i18n.js';
 import { NULL_RECORD_SELECTOR_WORDS } from '../contracts/schema.generated.js';
@@ -655,8 +659,68 @@ export const circularRequestDiagrams = (records, drawing) => {
  * @typedef {object} ShownRequest
  * @property {string} mode
  * @property {string} grouping `batch` draws one Result per record, in request order; any other grouping one Result
- * @property {readonly { recordKey: string }[]} records
+ * @property {readonly Pick<CanonicalRecord, 'recordKey' | 'cardinality'>[]} records
  */
+
+/**
+ * The keys of the records each shown Circular Result draws, by Result; empty while none is shown. A request record that
+ * stands for its whole file (`all`) names neither its records nor their number: they are those the Results' geometry
+ * says Python drew of it. Its own key stands where the geometry names none (a Result saved before Session 51).
+ * @param {ShownRequest | null} shownRequest
+ * @param {Pick<ResolvedTrackSlotGeometry, 'records'> | null} geometry the track-slot geometry of the shown Results
+ * @returns {string[][]}
+ */
+export const shownCircularRecordKeys = (shownRequest, geometry) => {
+  if (shownRequest === null || shownRequest.mode !== 'circular') return [];
+  const drawn = new Set(geometry?.records.map((record) => String(record.recordKey ?? '')));
+  const keys = shownRequest.records.flatMap(({ recordKey, cardinality }) => {
+    const ofFile = cardinality === 'all' ? [...drawn].filter((key) => cardHoldsRecordKey(recordKey, key)) : [];
+    return ofFile.length > 0 ? ofFile : [recordKey];
+  });
+  return shownRequest.grouping === 'batch' ? keys.map((key) => [key]) : [keys];
+};
+
+/**
+ * Whether the next Generate draws the shown Circular Results again, each with the same records: a size a Result chose
+ * by the room its labels had speaks for these records only. True while the records of the next Generate are not read,
+ * as after a Load.
+ * @param {Pick<CircularDiagramRecords, 'recordKeys'>[]} diagrams
+ * @param {string[][]} shown the record keys of the shown Results (`shownCircularRecordKeys`)
+ */
+export const redrawsShownCircularResults = (diagrams, shown) => (
+  diagrams.length === 0 || (diagrams.length === shown.length && diagrams.every(({ recordKeys }, index) => (
+    recordKeys.length === shown[index].length && recordKeys.every((key) => shown[index].includes(key))
+  )))
+);
+
+/**
+ * Whether Circular labels nobody sized keep the long records' size on a long record whatever their room: in a figure
+ * with a set width or height, and when they are drawn inside their features only. A fixed rule of Python's
+ * (`_checked_circular_drawing`, `_larger_labels_with_room`), pinned by `circularLabelSizes` of the Auto size vectors.
+ * @param {boolean} sizedFigure
+ * @param {unknown} rendering the label rendering, as the form and `labels.rendering` name it
+ */
+const labelsKeepLongSize = (sizedFigure, rendering) => sizedFigure || rendering === 'embedded_only';
+
+/**
+ * `labelsKeepLongSize` of what the next Generate draws.
+ * @param {{ form: { figure_width: FigureLengthFormValue, figure_height: FigureLengthFormValue }, adv: { label_rendering: string } }} drawing
+ */
+export const draftLabelsKeepLongSize = ({ form, adv }) => (
+  labelsKeepLongSize(Boolean(form.figure_width || form.figure_height), adv.label_rendering)
+);
+
+/**
+ * `labelsKeepLongSize` of a committed request, from its override leaf or its full config (a CLI request).
+ * @param {CanonicalRenderRequest} request
+ */
+export const requestLabelsKeepLongSize = (request) => {
+  const { configOverrides, config } = /** @type {{ configOverrides?: Record<string, unknown> | null,
+    config?: { labels?: { rendering?: unknown } } | null }} */ (request.diagramOptions);
+  return labelsKeepLongSize(
+    requestedFigureSize(request) !== null, configOverrides?.['labels.rendering'] ?? config?.labels?.rendering
+  );
+};
 
 /**
  * The lengths whose longest sets the size class the Circular track slot
@@ -667,16 +731,12 @@ export const circularRequestDiagrams = (records, drawing) => {
  * Result is shown or the next Generate draws none of its records; empty while
  * no length is known.
  * @param {CircularDiagramRecords[]} diagrams
- * @param {ShownRequest | null} shownRequest
+ * @param {string[][]} shown the record keys of the shown Results (`shownCircularRecordKeys`)
  * @param {number} resultIndex the shown Result
  * @returns {number[]}
  */
-export const circularEstimateLengths = (diagrams, shownRequest, resultIndex) => {
-  const circularRecords = shownRequest !== null && shownRequest.mode === 'circular' ? shownRequest.records : [];
-  const shownRecords = shownRequest !== null && shownRequest.grouping === 'batch'
-    ? circularRecords.slice(resultIndex, resultIndex + 1)
-    : circularRecords;
-  const shownKeys = new Set(shownRecords.map((record) => record.recordKey));
+export const circularEstimateLengths = (diagrams, shown, resultIndex) => {
+  const shownKeys = new Set(shown[resultIndex] ?? []);
   const diagram = diagrams.find(({ recordKeys }) => recordKeys.some((key) => shownKeys.has(key))) || diagrams[0];
   return diagram ? circularDiagramAutoLengths(diagram, 'sizeClass') : [];
 };

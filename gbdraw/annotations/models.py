@@ -287,7 +287,7 @@ class RegionAnnotationStyle:
     fill_opacity: float = 0.2
     hatch: HatchStyle | None = None
     label_color: str = "#202020"
-    # None: the font size of the feature labels of the drawing (annotation_label_font_size).
+    # None: the size the config gives the feature labels of the drawing (annotation_label_font_size).
     label_font_size: float | None = None
     label_orientation: Literal["auto", "horizontal", "tangent", "radial", "arc"] = "auto"
     label_position: LabelPosition = "center"
@@ -983,8 +983,9 @@ def annotation_solid_fill(mark: str, style: RegionAnnotationStyle) -> str:
 
 
 def annotation_label_font_size(style: RegionAnnotationStyle, feature_label_font_size: float) -> float:
-    """A region label's font size: its style's own, else ``feature_label_font_size``, the font size the
-    feature labels of its drawing use."""
+    """A region label's font size: its style's own, else ``feature_label_font_size``, the size the config
+    gives the feature labels of its drawing. Circular feature labels that take the larger Auto size where they have
+    room (``LARGER_LABEL_ROOM_RATIO``) are placed after it and do not change it."""
 
     return float(feature_label_font_size if style.label_font_size is None else style.label_font_size)
 

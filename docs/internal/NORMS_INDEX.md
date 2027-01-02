@@ -719,6 +719,9 @@ under "Cited ids without a record".
   - `tests/web/label-fit.test.mjs`
   - `tests/web/mode-scoped-session.test.mjs`
 
+- [PD-OI-2385](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-2385-draw-circular-feature-labels-nobody-sized-at-14-px-where-a-long-record-has-room): Draw Circular feature labels nobody sized at 14 px where a long record has room. ACCEPTED, concern `diagram.circular-label-auto-size`, scenario revision 1.
+  - `tests/test_circular_label_size_by_room.py`
+
 - [PD-OI-098](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-098-font-of-the-diagram-text): Font of the diagram text. ACCEPTED, concern `diagram-generation.diagram-font`, scenario revision 2, supersedes scenario revision 1.
   - `tests/web/load-repair-dialog.test.mjs`
 

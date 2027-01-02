@@ -178,6 +178,17 @@ presentation](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#fea
 covers qualifier priority, whitelist and blacklist behavior, overrides, and
 overlap controls.
 
+### Why did all Circular map labels get smaller after adding a few?
+
+Circular maps of genomes 75 kb or longer default to 14 px feature labels when
+they have room, else 8 px. One figure uses one size (inside, outside, across
+records), so adding a few near the limit turns all to 8 px. Setting a figure
+width or height also gives 8 px. Keep one size with
+`gbdraw circular --gbk genome.gb --labels --label_font_size 8`, **Label Font
+Size** (Web), or `labels.font_size.short`, `labels.font_size.long` (Python).
+See [automatic Circular label
+size](./REFERENCE/palettes-feature-rules-labels-shapes-and-tracks.md#automatic-circular-label-size).
+
 ### Why did gbdraw draw nothing and say my labels do not fit?
 
 Some labels would overlap, or radial labels needed more room than the circular

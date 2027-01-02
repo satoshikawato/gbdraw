@@ -11,14 +11,16 @@
 import { inputSummaryOf, oneCircleOmittedText } from '../services/input-summary.js';
 import { oneCircleRefusalText, oneCircleShowRefusalText } from '../services/one-circle-layout.js';
 import { readRegionAxisRecords } from '../services/region-axis.js';
-import { drawnDefinitionFontPx } from '../services/track-slot-display.js';
+import { drawnAutoFontPx } from '../services/track-slot-display.js';
 import { cardHoldsRecordKey } from '../services/record-draw-selection.js';
 import { requestLinearWrapLeaf, shownLinearWrap, wrapFormValue } from '../services/linear-wrap-form.js';
 import {
-  circularDrawingRegionNote, circularDrawingWindowRows, linearCardRegion, regionClampNote
+  circularDrawingRegionNote, circularDrawingWindowRows, draftLabelsKeepLongSize, linearCardRegion, redrawsShownCircularResults,
+  regionClampNote, requestLabelsKeepLongSize, shownCircularRecordKeys
 } from '../services/record-options.js';
 import { createLinearCardWindowReaders } from './linear-card-window-readers.js';
 import { cardDrawnRecords, cardFileRecordFacts } from '../services/linear-card-windows.js';
+/** @import { DrawnAutoFontField } from '../services/track-slot-display.js' */
 /** @import { DiagramMode, DrawingState, LinearSeq, SessionBusy, WebState } from '../state.js' */
 /** @import { CanonicalRenderRequest } from '../contracts/request.generated.js' */
 /** @import { OneCircleRefusedInput } from '../mode-profiles.js' */
@@ -94,6 +96,32 @@ const recordIdsOfResult = (request, trackSlotGeometry, resultCount) => {
     }
   }
   return ids;
+};
+
+/**
+ * The sizes the Result the active drawing shows drew its Auto Circular texts at (`drawnAutoFontPx`), which the Auto
+ * texts of the font size fields read; null while that drawing shows no Result of its own.
+ * @param {Pick<WebState, 'activeDrawing' | 'trackSlotResolvedGeometry' | 'selectedResultIndex'>} state
+ * @param {(drawing: DrawingState) => boolean} showsOwnResult
+ * @param {() => CanonicalRenderRequest | null} getCommittedCanonicalRenderRequest
+ */
+const shownAutoFonts = (state, showsOwnResult, getCommittedCanonicalRenderRequest) => {
+  /** @param {DrawnAutoFontField} field @returns {number | null} */
+  const shownAutoFontPx = (field) => (showsOwnResult(state.activeDrawing()) ? drawnAutoFontPx({
+    geometry: state.trackSlotResolvedGeometry.value, resultIndex: Number(state.selectedResultIndex.value) || 0, field
+  }) : null);
+  return {
+    shownDefinitionFontPx: () => shownAutoFontPx('definitionFontSizePx'),
+    // The drawn size is that of the drawn records under the drawn size rule: null too while the next Generate draws
+    // other records, or its figure size or label rendering changes whether the room counts.
+    /** @param {Parameters<typeof redrawsShownCircularResults>[0]} diagrams the diagrams the next Generate draws */
+    shownLabelFontPx: (diagrams) => {
+      const request = getCommittedCanonicalRenderRequest();
+      return request !== null && redrawsShownCircularResults(diagrams, shownCircularRecordKeys(request, state.trackSlotResolvedGeometry.value))
+        && requestLabelsKeepLongSize(request) === draftLabelsKeepLongSize(state.activeDrawing())
+        ? shownAutoFontPx('labelFontSizePx') : null;
+    }
+  };
 };
 
 /**
@@ -242,12 +270,6 @@ export const createShownDrawingReaders = ({
   const shownRecordIds = (drawing) => (showsOwnResult(drawing) ? recordIdsOfResult(
     getCommittedCanonicalRenderRequest(), state.trackSlotResolvedGeometry.value, results.value.length
   ) : new Map());
-  // The size the Result the active drawing shows drew its Auto Circular definition at, when Python drew it smaller
-  // than the start size (PD-OI-078); null while that drawing shows no Result of its own. The field's Auto text reads it.
-  /** @returns {number | null} */
-  const shownDefinitionFontPx = () => (showsOwnResult(state.activeDrawing()) ? drawnDefinitionFontPx({
-    geometry: state.trackSlotResolvedGeometry.value, resultIndex: Number(selectedResultIndex.value) || 0
-  }) : null);
   // Wrap Rows as the shown Result drew it (PD-OI-113), from Python's input
   // summary and the committed request of the drawing whose Result is shown:
   // the field's Auto text and the Auto hints of sizes and ticks read it.
@@ -269,6 +291,6 @@ export const createShownDrawingReaders = ({
   return {
     linearRegionNote, linearCardWindowView, linearLayoutCellRows, linearUnitPlacesOf, linearCardRecord, circularRegionNote,
     circularWindowRows, shownInputSummary, drawnLinearRecordLengths, committedLinearRecordsOf, awaitLinearRecordDiscovery, decorationsMoved, canvasPadded, shownCommittedRequest, shownRecordIds,
-    shownLinearWrapLeaf, shownLinearWrapReading, shownDefinitionFontPx, ...oneCircleNotices(state, shownInputSummary)
+    shownLinearWrapLeaf, shownLinearWrapReading, ...shownAutoFonts(state, showsOwnResult, getCommittedCanonicalRenderRequest), ...oneCircleNotices(state, shownInputSummary)
   };
 };

@@ -26,7 +26,7 @@ from pandas import DataFrame
 from svgwrite import Drawing
 from svgwrite.container import Group
 
-from ...auto_sizes import circular_track_width_px
+from ...auto_sizes import circular_track_width_px, determine_length_parameter
 from ...canvas import CircularCanvasConfigurator, CircularCanvasGeometry
 from ...analysis.conservation import (
     ConservationLegendSource,
@@ -66,7 +66,7 @@ from ...configurators.gc import _slot_skew_config, config_with_dinucleotide
 from ...configurators.legend import measure_legend
 from ...render_stages import _pre_keyed, render_stage
 from ...config.modify import with_config_overrides, with_fit_row_overrides
-from ...exceptions import ValidationError
+from ...exceptions import LabelLayoutError, ValidationError
 from ...features.factory import FeatureBuildResult, FeatureLayerMode, create_feature_layers
 from ...features.objects import FeatureObject
 from ...labels.label_ink import circular_label_ink
@@ -77,18 +77,26 @@ from ...labels.circular import (
     CircularLabelProbeStopped,
     CircularLabelRadii,
     DrawnLabelPass,
+    LargerLabelPass,
     PlacedCircularLabels,
     assign_leader_start_points,
     circular_label_fits,
     circular_label_font_size,
     circular_label_shape,
+    inner_labels_meeting,
+    labels_keep_feature_order,
     minimum_bbox_gap_px,
     circular_label_radii,
     prepare_label_list,
     x_overlap,
     y_overlap,
 )
-from ...labels.circular_repair import make_way_for_region_labels, record_defects, too_close_on_one_line
+from ...labels.circular_repair import (
+    leaders_through_text,
+    make_way_for_region_labels,
+    record_defects,
+    too_close_on_one_line,
+)
 from ...labels.circular_capacity import CircularLabelCapacity, CircularLabelCapacityExceeded
 from ...labels.circular_fit import CircularDefinitionFitProbe, CircularLabelFitProbe, CircularLabelLayout, font_grid
 from ...labels.circular_radial import RADIAL_GROWTH_TOLERANCE_PX
@@ -3260,11 +3268,14 @@ def _default_outer_label_arena(
 class _PlacementReport(NamedTuple):
     """What a record's drawn placement reports besides its labels: radial labels refused for want of room
     (OV-694, RADIAL-JOIN), the sides whose labels need much more room than the map has and were not placed
-    (CAPACITY-STOP), and what the label pass left that the packed placement would try the packer on (CP-D11)."""
+    (CAPACITY-STOP), what the label pass left that the packed placement would try the packer on (CP-D11), and whether
+    the labels took the larger Auto size (``_with_larger_labels``). The caller applies that size to its own profile: a
+    reused result was placed with a profile that may differ in what the labels do not read."""
 
     radial_refused: bool = False
     capacity: tuple[CircularLabelCapacity, ...] = ()
     packer_skipped: PackerSkip | None = None
+    larger_labels: bool = False
 
 
 class _DefinitionTrackOverlap(NamedTuple):
@@ -3366,6 +3377,7 @@ def _record_label_layout(
         refused=report.radial_refused,
         capacity={side.label_kind: side.record for side in capacity},
         packer_skipped=report.packer_skipped,
+        larger_labels=report.larger_labels,
         features_separated=bool(profile.resolve_overlaps),
         probe=probe,
         # The region labels' own sizes, drawn or left out; a label without a size of its own takes the record's.
@@ -3532,7 +3544,11 @@ def _place_circular_labels(
 ) -> PlacedCircularLabels:
     """Place one record's labels with ``label_profile`` and the geometry of ``state``, as far as ``label_pass``."""
 
-    font_size = circular_label_font_size(label_profile.config, state.total_length)
+    font_size = (
+        float(label_profile.config.labels.font_size.short)
+        if label_pass == "room" or label_pass == "larger"
+        else circular_label_font_size(label_profile.config, state.total_length)
+    )
     return prepare_label_list(
         state.feature_dict,
         state.total_length,
@@ -3564,6 +3580,117 @@ def _place_circular_labels(
         definition_text=state.definition_text,
         label_filtering=state.label_filtering,
         record_id=state.record_id,
+        label_font_size=font_size,
+    )
+
+
+def _with_larger_labels(profile: CircularRenderProfile) -> CircularRenderProfile:
+    """``profile`` with a long record's labels at the short records' size."""
+
+    labels = profile.config.labels
+    sizes = replace(labels.font_size, long=labels.font_size.short)
+    return replace(profile, config=replace(profile.config, labels=replace(labels, font_size=sizes)))
+
+
+def _larger_labels_tried(total_length: int, profile: CircularRenderProfile) -> bool:
+    """Whether a "by_room" pass tries the short records' label size (``_larger_labels_with_room``): a long record's
+    labels, not drawn inside their features only (``embedded_only``: that size fits inside fewer features)."""
+
+    return (
+        determine_length_parameter(total_length, profile.config.labels.length_threshold.circular) != "short"
+        and profile.label_rendering != "embedded_only"
+    )
+
+
+def _inner_ink_read(total_length: int, profile: CircularRenderProfile) -> bool:
+    """Whether the larger size is judged with the ink past the inner labels (``CircularLabelRadii.inner_label_ink``):
+    it is tried, and the labels are horizontal, some of them inside the circle."""
+
+    return (
+        _larger_labels_tried(total_length, profile)
+        and profile.label_placement != "radial"
+        and profile.inner_labels_enabled
+    )
+
+
+def _larger_labels_with_room(
+    state: _CircularLabelState,
+    profile: CircularRenderProfile,
+    candidate_caches: dict[float, CircularLabelCandidateCache],
+) -> PlacedCircularLabels | None:
+    """A long record's labels at the short records' size when they have room there, else None.
+
+    One brief search ("room", ``PlacementSearch``) answers whether they have room: horizontal labels within the room
+    ratio (``check_larger_labels_room``), radial ones on the ring with the shortest leaders, and none that overlaps,
+    crosses another or lies on the centre text as that search places them. A dense map would otherwise spend most of
+    its time on the long searches only to be drawn at the smaller size. Labels with room are then placed as any drawn
+    figure places them ("larger": the full search and the repair, no packer); radial labels are placed so already. That
+    placement is returned when it still has none of these, no label that the leader collision repair took out of its
+    column (``PlacedCircularLabels.left_column``: after the move, a neighbour on its side, outer or inner, in the arc
+    order, whose text stood less than a text line from the label's stands a line or more from it), no leader through a label's name, its own
+    included (``leaders_through_text``; radial labels: ``collision_free``), the labels in the order of their
+    features (``labels_keep_feature_order``; radial labels: ``collision_free``), and no inner label whose text box,
+    at any angle it spans, reaches past the inner edge of the features (``PlacedCircularLabels.inner_feature_edge``,
+    the edge their clearance keeps them inside), past the axis circle at any angle (where no feature is drawn, the
+    circle stands for the ring), or onto the letters of a scale number (both in ``CircularLabelRadii.inner_label_ink``,
+    read only where ``_inner_ink_read`` says; ``inner_labels_meeting``). An inner label's text grows toward the far
+    side of the circle; an outer label's grows away from it, and radial labels stay on their ring. Only what
+    ``_larger_labels_tried`` says tries it."""
+
+    total_length = state.total_length
+    if not _larger_labels_tried(total_length, profile):
+        return None
+    radial = profile.label_placement == "radial"
+
+    def place_larger(label_pass: LargerLabelPass) -> PlacedCircularLabels:
+        return _place_circular_labels(state, profile, label_pass=label_pass, candidate_caches=candidate_caches)
+
+    def has_room(placed: PlacedCircularLabels) -> bool:
+        fits = circular_label_fits(placed.labels, total_length, definition_text=state.definition_text)
+        return (
+            placed.radial.ring_push_px <= RADIAL_GROWTH_TOLERANCE_PX
+            and placed.radial.collision_free
+            and all(fit.fits for fit in fits.values())
+        )
+
+    try:
+        room = place_larger("room")
+        if not has_room(room):
+            return None
+        placed = room if radial else place_larger("larger")
+    except (CircularLabelCapacityExceeded, CircularLabelProbeStopped, LabelLayoutError):
+        return None
+    drawable = has_room(placed) and (
+        radial
+        or (
+            not placed.left_column
+            and not leaders_through_text(placed.labels, total_length)
+            and labels_keep_feature_order(placed.labels, total_length)
+            and not (
+                _inner_ink_read(total_length, profile)
+                and inner_labels_meeting(
+                    placed.labels, total_length, (*placed.inner_feature_edge, *state.label_radii.inner_label_ink)
+                )
+            )
+        )
+    )
+    return placed if drawable else None
+
+
+def _inner_label_ink(
+    slot_ink: CircularSlotInkInputs, layout: CircularRadialLayout, geometry: CircularCanvasGeometry
+) -> tuple[CircularInkRing, ...]:
+    """What the inner labels of the larger size keep clear of besides the features: the axis circle from the inner
+    edge of its stroke outward, over the whole circle (``CircularAxisLayout.paint_band_px``, the ring the axis group
+    draws at the canvas radius), and the ink of each letter of the scale numbers the tick slots of ``layout`` draw
+    (``CircularSlotInk.tick_labels``, from the tick group), as the radial layout reads them."""
+
+    return (CircularInkRing(RadialBand(layout.axis.paint_band_px.inner_px, math.inf)),) + tuple(
+        glyph
+        for slot in layout.slots
+        if slot.renderer == "ticks"
+        for text in slot_ink(layout, geometry, slot.id).tick_labels
+        for glyph in text.glyphs
     )
 
 
@@ -3634,7 +3761,8 @@ def circular_labels(
     with a larger radius until the radial labels fit or growing stops making
     room. It works on copies: the feature layers it is given and the canvas
     configurator are not changed. ``radial_growth`` is None unless labels are radial. ``label_pass`` says whether
-    horizontal labels may be packed (CP-D11); it is an argument, so it is part of the stage key.
+    horizontal labels may be packed (CP-D11) and whether labels may take the larger Auto size, which is decided on
+    the circle as it is given; it is an argument, so it is part of the stage key.
     """
 
     cfg = profile.config
@@ -3663,13 +3791,14 @@ def circular_labels(
 
     slots = list(layout_slots)
     capacity: tuple[CircularLabelCapacity, ...] = ()
+    larger = _larger_labels_with_room(state(), profile, candidate_caches) if label_pass == "by_room" else None
     try:
-        labels, packer_skipped = _place_circular_labels(
+        placed = larger or _place_circular_labels(
             state(), profile, label_pass=label_pass, candidate_caches=candidate_caches
         )
     except CircularLabelCapacityExceeded as exceeded:
         # CAPACITY-STOP: the figure stops at the label fit check; nothing of this record is placed.
-        labels, capacity, packer_skipped = [], exceeded.capacities, None
+        placed, capacity = PlacedCircularLabels([]), exceeded.capacities
     # Radial labels that collide once the canvas stops growing are refused (OV-694, RADIAL-JOIN).
     radial_refused = False
     if radial_growth is not None:
@@ -3677,14 +3806,7 @@ def circular_labels(
         stagnant_passes = 0
         preflight_tracks_frozen = False
         while True:
-            required_growth = max(
-                (
-                    float(label.get("required_radius_growth_px", 0.0))
-                    for label in labels
-                    if not label.get("is_embedded")
-                ),
-                default=0.0,
-            )
+            required_growth = placed.radial.required_radius_growth_px
             if required_growth <= RADIAL_GROWTH_TOLERANCE_PX:
                 break
             if (
@@ -3749,16 +3871,15 @@ def circular_labels(
                     ),
                     None,
                 )
-                if feature_slot is not None:
-                    feature_lane_direction = _lane_direction_for_feature_slot(
-                        feature_slot,
-                        track_preset=radial_growth.circular_preset,
-                    )
                 # Reflow changed the physical slot. Rebuild occupancy through
                 # the same planner before measuring any final geometry.
                 from ...features.placement import plan_feature_placements
 
                 if feature_slot is not None:
+                    feature_lane_direction = _lane_direction_for_feature_slot(
+                        feature_slot,
+                        track_preset=radial_growth.circular_preset,
+                    )
                     # The layers are a stage result: replan on copies of the features.
                     replanned = {
                         feature_id: copy.copy(feature)
@@ -3804,24 +3925,20 @@ def circular_labels(
             band = _feature_band_overrides(replanned_layout, float(geometry.radius), float(geometry.track_ratio))
             if band is not None:
                 resolved_feature_anchor_radius_px, feature_track_ratio_factor_override = band
-            labels = _place_circular_labels(
+            placed = _place_circular_labels(
                 state(), profile, label_pass=label_pass, candidate_caches=candidate_caches
-            ).labels
-        radial_refused = radial_refused or any(
-            any(label.get("layout_collision_counts", ()))
-            for label in labels
-            if not label.get("is_embedded")
-        )
+            )
+        radial_refused = radial_refused or not placed.radial.collision_free
 
     return CircularLabelPlacement(
-        labels=tuple(labels),
+        labels=tuple(placed.labels),
         state=state(),
         radial_layout=replanned_layout,
         feature_layers=feature_layers,
         layout_slots=tuple(slots),
         feature_slot=feature_slot,
         annotation_tracks=annotation_tracks,
-        report=_PlacementReport(radial_refused, capacity, packer_skipped),
+        report=_PlacementReport(radial_refused, capacity, placed.packer_skipped, larger is not None),
         label_candidates=tuple(
             (font_size, cache["candidates"])
             for font_size, cache in candidate_caches.items()
@@ -4515,9 +4632,8 @@ def add_record_on_circular_canvas(
     centre = centre_definition(cfg)
     definition_text = _centre_definition_text(centre) if centre is not None else ()
     label_report = _PlacementReport()
-    label_state: _CircularLabelState | None = None
-    # Text measurements per label font size, shared by the drawn placement and fit probes.
-    label_candidate_caches: dict[float, CircularLabelCandidateCache] = {}
+    # Places the labels again as a fit probe, with the drawn placement's geometry and text measurements per font size.
+    place_labels: Callable[[CircularRenderProfile], PlacedCircularLabels] | None = None
     if show_external_labels:
         # The label pass (packed, or today's in a size search's first search, CP-D11) is an argument, so it is in the
         # stage key, and a reused result still says whether it skipped the packer (its report). The key leaves out only
@@ -4534,7 +4650,12 @@ def add_record_on_circular_canvas(
             geometry=canvas_config.geometry(),
             # The labels read the centre band only as their inner reserve (OV-2103).
             resolved_slots=radial_layout.slots,
-            label_radii=circular_label_radii(radial_layout),
+            label_radii=replace(
+                circular_label_radii(radial_layout),
+                inner_label_ink=_inner_label_ink(slot_ink, radial_layout, canvas_config.geometry()),
+            )
+            if presentation.label_pass == "by_room" and _inner_ink_read(display_length, profile)
+            else circular_label_radii(radial_layout),
             layout_slots=tuple(layout_slots),
             feature_slot=feature_slot,
             feature_lane_direction=feature_lane_direction,
@@ -4559,6 +4680,7 @@ def add_record_on_circular_canvas(
             record_id=str(record.gb_record.id),
             label_pass=presentation.label_pass,
         )
+        profile = _with_larger_labels(profile) if placement.report.larger_labels else profile
         # The one write of the radius the labels grew (a stage result is never changed).
         canvas_config.radius = placement.state.geometry.radius
         label_state = placement.state
@@ -4574,9 +4696,9 @@ def add_record_on_circular_canvas(
         resolved_feature_anchor_radius_px = label_state.resolved_feature_anchor_radius_px
         feature_track_ratio_factor_override = label_state.feature_track_ratio_factor_override
         label_report = placement.report
-        label_candidate_caches.update(
-            (font_size, {"candidates": candidates}) for font_size, candidates in placement.label_candidates
-        )
+        place_labels = partial(_place_circular_labels, label_state, label_pass="probe", candidate_caches={
+            font_size: {"candidates": candidates} for font_size, candidates in placement.label_candidates
+        })
         # Copies: the legend collision shift and the leader pass move them.
         precalculated_labels = [label.copy() for label in placement.labels]
 
@@ -4814,11 +4936,7 @@ def add_record_on_circular_canvas(
         record.gb_record,
         profile,
         precalculated_labels or [],
-        (
-            partial(_place_circular_labels, label_state, label_pass="probe", candidate_caches=label_candidate_caches)
-            if label_state is not None
-            else None
-        ),
+        place_labels,
         # The index the record's definition group carries (``definition_kwargs``).
         record_index=int(planned.annotation_record_index),
         definition_text=drawn_definition.text,

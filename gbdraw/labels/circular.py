@@ -19,8 +19,10 @@ from .circular_packer import PACKER_LOOKS, BoxOffsets, PackerLook, SideRules, pa
 from .circular_radial import place_radial_labels
 from .circular_capacity import (
     CircularLabelCapacity,
+    CircularLabelCapacityExceeded,
     LabelArc,
     check_label_capacity,
+    check_larger_labels_room,
     circular_label_capacity,
     label_capacity_checked,
     sides_packable,
@@ -30,6 +32,7 @@ from .circular_types import (
     LABEL_FIT_Y_MARGIN_PX,
     CircularLabel,
     CircularLabelCandidateCache,
+    CircularLabelLayoutResult,
     PackerSkip,
 )
 from .fit import (
@@ -53,7 +56,9 @@ from ..layout.circular import (
     feature_block_intervals,
     feature_radii_for_object,
     feature_radius_intervals,
+    RadialBand,
 )
+from ..layout.circular_ink import CircularInkRing, box_meets_ink
 from ..layout.spatial import (
     Aabb,
     bounding_aabb,
@@ -96,6 +101,13 @@ LEGACY_MIN_ROW_GAP_PX = 0.1
 DenseOuterRows: TypeAlias = Literal["spaced", "legacy"]
 # The outer and the inner side as the order-preserving packer placed them (CP-D04).
 PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
+# How far a horizontal placement searches for free places. "probe" stops when its dense outer rows overlap, for a caller
+# that asks only whether the labels fit. "brief" stops there too, and when a side's labels still overlap after one sweep:
+# it leaves out the searches that loosen a crowd (wider angles, cluster moves, retries, long separations), which take
+# most of the time on a crowded map. It only answers whether the labels have room; no figure draws its places.
+PlacementSearch: TypeAlias = Literal["full", "probe", "brief"]
+# The most passes of one fixed-radius separation (`_FixedRadiiRun`) in a full and in a brief search.
+SEPARATION_PASSES: Mapping[PlacementSearch, int] = {"full": 120, "probe": 120, "brief": 10}
 
 
 # How far a record's horizontal placement goes. A fit probe ("probe") may stop at the first overlap and is never
@@ -103,23 +115,37 @@ PackedSides: TypeAlias = tuple[list[CircularLabel], list[CircularLabel]]
 # record with a movable defect, "packed_to_fit" only where packing may make the labels fit (`PackerSkip`), "todays"
 # on none. A figure-size search draws its passes with "todays" first, then "packed_to_fit" (CP-D11), and draws a
 # refusal for its labels with "packed", as a figure without a requested size is drawn (OV-4449).
-CircularLabelPass: TypeAlias = Literal["probe", "todays", "packed_to_fit", "packed"]
-DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed"]
+# "by_room" is for labels nobody gave a size: a long record's labels take the short records' larger size where they
+# have room at it, else they are drawn as "packed" draws them. At that size "room" is the brief search that answers
+# whether they have room, and "larger" the placement a drawn figure gets, repaired as any and never packed.
+DrawnLabelPass: TypeAlias = Literal["todays", "packed_to_fit", "packed", "by_room"]
+LargerLabelPass: TypeAlias = Literal["room", "larger"]
+CircularLabelPass: TypeAlias = Literal["probe"] | LargerLabelPass | DrawnLabelPass
 # The skips each drawn label pass tries the packer on: read by the placement (`_drawn_placement`) and by the
 # figure-size search, which reuses a "todays" pass as the "packed_to_fit" pass when it skipped none of these.
-PACKED_SKIPS: Mapping[DrawnLabelPass, tuple[PackerSkip, ...]] = {
+PACKED_SKIPS: Mapping[Literal["larger"] | DrawnLabelPass, tuple[PackerSkip, ...]] = {
+    "larger": (),
     "todays": (),
     "packed_to_fit": ("fit",),
     "packed": ("fit", "refusal"),
+    "by_room": ("fit", "refusal"),
 }
 
 
 class PlacedCircularLabels(NamedTuple):
     """A record's placed labels, and what its label pass left that "packed" would try the packer on (`PackerSkip`):
-    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels."""
+    with "packed" the same placement might have packed them. Otherwise "packed" places the same labels. ``radial`` is
+    the placement of its external labels when they are radial, and empty otherwise."""
 
     labels: list[CircularLabel]
     packer_skipped: PackerSkip | None = None
+    radial: CircularLabelLayoutResult = CircularLabelLayoutResult((), None)
+    # The labels (``stable_id``) the leader collision repair of this placement took out of their column
+    # (`_resolve_label_leader_line_collisions`); a packed placement's leaders are not repaired.
+    left_column: tuple[str, ...] = ()
+    # The features the inner labels keep inside, from their inner edge outward (`inner_feature_edge_ink`); only the
+    # "larger" pass, whose placement the larger Auto size judges, reads them.
+    inner_feature_edge: tuple[CircularInkRing, ...] = ()
 
 
 class CircularLabelProbeStopped(Exception):
@@ -220,6 +246,10 @@ class CircularLabelRadii:
     inner_reserve_px: float
     # Horizontal outer labels and their leader elbows keep past it (``outer_label_scale_floor_px``).
     outer_floor_px: float = 0.0
+    # What the inner labels of the larger Auto size keep clear of besides the features: the axis circle past the inner
+    # edge of its stroke and the letters of the scale numbers the tick slots draw (from the tick group); given only
+    # where the larger size's gate reads them (``_inner_ink_read`` in the Circular assembler).
+    inner_label_ink: tuple[CircularInkRing, ...] = ()
 
 
 def circular_label_radii(radial_layout: CircularRadialLayout) -> CircularLabelRadii:
@@ -1957,10 +1987,26 @@ class _LeaderCandidateSearch:
         )
 
 
+def _text_gap(first: CircularLabel, second: CircularLabel, total_length: int) -> float:
+    """The distance between the text boxes of two labels; 0 when they touch or overlap."""
+    a = _label_bbox_rect(first, total_length, margin_px=0.0)
+    b = _label_bbox_rect(second, total_length, margin_px=0.0)
+    return math.hypot(max(0.0, a[0] - b[2], b[0] - a[2]), max(0.0, a[1] - b[3], b[1] - a[3]))
+
+
+class _LeaderCollisionRepair(NamedTuple):
+    """The labels after the leader collision repair (moved in place), and the labels (``stable_id``) that a move of
+    the repair took out of their column (`_LeaderCollisionPass._leaves_column`), in the order of the moves."""
+
+    labels: list[CircularLabel]
+    left_column: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class _LeaderCollisionPass:
     """One pass of the leader collision repair: each label with leader crossings or collisions, worst first, moves
-    to its best candidate place, kept in feature order and adding no label overlap."""
+    to its best candidate place, kept in feature order and adding no label overlap. It notes each label a move takes
+    out of its column (`_leaves_column`) and moves it all the same."""
 
     labels: list[CircularLabel]
     total_length: int
@@ -1968,8 +2014,9 @@ class _LeaderCollisionPass:
     geometry: _LeaderCollisionGeometry
     reach: _LeaderReachIndexes
 
-    def run(self) -> bool:
-        """Move the labels of this pass; return whether any moved."""
+    def run(self, left_column: list[str]) -> bool:
+        """Move the labels of this pass; return whether any moved. Each label a move takes out of its column is added
+        to ``left_column`` (``stable_id``)."""
         labels = self.labels
         total_length = self.total_length
         plain_total = _count_label_overlaps(labels, total_length, use_min_gap=False)
@@ -1984,6 +2031,8 @@ class _LeaderCollisionPass:
             )
             if move is None:
                 continue
+            if self._leaves_column(label_idx, move.candidate):
+                left_column.append(labels[label_idx]["stable_id"])
             self._apply(label_idx, move)
             unwrapped_angles[label_idx] = float(move.angle)
             plain_total = move.plain_total
@@ -2091,6 +2140,21 @@ class _LeaderCollisionPass:
             return None
         return best
 
+    def _leaves_column(self, label_idx: int, candidate: CircularLabel) -> bool:
+        """Whether moving label `label_idx` to `candidate` takes it out of its column: a neighbour on its side (outer
+        or inner, as `labels_keep_feature_order` separates them), in the arc order, whose text stood less than a text
+        line (the label's height) from the label's text stands a line or more from it."""
+        labels = self.labels
+        label = labels[label_idx]
+        inner = bool(label.get("is_inner"))
+        side = [idx for idx, other in enumerate(labels) if bool(other.get("is_inner")) == inner]
+        place = side.index(label_idx)
+        line = float(label["height_px"])
+        return any(
+            _text_gap(label, labels[idx], self.total_length) < line <= _text_gap(candidate, labels[idx], self.total_length)
+            for idx in {side[place - 1], side[(place + 1) % len(side)]} - {label_idx}
+        )
+
     def _apply(self, label_idx: int, move: _LeaderMove) -> None:
         """Move label `label_idx` to `move`, with its geometry and reach boxes."""
         label = self.labels[label_idx]
@@ -2121,10 +2185,11 @@ def _resolve_label_leader_line_collisions(
     max_shift_deg: float,
     max_passes: int,
     min_order_gap_deg: float,
-) -> list[CircularLabel]:
-    """Reduce label-vs-leader collisions by angular shifts without overlap regressions."""
+) -> _LeaderCollisionRepair:
+    """Reduce label-vs-leader collisions by angular shifts without overlap regressions, and say which labels a move
+    took out of their column."""
     if len(labels) < 2:
-        return labels
+        return _LeaderCollisionRepair(labels, ())
 
     step_deg = max(float(step_deg), 1e-6)
     max_shift_deg = max(float(max_shift_deg), step_deg)
@@ -2137,12 +2202,13 @@ def _resolve_label_leader_line_collisions(
     passes = max(1, int(max_passes))
     geometry = _LeaderCollisionGeometry.of(labels, total_length, margin_px)
     if geometry.is_clear(labels, total_length, margin_px):
-        return labels
+        return _LeaderCollisionRepair(labels, ())
 
     reach_pad = _label_reach_pad(labels, extra_margin_px=margin_px)
+    left_column: list[str] = []
     for _ in range(passes):
         reach = _LeaderReachIndexes(labels, geometry, reach_pad)
-        changed = _LeaderCollisionPass(labels, total_length, settings, geometry, reach).run()
+        changed = _LeaderCollisionPass(labels, total_length, settings, geometry, reach).run(left_column)
         labels = assign_leader_start_points(labels, total_length)
         geometry = _LeaderCollisionGeometry.of(labels, total_length, margin_px)
         # A pass that moved nothing would move nothing again; the geometry is checked again only after a move.
@@ -2150,7 +2216,7 @@ def _resolve_label_leader_line_collisions(
             break
 
     _set_angles_from_start(labels, total_length)
-    return labels
+    return _LeaderCollisionRepair(labels, tuple(left_column))
 
 
 def _label_bbox_min_radius(label: CircularLabel, total_length: int, minimum_margin: float = 0.0) -> float:
@@ -2751,19 +2817,49 @@ def _stabilize_inner_label_clearance(
     return labels
 
 
+def inner_feature_edge_ink(
+    feature_inner_radius_intervals: Sequence[tuple[float, float, float]], total_length: int
+) -> tuple[CircularInkRing, ...]:
+    """The features as the inner labels keep inside them (the intervals `_stabilize_inner_label_clearance` reads):
+    past the inner edge of each feature block, over the arc of the block."""
+
+    return tuple(
+        CircularInkRing(RadialBand(inner, math.inf), start / total_length, end / total_length)
+        for start, end, inner in feature_inner_radius_intervals
+    )
+
+
+def inner_labels_meeting(
+    labels: Sequence[CircularLabel], total_length: int, ink: Sequence[CircularInkRing]
+) -> tuple[str, ...]:
+    """The inner horizontal labels (``stable_id``) whose text box, without margins as the overlap counts read it,
+    meets ``ink`` on a ray from the centre (``box_meets_ink``), at any of the angles the text spans."""
+
+    if not ink:
+        return ()
+    return tuple(
+        str(label["stable_id"])
+        for label in labels
+        if label.get("is_inner") and not label.get("is_embedded") and not label.get("oriented_corners")
+        and box_meets_ink(Aabb(*_label_bbox_rect(label, total_length, 0.0)), ink, threshold_px=0.0)
+    )
+
+
 def _resolve_outer_label_overlaps_with_fixed_radii(
     labels: list[CircularLabel],
     total_length: int,
     *,
     max_angle_shift_deg: float = 40.0,
     step_deg: float = 0.2,
+    search: PlacementSearch = "full",
 ) -> list[CircularLabel]:
     """Resolve overlaps by shifting label angles while keeping each label radius fixed."""
     if len(labels) < 2:
         return labels
 
     labels, targets = _seam_ordered_targets(sort_labels(labels), total_length)
-    _FixedRadiiRun(labels, targets, total_length, max_shift_deg=max_angle_shift_deg, step_deg=step_deg).separate()
+    run = _FixedRadiiRun(labels, targets, total_length, max_shift_deg=max_angle_shift_deg, step_deg=step_deg)
+    run.separate(SEPARATION_PASSES[search])
     return sort_labels(labels)
 
 
@@ -2798,8 +2894,8 @@ class _FixedRadiiRun:
         self.radii = [math.hypot(float(label.get("start_x", 0.0)), float(label.get("start_y", 0.0))) for label in labels]
         self.angles = [_start_angle_near(label, target) for label, target in zip(labels, targets)]
 
-    def separate(self) -> None:
-        """Order the angles, then separate overlapping neighbours and other overlapping pairs, up to 120 passes.
+    def separate(self, max_passes: int) -> None:
+        """Order the angles, then separate overlapping neighbours and other overlapping pairs, up to `max_passes`.
 
         The passes end when one moves no label, or when its moves cancel out and it leaves every angle
         as it was. A pass reads only the angles and the start points, which `_apply` writes from the
@@ -2809,7 +2905,7 @@ class _FixedRadiiRun:
         self._order_angles()
         for idx in range(len(self.labels)):
             self._apply(idx)
-        for _ in range(120):
+        for _ in range(max_passes):
             before = list(self.angles)
             changed = False
             for idx in range(len(self.labels) - 1):
@@ -4044,7 +4140,12 @@ class _SweepPass(NamedTuple):
 
 
 def _optimize_with_shift_limit(
-    field: _ArcLabelField, shift_limit_deg: float, *, full_scan_checks: bool, max_iterations: int
+    field: _ArcLabelField,
+    shift_limit_deg: float,
+    *,
+    full_scan_checks: bool,
+    max_iterations: int,
+    relax_clusters: bool = True,
 ) -> None:
     """Move single labels toward their targets and out of overlaps within `shift_limit_deg`, then relax clusters."""
     labels = field.labels
@@ -4088,7 +4189,7 @@ def _optimize_with_shift_limit(
             skips.moved((label_idx,))
         if not changes_made:
             break
-    if len(labels) <= HEAVY_CLUSTER_RELAX_MAX_LABELS and field.remaining_overlaps() > 0:
+    if relax_clusters and len(labels) <= HEAVY_CLUSTER_RELAX_MAX_LABELS and field.remaining_overlaps() > 0:
         for _ in range(1 if field.dense_inner else 3):
             if not _relax_overlapping_clusters(field, shift_limit_deg):
                 break
@@ -4275,11 +4376,24 @@ def _separate_remaining_adjacent_overlaps(field: _ArcLabelField, shift_limit_deg
     return changed
 
 
-def _resolve_arc_overlaps(field: _ArcLabelField, max_angle_shift_deg: float, max_iterations: int) -> None:
-    """Run the arc search: sweeps at growing shift limits, adjacent separation, then two retries kept if better."""
+def _resolve_arc_overlaps(
+    field: _ArcLabelField, max_angle_shift_deg: float, max_iterations: int, search: PlacementSearch
+) -> None:
+    """Run the arc search: sweeps at growing shift limits, adjacent separation, then two retries kept if better. A
+    "brief" search is one sweep of single labels at the first limit and the separation; it raises
+    :class:`CircularLabelCapacityExceeded` when labels still overlap: they have no room, whatever the dense rows' gap."""
     labels = field.labels
     relaxable = len(labels) <= HEAVY_CLUSTER_RELAX_MAX_LABELS
     shift_schedule = [min(float(max_angle_shift_deg), MAX_EXPANDED_SHIFT_DEG)]
+    if search == "brief":
+        _optimize_with_shift_limit(
+            field, shift_schedule[0], full_scan_checks=False, max_iterations=max_iterations, relax_clusters=False
+        )
+        if relaxable:
+            _separate_remaining_adjacent_overlaps(field, MAX_EXPANDED_SHIFT_DEG)
+        if _count_label_overlaps(labels, field.total_length, use_min_gap=False) > 0:
+            raise CircularLabelCapacityExceeded(())
+        return
     allow_full_scan_checks = (len(labels) <= FULL_SCAN_LABEL_LIMIT) and (not field.dense_inner)
     if relaxable:
         for extra_shift in (35.0, 45.0, 60.0):
@@ -4332,6 +4446,7 @@ def improved_label_placement_fc(
     max_angle_shift_deg: float = 25.0,
     max_iterations: int = 60,
     spacing_px: float | None = None,
+    search: PlacementSearch = "full",
 ):
     """Move labels placed on an arc toward their features and out of overlaps; returns them in sorted order."""
     labels = sort_labels(labels)
@@ -4368,7 +4483,7 @@ def improved_label_placement_fc(
         )
     field.enforce_order()
 
-    _resolve_arc_overlaps(field, max_angle_shift_deg, max_iterations)
+    _resolve_arc_overlaps(field, max_angle_shift_deg, max_iterations, search)
 
     field.enforce_order()
     labels = _refine_labels_to_preferred_hemisphere(labels, ellipse)
@@ -4804,7 +4919,7 @@ class _InnerBlockShiftSearch:
         )
 
 
-def _labels_keep_strict_order(label_list: list[CircularLabel], total_length: int) -> bool:
+def _labels_keep_strict_order(label_list: Sequence[CircularLabel], total_length: int) -> bool:
     """The labels' angles, unwrapped near their features, increase strictly in feature order."""
     ordered = sort_labels(label_list)
     prev_unwrapped: float | None = None
@@ -4818,10 +4933,22 @@ def _labels_keep_strict_order(label_list: list[CircularLabel], total_length: int
     return True
 
 
+def labels_keep_feature_order(labels: Sequence[CircularLabel], total_length: int) -> bool:
+    """Whether each side's horizontal external labels stand in the order of their features around the circle
+    (CIR-ANGLE-ORDER, `_labels_keep_strict_order`). Embedded labels sit on their features."""
+
+    external = [label for label in labels if not label.get("is_embedded")]
+    return all(
+        _labels_keep_strict_order([label for label in external if bool(label.get("is_inner")) == inner], total_length)
+        for inner in (False, True)
+    )
+
+
 def _inner_fixed_radii_fallback(
     ordered_labels: list[CircularLabel],
     baseline: _InnerLabelQuality,
     metrics: _InnerRebalanceMetrics,
+    search: PlacementSearch,
 ) -> list[CircularLabel] | None:
     """The best fixed-radius overlap resolution of the labels that keeps strict order and regresses nothing, or None."""
     total_length = metrics.total_length
@@ -4832,6 +4959,7 @@ def _inner_fixed_radii_fallback(
             [label.copy() for label in ordered_labels],
             total_length,
             max_angle_shift_deg=max_shift_cap,
+            search=search,
         )
         if not _labels_keep_strict_order(candidate_labels, total_length):
             continue
@@ -4860,7 +4988,9 @@ def _inner_fixed_radii_fallback(
     return fallback_best_labels
 
 
-def _rebalance_inner_labels_strict_order(labels: list[CircularLabel], total_length: int) -> list[CircularLabel]:
+def _rebalance_inner_labels_strict_order(
+    labels: list[CircularLabel], total_length: int, search: PlacementSearch = "full"
+) -> list[CircularLabel]:
     """
     Rebalance inner labels without overtaking, using suffix block pushes only.
 
@@ -4896,7 +5026,7 @@ def _rebalance_inner_labels_strict_order(labels: list[CircularLabel], total_leng
     baseline = metrics.quality(placement.labels)
     if baseline.plain_overlap == 0 and baseline.is_settled():
         return placement.labels
-    fallback_labels = _inner_fixed_radii_fallback(placement.labels, baseline, metrics)
+    fallback_labels = _inner_fixed_radii_fallback(placement.labels, baseline, metrics, search)
     return placement.labels if fallback_labels is None else fallback_labels
 
 
@@ -5563,7 +5693,7 @@ def rearrange_labels_fc(
     track_preset: str | None = None,
     *,
     dense_outer_rows: DenseOuterRows = "legacy",
-    probe: bool = False,
+    search: PlacementSearch = "full",
 ):
     """Place one side's external labels on their arc.
 
@@ -5571,8 +5701,8 @@ def rearrange_labels_fc(
     outer labels: ``"spaced"`` keeps the circular label spacing (OV-479),
     ``"legacy"`` keeps the 0.1 px gap of earlier releases. When the dense outer
     candidate overlaps and the caller can use that answer (a ``"spaced"``
-    attempt, which falls back to ``"legacy"``, or a fit ``probe``), placement
-    stops with :class:`CircularLabelProbeStopped` instead of trying the slower
+    attempt, which falls back to ``"legacy"``, or a ``search`` that is not
+    "full"), placement stops with :class:`CircularLabelProbeStopped` instead of trying the slower
     candidates.
     """
     arc = label_arc(feature_radius, genome_len, cfg, strands, is_outer, arena_outer_radius, track_preset)
@@ -5621,7 +5751,7 @@ def rearrange_labels_fc(
     # closer to feature angles and avoids expensive combinatorial relaxation.
     if is_dense:
         candidate_legacy = _build_legacy_candidate()
-        if is_outer and (probe or dense_outer_rows == "spaced"):
+        if is_outer and (search != "full" or dense_outer_rows == "spaced"):
             # The stop needs only the first part of the score (the plain overlaps).
             legacy_overlaps = _count_label_overlaps(candidate_legacy, total_length, use_min_gap=False)
             if legacy_overlaps > 0:
@@ -5659,7 +5789,7 @@ def rearrange_labels_fc(
         spacing_px=label_spacing_px,
     )
     candidate_current = improved_label_placement_fc(
-        candidate_current, ellipse, start_angle, end_angle, spacing_px=label_spacing_px
+        candidate_current, ellipse, start_angle, end_angle, spacing_px=label_spacing_px, search=search
     )
     candidate_current = _refine_labels_to_preferred_hemisphere(candidate_current, ellipse)
     best_labels = candidate_current
@@ -6270,7 +6400,9 @@ def prepare_label_list(
 
     With ``label_pass`` "probe" (a fit search), horizontal placement raises
     :class:`CircularLabelProbeStopped` as soon as the dense outer candidate
-    overlaps, because such a layout does not fit. Otherwise slight defects of
+    overlaps, because such a layout does not fit. With "room" it searches
+    only briefly (``PlacementSearch``) and returns what it placed, or raises that or
+    ``CircularLabelCapacityExceeded``. Otherwise slight defects of
     the final horizontal layout are repaired locally (LP-D57), and the packer may place them as far as
     ``label_pass`` allows (``_drawn_placement``); ``definition_text``
     is the centre definition's lines, in the labels' coordinates.
@@ -6284,10 +6416,12 @@ def prepare_label_list(
     With ``record_id`` (a drawn placement, not a probe), horizontal outer and
     inner labels are first read against the room around the map
     (:func:`~gbdraw.labels.circular_capacity.check_label_capacity`), which may
-    raise ``CircularLabelCapacityExceeded`` or warn before they are placed.
+    raise ``CircularLabelCapacityExceeded`` or warn before they are placed; with a ``LargerLabelPass`` they are
+    read against the room that size may take (:func:`~gbdraw.labels.circular_capacity.check_larger_labels_room`).
     """
     cfg = profile.config
     probe = label_pass == "probe"
+    search: PlacementSearch = "probe" if probe else "brief" if label_pass == "room" else "full"
     prepared = _PreparedLabels()
     embedded_labels, outer_labels, inner_labels = prepared.embedded, prepared.outer, prepared.inner
     if label_filtering is None:
@@ -6547,16 +6681,7 @@ def prepare_label_list(
             outer_reserved_radius_px=outer_reserved_radius_px,
             inner_reserved_outer_radius_px=float(room.inner_reserve_px) if room is not None else 0.0,
         )
-        external_labels = [label.copy() for label in radial_result.labels]
-        for label in external_labels:
-            label["required_radius_growth_px"] = radial_result.required_radius_growth_px
-            label["layout_collision_counts"] = (
-                radial_result.text_collision_count,
-                radial_result.leader_text_collision_count,
-                radial_result.leader_crossing_count,
-                radial_result.order_violation_count,
-            )
-        return PlacedCircularLabels(embedded_labels + external_labels)
+        return PlacedCircularLabels([*embedded_labels, *radial_result.labels], radial=radial_result)
 
     # The ellipses and the capacity value, derived once: the capacity check and the packer read them (CP-D04).
     outer_arc = label_arc(
@@ -6574,12 +6699,28 @@ def prepare_label_list(
         ),
         font_size=font_size,
     )
-    if record_id is not None and not probe and label_capacity_checked():
+    if label_pass == "room" or label_pass == "larger":
+        check_larger_labels_room(capacities)
+    elif record_id is not None and not probe and label_capacity_checked():
         check_label_capacity(record_id, capacities)
+
+    separate_outer = partial(_resolve_outer_label_overlaps_with_fixed_radii, search=search)
+    # The inner edge of the features the inner labels name: their clearance reads it, and the "larger" pass hands it on.
+    inner_feature_intervals = partial(
+        _build_inner_feature_radius_intervals,
+        feature_dict,
+        total_length,
+        radius,
+        track_ratio,
+        profile,
+        feature_track_ratio_factor_override=feature_track_ratio_factor_override,
+        feature_layout=label_lanes.inner,
+        track_preset=track_type,
+    )
 
     def place_external_labels(
         dense_outer_rows: DenseOuterRows, packed: PackedSides | None = None
-    ) -> list[CircularLabel]:
+    ) -> PlacedCircularLabels:
         """The external labels placed as today, or from the packer's sides (``packed``, CP-D04)."""
         outer_labels_rearranged = packed[0] if packed is not None else rearrange_labels_fc(
             [label.copy() for label in outer_labels],
@@ -6594,7 +6735,7 @@ def prepare_label_list(
             spacing_px=label_spacing_px,
             track_preset=track_type,
             dense_outer_rows=dense_outer_rows,
-            probe=probe,
+            search=search,
         )
         feature_outer_radius_intervals: list[tuple[float, float, float]] | None = (
             _build_outer_feature_radius_intervals(
@@ -6611,18 +6752,7 @@ def prepare_label_list(
             else None
         )
         feature_inner_radius_intervals: list[tuple[float, float, float]] | None = (
-            _build_inner_feature_radius_intervals(
-                feature_dict,
-                total_length,
-                radius,
-                track_ratio,
-                profile,
-                feature_track_ratio_factor_override=feature_track_ratio_factor_override,
-                feature_layout=label_lanes.inner,
-                track_preset=track_type,
-            )
-            if lane_clearance
-            else None
+            inner_feature_intervals() if lane_clearance else None
         )
         # OV-3301, OV-3320: a track between the features and the outer labels holds them off as a feature track would.
         if room is not None and room.outer_floor_px > 0.0:
@@ -6639,16 +6769,16 @@ def prepare_label_list(
         if feature_outer_radius_intervals is not None:
             outer_labels_rearranged = clear_text(outer_labels_rearranged)
             for _ in range(2):
-                outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
+                outer_labels_rearranged = separate_outer(outer_labels_rearranged, total_length)
                 outer_labels_rearranged = clear_text(outer_labels_rearranged)
-            outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
+            outer_labels_rearranged = separate_outer(outer_labels_rearranged, total_length)
             outer_labels_rearranged = clear_text(outer_labels_rearranged)
             # Final overlap pass, then enforce outer clearances as the final priority.
-            outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
+            outer_labels_rearranged = separate_outer(outer_labels_rearranged, total_length)
             outer_labels_rearranged = clear_text(outer_labels_rearranged)
             outer_labels_rearranged = clear_elbows(outer_labels_rearranged)
             # Reconcile angular overlaps once more after stricter radial clearances.
-            outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
+            outer_labels_rearranged = separate_outer(outer_labels_rearranged, total_length)
             outer_labels_rearranged = clear_text(outer_labels_rearranged)
             outer_labels_rearranged = clear_elbows(outer_labels_rearranged)
         inner_labels_rearranged: list[CircularLabel] = []
@@ -6664,11 +6794,13 @@ def prepare_label_list(
                 inner_labels_enabled=inner_labels_enabled,
                 spacing_px=label_spacing_px,
                 track_preset=track_type,
+                search=search,
             )
             if (not resolve_overlaps) and len(inner_labels_rearranged) >= 2:
                 inner_labels_rearranged = _rebalance_inner_labels_strict_order(
                     inner_labels_rearranged,
                     total_length,
+                    search,
                 )
             if feature_inner_radius_intervals is not None and inner_labels_rearranged:
                 inner_labels_rearranged = _stabilize_inner_label_clearance(
@@ -6680,12 +6812,13 @@ def prepare_label_list(
                 )
 
         external_labels = outer_labels_rearranged + inner_labels_rearranged
+        left_column: tuple[str, ...] = ()
         if external_labels:
             # Collision optimization assumes angularly ordered neighbors.
             external_labels_sorted = sorted(external_labels, key=lambda label: float(label["middle"]))
             assign_leader_start_points(external_labels_sorted, total_length)
             if packed is None:  # a packed side keeps its order and its leaders as packed
-                _resolve_label_leader_line_collisions(
+                left_column = _resolve_label_leader_line_collisions(
                     external_labels_sorted,
                     total_length,
                     margin_px=LEADER_LABEL_COLLISION_MARGIN_PX,
@@ -6693,12 +6826,12 @@ def prepare_label_list(
                     max_shift_deg=LEADER_LABEL_MAX_SHIFT_DEG,
                     max_passes=LEADER_LABEL_MAX_PASSES,
                     min_order_gap_deg=LABEL_MIN_ORDER_GAP_DEG,
-                )
+                ).left_column
             reanchor_required = False
             if feature_outer_radius_intervals is not None and outer_labels_rearranged:
                 outer_labels_rearranged = clear_text(outer_labels_rearranged)
                 outer_labels_rearranged = clear_elbows(outer_labels_rearranged)
-                outer_labels_rearranged = _resolve_outer_label_overlaps_with_fixed_radii(outer_labels_rearranged, total_length)
+                outer_labels_rearranged = separate_outer(outer_labels_rearranged, total_length)
                 outer_labels_rearranged = clear_text(outer_labels_rearranged)
                 outer_labels_rearranged = clear_elbows(outer_labels_rearranged)
                 reanchor_required = True
@@ -6720,7 +6853,7 @@ def prepare_label_list(
         )
         # The drawer reads leader starts from this final assignment.
         assign_leader_start_points(external_labels_ordered, total_length)
-        return external_labels_ordered
+        return PlacedCircularLabels(external_labels_ordered, left_column=left_column)
 
     # OV-479 / LP-D45: dense outer rows keep the circular label spacing when the
     # drawn layout then fits; otherwise the record is placed as in earlier releases.
@@ -6728,29 +6861,19 @@ def prepare_label_list(
         len(outer_labels) >= LEGACY_PLACEMENT_LABEL_THRESHOLD
         and max(label_spacing_px, LEGACY_MIN_ROW_GAP_PX) > LEGACY_MIN_ROW_GAP_PX
     ):
-        final_labels = embedded_labels + place_external_labels("legacy")
+        external = place_external_labels("legacy")
     else:
         # A probe asks only whether either layout fits. It tries today's layout first
         # and stops when its dense rows overlap: wider spaced rows overlap as well.
-        attempts: tuple[DenseOuterRows, ...] = ("legacy", "spaced") if probe else ("spaced", "legacy")
-        final_labels = []
-        for dense_outer_rows in attempts:
-            try:
-                attempt_labels = place_external_labels(dense_outer_rows)
-            except CircularLabelProbeStopped:
-                if dense_outer_rows == "legacy":
-                    raise
-                continue
-            if circular_label_fits(attempt_labels, total_length).get("circular_outer", FITS).fits:
-                final_labels = embedded_labels + attempt_labels
-                break
-            if dense_outer_rows == "legacy":
-                final_labels = embedded_labels + attempt_labels
-    if label_pass == "probe":
-        return PlacedCircularLabels(final_labels)
+        external = _first_fitting_rows(
+            place_external_labels, ("legacy", "spaced") if probe else ("spaced", "legacy"), total_length
+        )
+    placed = external._replace(labels=embedded_labels + external.labels)
+    if label_pass == "probe" or label_pass == "room":
+        return placed
     # LP-D57 repair (Q7: not in probes; Q2: not the spaced attempt), then the packer (CP-D04).
-    return _drawn_placement(
-        final_labels,
+    drawn = _drawn_placement(
+        placed,
         total_length,
         definition_text,
         capacities,
@@ -6760,9 +6883,35 @@ def prepare_label_list(
             total_length=total_length,
             spacing_px=label_spacing_px,
         ),
-        place=lambda packed: embedded_labels + place_external_labels("legacy", packed),
+        place=lambda packed: embedded_labels + place_external_labels("legacy", packed).labels,
         label_pass=label_pass,
     )
+    if label_pass == "larger" and inner_labels_enabled:
+        return drawn._replace(inner_feature_edge=inner_feature_edge_ink(inner_feature_intervals(), total_length))
+    return drawn
+
+
+def _first_fitting_rows(
+    place: Callable[[DenseOuterRows], PlacedCircularLabels],
+    attempts: tuple[DenseOuterRows, ...],
+    total_length: int,
+) -> PlacedCircularLabels:
+    """The external labels of the first of ``attempts`` (dense outer rows, OV-479 / LP-D45) whose outer labels fit,
+    else those of the "legacy" attempt. An attempt that stops (`CircularLabelProbeStopped`) is passed over; "legacy"
+    stopping stops the placement."""
+    legacy = PlacedCircularLabels([])
+    for dense_outer_rows in attempts:
+        try:
+            attempt = place(dense_outer_rows)
+        except CircularLabelProbeStopped:
+            if dense_outer_rows == "legacy":
+                raise
+            continue
+        if circular_label_fits(attempt.labels, total_length).get("circular_outer", FITS).fits:
+            return attempt
+        if dense_outer_rows == "legacy":
+            legacy = attempt
+    return legacy
 
 
 def _pack_sides(
@@ -6783,16 +6932,16 @@ def _pack_sides(
 
 
 def _drawn_placement(
-    labels: list[CircularLabel],
+    placed: PlacedCircularLabels,
     total_length: int,
     definition_text: Sequence[Aabb],
     capacities: Sequence[CircularLabelCapacity],
     *,
     pack: Callable[[PackerLook, int], PackedSides | None],
     place: Callable[[PackedSides], list[CircularLabel]],
-    label_pass: DrawnLabelPass,
+    label_pass: Literal["larger"] | DrawnLabelPass,
 ) -> PlacedCircularLabels:
-    """A record's drawn labels: ``labels`` with their slight defects repaired (LP-D57), or packed (CP-D04).
+    """A record's drawn labels: the ``placed`` labels with their slight defects repaired (LP-D57), or packed (CP-D04).
 
     The defects are counted once. When the repair cannot clear them, one of them is movable (`RecordDefects.movable`:
     not among embedded labels only; the packer and the repair move only the horizontal labels, so no look could clear
@@ -6806,13 +6955,14 @@ def _drawn_placement(
     """
     from .circular_repair import MAX_DEFECTS, record_defects, repair_circular_labels
 
+    labels = placed.labels
     defects = record_defects(labels, total_length, definition_text)
     repaired = repair_circular_labels(labels, total_length, definition_text=definition_text, defects=defects)
     if not defects.movable or repaired is not None or not sides_packable(capacities):
-        return PlacedCircularLabels(labels if repaired is None else repaired)
+        return placed if repaired is None else placed._replace(labels=repaired)
     skipped: PackerSkip = "refusal" if defects.unmovable else "fit"
     if skipped not in PACKED_SKIPS[label_pass]:
-        return PlacedCircularLabels(labels, packer_skipped=skipped)
+        return placed._replace(packer_skipped=skipped)
     for look in PACKER_LOOKS:
         packed_sides = pack(look, MAX_DEFECTS)
         if packed_sides is None:
@@ -6826,7 +6976,7 @@ def _drawn_placement(
         )
         if packed_repaired is not None:
             return PlacedCircularLabels(packed_repaired)
-    return PlacedCircularLabels(labels)
+    return placed
 
 
 __all__ = [
@@ -6836,6 +6986,8 @@ __all__ = [
     "CircularLabelProbeStopped",
     "CircularLabelRadii",
     "circular_label_radii",
+    "inner_feature_edge_ink",
+    "inner_labels_meeting",
     "calculate_angle_degrees",
     "circular_label_defects",
     "circular_label_fits",
@@ -6851,6 +7003,8 @@ __all__ = [
     "improved_label_placement_fc",
     "CircularLabelPass",
     "DrawnLabelPass",
+    "LargerLabelPass",
+    "labels_keep_feature_order",
     "PACKED_SKIPS",
     "PlacedCircularLabels",
     "label_arc",

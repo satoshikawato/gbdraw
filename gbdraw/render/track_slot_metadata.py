@@ -145,10 +145,12 @@ class _CircularTrackSlotRecordFields(TypedDict):
 class CircularTrackSlotRecord(_CircularTrackSlotRecordFields, total=False):
     """One drawn Circular record's track-slot geometry. ``featurePlacementTargets`` is present only when the
     drawing has a feature slot (``attach_feature_placement_targets`` writes it); ``definitionFontSizePx`` only
-    when an Auto centre definition is drawn smaller than the config's size (the size it is drawn at)."""
+    when an Auto centre definition is drawn smaller than the config's size (the size it is drawn at);
+    ``labelFontSizePx`` only when no surface set the feature labels' size (the size they are drawn at)."""
 
     featurePlacementTargets: list[dict[str, object]]
     definitionFontSizePx: float
+    labelFontSizePx: float
 
 
 @dataclass(frozen=True)
@@ -287,6 +289,15 @@ def attach_track_slot_geometry(canvas: object, geometry: Mapping[str, object]) -
     """Record a drawing's resolved track-slot geometry on it, where ``collect_track_slot_geometry_records`` reads it."""
 
     setattr(canvas, TRACK_SLOT_GEOMETRY_ATTR, geometry)
+
+
+def note_drawn_label_size(canvas: object, size_px: float) -> None:
+    """Write the one size a Circular figure's feature labels are drawn at into its records' geometry, when no surface set
+    it: the request and the Session keep Auto (OIPC-C02)."""
+
+    geometry: ResolvedTrackSlotGeometry = getattr(canvas, TRACK_SLOT_GEOMETRY_ATTR)
+    for record_geometry in geometry["records"]:
+        record_geometry["labelFontSizePx"] = size_px
 
 
 def attach_feature_placement_targets(

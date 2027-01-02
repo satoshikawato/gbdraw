@@ -971,19 +971,19 @@
       "sha256": "a409b2cfa218c6ac7bc6ea4f7258aa41127fcf65b9f50f017d07a8527660caea"
     },
     "gallery/sessions/HmmtDNA_ATskew.gbdraw": {
-      "asset": "b5435b9be67e-HmmtDNA_ATskew.gbdraw",
-      "bytes": 48650,
-      "sha256": "b5435b9be67e9810b6474b5412ee3fdd967fea443b7fa874f00de86de72d560e"
+      "asset": "a8ec5209b4ae-HmmtDNA_ATskew.gbdraw",
+      "bytes": 48645,
+      "sha256": "a8ec5209b4ae03c9ab118b6af063bc5949abc44818b4e614a56687a95a9975ae"
     },
     "gallery/sessions/HmmtDNA_basic_circular.gbdraw": {
-      "asset": "154469070e7d-HmmtDNA_basic_circular.gbdraw",
-      "bytes": 46758,
-      "sha256": "154469070e7d6b676e6af005f1bc709adf6ae5c52fc6276cae9a74898db3fba3"
+      "asset": "61dbdf890b36-HmmtDNA_basic_circular.gbdraw",
+      "bytes": 46767,
+      "sha256": "61dbdf890b3664d77f966215824d33d9cbbdb3ae4d635dead0a9dbb67a074427"
     },
     "gallery/sessions/Vnig_TUMSAT-TG-2018.gbdraw": {
-      "asset": "e75638f12670-Vnig_TUMSAT-TG-2018.gbdraw",
-      "bytes": 7376065,
-      "sha256": "e75638f1267081f83fdd8c745ea09c27e32bcbe1213291432c86294a57c25216"
+      "asset": "66ce1a9f7ffe-Vnig_TUMSAT-TG-2018.gbdraw",
+      "bytes": 7376051,
+      "sha256": "66ce1a9f7ffede6097dacbf87ad99e2ceb5de81d32af149af097f468da4c2609"
     },
     "gallery/sessions/bacillus_velezensis_fengycin.gbdraw": {
       "asset": "b7fa7d77946f-bacillus_velezensis_fengycin.gbdraw",
@@ -1021,9 +1021,9 @@
       "sha256": "6ad47ad21e4b64dd3e742ba348848d10867a18bf64a3d2a245e72ba5cd688ab1"
     },
     "gallery/sessions/tobacco-chloroplast.gbdraw": {
-      "asset": "a3b12d222bbb-tobacco-chloroplast.gbdraw",
-      "bytes": 195458,
-      "sha256": "a3b12d222bbbd6836ce46f9faf6c80837ea8fce8c9b4a19b2aa79d143784fbf2"
+      "asset": "20bb58e5616d-tobacco-chloroplast.gbdraw",
+      "bytes": 195462,
+      "sha256": "20bb58e5616dd6e18b40af137ecc063a786d74475e7d4e55120e1dba8d3ec036"
     },
     "gallery/sessions/vibrio-harveyi-group-collinear.gbdraw": {
       "asset": "efed48df625a-vibrio-harveyi-group-collinear.gbdraw",

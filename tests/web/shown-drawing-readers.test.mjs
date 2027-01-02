@@ -143,3 +143,66 @@ test('a card pair is named by its cards\' definitions, else by the record IDs th
     { name: 'NC_000913.3.Typed.losatn.tsv', known: true });
   assert.deepEqual(named([card('multi'), card('one-b')]), { name: 'seq_1.AP009048.1.losatn.tsv', known: true });
 });
+
+/**
+ * `shownLabelFontPx` of a shown Circular Result whose Auto labels were drawn at 8 px.
+ * @param {{ request: object, drawnKeys: string[], diagrams: { recordKeys: string[] }[], form?: object, adv?: object }} shown
+ *   `drawnKeys`: the records Python drew, as the Result's geometry names them.
+ */
+const shownLabelFont = ({ request, drawnKeys, diagrams, form = {}, adv = {} }) => {
+  const drawing = {
+    id: 'c1', mode: 'circular', form: { figure_width: null, figure_height: null, ...form }, adv: { label_rendering: 'auto', ...adv }
+  };
+  const records = drawnKeys.map((recordKey, index) => (
+    { resultIndex: request.grouping === 'batch' ? index : 0, recordIndex: request.grouping === 'batch' ? 0 : index, recordKey, labelFontSizePx: 8 }
+  ));
+  const state = {
+    activeDrawing: () => drawing, generatedDrawingId: { value: 'c1' }, results: { value: [{ name: 'r' }] },
+    selectedResultIndex: { value: 0 }, inputSummaries: { value: [] }, trackSlotResolvedGeometry: { value: { mode: 'circular', records } }
+  };
+  return createShownDrawingReaders({
+    state, shownDrawingOfMode: () => drawing, linearRecordsFor: () => [], linearRecordStatusFor: () => 'ready',
+    refreshLinearRecords: () => ({ busy: true }), committedLinearRecordCards: () => null,
+    getCommittedCanonicalRenderRequest: () => ({ mode: 'circular', diagramOptions: {}, ...request }), ...requestPorts
+  }).shownLabelFontPx(diagrams);
+};
+
+// A request record of cardinality `all` stands for its whole file; Python keys what it draws of it `<key>:<k>`, as the
+// Web keys the records it read.
+test('the drawn label size is shown for a request that draws a whole file of several records', () => {
+  const whole = { recordKey: 'record-1', cardinality: 'all' };
+  const one = { recordKey: 'record-1', cardinality: 'exactly_one' };
+  const three = ['record-1:1', 'record-1:2', 'record-1:3'];
+  const canvas = (keys) => [{ recordKeys: keys }];
+  const separate = (keys) => keys.map((key) => ({ recordKeys: [key] }));
+  for (const [grouping, diagrams] of [['grid', canvas], ['batch', separate]]) {
+    const request = { grouping, records: [whole] };
+    assert.equal(shownLabelFont({ request, drawnKeys: three, diagrams: diagrams(three) }), 8, `${grouping}: the whole file`);
+    assert.equal(shownLabelFont({ request, drawnKeys: three, diagrams: diagrams(three.slice(0, 2)) }), null, `${grouping}: a record turned off`);
+    assert.equal(shownLabelFont({ request, drawnKeys: three, diagrams: diagrams([...three, 'record-1:4']) }), null, `${grouping}: a file of more records`);
+    assert.equal(shownLabelFont({ request, drawnKeys: ['record-1'], diagrams: diagrams(['record-1']) }), 8, `${grouping}: a file of one record`);
+    const beside = { grouping, records: [whole, { recordKey: 'record-2', cardinality: 'exactly_one' }] };
+    assert.equal(shownLabelFont({ request: beside, drawnKeys: [...three, 'record-2'], diagrams: diagrams([...three, 'record-2']) }), 8, `${grouping}: a file beside it`);
+    // A request that names some records of a file, or the one record of a file since replaced by one of several.
+    const some = { grouping, records: three.slice(0, 2).map((recordKey) => ({ recordKey, cardinality: 'exactly_one' })) };
+    assert.equal(shownLabelFont({ request: some, drawnKeys: three.slice(0, 2), diagrams: diagrams(three) }), null, `${grouping}: some records of the file`);
+    assert.equal(shownLabelFont({ request: { grouping, records: [one] }, drawnKeys: ['record-1'], diagrams: diagrams(three) }), null, `${grouping}: a replaced file`);
+  }
+});
+
+// The drawn size of Auto Circular labels says what the next Generate draws only under the size rule it was drawn by:
+// a figure with a set width or height, or labels inside their features only, is 8 px whatever the room.
+test('the drawn label size is shown while the draft and the shown Result agree on whether the room counts', () => {
+  const read = (form, adv, configOverrides) => shownLabelFont({
+    form, adv, drawnKeys: ['a'], diagrams: [{ recordKeys: ['a'] }],
+    request: { grouping: 'single', records: [{ recordKey: 'a', cardinality: 'exactly_one' }], diagramOptions: { configOverrides } }
+  });
+  const wide = { 'canvas.figure_width': '300mm' };
+  assert.equal(read({}, {}, {}), 8, 'no size set: the crowded figure as drawn');
+  assert.equal(read({ figure_width: '300mm' }, {}, wide), 8, 'the same width');
+  assert.equal(read({ figure_height: '200mm' }, {}, wide), 8, 'another set size');
+  assert.equal(read({}, {}, wide), null, 'the width was cleared: the labels may have room now');
+  assert.equal(read({ figure_width: '300mm' }, {}, {}), null, 'a width was set');
+  assert.equal(read({}, {}, { 'labels.rendering': 'embedded_only' }), null, 'labels outside their features too');
+  assert.equal(read({}, { label_rendering: 'embedded_only' }, { 'labels.rendering': 'embedded_only' }), 8);
+});

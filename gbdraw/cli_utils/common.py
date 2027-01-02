@@ -310,8 +310,10 @@ def _add_figure_size_args(parser: argparse.ArgumentParser) -> None:
             f'--figure_{side}',
             help=(
                 f'{side.capitalize()} of the whole figure, legend and title included, with a unit: mm, cm, in, or px '
-                '(for example 180mm). The figure is laid out again to fit (the Linear sequence width or the Circular '
-                'radius changes); fonts and line widths keep their size. Default: auto.'
+                '(for example 180mm). '
+                'The map is fitted (Linear sequence width or Circular radius changes). Line widths, Linear text, and set '
+                'font sizes keep their size. In Circular, unless set, feature labels (>= 75 kb) are 8 px, center text '
+                'shrinks to avoid tracks, and GC content or depth axis numbers scale (5 to 8 px). Default: auto.'
             ),
             type=argparse_figure_length,
             metavar='LENGTH|auto',

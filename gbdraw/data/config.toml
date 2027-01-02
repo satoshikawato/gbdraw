@@ -11,7 +11,7 @@ strandedness = false
 resolve_overlaps = false
 feature_overlap_tolerance_bp = 0
 # The whole figure's size, legend and title included: "auto", or a length with a unit (mm, cm, in, px), such as
-# "180mm". The figure is laid out again to fit; fonts and line widths keep their size.
+# "180mm". The figure is laid out again to fit; line widths, Linear text, and set font sizes keep their size.
 figure_width = "auto"
 figure_height = "auto"
 [canvas.circular]

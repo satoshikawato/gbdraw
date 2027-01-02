@@ -314,7 +314,11 @@ export const featuresReservedHeightPx = (resolved) => {
  * @property {TrackSlotGeometry[]} [slots]
  * @property {unknown} [definitionFontSizePx] The size an Auto Circular definition was drawn at, written only when it
  *   is smaller than the start size (`_note_drawn_definition_font` in gbdraw/diagrams/circular/assemble.py).
+ * @property {unknown} [labelFontSizePx] The size the Circular feature labels were drawn at, written only when nobody
+ *   set it (`CircularTrackSlotRecord` in gbdraw/render/track_slot_metadata.py).
  */
+
+/** @typedef {'definitionFontSizePx' | 'labelFontSizePx'} DrawnAutoFontField */
 
 /**
  * @typedef {object} FindTrackSlotGeometryOptions
@@ -342,18 +346,19 @@ export const findTrackSlotGeometryRecord = ({ geometry, resultIndex = 0, recordI
 };
 
 /**
- * The size Python drew a Result's Auto Circular definition at, when it drew it smaller than the start size
- * (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK): one size for every record of the Result. Null otherwise.
- * @param {{ geometry: { mode?: unknown, records?: TrackSlotGeometryRecord[] } | null, resultIndex: number }} shown
- *   The shown Result's track-slot geometry and index.
+ * A size Python drew a Circular Result's Auto text at, one for every record of the Result: the definition when it is
+ * drawn smaller than the start size (PD-OI-078 AUTO-DEFINITION-FONT-SHRINK), the feature labels when nobody set their
+ * size. Null otherwise.
+ * @param {{ geometry: { mode?: unknown, records?: TrackSlotGeometryRecord[] } | null, resultIndex: number, field: DrawnAutoFontField }} shown
+ *   The shown Result's track-slot geometry and index, and the member that holds the size.
  * @returns {number | null}
  */
-export const drawnDefinitionFontPx = ({ geometry, resultIndex }) => {
+export const drawnAutoFontPx = ({ geometry, resultIndex, field }) => {
   if (geometry?.mode !== 'circular' || !Array.isArray(geometry.records)) return null;
   const record = geometry.records.find((entry) => (
-    Number(entry?.resultIndex ?? 0) === resultIndex && entry.definitionFontSizePx !== undefined
+    Number(entry?.resultIndex ?? 0) === resultIndex && entry[field] !== undefined
   ));
-  const size = Number(record?.definitionFontSizePx);
+  const size = Number(record?.[field]);
   return record && Number.isFinite(size) && size > 0 ? size : null;
 };
 

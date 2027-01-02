@@ -301,11 +301,13 @@ target. `mark` accepts `line`, `bracket`, `band`, or `highlight`.
   `hatch_angle`, `hatch_spacing`, `hatch_color`, `hatch_width`, `hatch_cross`,
   `label_color`, `label_font_size`, `label_orientation`, `label_position`, and
   `label_offset`.
-- A label without `label_font_size` takes the font size of the feature labels
-  of the same drawing: `--label_font_size` when it is set, otherwise the
-  automatic feature label size. In Linear that is one size for the whole
-  diagram, set by the longest record in label scope as for feature labels. An
-  explicit size (table column, set or slot style) wins.
+- A label without `label_font_size` takes `--label_font_size` when it is set.
+  Otherwise, in Linear it takes the automatic feature label size (one size for
+  the whole diagram, set by the longest record in label scope as for feature
+  labels). In Circular it uses 14 px when the record (or the longest record on
+  a multi-record canvas) is shorter than 75 kb, and 8 px at 75 kb or longer,
+  even when feature labels are drawn at 14 px. An explicit size (table column,
+  set or slot style) wins.
 - A `label` can set words in italics with `<i>...</i>`, as a Legend name can
   ([`--legend_rows`](../CLI_Reference.md#--legend_rows)):
   `<i>stx2</i> phage`. The words are measured in italics when the label is
