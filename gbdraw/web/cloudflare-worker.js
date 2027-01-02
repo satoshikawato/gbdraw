@@ -6,6 +6,12 @@ const REMOTE_GALLERY_PREFIXES = [
   '/gallery/media/',
 ];
 const REMOTE_CACHE_CONTROL = 'public, max-age=86400';
+// The interactive figures, which the Gallery page loads into a sandboxed frame.
+// The frame's origin is opaque, and Firefox refuses a file marked same-origin
+// there, so these alone are cross-origin. The bundle's _headers
+// (tools/prepare_cloudflare_pages.py) writes the same frame rules for the
+// figures it serves: a twin.
+const SANDBOXED_FRAME_PREFIX = '/gallery/examples/';
 const SVG_CONTENT_SECURITY_POLICY = [
   "default-src 'self' data: blob:",
   "script-src 'unsafe-inline'",
@@ -70,7 +76,10 @@ const fetchRemoteAsset = async (request, pathname, remoteUrl) => {
   headers.set('Content-Type', inferContentType(pathname, upstream.headers));
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  headers.set(
+    'Cross-Origin-Resource-Policy',
+    pathname.startsWith(SANDBOXED_FRAME_PREFIX) ? 'cross-origin' : 'same-origin'
+  );
   headers.delete('Content-Security-Policy-Report-Only');
   headers.delete('X-Frame-Options');
 

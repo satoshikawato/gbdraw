@@ -58,11 +58,15 @@ assert.equal(upstreamRequests.length, 0);
   assert.equal(response.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.equal(response.headers.get('x-frame-options'), null);
+  // The Gallery page loads the figure into a sandboxed frame, whose origin is opaque: Firefox
+  // refuses a same-origin figure there (OV-5001).
+  assert.equal(response.headers.get('cross-origin-resource-policy'), 'cross-origin');
   assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: RELAY_SOURCE, range: 'bytes=0-9' });
 }
 {
   const response = await dispatch(`/${RELAYED_SESSION}`);
   assert.equal(response.headers.get('content-security-policy'), null);
+  assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
   assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: SESSION_SOURCE, range: null });
 }
 assert.equal(upstreamRequests.length, 0);
