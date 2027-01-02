@@ -1278,9 +1278,10 @@ def test_capture_lets_css_transitions_end_before_the_crop(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
+        def evaluate(self, script: str, *args: object) -> object:
             events.append(script)
-            return []
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             events.append("screenshot")
@@ -1665,8 +1666,9 @@ def test_capture_parks_the_pointer_then_moves_crop_edges_off_text(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
-            return []
+        def evaluate(self, script: str, *args: object) -> object:
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             events.append(("screenshot", kwargs["clip"]))
@@ -1796,8 +1798,9 @@ def test_highlight_frames_are_drawn_on_the_page_as_it_is_captured(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
-            return []
+        def evaluate(self, script: str, *args: object) -> object:
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             buffer = io.BytesIO()
