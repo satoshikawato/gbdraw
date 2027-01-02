@@ -9,6 +9,7 @@ const REMOTE_GALLERY_PREFIXES = [
   '/gallery/sessions/',
   '/gallery/sources/',
   '/gallery/media/',
+  '/gallery/previews/',
 ];
 // The browser revalidates every load (answered by ETag, without a
 // subrequest), so a deploy that changes a file is seen at once.
@@ -22,6 +23,7 @@ const CONTENT_TYPES = [
   ['.svg', 'image/svg+xml; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.webp', 'image/webp'],
+  ['.png', 'image/png'],
   ['.mp4', 'video/mp4'],
   ['.webm', 'video/webm'],
   ['.ogg', 'video/ogg'],

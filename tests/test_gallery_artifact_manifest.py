@@ -27,8 +27,8 @@ def _release_folder(relative: str) -> bool:
     return len(parts) > 2 and parts[0] == "gallery" and parts[1] in manifest_tool.RELEASE_FOLDERS
 
 
-def test_release_folders_are_the_four_output_folders() -> None:
-    assert manifest_tool.RELEASE_FOLDERS == ("sessions", "examples", "sources", "media")
+def test_release_folders_are_the_five_output_folders() -> None:
+    assert manifest_tool.RELEASE_FOLDERS == ("sessions", "examples", "sources", "media", "previews")
 
 
 def test_the_committed_manifest_is_schema_2_with_an_asset_on_exactly_the_release_rows() -> None:

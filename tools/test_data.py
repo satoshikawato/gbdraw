@@ -75,7 +75,7 @@ ASSET_WARNING_LIMIT = 900
 # Gallery cache entries no manifest names are deleted once unused this long.
 GALLERY_CACHE_UNUSED_DAYS = 14
 # Gallery folders whose files live in the Release instead of git; no other file belongs there.
-GALLERY_RELEASE_FOLDERS = ("sessions", "examples", "sources", "media")
+GALLERY_RELEASE_FOLDERS = ("sessions", "examples", "sources", "media", "previews")
 # prune keeps what the first-parent commits of these branches name within these windows,
 # and every asset uploaded within PRUNE_UPLOAD_GRACE.
 PRUNE_BRANCH_WINDOWS = {"dev": timedelta(days=3), "main": timedelta(days=60)}

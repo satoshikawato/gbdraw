@@ -1478,10 +1478,10 @@ def _assert_gallery_outputs_relayed_from_the_release(bundle_path: Path) -> None:
         for relative, row in manifest["files"].items()
         if "asset" in row
     }
-    assert {relative.split("/")[1] for relative in expected} == {"sessions", "examples", "sources", "media"}
+    assert {relative.split("/")[1] for relative in expected} == set(test_data.GALLERY_RELEASE_FOLDERS)
     remote_assets = json.loads((bundle_path / "gallery" / "remote-assets.json").read_text(encoding="utf-8"))
     assert remote_assets == expected
-    for folder in ("sessions", "examples", "sources", "media"):
+    for folder in test_data.GALLERY_RELEASE_FOLDERS:
         carried = [path for path in (bundle_path / "gallery" / folder).rglob("*") if path.is_file()]
         assert carried == [], folder
     # The files kept in git ship in the bundle, byte for byte.

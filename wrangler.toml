@@ -11,4 +11,5 @@ run_worker_first = [
   "/gallery/sessions/*",
   "/gallery/sources/*",
   "/gallery/media/*",
+  "/gallery/previews/*",
 ]

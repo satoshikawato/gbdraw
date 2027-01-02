@@ -10,30 +10,28 @@ const workerSource = await readFile(
 const workerModuleUrl = `data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`;
 const { default: worker } = await import(workerModuleUrl);
 
-// The two files over the static assets' size limit today: an interactive SVG and a Session.
+// A Release row of the relay map: only a GET or a HEAD of it is relayed.
 const RELAYED = 'gallery/examples/large.svg';
-const RELAYED_SESSION = 'gallery/sessions/large.gbdraw-session.json.gz';
-const RELAY_SOURCE = `https://raw.test/commit/${RELAYED}`;
-const SESSION_SOURCE = `https://raw.test/commit/${RELAYED_SESSION}`;
 const assetRequests = [];
 const env = {
   ASSETS: {
     fetch: async (request) => {
       const { pathname, search } = new URL(request.url);
-      if (pathname === '/gallery/remote-assets.json') return Response.json({ [RELAYED]: RELAY_SOURCE, [RELAYED_SESSION]: SESSION_SOURCE });
+      if (pathname === '/gallery/remote-assets.json') {
+        return Response.json({ [RELAYED]: { url: 'https://release.test/large.svg', sha256: 'e'.repeat(64) } });
+      }
       assetRequests.push({ method: request.method, address: pathname + search });
       return new Response(`asset:${pathname}`);
     },
   },
 };
-const upstreamRequests = [];
-globalThis.fetch = async (request) => {
-  upstreamRequests.push({ method: request.method, url: request.url, range: request.headers.get('range') });
-  return new Response('<svg/>', { headers: { 'content-type': 'text/plain', 'x-frame-options': 'deny' } });
-};
 
+// An isolate of its own: the Worker keeps the relay map it read for the isolate's life.
+const { default: pagesWorker } = await import(
+  `data:text/javascript;base64,${Buffer.from(`${workerSource}\n// pages\n`).toString('base64')}`
+);
 const dispatch = (path, options = {}) =>
-  worker.fetch(new Request(`https://gbdraw.test${path}`, options), env);
+  pagesWorker.fetch(new Request(`https://gbdraw.test${path}`, options), env, { waitUntil: () => {} });
 
 // The static assets answer every page and file of the bundle, a missing one included.
 for (const [address, method] of [
@@ -44,29 +42,13 @@ for (const [address, method] of [
   ['/gallery/palettes/', 'HEAD'],
   ['/gallery/no-such-example', 'GET'],
   ['/gallery/examples/small.svg', 'GET'],
+  ['/gallery/tutorials/HmmtDNA_basic_circular.json', 'GET'],
   [`/${RELAYED}`, 'POST'],
 ]) {
   const response = await dispatch(address, { method });
   assert.equal(response.status, 200);
   assert.deepEqual(assetRequests.pop(), { method, address });
 }
-assert.equal(upstreamRequests.length, 0);
-
-// A file over the static assets' size limit comes from the commit that remote-assets.json names.
-{
-  const response = await dispatch(`/${RELAYED}`, { headers: { range: 'bytes=0-9' } });
-  assert.equal(await response.text(), '<svg/>');
-  assert.equal(response.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
-  assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
-  assert.equal(response.headers.get('x-frame-options'), null);
-  assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: RELAY_SOURCE, range: 'bytes=0-9' });
-}
-{
-  const response = await dispatch(`/${RELAYED_SESSION}`);
-  assert.equal(response.headers.get('content-security-policy'), null);
-  assert.deepEqual(upstreamRequests.pop(), { method: 'GET', url: SESSION_SOURCE, range: null });
-}
-assert.equal(upstreamRequests.length, 0);
 assert.equal(assetRequests.length, 0);
 
 // --- Gallery outputs relayed from the Release (gallery/remote-assets.json) ---
@@ -80,12 +62,14 @@ const SHA = {
   svg: 'a'.repeat(64),
   session: 'b'.repeat(64),
   webp: 'c'.repeat(64),
+  png: 'd'.repeat(64),
 };
 const RELEASE = 'https://github.com/satoshikawato/gbdraw/releases/download/gallery-assets';
 const remoteAssets = {
   'gallery/examples/example.svg': { url: `${RELEASE}/aaaaaaaaaaaa-example.svg`, sha256: SHA.svg },
   'gallery/sessions/example.gbdraw': { url: `${RELEASE}/bbbbbbbbbbbb-example.gbdraw`, sha256: SHA.session },
   'gallery/media/example/step.webp': { url: `${RELEASE}/cccccccccccc-step.webp`, sha256: SHA.webp },
+  'gallery/previews/example.png': { url: `${RELEASE}/dddddddddddd-example.png`, sha256: SHA.png },
 };
 const BODY = 'release bytes 0123456789';
 
@@ -211,6 +195,7 @@ const reset = () => {
   for (const [path, type] of [
     ['/gallery/sessions/example.gbdraw', 'application/octet-stream'],
     ['/gallery/media/example/step.webp', 'image/webp'],
+    ['/gallery/previews/example.png', 'image/png'],
   ]) {
     const response = await relay(path);
     await settle();
@@ -372,7 +357,7 @@ const freshWorker = async (tag) => {
       },
     },
   };
-  assert.equal(Object.keys(pythonMap).length, 4);
+  assert.equal(Object.keys(pythonMap).length, 5);
   for (const [path, row] of Object.entries(pythonMap)) {
     reset();
     const response = await fresh.fetch(new Request(`https://gbdraw.test/${path}`), pythonEnv, ctx);

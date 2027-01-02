@@ -97,6 +97,7 @@ docs/internal/**/results/**
 /gbdraw/web/gallery/examples/
 /gbdraw/web/gallery/sources/
 /gbdraw/web/gallery/media/
+/gbdraw/web/gallery/previews/
 
 # Figures that no page shows: the repository keeps their recipes, not their files
 # (RECIPE_ONLY_FIGURES in tools/reproduce_examples_manifest.py).

@@ -246,13 +246,13 @@ GALLERY_RELEASE = test_data.Release(test_data.RELEASE_REPOSITORY, "gallery-asset
 
 
 def _gallery_manifest(rows: dict[str, bytes], *, release: test_data.Release = GALLERY_RELEASE) -> str:
-    """A schema 2 Gallery manifest whose rows under the four Release folders name an asset."""
+    """A schema 2 Gallery manifest whose rows under the Release folders name an asset."""
 
     files: dict[str, dict[str, object]] = {}
     for key, content in rows.items():
         sha256 = hashlib.sha256(content).hexdigest()
         row: dict[str, object] = {"bytes": len(content), "sha256": sha256}
-        if key.split("/")[1] in {"sessions", "examples", "sources", "media"}:
+        if key.split("/")[1] in test_data.GALLERY_RELEASE_FOLDERS:
             row["asset"] = test_data.asset_name(sha256, key)
         files[key] = row
     document = {
