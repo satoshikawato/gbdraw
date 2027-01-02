@@ -3994,8 +3994,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       place = getStickyLegendPlace(visibleView, getStickyLegendFit(place, visibleView));
     }
     // The three decimals of formatSvgNumber are too few for a legend that fills its room: at the largest zoom they draw
-    // it up to 1% larger, past the room's end.
-    var scaleText = place.fit < 1 ? String(Number(place.scale.toPrecision(6))) : formatSvgNumber(place.scale);
+    // it up to 1% larger, past the room's end. Such a legend's scale is written unrounded.
+    var drawnScale = place.fit < 1 ? place.scale : formatSvgNumber(place.scale);
     stickyLegend.setAttribute(
       'transform',
       'translate(' +
@@ -4003,7 +4003,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         ', ' +
         formatSvgNumber(place.y - bbox.y * place.scale) +
         ') scale(' +
-        scaleText +
+        drawnScale +
         ')'
     );
   }
