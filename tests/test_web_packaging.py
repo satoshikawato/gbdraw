@@ -48,6 +48,7 @@ from gbdraw.session_container import SESSION_DOCUMENT_ENTRY
 from gbdraw.web_support.feature_catalog import INTERACTIVE_EMBED_SCHEMA
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA
 from tools.hosted_pages.documentation import heading_anchor
+from tools.hosted_pages import gallery as hosted_gallery
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -1514,6 +1515,8 @@ def test_cloudflare_bundle_builds_from_a_checkout_without_the_release_files(
     monkeypatch.setattr(gallery_manifest, "GALLERY_ROOT", bare_web / "gallery")
     monkeypatch.setattr(gallery_manifest, "MANIFEST_PATH", bare_web / "gallery" / "artifact-manifest.json")
     monkeypatch.setattr(cloudflare_module, "_load_gallery_artifact_manifest_module", lambda: gallery_manifest)
+    # The Gallery pages are written from the same bare checkout.
+    monkeypatch.setattr(hosted_gallery, "GALLERY_ROOT", bare_web / "gallery")
 
     bundle_path = cloudflare_module.build_cloudflare_pages_bundle(
         output_root=tmp_path / "cloudflare-pages",

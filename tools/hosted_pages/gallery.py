@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Sequence
+from functools import cache
 from html import escape
 from pathlib import Path
 from typing import Literal, TypedDict, cast, get_args, get_origin, get_type_hints, is_typeddict
@@ -14,6 +15,7 @@ from urllib.parse import quote, unquote, urljoin
 
 from tools.hosted_pages.documentation import site_address
 from tools.hosted_pages.page import GITHUB_BLOB, HostedPage, plain_text
+from tools.test_data import GalleryFileRow, parse_gallery_manifest
 
 # Public wording: the Owner decides it.
 INDEX_TITLE = "gbdraw Gallery: genome maps and comparisons"
@@ -227,13 +229,21 @@ def _link(label: str, reference: str, css: str = "") -> str:
     return f'<a{attributes} href="{escape(_address(reference))}">{escape(label)}</a>'
 
 
-def image_size(address: str, max_height: float = float("inf")) -> tuple[int, int]:
-    """The size a Gallery image is shown at, at most: its file's, scaled down to `max_height`."""
-    # The `hosted-pages` extra pins Pillow; the build installs it.
-    from PIL import Image
+@cache
+def _manifest_rows(path: Path) -> dict[str, GalleryFileRow]:
+    return parse_gallery_manifest(path.read_text(encoding="utf-8"), str(path))["files"]
 
-    with Image.open(GALLERY_ROOT / unquote(address.removeprefix(GALLERY_ADDRESS))) as image:
-        width, height = image.size
+
+def image_size(address: str, max_height: float = float("inf")) -> tuple[int, int]:
+    """The size a Gallery image is shown at, at most: its manifest row's, scaled down to `max_height`.
+
+    The row, not the file: the Cloudflare build has no file kept in the Release.
+    """
+    relative = "gallery/" + unquote(address.removeprefix(GALLERY_ADDRESS))
+    row = _manifest_rows(GALLERY_ROOT / "artifact-manifest.json").get(relative)
+    if row is None or "width" not in row or "height" not in row:
+        raise ValueError(f"{relative} has no pixel size in the Gallery manifest; run tools/gallery_artifact_manifest.py --write")
+    width, height = row["width"], row["height"]
     shown = round(width * min(1, max_height / height))
     # The height follows the rounded width, so that the size keeps the file's proportions.
     return shown, round(shown * height / width)

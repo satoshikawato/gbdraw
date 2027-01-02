@@ -46,6 +46,8 @@ GALLERY_ROOT = WEB_ROOT / "gallery"
 MANIFEST_PATH = GALLERY_ROOT / "artifact-manifest.json"
 REMOTE_MANIFEST_PATH = Path("gallery/remote-assets.json")
 SCHEMA = 2
+# The rows that carry their pixel size.
+IMAGE_SUFFIXES = (".png", ".webp")
 
 
 def _relative(path: Path) -> str:
@@ -134,17 +136,36 @@ def gallery_artifact_paths(examples: tuple[GallerySessionExample, ...] | None = 
     return tuple(sorted(paths, key=_relative))
 
 
+def is_image_row(relative: str) -> bool:
+    return relative.endswith(IMAGE_SUFFIXES)
+
+
+def _pixel_size(path: Path) -> tuple[int, int]:
+    # Pillow comes with the `hosted-pages` extra and with cairosvg (`export`).
+    from PIL import Image
+
+    with Image.open(path) as image:
+        width, height = image.size
+    return width, height
+
+
 def _file_record(path: Path) -> GalleryFileRow:
     payload = path.read_bytes()
-    return {
+    record: GalleryFileRow = {
         "bytes": len(payload),
         "sha256": hashlib.sha256(payload).hexdigest(),
     }
+    if is_image_row(path.name):
+        record["width"], record["height"] = _pixel_size(path)
+    return record
 
 
 def _same_file(path: Path, row: GalleryFileRow) -> bool:
-    record = _file_record(path)
-    return (record["bytes"], record["sha256"]) == (row["bytes"], row["sha256"])
+    """Whether the file has the row's bytes and, for an image, its pixel size."""
+    payload = path.read_bytes()
+    if (len(payload), hashlib.sha256(payload).hexdigest()) != (row["bytes"], row["sha256"]):
+        return False
+    return not is_image_row(path.name) or _pixel_size(path) == (row.get("width"), row.get("height"))
 
 
 def build_gallery_artifact_manifest() -> GalleryManifest:
@@ -275,6 +296,11 @@ def _verify_inventory(manifest: GalleryManifest) -> None:
             f"unexpected={sorted(actual_paths - expected_paths)}"
         )
     for relative, row in manifest["files"].items():
+        if is_image_row(relative) != ("width" in row):
+            raise ValueError(
+                f"Gallery artifact manifest row {relative} must carry a pixel size exactly when it is an image "
+                f"({', '.join(IMAGE_SUFFIXES)})"
+            )
         expected_asset = asset_name(row["sha256"], relative) if is_release_row(relative) else None
         if row.get("asset") != expected_asset:
             raise ValueError(
