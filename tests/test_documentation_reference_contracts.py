@@ -51,7 +51,8 @@ REFERENCE_FILES = {
 LINKED_TARGET_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)[^)\n]*\)")
 HTML_LINK_RE = re.compile(r"<a\s[^>]*?\bhref\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 CODE_FENCE_RE = re.compile(r"(?ms)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[`~]*[ \t]*$")
-CODE_SPAN_RE = re.compile(r"(`+)[^`\n]+?\1")
+# A code span may run over a line break, not over a blank line, and may hold shorter runs of backticks.
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])+?(?<!`)\1(?!`)")
 
 
 def _read(name: str) -> str:
