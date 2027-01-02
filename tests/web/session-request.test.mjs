@@ -6644,7 +6644,9 @@ if (projectSessionIndex >= 0) {
     assert.equal(projectedSession.files.t_color.name, 'colors-color-table.tsv');
     assert.equal(projectedSession.files.qualifier_priority.name, 'qualifier_priority.tsv');
     assert.equal(projectedSession.config.adv.def_font_size, 28);
-    assert.equal(projectedSession.config.adv.circular_definition_interval, 30);
+    // The recipe sets no interval, and the writer stores none that follows the definition font size
+    // (since the automatic definition font size), so the Session restores the Auto interval.
+    assert.equal(projectedSession.config.adv.circular_definition_interval, null);
     assert.equal(projectedSession.config.adv.block_stroke_width, 1);
     assert.equal(projectedSession.config.adv.block_stroke_color, 'black');
     assert.equal(projectedSession.config.adv.line_stroke_width, 2);
