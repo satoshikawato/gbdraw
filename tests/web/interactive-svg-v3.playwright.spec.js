@@ -1614,6 +1614,124 @@ test('standalone rejects conflicting compact provenance markers', async ({
   }
 });
 
+// The screen boxes of the viewer's overlays, found by their ids, and each pair of them that overlaps; the legend must
+// also lie inside the window.
+const viewerOverlayOverlaps = (page) => page.evaluate(() => {
+  const overlays = {
+    controls: document.getElementById('gbdraw-viewport-controls'),
+    search: document.getElementById('gbdraw-feature-search-controls'),
+    legend: document.querySelector('[data-gbdraw-sticky-legend="true"]')
+  };
+  const boxes = Object.fromEntries(Object.entries(overlays).map(([name, element]) => [name, element?.getBoundingClientRect()]));
+  const problems = Object.entries(boxes).filter(([, box]) => !box || box.width <= 0).map(([name]) => `${name} missing`);
+  const names = Object.keys(boxes).filter((name) => boxes[name]?.width > 0);
+  names.forEach((first, index) => names.slice(index + 1).forEach((second) => {
+    const a = boxes[first];
+    const b = boxes[second];
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) {
+      problems.push(`${first} [${[a.left, a.top, a.right, a.bottom].map(Math.round)}] overlaps ${second} [${[b.left, b.top, b.right, b.bottom].map(Math.round)}]`);
+    }
+  }));
+  const legend = boxes.legend;
+  if (legend && (legend.left < 0 || legend.top < 0 || legend.right > innerWidth || legend.bottom > innerHeight)) {
+    problems.push(`legend [${[legend.left, legend.top, legend.right, legend.bottom].map(Math.round)}] leaves the ${innerWidth}x${innerHeight} window`);
+  }
+  return problems;
+});
+
+// OV-5002: the viewer pins its zoom controls to the top left and Search to the top right of the visible view, and moves
+// a legend drawn near a corner or edge to that place of the visible view. No two of them may cover each other, at the
+// home view, after zoom in, pan and zoom out, after a window resize, and while Search is open.
+test('the viewer keeps its zoom controls, Search and the sticky legend apart at each legend place', async ({
+  page
+}, testInfo) => {
+  test.setTimeout(180000);
+  await page.goto('/');
+  const origin = new URL(page.url()).origin;
+  const places = {
+    'top-left': [12, 10],
+    'top-center': [480, 10],
+    'top-right': [948, 10],
+    'bottom-left': [12, 630],
+    'bottom-center': [480, 630],
+    'bottom-right': [948, 630]
+  };
+  const svgTexts = await page.evaluate(async ({ origin, places }) => {
+    const { enrichSvgWithStandaloneInteractivity } = await import(
+      `${origin}/gbdraw/web/js/services/standalone-interactivity.js`
+    );
+    const biologicalFeatures = [{
+      recordKey: 'record-key',
+      biologicalFeatureId: 'overlay-feature',
+      record_id: 'record-id',
+      type: 'CDS',
+      start: 0,
+      end: 3,
+      strand: '+',
+      sequenceSourceIndex: 0,
+      amino_acid_sequence: 'M',
+      translationFromAminoAcidSequence: true,
+      qualifiers: {}
+    }];
+    const catalogItem = {
+      resultIndex: 0,
+      resultName: 'overlays.svg',
+      recordKeys: ['record-key'],
+      features: [{ svgId: 'rendered-overlay', recordKey: 'record-key', biologicalFeatureId: 'overlay-feature' }],
+      biologicalFeatures,
+      orthogroups: [],
+      annotations: [],
+      comparisonMatches: [],
+      sequenceSources: [{ origin: 'linear-record', recordIndex: 0, sequence: 'ATG' }]
+    };
+    return Object.fromEntries(Object.entries(places).map(([place, [x, y]]) => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      svg.setAttribute('viewBox', '0 0 1200 800');
+      svg.innerHTML = `
+        <rect id="rendered-overlay" data-gbdraw-feature-id="overlay-feature"
+          data-gbdraw-rendered-feature-id="rendered-overlay" x="500" y="350" width="200" height="100" />
+        <g id="legend">
+          <rect x="${x}" y="${y}" width="240" height="160" fill="#e2e8f0" />
+          <text x="${x + 10}" y="${y + 24}" font-size="18">Legend ${place}</text>
+        </g>`;
+      enrichSvgWithStandaloneInteractivity(svg, {
+        popupMode: 'rich',
+        catalogItem,
+        embeddedSequences: {
+          biologicalFeatures: JSON.stringify(biologicalFeatures), sequenceSources: null, matchSpanReads: null
+        }
+      });
+      return [place, new XMLSerializer().serializeToString(svg)];
+    }));
+  }, { origin, places });
+
+  const expectApart = (state) => expect.poll(() => viewerOverlayOverlaps(page), { message: state }).toEqual([]);
+  for (const [place, svgText] of Object.entries(svgTexts)) {
+    const svgPath = testInfo.outputPath(`legend-${place}.svg`);
+    fs.writeFileSync(svgPath, svgText, 'utf8');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(pathToFileURL(svgPath).href);
+    await expect(page.locator('#gbdraw-feature-search-controls')).toBeAttached();
+    await expectApart(`${place}: home view`);
+    await page.locator('#gbdraw-viewport-controls [data-action="zoom-in"]').click();
+    await page.locator('#gbdraw-viewport-controls [data-action="zoom-in"]').click();
+    await expectApart(`${place}: zoomed in`);
+    await page.mouse.move(700, 500);
+    await page.mouse.down();
+    await page.mouse.move(600, 420, { steps: 5 });
+    await page.mouse.up();
+    await expectApart(`${place}: panned`);
+    await page.locator('#gbdraw-viewport-controls [data-action="zoom-out"]').click();
+    await expectApart(`${place}: zoomed out`);
+    await page.setViewportSize({ width: 900, height: 600 });
+    await expectApart(`${place}: window resized`);
+    await page.locator('#gbdraw-feature-search-controls .gfs-compact-button').click();
+    await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
+    await expectApart(`${place}: Search open`);
+  }
+});
+
 test('Download Interactive SVG forwards live editor overrides without mutating the catalog', async ({
   page
 }) => {

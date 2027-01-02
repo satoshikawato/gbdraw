@@ -363,7 +363,11 @@ for (const { width, height, id, tag, hash, filterAt } of [
     const filterTop = () => filter.evaluate((element) => element.getBoundingClientRect().top);
     await filter.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     if (filterAt) await page.evaluate((shift) => window.scrollBy(0, shift), (await filterTop()) - filterAt);
-    const before = await filterTop();
+    // The place to keep is the filter's place at the click. An image that loads near the filter can move it by a
+    // fraction of a pixel; the click then finds the tag not yet stable and scrolls it into view again first.
+    await filter.evaluate((element) => element.addEventListener('click', () => {
+      window.sessionStorage.setItem('test-filter-top', String(element.getBoundingClientRect().top));
+    }, { capture: true, once: true }));
     await tagFilter(page, tag).click();
     const [first] = examplesWith([tag]);
     await expect(page).toHaveURL(`${baseUrl}${pagePath(first)}?tags=${encodeURIComponent(tag)}${hash}`);
@@ -372,7 +376,9 @@ for (const { width, height, id, tag, hash, filterAt } of [
     await page.evaluate(() => new Promise((done) => {
       requestAnimationFrame(() => requestAnimationFrame(done));
     }));
-    expect(Math.abs((await filterTop()) - before)).toBeLessThanOrEqual(2);
+    const before = await page.evaluate(() => window.sessionStorage.getItem('test-filter-top'));
+    expect(before).not.toBeNull();
+    expect(Math.abs((await filterTop()) - Number(before))).toBeLessThanOrEqual(2);
   });
 }
 
