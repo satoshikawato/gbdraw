@@ -340,7 +340,7 @@ features cover), and GC content in percent at half its usual width (Linear:
 height). It draws no features one by one, no labels, and no GC skew. The
 `repeats` track has `empty=omit`, so a figure whose records have no
 `repeat_region` feature leaves it out (see
-[`--feature_density_table`](../CLI_Reference.md#--feature_density_table)).
+[`--feature_density_table`](../CLI_Reference/feature-rendering-and-tsv-manifests.md#--feature_density_table)).
 
 ```bash
 gbdraw circular --gbk genome.gb --preset overview -o overview

@@ -398,7 +398,7 @@ overlay runs from one slot's band to the other's, for example one tint per
 region from the GC track to the feature track. It works in Circular and Linear,
 from the command line, Python, a Session, and the web app, where the
 annotation slot's **Extend to** list sets it. See
-[Region annotations](./CLI_Reference.md#region-annotations).
+[Region annotations](./CLI_Reference/feature-rendering-and-tsv-manifests.md#region-annotations).
 
 A region label without its own `label_font_size` is drawn at the feature label
 font size of its diagram. In Circular, labels with `label_orientation` `auto`

@@ -9,7 +9,7 @@
   file order. The Session stores the order and orientation drawn, so it
   replays without the reference. The Python API takes
   `CircularRecordOrderOptions(by="reference", reference=..., reference_hits=...)`.
-  See [Circular mode](./docs/CLI_Reference.md#circular-mode).
+  See [Circular mode](./docs/CLI_Reference/circular.md#circular-mode).
 - Added: on one circle, the record band writes ` (−)` after the name of a
   record drawn reverse-complemented, as `gbdraw locate` and the Linear window
   list write it after a reversed window.
