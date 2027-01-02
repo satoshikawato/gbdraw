@@ -352,8 +352,8 @@ test('Gallery opens the first matching example, at the open tab, when a tag hide
 for (const { width, height, id, tag, hash, filterAt } of [
   { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '', filterAt: 0 },
   { width: 390, height: 844, id: 'HmmtDNA_basic_circular', tag: 'LOSAT', hash: '#Tutorial', filterAt: 0 },
-  // Tutorial images above the filter load after the page is placed. Two examples match, so the page
-  // ends soon after the filter (at 747 px): the filter is placed below that.
+  // Tutorial images above the filter load after the page is placed. When few examples match, the page ends
+  // soon after the filter, so the filter is placed low (800 px), where the new page can keep it.
   { width: 768, height: 1024, id: 'lambda_basic_linear', tag: 'Multi-record', hash: '#Tutorial', filterAt: 800 }
 ]) {
   test(`Gallery keeps the tag filter in its place in one column when a tag opens another example, at ${hash || 'Preview'}, ${width} px`, async ({ page }) => {
@@ -431,12 +431,17 @@ test('Gallery loads the open figure again without a step in the history', async 
 });
 
 test('Gallery keeps the open example when no example has the chosen tags', async ({ page }) => {
-  const path = pagePath(exampleOf('HmmtDNA_basic_circular'));
+  const example = exampleOf('HmmtDNA_basic_circular');
+  const path = pagePath(example);
   await open(page, path);
-  await tagFilter(page, 'Circular').click();
-  await tagFilter(page, 'LOSAT').click();
-  expect(examplesWith(['Circular', 'LOSAT'])).toEqual([]);
-  await expectFilteredBy(page, ['Circular', 'LOSAT']);
+  // A filter tag of the open example keeps it open; then a second filter tag that no example has with the first.
+  const filterTags = await page.locator('#tag-filter-list button').allTextContents();
+  const tags = example.tags.filter((tag) => filterTags.includes(tag))
+    .flatMap((own) => filterTags.map((other) => [own, other]))
+    .find((pair) => examplesWith(pair).length === 0);
+  if (!tags) throw new Error(`Every filter tag of ${example.id} shares an example with every other filter tag.`);
+  for (const tag of tags) await tagFilter(page, tag).click();
+  await expectFilteredBy(page, tags);
   expect(new URL(page.url()).pathname).toBe(path);
   await expect(page.locator('#Preview')).toBeVisible();
 
