@@ -4,11 +4,11 @@
 // the pages are written from, never by their wording.
 const { test, expect } = require('@playwright/test');
 const { execFileSync } = require('node:child_process');
-const { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } = require('node:fs');
+const { createReadStream, readFileSync, statSync } = require('node:fs');
 const { createServer } = require('node:http');
-const { tmpdir } = require('node:os');
 const { basename, extname, join, normalize, resolve } = require('node:path');
 const { gunzipSync } = require('node:zlib');
+const { makeTempDirSync, removeTempDir } = require('./helpers/temp-dir.cjs');
 
 const repoRoot = resolve(process.env.GBDRAW_REPO || process.cwd());
 const webRoot = join(repoRoot, 'gbdraw/web');
@@ -60,7 +60,7 @@ const fileAt = (address) => {
 };
 
 test.beforeAll(async () => {
-  pagesRoot = mkdtempSync(join(tmpdir(), 'gbdraw-gallery-pages-'));
+  pagesRoot = makeTempDirSync('gbdraw-gallery-pages-');
   execFileSync('python3', ['-c', WRITE_GALLERY_PAGES, pagesRoot], { cwd: repoRoot, stdio: 'pipe' });
   server = createServer((request, response) => {
     const file = fileAt(new URL(request.url || '/', 'http://site').pathname);
@@ -81,7 +81,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await new Promise((resolveClose) => server.close(resolveClose));
-  rmSync(pagesRoot, { recursive: true });
+  removeTempDir(pagesRoot);
 });
 
 let pageErrors;
