@@ -1341,19 +1341,23 @@ request boundary instead of duplicating it in configuration and session modules.
 
 `tools/prepare_interactive_gallery_assets.py::EXAMPLES` is the public example
 inventory. `gbdraw/web/gallery/examples.json`, session artifacts, source/example
-SVGs, thumbnails, and `artifact-manifest.json` are generated projections.
+SVGs, thumbnails, the preview images (`gallery/previews/`), and
+`artifact-manifest.json` are generated projections.
 `tools/refresh_gallery_sessions.py` is the supported unfiltered owner command.
 Git holds `examples.json` and `artifact-manifest.json`; the files under
-`gallery/sessions/`, `gallery/examples/`, `gallery/sources/`, and
-`gallery/media/` are assets of the `gallery-assets` Release that the manifest
+`gallery/sessions/`, `gallery/examples/`, `gallery/sources/`,
+`gallery/media/`, and `gallery/previews/` are assets of the `gallery-assets` Release that the manifest
 names by content
 ([Files kept in Releases](../../CONTRIBUTING.md#files-kept-in-releases)).
 After a regeneration, run `python tools/test_data.py upload` and commit the
 manifest. Hosted builders check the manifest and the files git holds, carry no
 Release file, and do not regenerate the outputs.
 
-`gbdraw/web/gallery/index.html` reads `gbdraw/web/gallery/examples.json`.
-Tutorial instructions live under
+`tools/hosted_pages/` owns the Gallery's pages (the index and one page per
+example, `tools/hosted_pages/gallery.py`, from `examples.json` and the tutorial
+JSON) and the other hosted pages: the documentation, `robots.txt`,
+`sitemap.xml`, `llms.txt`, and the 404 page. `gbdraw/web/gallery/gallery.js`
+adds their behavior; there is no `gallery/index.html`. Tutorial instructions live under
 `gbdraw/web/gallery/tutorials/`; screenshots and thumbnails live under
 `gbdraw/web/gallery/media/` and `thumbnails/`.
 
@@ -1377,6 +1381,10 @@ node --test tests/web/typed-boundaries.test.mjs
 ```
 
 `tools/prepare_cloudflare_pages.py` writes the wheel's content-hash token into the hosted bundle.
+The Gallery's pages exist only in that bundle (`python tools/prepare_cloudflare_pages.py`,
+then serve `dist/cloudflare-pages`). The spec
+`tests/web/gallery-tutorial.playwright.spec.js` writes them with
+`tools.hosted_pages.gallery.gallery_pages()` and serves them itself.
 
 When browser verification matters, check both Playwright installations:
 

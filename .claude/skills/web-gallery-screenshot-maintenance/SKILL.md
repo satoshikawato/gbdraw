@@ -200,6 +200,8 @@ node --check gbdraw/web/gallery/gallery.js
 python3 .claude/scripts/run_quiet.py --log "$TMPDIR/gallery-tutorial.log" -- npx playwright test tests/web/gallery-tutorial.playwright.spec.js --project=chromium
 ```
 
+The Gallery's pages are written by `tools/hosted_pages/gallery.py`; the spec builds them itself. To look at them by hand, build the bundle with `python tools/prepare_cloudflare_pages.py` and serve `dist/cloudflare-pages`.
+
 If Node Playwright is unavailable, use Python Playwright for equivalent media and viewport checks.
 
 When adding or removing tutorial media references, update focused browser tests that assert image counts or exact `src` values.
