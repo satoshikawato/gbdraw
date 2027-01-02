@@ -463,12 +463,26 @@ jobs:
           -n auto
           --durations=30
 
-      - name: Set up Node.js for Gallery parity
-        if: env.GBDRAW_GALLERY_PR_PARITY == 'true'
+      - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          cache: npm
+          # Only the parity steps run npm ci; without it there is no npm cache to restore or save.
+          cache: ${{ env.GBDRAW_GALLERY_PR_PARITY == 'true' && 'npm' || '' }}
+
+      - name: Project the Gallery Sessions
+        timeout-minutes: 3
+        # Here, not in a dev-only job: pull requests that change the Sessions run it, as dev does.
+        run: |
+          shopt -s nullglob
+          sessions=(gbdraw/web/gallery/sessions/*.gbdraw)
+          if [ "${#sessions[@]}" -eq 0 ]; then
+            echo "::error::No Gallery Session matches gbdraw/web/gallery/sessions/*.gbdraw"
+            exit 1
+          fi
+          for session in "${sessions[@]}"; do
+            node tests/web/session-request.test.mjs --project-session "$session"
+          done
 
       - name: Install Gallery parity dependencies
         if: env.GBDRAW_GALLERY_PR_PARITY == 'true'
@@ -648,11 +662,6 @@ jobs:
           find tests/web -type f \
             -name '*.test.mjs' ! -name 'architecture-contracts.test.mjs' \
             -print0 | xargs -0 node --test
-          # Each Gallery Session, a JSON Session or (after the Session file container) its .gbdraw file.
-          for session in gbdraw/web/gallery/sessions/hepatoplasmataceae_orthogroup.gbdraw* \
-            gbdraw/web/gallery/sessions/tobacco-chloroplast.gbdraw*; do
-            node tests/web/session-request.test.mjs --project-session "$session"
-          done
 
       - name: Run Python browser tests
         timeout-minutes: 10

@@ -857,7 +857,7 @@ test('Gallery alone owns PR parity without expanding dev or release execution', 
   assert.match(gallery, /\n    timeout-minutes: 25\n/);
   assert.match(gallery, /GBDRAW_GALLERY_PR_PARITY: \$\{\{ github\.event_name == 'pull_request' && github\.base_ref == 'dev' && contains\(fromJSON\(needs\.ci-impact\.outputs\.plan\)\.requiredJobs, 'web-pr-smoke'\) \}\}/);
   assert.match(gallery, /python -m pytest tests\/[\s\S]*-m "gallery and not slow"/);
-  for (const name of ['Set up Node.js for Gallery parity', 'Install Gallery parity dependencies', 'Prepare Gallery browser wheel', 'Verify Gallery first-Generate parity']) {
+  for (const name of ['Install Gallery parity dependencies', 'Prepare Gallery browser wheel', 'Verify Gallery first-Generate parity']) {
     assert.match(gallery, new RegExp(`name: ${name}\\n        if: env\\.GBDRAW_GALLERY_PR_PARITY == 'true'`));
   }
   assert.match(gallery, /node-version-file: \.node-version/);
@@ -1788,4 +1788,54 @@ test('pull request runs record the tested tree and planned jobs under the planne
   assert.ok(planner.includes('name: ${{ steps.pr_record.outputs.name }}\n'));
   assert.match(planner, /overwrite: true/);
   assert.equal((planner.match(/if: github\.event_name == 'pull_request'\n/g) || []).length, 5);
+});
+
+test('the Gallery Session projection runs in one job that Gallery-input pull requests and dev both require', async () => {
+  // #2385 changed the Gallery Sessions and merged without their projection, which only a
+  // dev-only job ran; dev turned red. The job that projects them must be one that a pull
+  // request changing the Sessions (their manifest, or the Gallery files) runs too.
+  const workflow = readTestsWorkflow();
+  const jobIds = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/\n  ([a-z0-9-]+):\n/g)]
+    .map(([, id]) => id);
+  const holders = jobIds.filter((id) => {
+    const source = workflowJobOf(workflow, id);
+    return source.includes('tests/web/session-request.test.mjs --project-session')
+      && source.includes('gbdraw/web/gallery/sessions/');
+  });
+  assert.equal(holders.length, 1, `one job projects the Gallery Sessions: ${holders.join(', ')}`);
+  const [holder] = holders;
+  for (const path of ['gbdraw/web/gallery/artifact-manifest.json', 'gbdraw/web/gallery/files/example.gb']) {
+    const outcome = await buildImpactPlan({
+      configuration: configuration(),
+      token: 'test-token',
+      runGitImpl: () => gitResult('M', path),
+      verifyWorkflowEvidenceImpl: async () => successfulEvidence()
+    });
+    assert.equal(outcome.plan.impact, 'gallery', path);
+    assert.ok(outcome.plan.requiredJobs.includes(holder), `the PR plan for ${path} must require ${holder}`);
+  }
+  const devPush = await leafOutcome('dev', { diff: ['M', 'gbdraw/web/gallery/artifact-manifest.json'] });
+  assert.ok(devPush.plan.requiredJobs.includes(holder), `a dev push of the manifest must require ${holder}`);
+  for (const profile of ['pr', 'dev']) {
+    assert.ok(knownJobsFor(profile).includes(holder), `the full ${profile} tier must include ${holder}`);
+  }
+
+  const source = workflowJobOf(workflow, holder);
+  const step = (name) => source.match(
+    new RegExp(`\\n      - name: ${name}\\n[\\s\\S]*?(?=\\n      - |\\n\\s*$|$)`)
+  )?.[0] || '';
+  const projection = step('Project the Gallery Sessions');
+  const node = step('Set up Node.js');
+  // Every Session, on every event the job runs, and a glob that matches nothing fails.
+  assert.ok(projection, `${holder}: a step named "Project the Gallery Sessions"`);
+  assert.match(projection, /gbdraw\/web\/gallery\/sessions\/\*\.gbdraw\b/);
+  assert.match(projection, /shopt -s nullglob/);
+  assert.match(projection, /exit 1/);
+  assert.match(projection, /\n {8}timeout-minutes: \d+\n/);
+  assert.ok(node, `${holder}: a step named "Set up Node.js"`);
+  for (const [name, text] of [['projection', projection], ['Node.js', node]]) {
+    assert.doesNotMatch(text, /\n {8}if:/, `${holder}: the ${name} step runs on every event`);
+  }
+  assert.ok(source.indexOf('uses: ./.github/actions/test-data-cache') < source.indexOf(projection), holder);
+  assert.ok(source.indexOf(node) < source.indexOf(projection), holder);
 });
