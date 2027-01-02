@@ -67,7 +67,6 @@ class Example(TypedDict):
     inputSummary: str
     displayOrder: int
     tutorial: str
-    tutorialStatus: Literal["ready"]
 
 
 class Table(TypedDict):

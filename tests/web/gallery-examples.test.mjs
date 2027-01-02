@@ -39,7 +39,7 @@ test('every shipped catalog entry is an example, in catalog order, with its Sess
     assert.equal(example.thumbnailUrl, new URL(entry.thumbnail, CATALOG_URL).href);
     assert.equal(example.mode, entry.tags.includes('Linear') ? 'Linear' : 'Circular');
     // #1383 (PD-OI-108): every shipped example links to the Tutorial tab of its Gallery page.
-    assert.equal(entry.tutorialStatus, 'ready');
+    assert.match(entry.tutorial, /^\.\/tutorials\/.+\.json$/);
     assert.equal(example.tutorialUrl, `https://gbdraw.app/gallery/${encodeURIComponent(entry.id)}#Tutorial`);
   }
   // Load reads a Gallery Session by its content; its name is one the Load Session picker takes.
@@ -62,16 +62,13 @@ test('an example links to its tutorial only when its entry names one', () => {
   const valid = { id: 'a b', title: 'A', session: './sessions/a.gbdraw-session.json', tags: [] };
   const tutorial = './tutorials/a.json';
   const examples = galleryExamplesFromCatalog([
-    { ...valid, tutorial, tutorialStatus: 'ready' },
     { ...valid, tutorial },
     { ...valid, tutorial: '' },
-    { ...valid, tutorialStatus: 'ready' },
     valid
   ], new URL('http://127.0.0.1:4173/gbdraw/web/gallery/examples.json'));
   assert.deepEqual(examples.map((example) => example.tutorialUrl), [
     'http://127.0.0.1:4173/gbdraw/web/gallery/a%20b#Tutorial',
-    'http://127.0.0.1:4173/gbdraw/web/gallery/a%20b#Tutorial',
-    '', '', ''
+    '', ''
   ]);
 });
 

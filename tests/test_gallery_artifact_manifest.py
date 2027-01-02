@@ -430,7 +430,7 @@ def test_capture_fetches_first_and_writes_the_manifest_last(
         return 1, failures
 
     monkeypatch.setattr(sys, "argv", ["capture_gallery_tutorial_screenshots.py", "--all"])
-    monkeypatch.setattr(capture, "load_ready_examples", lambda _example_id=None: [])
+    monkeypatch.setattr(capture, "load_examples", lambda _example_id=None: [])
     monkeypatch.setattr(capture, "capture_examples", capture_examples)
 
     assert capture.main() == (1 if failures else 0)
@@ -447,7 +447,7 @@ def test_capture_check_fetches_and_writes_nothing(gallery_steps: list[str], monk
         return SimpleNamespace(warnings=[], errors=[], media_count=0, operation_count=0, operation_media_count=0)
 
     monkeypatch.setattr(sys, "argv", ["capture_gallery_tutorial_screenshots.py", "--all", "--check"])
-    monkeypatch.setattr(capture, "load_ready_examples", lambda _example_id=None: [])
+    monkeypatch.setattr(capture, "load_examples", lambda _example_id=None: [])
     monkeypatch.setattr(capture, "validate_tutorial_media", validate)
 
     assert capture.main() == 0

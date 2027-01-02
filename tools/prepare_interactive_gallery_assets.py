@@ -1987,7 +1987,6 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
             "displayOrder": example.display_order,
             # tools/hosted_pages/gallery.py reads every entry as interactive, runnable and with a tutorial.
             "tutorial": f"./tutorials/{example.id}.json",
-            "tutorialStatus": "ready",
         }
         payload.append(entry)
         del session, source

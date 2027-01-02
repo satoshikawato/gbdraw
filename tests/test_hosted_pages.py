@@ -271,7 +271,7 @@ def test_gallery_links_stay_on_the_site() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"tutorialStatus": "draft"}, r"tutorialStatus is 'draft'"),
+        ({"tutorialStatus": "ready"}, r"unknown fields \['tutorialStatus'\]"),
         ({"interactiveStep": "Click a feature."}, r"unknown fields \['interactiveStep'\]"),
         ({"tags": ["Unknown tag"]}, r"tags\[0\] is 'Unknown tag'"),
         ({"featureSources": "genome.gbk"}, r"featureSources is not a list"),

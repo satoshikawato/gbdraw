@@ -815,7 +815,6 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert entry["session"].startswith("./sessions/")
         assert entry["thumbnail"].startswith("./thumbnails/")
         assert entry["tutorial"].startswith("./tutorials/")
-        assert entry["tutorialStatus"] == "ready"
         assert entry["sourceSession"].startswith("gbdraw/web/gallery/sessions/")
         assert entry["sourceOutput"].startswith("gbdraw/web/gallery/examples/")
         assert entry["sourceFigure"].startswith("gbdraw/web/gallery/sources/")

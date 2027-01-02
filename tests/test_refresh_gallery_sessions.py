@@ -1504,7 +1504,6 @@ def test_prepare_gallery_assets_preserves_existing_source_svgs() -> None:
     assert "_sync_session_result_svg(example, session, source)" in source
     assert "_write_gallery_svg(example, session, source)" in source
     assert '"tutorial": f"./tutorials/{example.id}.json",' in source
-    assert '"tutorialStatus": "ready",' in source
 
 
 def test_gallery_result_sync_updates_track_geometry_result_name(

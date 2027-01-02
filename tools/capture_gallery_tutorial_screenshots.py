@@ -187,18 +187,21 @@ def as_text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def load_ready_examples(example_id: str | None = None) -> list[dict[str, Any]]:
+def load_examples(example_id: str | None = None) -> list[dict[str, Any]]:
+    """The Gallery examples, or the one whose id is ``example_id``.
+
+    Every example names its tutorial: tools/prepare_interactive_gallery_assets.py
+    writes one for each and refuses an example without its tutorial file.
+    """
     examples = read_json(GALLERY_ROOT / "examples.json")
     if not isinstance(examples, list):
         raise RuntimeError("gallery/examples.json must contain an array.")
-
-    # Every example names its tutorial (tools/prepare_interactive_gallery_assets.py writes them).
-    ready = [sample for sample in examples if isinstance(sample, dict) and as_text(sample.get("tutorial"))]
-    if example_id:
-        ready = [sample for sample in ready if sample.get("id") == example_id]
-        if not ready:
-            raise RuntimeError(f"No ready Gallery example found for {example_id}.")
-    return ready
+    if example_id is None:
+        return examples
+    chosen = [sample for sample in examples if sample.get("id") == example_id]
+    if not chosen:
+        raise RuntimeError(f"No Gallery example has the id {example_id}.")
+    return chosen
 
 
 def resolve_gallery_reference(reference: str, base_dir: Path = GALLERY_ROOT) -> Path | None:
@@ -2715,8 +2718,8 @@ def parse_args() -> argparse.Namespace:
         description="Capture and validate operation-level Gallery tutorial screenshots.",
     )
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--example", help="Capture or check one ready Gallery example ID.")
-    target.add_argument("--all", action="store_true", help="Capture or check all ready Gallery examples.")
+    target.add_argument("--example", help="Capture or check one Gallery example ID.")
+    target.add_argument("--all", action="store_true", help="Capture or check all Gallery examples.")
     parser.add_argument("--check", action="store_true", help="Validate tutorial media instead of capturing screenshots.")
     parser.add_argument("--strict", action="store_true", help="Treat validation warnings as failures.")
     parser.add_argument("--operation", default="", help="Capture only operations whose label or output filename contains this text.")
@@ -2741,7 +2744,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    samples = load_ready_examples(None if args.all else args.example)
+    samples = load_examples(None if args.all else args.example)
 
     if args.check:
         test_data.fetch(require=True)
