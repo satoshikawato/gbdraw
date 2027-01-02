@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from docs.recipes._scenario_support import destination_page, parse_translate_chain
+from tests.utils.markdown_anchors import heading_anchor, markdown_anchors
 
 
 pytestmark = pytest.mark.recipe
@@ -159,7 +160,7 @@ def test_every_scenario_records_inputs_and_executable_proof() -> None:
             assert "internal" not in destination.relative_to(REPO_ROOT).parts
             anchor = chapter["destination"].partition("#")[2]
             if anchor:
-                assert anchor in _markdown_heading_anchors(
+                assert anchor in markdown_anchors(
                     destination.read_text(encoding="utf-8")
                 ), chapter["destination"]
 
@@ -174,26 +175,6 @@ def test_every_scenario_records_inputs_and_executable_proof() -> None:
             assert _repo_path(execution["path"]).is_file(), (
                 f"{chapter_id}: executable proof is not implemented"
             )
-
-
-def _markdown_anchor(heading: str) -> str:
-    heading = re.sub(r"[<>`*_]", "", heading).lower()
-    anchor = re.sub(r"[^a-z0-9 _-]", "", heading)
-    return re.sub(r"[ -]+", "-", anchor).strip("-")
-
-
-def _markdown_heading_anchors(source: str) -> set[str]:
-    anchors: set[str] = set()
-    counts: Counter[str] = Counter()
-    for line in source.splitlines():
-        match = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
-        if match is None:
-            continue
-        anchor = _markdown_anchor(match.group(1))
-        suffix = counts[anchor]
-        counts[anchor] += 1
-        anchors.add(f"{anchor}-{suffix}" if suffix else anchor)
-    return anchors
 
 
 def test_each_major_capability_has_one_public_owner_and_execution_evidence() -> None:
@@ -234,7 +215,7 @@ def test_each_major_capability_has_one_public_owner_and_execution_evidence() -> 
         assert f"({path.name})" in technical_index, target
         if anchor:
             source = path.read_text(encoding="utf-8")
-            assert anchor in _markdown_heading_anchors(source), target
+            assert anchor in markdown_anchors(source), target
 
 
 def test_screenshots_are_owned_purposeful_and_within_the_reviewed_budget() -> None:
@@ -349,7 +330,7 @@ def test_tutorial_projects_define_one_figure_with_intentional_surface_variants()
             owned_variants[scenario_id] = project_id
             page, _, anchor = chapter["destination"].partition("#")
             assert page == project["page"], scenario_id
-            assert anchor == _markdown_anchor(INTERFACE_SECTIONS[surface]), scenario_id
+            assert anchor == heading_anchor(INTERFACE_SECTIONS[surface]), scenario_id
 
         source = _repo_path(project["page"]).read_text(encoding="utf-8")
         assert source.splitlines()[2] == f"# {project['title']}", project_id

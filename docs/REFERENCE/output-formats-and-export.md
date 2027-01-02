@@ -93,7 +93,7 @@ default `[0, 0, 0, 0]`) adds room on each side outside the edge padding. At
 Auto the canvas grows by the padding; at a requested size the figure fits
 inside that size with the padding, and a refusal counts it with the padding.
 Legend row edits (`--legend_rows`, see
-[`--legend_rows`](../CLI_Reference.md#--legend_rows)) are measured as drawn:
+[`--legend_rows`](../CLI_Reference/feature-rendering-and-tsv-manifests.md#--legend_rows)) are measured as drawn:
 a renamed row takes the width of its new name, and a hidden row takes no room.
 
 Each refusal states the smallest size that works and offers placing a side

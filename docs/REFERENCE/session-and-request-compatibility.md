@@ -229,7 +229,7 @@ refuses it.
 Request schema 10 may also hold `diagramOptions.featureDensityTracks`, the
 feature density tracks of `--feature_density_track` and
 `--feature_density_table` (see
-[CLI Reference](../CLI_Reference.md#--feature_density_table)); a request
+[CLI Reference](../CLI_Reference/feature-rendering-and-tsv-manifests.md#--feature_density_table)); a request
 without it draws none. The Web app keeps a loaded Session's tracks in each
 drawing's `config.adv.feature_density_tracks`, draws them again at Generate,
 and saves them. Its track stacks take `feature_density` rows, each naming a

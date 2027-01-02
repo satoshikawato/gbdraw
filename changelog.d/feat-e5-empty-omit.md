@@ -6,4 +6,4 @@
   command line writes one INFO line for it. When one record of a figure
   matches, the track is drawn on every record of that figure. Tracks without
   the setting are drawn as before. See
-  [`--feature_density_table`](./docs/CLI_Reference.md#--feature_density_table).
+  [`--feature_density_table`](./docs/CLI_Reference/feature-rendering-and-tsv-manifests.md#--feature_density_table).
