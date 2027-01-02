@@ -1663,6 +1663,17 @@ const searchBarBox = (page) => page.locator('#gbdraw-feature-search-controls .gf
   return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
 });
 
+// Drags the Search bar by its frame (a point of the bar that is no control), held near one of its corners.
+const dragSearchBar = async (page, corner, target) => {
+  const [left, top, right, bottom] = await searchBarBox(page);
+  const from = corner === 'top-left' ? { x: left + 3, y: top + 3 } : { x: right - 3, y: bottom - 3 };
+  const to = target(from);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+};
+
 // After a window resize the viewer refreshes its overlays over the next two frames and once 80 ms later. A step that
 // must lay the overlays out by itself starts after those refreshes, so that they cannot do its work.
 const viewerIdle = (page) => page.evaluate(() => new Promise((resolve) => {
@@ -1822,6 +1833,14 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
     await page.mouse.up();
     expect(await searchBarBox(page), `${place}: phone width, Search dragged down again`)
       .toEqual([raised[0], raised[1] + 20, raised[2], raised[3] + 20]);
+    // Dragged past a corner of the window, Search keeps a part the size of the closed bar inside it.
+    for (const [corner, target] of [['top-left', { x: 387, y: 841 }], ['top-left', { x: 20, y: 200 }], ['bottom-right', { x: 3, y: 3 }]]) {
+      await dragSearchBar(page, corner, () => target);
+      const [left, top, right, bottom] = await searchBarBox(page);
+      const visible = [Math.min(right, 390) - Math.max(left, 0), Math.min(bottom, 844) - Math.max(top, 0)];
+      expect(visible[0] >= 91.5 && visible[1] >= 29.5, `${place}: Search held at its ${corner}, dragged to ${target.x},${target.y}: ${visible} px left in the window`).toBe(true);
+      await expectApart(`${place}: Search dragged to ${target.x},${target.y}`);
+    }
   }
 });
 
@@ -1884,6 +1903,20 @@ test('the viewer draws a tall legend as large as fits below the controls in its 
       await page.locator('#gbdraw-feature-search-controls .gfs-compact-button').click();
       await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
       await expectFitted(`${state}, Search open`, above);
+      if (place === 'top-right') {
+        // Search dragged into the legend's column: the legend takes the larger part above or below it. Dragged out of
+        // the column, no control is left there and the legend fills the height of the window.
+        const into = Math.round(viewport.height / 3);
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x, y: y + into }));
+        await expect.poll(() => viewerOverlayOverlaps(page), { message: `${state}: Search dragged into the legend` }).toEqual([]);
+        const aside = (await searchBarBox(page))[0] - 20;
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x: x - aside, y }));
+        await expect.poll(() => viewerOverlayOverlaps(page), { message: `${state}: Search dragged out of the column` }).toEqual([]);
+        const [, top, , bottom] = await stickyLegendBox(page);
+        expect(Math.abs(top - (viewport.height - bottom)), `${state}: the legend fills the window, ${top} to ${bottom}`).toBeLessThanOrEqual(1);
+        expect(top, `${state}: margin above the legend`).toBeLessThan(20);
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x: x + aside, y: y - into }));
+      }
       await page.locator('#gbdraw-feature-search-controls .gfs-button--collapse').click();
       await expect.poll(() => stickyLegendBox(page), { message: `${state}: Search closed` }).toEqual(closed);
     }
