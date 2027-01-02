@@ -1653,6 +1653,12 @@ const stickyLegendBox = (page) => page.evaluate(() => {
   return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
 });
 
+// The box of the Search bar on the page, as [left, top, right, bottom].
+const searchBarBox = (page) => page.locator('#gbdraw-feature-search-controls .gfs').evaluate((root) => {
+  const box = root.getBoundingClientRect();
+  return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
+});
+
 // After a window resize the viewer refreshes its overlays over the next two frames and once 80 ms later. A step that
 // must lay the overlays out by itself starts after those refreshes, so that they cannot do its work.
 const viewerIdle = (page) => page.evaluate(() => new Promise((resolve) => {
@@ -1775,6 +1781,27 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
     await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
     await expectApart(`${place}: phone width, Search open`);
     await expect.poll(() => coveredZoomButtons(page), { message: `${place}: phone width, Search open` }).toEqual([]);
+    // Where Search was moved below the zoom controls, a drag by its frame moves it from where it is shown; dragged up
+    // past the top of the window it stays inside the window and clear of the controls.
+    await viewerIdle(page);
+    const shown = await searchBarBox(page);
+    await page.mouse.move(shown[2] - 3, shown[3] - 3);
+    await page.mouse.down();
+    await page.mouse.move(shown[2] - 3, shown[3] + 37, { steps: 5 });
+    expect(await searchBarBox(page), `${place}: phone width, Search dragged down`)
+      .toEqual([shown[0], shown[1] + 40, shown[2], shown[3] + 40]);
+    await page.mouse.move(shown[2] - 3, 39, { steps: 10 });
+    await page.mouse.up();
+    const raised = await searchBarBox(page);
+    expect(raised[1] >= 0 && raised[3] <= 844, `${place}: phone width, Search dragged up ${raised}`).toBe(true);
+    await expectApart(`${place}: phone width, Search dragged up`);
+    expect(await coveredZoomButtons(page), `${place}: phone width, Search dragged up`).toEqual([]);
+    await page.mouse.move(raised[2] - 3, raised[3] - 3);
+    await page.mouse.down();
+    await page.mouse.move(raised[2] - 3, raised[3] + 17, { steps: 5 });
+    await page.mouse.up();
+    expect(await searchBarBox(page), `${place}: phone width, Search dragged down again`)
+      .toEqual([raised[0], raised[1] + 20, raised[2], raised[3] + 20]);
   }
 });
 

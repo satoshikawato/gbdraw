@@ -820,6 +820,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   var activeSearchControlsDrag = null;
   var searchControlsExpanded = false;
   var searchControlsOffsetCss = { x: 0, y: 0 };
+  // Where Search is shown, as an offset like searchControlsOffsetCss: written only by updateSearchControlsPosition.
+  var searchControlsShownOffsetCss = { x: 0, y: 0 };
   var SEARCH_CONTROLS_COMPACT_WIDTH = 92;
   var SEARCH_CONTROLS_COMPACT_HEIGHT = 30;
   var SEARCH_CONTROLS_EXPANDED_WIDTH = 390;
@@ -3287,11 +3289,26 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       )
       : SEARCH_CONTROLS_COMPACT_WIDTH;
     searchControls.setAttribute('width', formatSvgNumber(controlWidth));
-    var x = Math.max(
+    var homeX = Math.max(
       visibleView.x + margin,
       visibleView.x + visibleView.width - (controlWidth * unit) - margin
-    ) + (searchControlsOffsetCss.x * unit);
-    var y = visibleView.y + margin + (searchControlsOffsetCss.y * unit);
+    );
+    var homeY = visibleView.y + margin;
+    // However far it is dragged, the bar keeps a part the size of the closed bar inside the visible view.
+    var width = controlWidth * unit;
+    var height = (Number(searchControls.getAttribute('height')) || SEARCH_CONTROLS_COMPACT_HEIGHT) * unit;
+    var keepX = Math.min(width, SEARCH_CONTROLS_COMPACT_WIDTH * unit);
+    var keepY = Math.min(height, SEARCH_CONTROLS_COMPACT_HEIGHT * unit);
+    var x = clampValue(
+      homeX + (searchControlsOffsetCss.x * unit),
+      visibleView.x + keepX - width,
+      visibleView.x + visibleView.width - keepX
+    );
+    var y = clampValue(
+      homeY + (searchControlsOffsetCss.y * unit),
+      visibleView.y + keepY - height,
+      visibleView.y + visibleView.height - keepY
+    );
     var placeSearch = function () {
       searchControls.setAttribute(
         'transform',
@@ -3307,6 +3324,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       y += controlsBox.y + controlsBox.height + margin - searchBox.y;
       placeSearch();
     }
+    searchControlsShownOffsetCss = { x: (x - homeX) / unit, y: (y - homeY) / unit };
   }
 
   function stopSearchControlsDrag() {
@@ -3326,8 +3344,10 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     stopSearchControlsDrag();
     var startClientX = Number(event.clientX) || 0;
     var startClientY = Number(event.clientY) || 0;
-    var startOffsetX = Number(searchControlsOffsetCss.x) || 0;
-    var startOffsetY = Number(searchControlsOffsetCss.y) || 0;
+    // A drag moves the bar from where it is shown, which the placement may have moved below the zoom controls or
+    // back inside the view.
+    var startOffsetX = searchControlsShownOffsetCss.x;
+    var startOffsetY = searchControlsShownOffsetCss.y;
     var onMove = function (moveEvent) {
       searchControlsOffsetCss.x = startOffsetX + ((Number(moveEvent.clientX) || 0) - startClientX);
       searchControlsOffsetCss.y = startOffsetY + ((Number(moveEvent.clientY) || 0) - startClientY);
