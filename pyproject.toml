@@ -40,20 +40,20 @@ export = ["cairosvg"]
 # The parser that GFF3 reference tests compare gbdraw with. dependencies pins the
 # same version while gbdraw itself still reads GFF3 with it.
 gff3-oracle = ["bcbio-gff==0.7.1"]
-typecheck = ["mypy==2.4.1"]
-hosted-pages = ["markdown-it-py==4.4.0", "mdurl==0.1.2", "Pillow==11.3.0"]
+typecheck = ["mypy==2.5.0"]
+hosted-pages = ["markdown-it-py==4.4.0", "mdurl==0.1.2", "Pillow==12.3.0"]
 dev = [
     "build",
     "cairosvg",
     "gbdraw[gff3-oracle,hosted-pages,typecheck]",
     "jsonschema>=4.18",
     "Pillow",
-    "playwright==1.65.2",
+    "playwright==1.66.1",
     "pytest>=7.0",
     "pytest-cov>=7.0",
     "pytest-timeout>=2.0",
     "pytest-xdist>=3.6",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "setuptools>=61.0",
     "wheel",
 ]
