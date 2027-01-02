@@ -1110,6 +1110,15 @@ def _record_defects(
     return {*circular_label_defects(labels, total_length, definition_text=definition_text), *_line_defects(labels, total_length)}
 
 
+def feature_labels_can_move(labels: Sequence[CircularLabel]) -> bool:
+    """Whether the repair can move a record's feature labels ``labels``: to repair their defects
+    (``repair_circular_labels``) or to make way for region labels over their letters (``make_way_for_region_labels``,
+    CIR-RGN-YIELD). Radial and turned labels do not move, so a record with one keeps every label where it is placed;
+    the region labels over their letters read this through ``CircularLabelObstacles.feature_labels_make_way``."""
+
+    return not any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels)
+
+
 def repair_circular_labels(
     labels: Sequence[CircularLabel],
     total_length: int,
@@ -1129,7 +1138,7 @@ def repair_circular_labels(
     (``line`` defects, OV-2037).
     """
 
-    if any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels):
+    if not feature_labels_can_move(labels):
         return None
     found = record_defects(labels, total_length, definition_text) if defects is None else defects
     if found.unmovable or not 0 < found.total <= MAX_DEFECTS:
@@ -1173,8 +1182,9 @@ def make_way_for_region_labels(
     region label overlaps after the last move kept (``region_overlaps``); None when they clear none, or as soon as they
     cannot clear one of ``needed`` (a caller that keeps the result only when they clear all of those, OV-2041).
 
-    ``regions`` holds the letters of every region label the record draws and
-    their height, grown by the label spacing; ``overlapped`` what each of them
+    ``regions`` holds, for every region label the record draws, its letters
+    grown by the label spacing together with its backing, and how tall they
+    stand across the letters' baseline; ``overlapped`` what each of them
     overlaps where it is drawn now, in the same order: the labels its warning
     counts; and ``region_overlaps`` what each overlaps where it is drawn after
     a move. The blocked region labels are taken
@@ -1182,9 +1192,9 @@ def make_way_for_region_labels(
     their neighbours, by its own rules (side, order, a move never adds a
     defect, the other region labels' letters included). A text moves no
     further from where it was before the first one than ``MAX_TEXT_SHIFT_PX``
-    plus the height of the tallest region label it made way for itself (its
-    letters' height across their baseline, grown by the spacing): a stack of labels opens by that height to
-    let a region label through. A region label is skipped when the labels
+    plus the height of the tallest region label it made way for itself (as
+    in ``regions``): a stack of labels opens by that height to let a region
+    label through. A region label is skipped when the labels
     cannot clear it, or clear it only by adding a defect of their own that
     they did not have (an overlapping or crossing pair, a label over the
     definition text, ``circular_label_defects``, or a packed pair closer
@@ -1195,7 +1205,7 @@ def make_way_for_region_labels(
     repair pushed move. Radial and turned labels do not make way.
     """
 
-    if any(label.get("placement") == "radial" or label.get("oriented_corners") for label in labels):
+    if not feature_labels_can_move(labels):
         return None
     cleared: list[int] = []
     current = [label.copy() for label in labels]

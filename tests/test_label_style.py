@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -133,6 +134,7 @@ def test_each_leader_keeps_its_own_width_clear_in_a_figure_with_two_label_sizes(
 
     # A label 3.6 px from a 1.68 px leader and from a 1 px leader, keeping 3 px: it meets only the wide one.
     from gbdraw.render.drawers.circular.annotations import (
+        CircularAnnotationLabel,
         CircularLabelObstacles,
         CircularObstacleLabel,
         LeaderSegment,
@@ -147,7 +149,12 @@ def test_each_leader_keeps_its_own_width_clear_in_a_figure_with_two_label_sizes(
         ),
         clearance=3.0,
     )
-    assert _ObstacleIndex(obstacles).conflicts(SimpleNamespace(parts=(square,))) == 1
+    # A 10 px straight region label whose letters fill the square (the cost may build its backing).
+    radii = [math.hypot(x, y) for x, y in square]
+    label = CircularAnnotationLabel(
+        "r0", (), 5.0, 5.0, 0.0, 10.0, "#000000", (square,), (min(radii), max(radii)), 2.0, 10.0
+    )
+    assert _ObstacleIndex(obstacles, outward=True).conflicts(label) == 1
 
 
 def test_only_a_horizontal_label_gets_the_underline_and_its_obstacles_agree() -> None:
