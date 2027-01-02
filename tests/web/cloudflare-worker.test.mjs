@@ -10,90 +10,45 @@ const workerSource = await readFile(
 const workerModuleUrl = `data:text/javascript;base64,${Buffer.from(workerSource).toString('base64')}`;
 const { default: worker } = await import(workerModuleUrl);
 
+// A Release row of the relay map: only a GET or a HEAD of it is relayed.
+const RELAYED = 'gallery/examples/large.svg';
 const assetRequests = [];
 const env = {
   ASSETS: {
     fetch: async (request) => {
-      const url = new URL(request.url);
-      assetRequests.push({ method: request.method, pathname: url.pathname, search: url.search });
-      return new Response(`asset:${url.pathname}`, {
-        status: 200,
-        headers: { 'content-type': 'text/plain' },
-      });
+      const { pathname, search } = new URL(request.url);
+      if (pathname === '/gallery/remote-assets.json') {
+        return Response.json({ [RELAYED]: { url: 'https://release.test/large.svg', sha256: 'e'.repeat(64) } });
+      }
+      assetRequests.push({ method: request.method, address: pathname + search });
+      return new Response(`asset:${pathname}`);
     },
   },
 };
 
+// An isolate of its own: the Worker keeps the relay map it read for the isolate's life.
+const { default: pagesWorker } = await import(
+  `data:text/javascript;base64,${Buffer.from(`${workerSource}\n// pages\n`).toString('base64')}`
+);
 const dispatch = (path, options = {}) =>
-  worker.fetch(new Request(`https://gbdraw.test${path}`, options), env);
+  pagesWorker.fetch(new Request(`https://gbdraw.test${path}`, options), env, { waitUntil: () => {} });
 
-{
-  const response = await dispatch('/gallery/palettes?palette=orchid');
-  assert.equal(response.status, 308);
-  assert.equal(response.headers.get('location'), 'https://gbdraw.test/gallery/palettes/?palette=orchid');
-  assert.equal(assetRequests.length, 0);
-}
-
-{
-  const response = await dispatch('/gallery/palettes/?palette=orchid');
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/palettes/');
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'GET',
-    pathname: '/gallery/palettes/',
-    search: '',
-  });
-}
-
-{
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular#Tutorial');
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/');
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'GET',
-    pathname: '/gallery/',
-    search: '',
-  });
-}
-
-{
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular/?preview=1');
-  assert.equal(response.status, 308);
-  assert.equal(
-    response.headers.get('location'),
-    'https://gbdraw.test/gallery/HmmtDNA_basic_circular?preview=1'
-  );
-  assert.equal(assetRequests.length, 0);
-}
-
-for (const path of [
-  '/gallery/examples',
-  '/gallery/palettes/palette-explorer.js',
-  '/gallery/tutorials/HmmtDNA_basic_circular.json',
+// The static assets answer every page and file of the bundle, a missing one included.
+for (const [address, method] of [
+  ['/gallery/', 'GET'],
+  ['/gallery/HmmtDNA_basic_circular?tags=Circular', 'GET'],
+  ['/gallery/HmmtDNA_basic_circular/', 'GET'],
+  ['/gallery/palettes?palette=orchid', 'GET'],
+  ['/gallery/palettes/', 'HEAD'],
+  ['/gallery/no-such-example', 'GET'],
+  ['/gallery/examples/small.svg', 'GET'],
+  ['/gallery/tutorials/HmmtDNA_basic_circular.json', 'GET'],
+  [`/${RELAYED}`, 'POST'],
 ]) {
-  const response = await dispatch(path);
+  const response = await dispatch(address, { method });
   assert.equal(response.status, 200);
-  assert.equal(await response.text(), `asset:${path}`);
-  assert.equal(assetRequests.pop().pathname, path);
+  assert.deepEqual(assetRequests.pop(), { method, address });
 }
-
-{
-  const response = await dispatch('/gallery/HmmtDNA_basic_circular', { method: 'POST' });
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), 'asset:/gallery/HmmtDNA_basic_circular');
-  assert.equal(assetRequests.pop().pathname, '/gallery/HmmtDNA_basic_circular');
-}
-
-{
-  const response = await dispatch('/gallery/palettes/', { method: 'HEAD' });
-  assert.equal(response.status, 200);
-  assert.deepEqual(assetRequests.pop(), {
-    method: 'HEAD',
-    pathname: '/gallery/palettes/',
-    search: '',
-  });
-}
-
 assert.equal(assetRequests.length, 0);
 
 // --- Gallery outputs relayed from the Release (gallery/remote-assets.json) ---
@@ -107,12 +62,14 @@ const SHA = {
   svg: 'a'.repeat(64),
   session: 'b'.repeat(64),
   webp: 'c'.repeat(64),
+  png: 'd'.repeat(64),
 };
 const RELEASE = 'https://github.com/satoshikawato/gbdraw/releases/download/gallery-assets';
 const remoteAssets = {
   'gallery/examples/example.svg': { url: `${RELEASE}/aaaaaaaaaaaa-example.svg`, sha256: SHA.svg },
   'gallery/sessions/example.gbdraw': { url: `${RELEASE}/bbbbbbbbbbbb-example.gbdraw`, sha256: SHA.session },
   'gallery/media/example/step.webp': { url: `${RELEASE}/cccccccccccc-step.webp`, sha256: SHA.webp },
+  'gallery/previews/example.png': { url: `${RELEASE}/dddddddddddd-example.png`, sha256: SHA.png },
 };
 const BODY = 'release bytes 0123456789';
 
@@ -209,7 +166,9 @@ const reset = () => {
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'self'/);
   assert.equal(response.headers.get('cross-origin-embedder-policy'), 'require-corp');
   assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin');
-  assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin');
+  // The Gallery page loads the figure into a sandboxed frame, whose origin is opaque: Firefox
+  // refuses a same-origin figure there (OV-5001).
+  assert.equal(response.headers.get('cross-origin-resource-policy'), 'cross-origin');
   // The browser revalidates every load, so a deploy that changes the file is seen at once.
   assert.equal(response.headers.get('cache-control'), 'public, no-cache');
   assert.deepEqual(upstreamCalls.map(({ url, method }) => [url, method]), [[remoteAssets['gallery/examples/example.svg'].url, 'GET']]);
@@ -238,6 +197,7 @@ const reset = () => {
   for (const [path, type] of [
     ['/gallery/sessions/example.gbdraw', 'application/octet-stream'],
     ['/gallery/media/example/step.webp', 'image/webp'],
+    ['/gallery/previews/example.png', 'image/png'],
   ]) {
     const response = await relay(path);
     await settle();
@@ -245,6 +205,8 @@ const reset = () => {
     assert.equal(response.headers.get('content-type'), type, path);
     assert.equal(response.headers.get('content-security-policy'), null, path);
     assert.equal(response.headers.get('content-disposition'), null, path);
+    // No frame loads these: they stay same-origin.
+    assert.equal(response.headers.get('cross-origin-resource-policy'), 'same-origin', path);
   }
 }
 
@@ -399,7 +361,7 @@ const freshWorker = async (tag) => {
       },
     },
   };
-  assert.equal(Object.keys(pythonMap).length, 4);
+  assert.equal(Object.keys(pythonMap).length, 5);
   for (const [path, row] of Object.entries(pythonMap)) {
     reset();
     const response = await fresh.fetch(new Request(`https://gbdraw.test/${path}`), pythonEnv, ctx);

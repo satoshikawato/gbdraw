@@ -2,6 +2,10 @@
 
 # Session and request compatibility
 
+Check whether a saved gbdraw Session still opens and redraws your genome diagram
+in a newer release. Learn what a Session keeps, how older files load, and which
+options were renamed or removed.
+
 Current writers emit session version 51 and canonical `renderRequest` schema 10.
 A Session is one `.gbdraw` file (see [The Session file](#the-session-file)).
 Session 51 lists the drawings of a project in `drawings`. The Web app and Python
@@ -55,7 +59,7 @@ hand, unzip the file, edit `gbdraw-session.json`, and zip it again.
   with a document's to_dict(), or save and load the .gbdraw file.". A mapping of
   version 51 whose resources hold base64 data is a JSON Session 51 and is
   refused with "A Session version 51 file must be a .gbdraw file, not JSON:
-  <mapping>".
+  \<mapping>".
 - **Older gbdraw.** gbdraw 0.14.5 and older cannot open the file: Python says
   "Not a valid JSON session file: {path}", and the web app says "This file is
   not a gbdraw Session: it is not valid JSON.". Version 51 Sessions open in

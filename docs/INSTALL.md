@@ -4,6 +4,10 @@
 
 # Installation
 
+Install gbdraw from Bioconda, PyPI, or source to draw genome diagrams, or use it
+in your browser. Learn which extra package adds command-line PNG and PDF export
+and how to set up sequence searches.
+
 Choose an installation route according to the version and interface you need:
 
 | Method | Best for | Notes |

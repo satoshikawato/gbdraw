@@ -797,6 +797,7 @@ under "Cited ids without a record".
 - [PD-OI-107](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-107-organism-name-lines-from-record-metadata): Organism name lines from record metadata. ACCEPTED, concern `diagram-generation.organism-name-lines`, scenario revision 1.
 
 - [PD-OI-108](OPTION_INTEGRITY_PRODUCT_CONTRACT.md#pd-oi-108-tutorials-of-the-interactive-gallery-from-the-app): Tutorials of the Interactive Gallery from the app. ACCEPTED, concern `web.gallery-tutorial-discoverability`, scenario revision 3, supersedes scenario revision 2.
+  - `tests/test_hosted_pages.py`
   - `tests/web/app-messages.test.mjs`
   - `tests/web/gallery-examples.test.mjs`
   - `tests/web/header-fit.test.mjs`
@@ -1057,7 +1058,12 @@ changed with it.
 
 | Anchor | Heading | Cited by |
 | --- | --- | --- |
+| [docs/CLI_Reference/circular.md#circular-mode](../CLI_Reference/circular.md#circular-mode) | Circular mode | `tests/test_hosted_documentation_pages.py` |
+| [docs/GALLERY.md#web-gallery-examples](../GALLERY.md#web-gallery-examples) | Web Gallery examples | `tests/test_hosted_documentation_pages.py` |
+| [docs/REFERENCE/README.md#interfaces](../REFERENCE/README.md#interfaces) | Interfaces | `tests/test_hosted_documentation_pages.py` |
 | [docs/REFERENCE/session-and-request-compatibility.md#session-and-request-structure](../REFERENCE/session-and-request-compatibility.md#session-and-request-structure) | Session and request structure | `tools/generate_web_contracts.py` |
+| [docs/RELEASE_NOTES_0.14.5.md#fixed](../RELEASE_NOTES_0.14.5.md#fixed) | Fixed | `tests/test_hosted_documentation_pages.py` |
+| [docs/TUTORIALS/compare-genomes-losatn.md#in-python](../TUTORIALS/compare-genomes-losatn.md#in-python) | In Python | `tests/test_hosted_documentation_pages.py` |
 | [docs/TUTORIALS/compare-genomes-losatn.md#in-the-web-app](../TUTORIALS/compare-genomes-losatn.md#in-the-web-app) | In the web app | `tests/test_documentation_capture_contracts.py` |
 | [docs/TUTORIALS/first-circular-genome-diagram.md#in-the-web-app](../TUTORIALS/first-circular-genome-diagram.md#in-the-web-app) | In the web app | `tests/test_documentation_capture_contracts.py` |
 | [docs/TUTORIALS/first-linear-genome-diagram.md#in-the-web-app](../TUTORIALS/first-linear-genome-diagram.md#in-the-web-app) | In the web app | `tests/test_documentation_capture_contracts.py` |

@@ -178,6 +178,7 @@ def _gallery_mutation_targets(
             EXAMPLES,
             EXAMPLE_ROOT,
             GALLERY_ROOT as ASSET_GALLERY_ROOT,
+            PREVIEW_ROOT,
             SOURCE_ROOT,
             THUMBNAIL_ROOT,
         )
@@ -189,6 +190,7 @@ def _gallery_mutation_targets(
                     example.source_svg_path,
                     example.gallery_svg_path,
                     example.thumbnail_path,
+                    example.preview_path,
                 }
             )
         targets.add(ASSET_GALLERY_ROOT / "examples.json")
@@ -196,6 +198,7 @@ def _gallery_mutation_targets(
             (EXAMPLE_ROOT, "*.svg"),
             (SOURCE_ROOT, "*.svg"),
             (THUMBNAIL_ROOT, "*.webp"),
+            (PREVIEW_ROOT, "*.png"),
         ):
             if root.exists():
                 targets.update(root.glob(pattern))

@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
@@ -69,6 +70,8 @@ EXAMPLE_ROOT = GALLERY_ROOT / "examples"
 SESSION_ROOT = GALLERY_ROOT / "sessions"
 SOURCE_ROOT = GALLERY_ROOT / "sources"
 THUMBNAIL_ROOT = GALLERY_ROOT / "thumbnails"
+PREVIEW_ROOT = GALLERY_ROOT / "previews"
+PREVIEW_WIDTH = 1600
 INTERACTIVE_SVG_HARD_LIMIT = 41_943_040
 DECODED_METADATA_HARD_LIMIT = 200_000_000
 DECODED_METADATA_REGRESSION_CEILING = 220_000_000
@@ -87,12 +90,9 @@ class GallerySessionExample:
     workflow: str
     input_summary: str
     display_order: int
-    command_kind: str
     command_note: str
     sync_result_svg: bool = True
-    interactive_svg: bool = True
     compressed_metadata: bool = False
-    interactive_step: str = ""
     source_note: str = "The Session file and generated SVG output are stored with the gallery assets."
     command: str = ""
     # Refresh builds the Session from ``command`` and its declared inputs
@@ -147,6 +147,10 @@ class GallerySessionExample:
     @property
     def thumbnail_ref(self) -> str:
         return f"./thumbnails/{self.id}.webp"
+
+    @property
+    def preview_path(self) -> Path:
+        return PREVIEW_ROOT / f"{self.id}.png"
 
 
 HMMTDNA_ATSKEW_COMMAND = (
@@ -327,7 +331,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Make a first circular map",
         input_summary="1 GenBank file",
         display_order=10,
-        command_kind="runnable",
         command_note="Download HmmtDNA.gbk from the Files tab, then run this command in the same directory.",
         command=HMMTDNA_BASIC_COMMAND,
     ),
@@ -345,7 +348,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Make a first linear map",
         input_summary="1 GenBank file",
         display_order=20,
-        command_kind="runnable",
         command_note="Download NC_001416.gb from the Files tab, then run this command in the same directory.",
         command=LAMBDA_BASIC_COMMAND,
     ),
@@ -364,7 +366,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add an AT skew track",
         input_summary="1 GenBank + 1 qualifier TSV",
         display_order=30,
-        command_kind="runnable",
         command_note="Download both HmmtDNA.gbk and HmmtDNA_qualifier_priority.tsv from Files before running the command.",
         command=HMMTDNA_ATSKEW_COMMAND,
         session_from_command=True,
@@ -389,7 +390,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Mark genome regions",
         input_summary="1 GenBank + 2 TSV files",
         display_order=40,
-        command_kind="runnable",
         command_note="Download NC_001879.gbk and the two Gallery TSV files, then run the command in the same directory.",
         command=TOBACCO_CHLOROPLAST_COMMAND,
         session_from_command=True,
@@ -408,7 +408,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add a read-depth track",
         input_summary="1 GenBank + 1 depth TSV",
         display_order=45,
-        command_kind="runnable",
         command_note="Download AP027133.gb and the depth table from Files, then run this command in the same directory.",
         command=HEPATOPLASMA_SCABRUM_DEPTH_COMMAND,
     ),
@@ -427,7 +426,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Add comparison rings and mark islands",
         input_summary="1 GenBank + 3 FASTA + 1 region TSV",
         display_order=47,
-        command_kind="runnable",
         command_note=(
             "Download the four genomes and ecoli_o157_sakai_islands.tsv from Files, then run this command in "
             "the same directory."
@@ -455,7 +453,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Draw every replicon on one canvas",
         input_summary="1 multi-record GenBank file",
         display_order=50,
-        command_kind="runnable",
         command_note="Download the pinned RefSeq assembly named in Files; no sequence search is required.",
         command=VNIG_COMMAND,
         session_from_command=True,
@@ -475,7 +472,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare gene order",
         input_summary="5 GenBank files",
         display_order=60,
-        command_kind="runnable",
         command_note="Download the five accession-pinned GenBank inputs from Files. The command runs LOSATP locally.",
         command=HEPATOPLASMATACEAE_COLLINEAR_COMMAND,
     ),
@@ -493,7 +489,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Align replicons at their replication origin",
         input_summary="2 multi-record GenBank files; 4 chromosomes",
         display_order=65,
-        command_kind="runnable",
         command_note=(
             "Run from a source checkout after python tools/test_data.py fetch: "
             "the records table is under examples/ and reads the two GBFF files "
@@ -522,7 +517,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Group similar proteins",
         input_summary="5 GenBank files",
         display_order=70,
-        command_kind="runnable",
         command_note="Download the five accession-pinned GenBank inputs from Files. The command runs LOSATP locally.",
         command=HEPATOPLASMATACEAE_ORTHOGROUP_COMMAND,
     ),
@@ -544,7 +538,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare gene clusters by protein similarity",
         input_summary="5 GenBank + 3 color/label TSV files",
         display_order=80,
-        command_kind="runnable",
         command_note=(
             "Files provides the five MIBiG records and three TSV files. "
             "The saved Session retains the reviewed alignment and comparison result."
@@ -566,7 +559,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Compare many genomes by protein similarity",
         input_summary="9 GenBank + 2 color TSV files",
         display_order=90,
-        command_kind="runnable",
         command_note="Download the nine accession-pinned records and both repository-managed color tables from Files.",
         command=MAJANIVIRUS_COMMAND,
     ),
@@ -586,7 +578,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Find a locus in other genomes",
         input_summary="3 GenBank + 3 color/label TSV files",
         display_order=100,
-        command_kind="runnable",
         command_note=(
             "Download the Session file with the Session button, then run this command in the same directory. "
             "The Session holds the input files and the color and label tables."
@@ -608,7 +599,6 @@ EXAMPLES: tuple[GallerySessionExample, ...] = (
         workflow="Find a plasmid in other genomes",
         input_summary="3 GenBank + 3 color/label TSV files",
         display_order=110,
-        command_kind="runnable",
         command_note=(
             "Download the Session file with the Session button, then run this command in the same directory. "
             "The Session holds the input files and the color and label tables."
@@ -1722,10 +1712,7 @@ def _read_or_create_source_svg(
     else:
         source = _session_result_svg(session, example)
     migrated = _migrate_legacy_multipart_feature_ids(source, session)
-    if example.interactive_svg:
-        _validate_source_feature_ids(example, session, migrated)
-    else:
-        ET.fromstring(migrated)
+    _validate_source_feature_ids(example, session, migrated)
     if migrated != existing_source:
         test_data.replace_file(example.source_svg_path, migrated.encode("utf-8"))
     return migrated
@@ -1741,36 +1728,33 @@ def _write_gallery_svg(
     catalog = _session_feature_catalog(session)
     embedded = (
         None
-        if catalog is None or not example.interactive_svg
+        if catalog is None
         else _session_embedded_catalog_item(
             session,
             result_index=result_index,
             result_name=result_name,
         )
     )
-    output = source
-    if example.interactive_svg:
-        output = enrich_svg(
-            source,
-            context=(
-                None
-                if catalog is not None
-                else _session_interactive_context(
-                    session,
-                    result_index=result_index,
-                    result_name=result_name,
-                )
-            ),
-            result_index=result_index,
-            result_name=result_name,
-            feature_catalog=(
-                None
-                if embedded is None
-                else {"schema": INTERACTIVE_EMBED_SCHEMA, "items": [embedded]}
-            ),
-        )
-    if example.interactive_svg:
-        _validate_gallery_svg_orthogroups(example, output)
+    output = enrich_svg(
+        source,
+        context=(
+            None
+            if catalog is not None
+            else _session_interactive_context(
+                session,
+                result_index=result_index,
+                result_name=result_name,
+            )
+        ),
+        result_index=result_index,
+        result_name=result_name,
+        feature_catalog=(
+            None
+            if embedded is None
+            else {"schema": INTERACTIVE_EMBED_SCHEMA, "items": [embedded]}
+        ),
+    )
+    _validate_gallery_svg_orthogroups(example, output)
     if example.compressed_metadata:
         root = ET.fromstring(output)
         metadata = next(
@@ -1791,13 +1775,12 @@ def _write_gallery_svg(
         metadata.set("data-encoding", "gzip-base64")
         metadata.text = base64.b64encode(compressed).decode("ascii")
         output = ET.tostring(root, encoding="unicode")
-    if example.interactive_svg:
-        measurements = _validate_interactive_svg_size(example, output)
-        if example.compressed_metadata:
-            print(
-                f"Gallery artifact metrics [{example.id}]: "
-                f"{_format_artifact_measurements(measurements)}"
-            )
+    measurements = _validate_interactive_svg_size(example, output)
+    if example.compressed_metadata:
+        print(
+            f"Gallery artifact metrics [{example.id}]: "
+            f"{_format_artifact_measurements(measurements)}"
+        )
     test_data.replace_file(example.gallery_svg_path, output.encode("utf-8"))
 
 
@@ -1866,6 +1849,7 @@ def _sync_session_result_svg(
 def _remove_stale_assets() -> None:
     expected_svgs = {f"{example.id}.svg" for example in EXAMPLES}
     expected_thumbnails = {f"{example.id}.webp" for example in EXAMPLES}
+    expected_previews = {f"{example.id}.png" for example in EXAMPLES}
 
     for path in EXAMPLE_ROOT.glob("*.svg"):
         if path.name not in expected_svgs:
@@ -1876,6 +1860,40 @@ def _remove_stale_assets() -> None:
     for path in THUMBNAIL_ROOT.glob("*.webp"):
         if path.name not in expected_thumbnails:
             path.unlink()
+    for path in PREVIEW_ROOT.glob("*.png"):
+        if path.name not in expected_previews:
+            path.unlink()
+
+
+def _render_figure(
+    example: GallerySessionExample,
+    width: int,
+    cairosvg_module: ModuleType,
+) -> Image.Image:
+    """The example's source SVG on white, ``width`` pixels wide."""
+
+    source_path = example.source_svg_path if example.source_svg_path.exists() else example.output_svg_path
+    png_bytes = convert_svg_with_cairosvg(
+        source_path.read_bytes(),
+        "png",
+        cairosvg_module=cairosvg_module,
+        url=str(source_path),
+        output_width=width,
+        background_color="white",
+    )
+    image_rgba = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    white = Image.new("RGBA", image_rgba.size, "#ffffff")
+    white.alpha_composite(image_rgba)
+    return white.convert("RGB")
+
+
+def _write_preview(example: GallerySessionExample) -> None:
+    # Every pixel as the render has it: a colour reduction merges close tints
+    # that fill large areas, such as a chloroplast's regions.
+    png = io.BytesIO()
+    _render_figure(example, PREVIEW_WIDTH, get_cairosvg()).save(png, "PNG", optimize=True)
+    # A preview is a Release file: fetch may have placed it as a read-only link.
+    test_data.replace_file(example.preview_path, png.getvalue())
 
 
 def _render_thumbnail(
@@ -1883,22 +1901,9 @@ def _render_thumbnail(
     *,
     allow_placeholder: bool = True,
 ) -> None:
-    source_path = example.source_svg_path if example.source_svg_path.exists() else example.output_svg_path
     cairosvg_module = get_cairosvg()
     try:
-        png_bytes = convert_svg_with_cairosvg(
-            source_path.read_bytes(),
-            "png",
-            cairosvg_module=cairosvg_module,
-            url=str(source_path),
-            output_width=720,
-            background_color="white",
-        )
-        image_rgba = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
-        white = Image.new("RGBA", image_rgba.size, "#ffffff")
-        white.alpha_composite(image_rgba)
-        image = white.convert("RGB")
-
+        image = _render_figure(example, 720, cairosvg_module)
         image.thumbnail((640, 360), Image.Resampling.LANCZOS)
         thumbnail = Image.new("RGB", (640, 360), "#ffffff")
         left = (640 - image.width) // 2
@@ -1918,7 +1923,12 @@ def _render_thumbnail(
 def _validate_source_assets(example: GallerySessionExample) -> None:
     missing = [
         str(path.relative_to(REPO_ROOT))
-        for path in (example.session_path, example.output_svg_path, example.source_svg_path)
+        for path in (
+            example.session_path,
+            example.output_svg_path,
+            example.source_svg_path,
+            GALLERY_ROOT / "tutorials" / f"{example.id}.json",
+        )
         if not path.exists()
     ]
     if missing:
@@ -1936,6 +1946,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
     SESSION_ROOT.mkdir(parents=True, exist_ok=True)
     SOURCE_ROOT.mkdir(parents=True, exist_ok=True)
     THUMBNAIL_ROOT.mkdir(parents=True, exist_ok=True)
+    PREVIEW_ROOT.mkdir(parents=True, exist_ok=True)
     _remove_stale_assets()
 
     payload: list[dict[str, object]] = []
@@ -1951,13 +1962,14 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
         _write_gallery_svg(example, session, source)
         _validate_source_assets(example)
         _render_thumbnail(example, allow_placeholder=not refresh_sources)
+        _write_preview(example)
 
         entry = {
             "id": example.id,
             "title": example.title,
             "tags": list(example.tags),
             "svg": example.gallery_svg_ref,
-            "svgType": "interactive" if example.interactive_svg else "static",
+            "svgType": "interactive",
             "session": example.session_ref,
             "thumbnail": example.thumbnail_ref,
             "sourceSession": str(example.session_path.relative_to(REPO_ROOT)),
@@ -1967,19 +1979,15 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
             "featureSources": _session_feature_sources(session),
             "fileSizeLabel": _format_size(example.gallery_svg_path.stat().st_size),
             "command": _example_command(example, session, drawing),
-            "commandKind": example.command_kind,
+            "commandKind": "runnable",
             "commandNote": example.command_note,
             "description": example.description,
             "workflow": example.workflow,
             "inputSummary": example.input_summary,
             "displayOrder": example.display_order,
+            # tools/hosted_pages/gallery.py reads every entry as interactive, runnable and with a tutorial.
+            "tutorial": f"./tutorials/{example.id}.json",
         }
-        tutorial_path = GALLERY_ROOT / "tutorials" / f"{example.id}.json"
-        if tutorial_path.exists():
-            entry["tutorial"] = f"./tutorials/{example.id}.json"
-            entry["tutorialStatus"] = "ready"
-        if example.interactive_step:
-            entry["interactiveStep"] = example.interactive_step
         payload.append(entry)
         del session, source
 
@@ -1995,7 +2003,7 @@ def prepare_gallery_assets(*, refresh_sources: bool = False) -> list[dict[str, o
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Regenerate interactive Gallery SVGs, thumbnails, and examples.json "
+            "Regenerate interactive Gallery SVGs, thumbnails, previews, and examples.json "
             "from the bundled current-version sessions."
         )
     )

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import base64
+from collections import Counter
 from collections.abc import Callable
+from contextlib import nullcontext
 import gzip
 import hashlib
 import html
@@ -25,6 +27,11 @@ import pytest
 
 from tests.utils.session_drawing_view import drawing_view, session_view
 from PIL import Image
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib
 from tests.utils.web_markup import read_english_index
 from tools import test_data
 
@@ -40,6 +47,8 @@ from gbdraw.session_io import (
 from gbdraw.session_container import SESSION_DOCUMENT_ENTRY
 from gbdraw.web_support.feature_catalog import INTERACTIVE_EMBED_SCHEMA
 from gbdraw.session_request_codec import CANONICAL_REQUEST_SCHEMA
+from tools.hosted_pages.documentation import heading_anchor
+from tools.hosted_pages import gallery as hosted_gallery
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -541,7 +550,7 @@ def test_public_web_html_entrypoints_are_not_gitignored() -> None:
     required_html_paths = [
         "gbdraw/web/index.html",
         "gbdraw/web/open-source-notices.html",
-        "gbdraw/web/gallery/index.html",
+        "gbdraw/web/gallery/palettes/index.html",
     ]
     gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
 
@@ -558,13 +567,6 @@ def test_public_web_html_entrypoints_are_not_gitignored() -> None:
             assert result.returncode == 1, (
                 f"{path} must be commit-visible for hosted builds"
             )
-
-
-@pytest.mark.gallery
-def test_gallery_csp_allows_same_origin_tutorial_media() -> None:
-    gallery_index = (WEB_ROOT / "gallery" / "index.html").read_text(encoding="utf-8")
-    assert "media-src 'self';" in gallery_index
-    assert "img-src 'self' data:;" in gallery_index
 
 
 def test_open_source_notices_are_generated() -> None:
@@ -688,23 +690,8 @@ def test_index_uses_title_logo_separately_from_icon_assets() -> None:
 def test_meta_csp_omits_frame_ancestors_header_only_directive() -> None:
     index_html = (WEB_ROOT / "index.html").read_text(encoding="utf-8")
     notices_html = (WEB_ROOT / "open-source-notices.html").read_text(encoding="utf-8")
-    gallery_html = (GALLERY_ROOT / "index.html").read_text(encoding="utf-8")
     assert "frame-ancestors" not in index_html
     assert "frame-ancestors" not in notices_html
-    assert "frame-ancestors" not in gallery_html
-
-
-@pytest.mark.gallery
-def test_interactive_gallery_shell_is_sandboxed() -> None:
-    gallery_html = (GALLERY_ROOT / "index.html").read_text(encoding="utf-8")
-
-    assert "default-src 'self';" in gallery_html
-    assert "script-src 'self';" in gallery_html
-    assert "style-src 'self';" in gallery_html
-    assert "frame-src 'self';" in gallery_html
-    assert '<script type="module" src="./gallery.js"></script>' in gallery_html
-    assert 'sandbox="allow-scripts allow-downloads"' in gallery_html
-    assert "allow-same-origin" not in gallery_html
 
 
 @pytest.mark.gallery
@@ -814,9 +801,10 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert entry["inputSummary"]
         assert "estimatedTime" not in entry
         assert isinstance(entry["displayOrder"], int)
-        assert entry["commandKind"] in {"runnable", "provenance"}
+        assert entry["commandKind"] == "runnable"
+        assert entry["svgType"] == "interactive"
         assert entry["commandNote"]
-        assert not entry.get("interactiveStep")
+        assert "interactiveStep" not in entry
         assert entry["tags"] == expected_tags[entry["id"]]
         assert entry["command"].startswith("gbdraw ")
         assert "interactive-svg" not in entry["command"]
@@ -827,7 +815,6 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert entry["session"].startswith("./sessions/")
         assert entry["thumbnail"].startswith("./thumbnails/")
         assert entry["tutorial"].startswith("./tutorials/")
-        assert entry["tutorialStatus"] == "ready"
         assert entry["sourceSession"].startswith("gbdraw/web/gallery/sessions/")
         assert entry["sourceOutput"].startswith("gbdraw/web/gallery/examples/")
         assert entry["sourceFigure"].startswith("gbdraw/web/gallery/sources/")
@@ -840,6 +827,8 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert session_path.exists()
         assert source_figure_path.exists()
         assert thumbnail_path.exists()
+        with Image.open(GALLERY_ROOT / "previews" / f"{entry['id']}.png") as preview:
+            assert (preview.width, preview.mode) == (1600, "RGB")
 
         svg_source = svg_path.read_text(encoding="utf-8")
         session_prefix = _read_session_prefix(session_path)
@@ -861,79 +850,73 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert "window.top" not in svg_source
         assert "window.opener" not in svg_source
 
-        if entry.get("svgType") == "static":
-            assert 'data-gbdraw-interactive-svg="true"' not in svg_source
-            assert "gbdraw-interactive-feature-script" not in svg_source
-        else:
-            assert 'data-gbdraw-interactive-svg="true"' in svg_source
-            assert "gbdraw-interactive-feature-metadata" in svg_source
-            assert "gbdraw-interactive-feature-script" in svg_source
-            assert 'data-popup-mode="rich"' in svg_source
-            assert "data-gbdraw-original-viewbox" in svg_source
-            payload = _gallery_svg_metadata(svg_source)
-            assert payload["schema"] == INTERACTIVE_EMBED_SCHEMA
-            assert len(payload["items"]) == 1
-            item = payload["items"][0]
-            biological_features = item["biologicalFeatures"]
-            rendered_features = item["features"]
-            assert biological_features
-            assert rendered_features
-            assert any(feature.get("qualifiers") for feature in biological_features)
-            assert all(
-                isinstance(feature.get("start"), int)
-                and isinstance(feature.get("end"), int)
-                for feature in biological_features
-            )
-            assert all(
-                "location_parts" not in feature
-                or (
-                    isinstance(feature["location_parts"], list)
-                    and feature["location_parts"]
-                    and all(
-                        isinstance(part, dict) for part in feature["location_parts"]
-                    )
+        assert 'data-gbdraw-interactive-svg="true"' in svg_source
+        assert "gbdraw-interactive-feature-metadata" in svg_source
+        assert "gbdraw-interactive-feature-script" in svg_source
+        assert 'data-popup-mode="rich"' in svg_source
+        assert "data-gbdraw-original-viewbox" in svg_source
+        payload = _gallery_svg_metadata(svg_source)
+        assert payload["schema"] == INTERACTIVE_EMBED_SCHEMA
+        assert len(payload["items"]) == 1
+        item = payload["items"][0]
+        biological_features = item["biologicalFeatures"]
+        rendered_features = item["features"]
+        assert biological_features
+        assert rendered_features
+        assert any(feature.get("qualifiers") for feature in biological_features)
+        assert all(
+            isinstance(feature.get("start"), int)
+            and isinstance(feature.get("end"), int)
+            for feature in biological_features
+        )
+        assert all(
+            "location_parts" not in feature
+            or (
+                isinstance(feature["location_parts"], list)
+                and feature["location_parts"]
+                and all(
+                    isinstance(part, dict) for part in feature["location_parts"]
                 )
-                for feature in biological_features
             )
-            sequence_sources = item.get("sequenceSources", [])
-            assert all(
-                feature.get("nucleotide_sequence")
-                or (
-                    isinstance(feature.get("sequenceSourceIndex"), int)
-                    and 0 <= feature["sequenceSourceIndex"] < len(sequence_sources)
-                    and sequence_sources[feature["sequenceSourceIndex"]].get("sequence")
-                )
-                for feature in biological_features
+            for feature in biological_features
+        )
+        sequence_sources = item.get("sequenceSources", [])
+        assert all(
+            feature.get("nucleotide_sequence")
+            or (
+                isinstance(feature.get("sequenceSourceIndex"), int)
+                and 0 <= feature["sequenceSourceIndex"] < len(sequence_sources)
+                and sequence_sources[feature["sequenceSourceIndex"]].get("sequence")
             )
-            biological_keys = {
-                (feature["recordKey"], feature["biologicalFeatureId"])
-                for feature in biological_features
-            }
+            for feature in biological_features
+        )
+        biological_keys = {
+            (feature["recordKey"], feature["biologicalFeatureId"])
+            for feature in biological_features
+        }
+        assert all(
+            (feature["recordKey"], feature["biologicalFeatureId"])
+            in biological_keys
+            for feature in rendered_features
+        )
+        for group in item["orthogroups"]:
+            assert group["members"]
             assert all(
-                (feature["recordKey"], feature["biologicalFeatureId"])
+                (member["recordKey"], member["biologicalFeatureId"])
                 in biological_keys
-                for feature in rendered_features
+                for member in group["members"]
             )
-            for group in item["orthogroups"]:
-                assert group["members"]
-                assert all(
-                    (member["recordKey"], member["biologicalFeatureId"])
-                    in biological_keys
-                    for member in group["members"]
-                )
-            for match in item["comparisonMatches"]:
-                for role in ("query", "subject"):
-                    record_key = match.get(f"{role}RecordKey")
-                    feature_id = match.get(f"{role}BiologicalFeatureId")
-                    if record_key or feature_id:
-                        assert (record_key, feature_id) in biological_keys
+        for match in item["comparisonMatches"]:
+            for role in ("query", "subject"):
+                record_key = match.get(f"{role}RecordKey")
+                feature_id = match.get(f"{role}BiologicalFeatureId")
+                if record_key or feature_id:
+                    assert (record_key, feature_id) in biological_keys
 
         assert thumbnail_header.startswith(b"RIFF")
         assert b"WEBP" in thumbnail_header
         _assert_white_gallery_thumbnail(thumbnail_path)
 
-    provenance = [entry for entry in examples if entry["commandKind"] == "provenance"]
-    assert provenance == []
     collinear = next(
         entry for entry in examples if entry["id"] == "hepatoplasmataceae_collinear"
     )
@@ -1065,7 +1048,7 @@ def _collect_tutorial_links(value: object) -> list[str]:
 
 def _markdown_heading_slugs(path: Path) -> set[str]:
     slugs: set[str] = set()
-    seen: dict[str, int] = {}
+    seen: Counter[str] = Counter()
     in_fence = False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.lstrip().startswith(("```", "~~~")):
@@ -1075,10 +1058,7 @@ def _markdown_heading_slugs(path: Path) -> set[str]:
         if not match:
             continue
         text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", match.group(1))
-        slug = re.sub(r"[^\w\- ]", "", text.replace("`", "").lower()).replace(" ", "-")
-        count = seen.get(slug, 0)
-        seen[slug] = count + 1
-        slugs.add(slug if count == 0 else f"{slug}-{count}")
+        slugs.add(heading_anchor(text, seen))
     return slugs
 
 
@@ -1410,6 +1390,7 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     tmp_path: Path,
 ) -> None:
     from gbdraw._build_support import read_project_version
+    from tools.hosted_pages.page import bundle_file
 
     verify_module, _ = ensure_prepared_browser_wheel()
     cloudflare_module = _load_prepare_cloudflare_pages_module()
@@ -1427,35 +1408,31 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     ]
     assert missing_tutorial_assets == []
 
-    # The app and the Gallery pages load the Google tag and the one same-origin
+    # The app and every other hosted page load the Google tag and the one same-origin
     # script that configures it, and each page's CSP admits the tag's hosts.
     bootstrap = (bundle_path / "hosted-analytics.js").read_text(encoding="utf-8")
     assert "gtag('config', 'G-GG6JMKM02Y');" in bootstrap
-    gallery_csp = (
+    page_csp = (
         "default-src 'self'; connect-src 'self' https://*.google-analytics.com "
         "https://*.analytics.google.com https://*.googletagmanager.com; "
         "script-src 'self' https://*.googletagmanager.com;",
         "img-src 'self' data: https://*.google-analytics.com https://*.googletagmanager.com;",
     )
-    hosted_pages = {
-        "index.html": (
-            "hosted-analytics.js",
-            (
-                "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googletagmanager.com;",
-                "img-src 'self' data: blob: https://*.google-analytics.com "
-                "https://*.googletagmanager.com;",
-                "connect-src 'self' https://*.google-analytics.com "
-                "https://*.analytics.google.com https://*.googletagmanager.com;",
-            ),
-        ),
-        "gallery/index.html": ("../hosted-analytics.js", gallery_csp),
-        "gallery/palettes/index.html": ("../../hosted-analytics.js", gallery_csp),
-    }
-    assert tuple(hosted_pages) == cloudflare_module.GOOGLE_ANALYTICS_PAGES
-    for page, (bootstrap_src, csp_directives) in hosted_pages.items():
+    app_csp = (
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googletagmanager.com;",
+        "img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com;",
+        "connect-src 'self' https://*.google-analytics.com "
+        "https://*.analytics.google.com https://*.googletagmanager.com;",
+    )
+    sitemap = (bundle_path / "sitemap.xml").read_text(encoding="utf-8")
+    addresses = re.findall(r"<loc>https://gbdraw\.app(/[^<]*)</loc>", sitemap)
+    assert {"/", "/gallery/", "/gallery/lambda_basic_linear", "/gallery/palettes/"} <= set(addresses)
+    for page in ("404.html", *map(bundle_file, addresses)):
+        csp_directives = app_csp if page == "index.html" else page_csp
         page_html = (bundle_path / page).read_text(encoding="utf-8")
-        assert "https://www.googletagmanager.com/gtag/js?id=G-GG6JMKM02Y" in page_html
-        assert f'<script async src="{bootstrap_src}"></script>' in page_html
+        assert page_html.count("https://www.googletagmanager.com/gtag/js?id=G-GG6JMKM02Y") == 1
+        # Root-absolute: the 404 page answers at every depth (/docs/nope).
+        assert '<script async src="/hosted-analytics.js"></script>' in page_html
         assert page_html.count(cloudflare_module.HOSTED_ANALYTICS_FLAG) == 1
         assert "cloudflareinsights.com" not in page_html
         assert "GOOGLE_ANALYTICS_SCRIPT" not in page_html
@@ -1485,9 +1462,6 @@ def test_cloudflare_bundle_includes_google_analytics_and_hosted_analytics_flag(
     assert "Cross-Origin-Embedder-Policy: require-corp" in headers
     assert "Cross-Origin-Resource-Policy: same-origin" in headers
     assert "Content-Security-Policy: frame-ancestors 'none'" in headers
-    assert "/gallery/examples/*" in headers
-    assert "! Content-Security-Policy" in headers
-    assert "frame-ancestors 'self'" in headers
     _assert_gallery_outputs_relayed_from_the_release(bundle_path)
 
 
@@ -1501,10 +1475,10 @@ def _assert_gallery_outputs_relayed_from_the_release(bundle_path: Path) -> None:
         for relative, row in manifest["files"].items()
         if "asset" in row
     }
-    assert {relative.split("/")[1] for relative in expected} == {"sessions", "examples", "sources", "media"}
+    assert {relative.split("/")[1] for relative in expected} == set(test_data.GALLERY_RELEASE_FOLDERS)
     remote_assets = json.loads((bundle_path / "gallery" / "remote-assets.json").read_text(encoding="utf-8"))
     assert remote_assets == expected
-    for folder in ("sessions", "examples", "sources", "media"):
+    for folder in test_data.GALLERY_RELEASE_FOLDERS:
         carried = [path for path in (bundle_path / "gallery" / folder).rglob("*") if path.is_file()]
         assert carried == [], folder
     # The files kept in git ship in the bundle, byte for byte.
@@ -1537,6 +1511,8 @@ def test_cloudflare_bundle_builds_from_a_checkout_without_the_release_files(
     monkeypatch.setattr(gallery_manifest, "GALLERY_ROOT", bare_web / "gallery")
     monkeypatch.setattr(gallery_manifest, "MANIFEST_PATH", bare_web / "gallery" / "artifact-manifest.json")
     monkeypatch.setattr(cloudflare_module, "_load_gallery_artifact_manifest_module", lambda: gallery_manifest)
+    # The Gallery pages are written from the same bare checkout.
+    monkeypatch.setattr(hosted_gallery, "GALLERY_ROOT", bare_web / "gallery")
 
     bundle_path = cloudflare_module.build_cloudflare_pages_bundle(
         output_root=tmp_path / "cloudflare-pages",
@@ -1573,8 +1549,10 @@ def test_hosted_analytics_flag_is_set_only_by_the_cloudflare_bundle(
     assert f'name="{cloudflare_module.HOSTED_ANALYTICS_META_NAME}"' in flag
     # A non-hosted build (the package's web assets, a stamped build) has no
     # flag and no Google tag: the source pages hold only the marker.
-    for page in cloudflare_module.GOOGLE_ANALYTICS_PAGES:
-        source_page = (WEB_ROOT / page).read_text(encoding="utf-8")
+    from tools.hosted_pages.site import SITE_PAGES
+
+    for page in SITE_PAGES:
+        source_page = (WEB_ROOT / page.file).read_text(encoding="utf-8")
         assert source_page.count(cloudflare_module.SCRIPT_MARKER) == 1
         assert cloudflare_module.HOSTED_ANALYTICS_META_NAME not in source_page
         assert "googletagmanager" not in source_page
@@ -1637,6 +1615,7 @@ def test_cloudflare_prepare_treats_gallery_as_read_only(
             refresh_open_source_notices=lambda: calls.append(("notices", None))
         ),
     )
+    monkeypatch.setattr(cloudflare_module, "hosted_page_packages", nullcontext)
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",
@@ -1674,6 +1653,7 @@ def test_cloudflare_prepare_refreshes_open_source_notices_before_copy(
             refresh_open_source_notices=lambda: calls.append("notices")
         ),
     )
+    monkeypatch.setattr(cloudflare_module, "hosted_page_packages", nullcontext)
     monkeypatch.setattr(
         cloudflare_module,
         "build_cloudflare_pages_bundle",
@@ -1698,8 +1678,12 @@ def test_wrangler_uses_cloudflare_bundle_directory() -> None:
     assert 'main = "./gbdraw/web/cloudflare-worker.js"' in wrangler_toml
     assert 'directory = "./dist/cloudflare-pages"' in wrangler_toml
     assert 'binding = "ASSETS"' in wrangler_toml
-    assert 'not_found_handling = "single-page-application"' in wrangler_toml
-    assert '"/gallery/*"' in wrangler_toml
+    assert 'not_found_handling = "404-page"' in wrangler_toml
+    # The Worker runs first only where it relays large Gallery files ("*" matches deep paths).
+    worker = (REPO_ROOT / "gbdraw" / "web" / "cloudflare-worker.js").read_text(encoding="utf-8")
+    prefixes = re.findall(r"'(/gallery/[a-z]+/)'", worker.partition("const REMOTE_GALLERY_PREFIXES = [")[2].partition("];")[0])
+    assert sorted(prefixes) == sorted(f"/gallery/{folder}/" for folder in test_data.GALLERY_RELEASE_FOLDERS)
+    assert tomllib.loads(wrangler_toml)["assets"]["run_worker_first"] == [f"{prefix}*" for prefix in prefixes]
 
 
 def test_project_docs_and_citation_metadata_include_preprint_doi() -> None:

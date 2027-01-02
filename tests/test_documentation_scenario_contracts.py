@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from docs.recipes._scenario_support import destination_page, parse_translate_chain
-from tests.utils.markdown_anchors import heading_anchor, markdown_anchors
+from tests.utils.markdown_anchors import markdown_anchors
+from tools.hosted_pages.documentation import heading_anchor
 
 
 pytestmark = pytest.mark.recipe
@@ -330,7 +331,7 @@ def test_tutorial_projects_define_one_figure_with_intentional_surface_variants()
             owned_variants[scenario_id] = project_id
             page, _, anchor = chapter["destination"].partition("#")
             assert page == project["page"], scenario_id
-            assert anchor == heading_anchor(INTERFACE_SECTIONS[surface]), scenario_id
+            assert anchor == heading_anchor(INTERFACE_SECTIONS[surface], Counter()), scenario_id
 
         source = _repo_path(project["page"]).read_text(encoding="utf-8")
         assert source.splitlines()[2] == f"# {project['title']}", project_id

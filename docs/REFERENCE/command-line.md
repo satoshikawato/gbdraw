@@ -2,6 +2,10 @@
 
 # Command line
 
+Learn how gbdraw commands and options interact when you draw genome diagrams or
+replay saved Sessions. This page also explains run logs, warnings, and when a
+command fails without writing files.
+
 The executable has five entry points:
 
 | Command | Purpose |

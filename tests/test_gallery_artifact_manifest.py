@@ -27,8 +27,8 @@ def _release_folder(relative: str) -> bool:
     return len(parts) > 2 and parts[0] == "gallery" and parts[1] in manifest_tool.RELEASE_FOLDERS
 
 
-def test_release_folders_are_the_four_output_folders() -> None:
-    assert manifest_tool.RELEASE_FOLDERS == ("sessions", "examples", "sources", "media")
+def test_release_folders_are_the_five_output_folders() -> None:
+    assert manifest_tool.RELEASE_FOLDERS == ("sessions", "examples", "sources", "media", "previews")
 
 
 def test_the_committed_manifest_is_schema_2_with_an_asset_on_exactly_the_release_rows() -> None:
@@ -150,6 +150,62 @@ def test_checkout_verification_refuses_a_release_row_without_its_asset(bare_gall
         manifest_tool.verify_gallery_artifacts()
 
 
+def test_every_image_row_carries_the_pixel_size_of_its_file() -> None:
+    from PIL import Image
+
+    document = json.loads((GALLERY / "artifact-manifest.json").read_text(encoding="utf-8"))
+    images = {relative: row for relative, row in document["files"].items() if relative.endswith((".png", ".webp"))}
+    assert {relative.split("/")[1] for relative in images} == {"thumbnails", "previews", "media"}
+    for relative, row in document["files"].items():
+        assert ("width" in row, "height" in row) == ((relative in images),) * 2, relative
+    for relative, row in images.items():
+        path = GALLERY.parent / relative
+        if path.is_file():
+            with Image.open(path) as image:
+                assert image.size == (row["width"], row["height"]), relative
+
+
+@pytest.mark.parametrize("change", ["missing", "on a file that is no image"])
+def test_checkout_verification_refuses_a_pixel_size_on_the_wrong_row(bare_gallery: Path, change: str) -> None:
+    path = bare_gallery / "artifact-manifest.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if change == "missing":
+        relative = next(path for path in document["files"] if path.startswith("gallery/previews/"))
+        del document["files"][relative]["width"], document["files"][relative]["height"]
+    else:
+        relative = next(path for path in document["files"] if path.startswith("gallery/sessions/"))
+        document["files"][relative].update(width=10, height=10)
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="pixel size"):
+        manifest_tool.verify_gallery_artifacts()
+
+
+def test_checkout_verification_refuses_a_wrong_pixel_size(bare_gallery: Path) -> None:
+    path = bare_gallery / "artifact-manifest.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    relative = next(path for path in document["files"] if path.startswith("gallery/thumbnails/"))
+    document["files"][relative]["width"] += 1
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="hash mismatch"):
+        manifest_tool.verify_gallery_artifacts()
+
+
+def test_a_size_needs_both_dimensions_in_pixels() -> None:
+    row = {"bytes": 1, "sha256": "0" * 64}
+    for bad in ({"width": 4}, {"width": 4, "height": 0}, {"width": 4.0, "height": 3}):
+        text = json.dumps({"schema": 2, "files": {"gallery/thumbnails/a.webp": {**row, **bad}}})
+        with pytest.raises(ValueError, match="width and a height"):
+            test_data.parse_gallery_manifest(text, "manifest")
+    text = json.dumps({"schema": 2, "files": {"gallery/thumbnails/a.webp": {**row, "width": 4, "height": 3}}})
+    assert test_data.parse_gallery_manifest(text, "manifest")["files"]["gallery/thumbnails/a.webp"] == {
+        **row,
+        "width": 4,
+        "height": 3,
+    }
+
+
 # --- Package verification: the Cloudflare bundle relays the Release rows and carries the rest ---
 
 
@@ -266,7 +322,6 @@ def test_the_svg_writers_replace_a_placed_file(tmp_path: Path) -> None:
         source_svg_path=source,
         gallery_svg_path=gallery_svg,
         sync_result_svg=True,
-        interactive_svg=False,
         compressed_metadata=False,
     )
     session = {"results": [{"name": "demo.svg", "content": "<svg>new</svg>"}]}
@@ -275,7 +330,8 @@ def test_the_svg_writers_replace_a_placed_file(tmp_path: Path) -> None:
     assets._write_gallery_svg(example, session, written)
 
     assert source.read_text(encoding="utf-8") == "<svg>new</svg>"
-    assert gallery_svg.read_text(encoding="utf-8") == "<svg>new</svg>"
+    # Every Gallery figure is interactive: the writer wraps the new figure.
+    assert ">new<defs>" in gallery_svg.read_text(encoding="utf-8")
     assert source_entry.read_bytes() == b"<svg>old source</svg>"
     assert gallery_entry.read_bytes() == b"<svg>old gallery</svg>"
 
@@ -374,7 +430,7 @@ def test_capture_fetches_first_and_writes_the_manifest_last(
         return 1, failures
 
     monkeypatch.setattr(sys, "argv", ["capture_gallery_tutorial_screenshots.py", "--all"])
-    monkeypatch.setattr(capture, "load_ready_examples", lambda _example_id=None: [])
+    monkeypatch.setattr(capture, "load_examples", lambda _example_id=None: [])
     monkeypatch.setattr(capture, "capture_examples", capture_examples)
 
     assert capture.main() == (1 if failures else 0)
@@ -391,7 +447,7 @@ def test_capture_check_fetches_and_writes_nothing(gallery_steps: list[str], monk
         return SimpleNamespace(warnings=[], errors=[], media_count=0, operation_count=0, operation_media_count=0)
 
     monkeypatch.setattr(sys, "argv", ["capture_gallery_tutorial_screenshots.py", "--all", "--check"])
-    monkeypatch.setattr(capture, "load_ready_examples", lambda _example_id=None: [])
+    monkeypatch.setattr(capture, "load_examples", lambda _example_id=None: [])
     monkeypatch.setattr(capture, "validate_tutorial_media", validate)
 
     assert capture.main() == 0

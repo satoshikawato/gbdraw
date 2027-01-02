@@ -2,6 +2,10 @@
 
 # Palettes, feature rules, labels, shapes, tracks, and layout
 
+Customize a gbdraw genome diagram without editing your input files. Color
+specific genes, choose which labels appear, arrange tracks, and fix labels that
+overlap or do not fit.
+
 ## Diagram layout
 
 The record axis is the coordinate reference. Moving a record, track, title, or

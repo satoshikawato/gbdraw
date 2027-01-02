@@ -2,6 +2,10 @@
 
 # Quickstart
 
+Draw your first circular and linear genome diagrams with gbdraw right after
+installing. Run two command-line examples on bundled sample genomes, then
+continue with step-by-step tutorials.
+
 To draw without installing anything, open the web app at
 [https://gbdraw.app/](https://gbdraw.app/).
 

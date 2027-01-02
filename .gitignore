@@ -29,8 +29,8 @@ gbdraw/web/*.whl
 *.whl
 *.html
 !gbdraw/web/index.html
-!gbdraw/web/gallery/index.html
 !gbdraw/web/gallery/palettes/index.html
+!tools/hosted_pages/home-note.html
 *.tar.gz
 !gbdraw/web/open-source-notices.html
 gbdraw/web/*.whl
@@ -97,6 +97,7 @@ docs/internal/**/results/**
 /gbdraw/web/gallery/examples/
 /gbdraw/web/gallery/sources/
 /gbdraw/web/gallery/media/
+/gbdraw/web/gallery/previews/
 
 # Figures that no page shows: the repository keeps their recipes, not their files
 # (RECIPE_ONLY_FIGURES in tools/reproduce_examples_manifest.py).

@@ -25,8 +25,7 @@
     "workflow": "Make a first circular map",
     "inputSummary": "1 GenBank file",
     "displayOrder": 10,
-    "tutorial": "./tutorials/HmmtDNA_basic_circular.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/HmmtDNA_basic_circular.json"
   },
   {
     "id": "lambda_basic_linear",
@@ -54,8 +53,7 @@
     "workflow": "Make a first linear map",
     "inputSummary": "1 GenBank file",
     "displayOrder": 20,
-    "tutorial": "./tutorials/lambda_basic_linear.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/lambda_basic_linear.json"
   },
   {
     "id": "HmmtDNA_ATskew",
@@ -83,8 +81,7 @@
     "workflow": "Add an AT skew track",
     "inputSummary": "1 GenBank + 1 qualifier TSV",
     "displayOrder": 30,
-    "tutorial": "./tutorials/HmmtDNA_ATskew.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/HmmtDNA_ATskew.json"
   },
   {
     "id": "tobacco-chloroplast",
@@ -112,8 +109,7 @@
     "workflow": "Mark genome regions",
     "inputSummary": "1 GenBank + 2 TSV files",
     "displayOrder": 40,
-    "tutorial": "./tutorials/tobacco-chloroplast.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/tobacco-chloroplast.json"
   },
   {
     "id": "hepatoplasma_scabrum_depth",
@@ -142,8 +138,7 @@
     "workflow": "Add a read-depth track",
     "inputSummary": "1 GenBank + 1 depth TSV",
     "displayOrder": 45,
-    "tutorial": "./tutorials/hepatoplasma_scabrum_depth.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/hepatoplasma_scabrum_depth.json"
   },
   {
     "id": "ecoli_o157_sakai_rings",
@@ -174,8 +169,7 @@
     "workflow": "Add comparison rings and mark islands",
     "inputSummary": "1 GenBank + 3 FASTA + 1 region TSV",
     "displayOrder": 47,
-    "tutorial": "./tutorials/ecoli_o157_sakai_rings.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/ecoli_o157_sakai_rings.json"
   },
   {
     "id": "Vnig_TUMSAT-TG-2018",
@@ -204,8 +198,7 @@
     "workflow": "Draw every replicon on one canvas",
     "inputSummary": "1 multi-record GenBank file",
     "displayOrder": 50,
-    "tutorial": "./tutorials/Vnig_TUMSAT-TG-2018.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/Vnig_TUMSAT-TG-2018.json"
   },
   {
     "id": "hepatoplasmataceae_collinear",
@@ -239,8 +232,7 @@
     "workflow": "Compare gene order",
     "inputSummary": "5 GenBank files",
     "displayOrder": 60,
-    "tutorial": "./tutorials/hepatoplasmataceae_collinear.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/hepatoplasmataceae_collinear.json"
   },
   {
     "id": "vibrio-harveyi-group-collinear",
@@ -272,8 +264,7 @@
     "workflow": "Align replicons at their replication origin",
     "inputSummary": "2 multi-record GenBank files; 4 chromosomes",
     "displayOrder": 65,
-    "tutorial": "./tutorials/vibrio-harveyi-group-collinear.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/vibrio-harveyi-group-collinear.json"
   },
   {
     "id": "hepatoplasmataceae_orthogroup",
@@ -307,8 +298,7 @@
     "workflow": "Group similar proteins",
     "inputSummary": "5 GenBank files",
     "displayOrder": 70,
-    "tutorial": "./tutorials/hepatoplasmataceae_orthogroup.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/hepatoplasmataceae_orthogroup.json"
   },
   {
     "id": "BGC0000708-BGC0000713",
@@ -342,8 +332,7 @@
     "workflow": "Compare gene clusters by protein similarity",
     "inputSummary": "5 GenBank + 3 color/label TSV files",
     "displayOrder": 80,
-    "tutorial": "./tutorials/BGC0000708-BGC0000713.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/BGC0000708-BGC0000713.json"
   },
   {
     "id": "majanivirus_orthogroup",
@@ -381,8 +370,7 @@
     "workflow": "Compare many genomes by protein similarity",
     "inputSummary": "9 GenBank + 2 color TSV files",
     "displayOrder": 90,
-    "tutorial": "./tutorials/majanivirus_orthogroup.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/majanivirus_orthogroup.json"
   },
   {
     "id": "bacillus_velezensis_fengycin",
@@ -416,8 +404,7 @@
     "workflow": "Find a locus in other genomes",
     "inputSummary": "3 GenBank + 3 color/label TSV files",
     "displayOrder": 100,
-    "tutorial": "./tutorials/bacillus_velezensis_fengycin.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/bacillus_velezensis_fengycin.json"
   },
   {
     "id": "vibrio_parahaemolyticus_pva1",
@@ -451,7 +438,6 @@
     "workflow": "Find a plasmid in other genomes",
     "inputSummary": "3 GenBank + 3 color/label TSV files",
     "displayOrder": 110,
-    "tutorial": "./tutorials/vibrio_parahaemolyticus_pva1.json",
-    "tutorialStatus": "ready"
+    "tutorial": "./tutorials/vibrio_parahaemolyticus_pva1.json"
   }
 ]

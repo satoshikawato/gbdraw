@@ -187,24 +187,21 @@ def as_text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def tutorial_status(sample: dict[str, Any]) -> str:
-    status = as_text(sample.get("tutorialStatus")).lower()
-    if status in {"ready", "draft", "planned"}:
-        return status
-    return "ready" if sample.get("tutorial") else "planned"
+def load_examples(example_id: str | None = None) -> list[dict[str, Any]]:
+    """The Gallery examples, or the one whose id is ``example_id``.
 
-
-def load_ready_examples(example_id: str | None = None) -> list[dict[str, Any]]:
+    Every example names its tutorial: tools/prepare_interactive_gallery_assets.py
+    writes one for each and refuses an example without its tutorial file.
+    """
     examples = read_json(GALLERY_ROOT / "examples.json")
     if not isinstance(examples, list):
         raise RuntimeError("gallery/examples.json must contain an array.")
-
-    ready = [sample for sample in examples if isinstance(sample, dict) and tutorial_status(sample) == "ready"]
-    if example_id:
-        ready = [sample for sample in ready if sample.get("id") == example_id]
-        if not ready:
-            raise RuntimeError(f"No ready Gallery example found for {example_id}.")
-    return ready
+    if example_id is None:
+        return examples
+    chosen = [sample for sample in examples if sample.get("id") == example_id]
+    if not chosen:
+        raise RuntimeError(f"No Gallery example has the id {example_id}.")
+    return chosen
 
 
 def resolve_gallery_reference(reference: str, base_dir: Path = GALLERY_ROOT) -> Path | None:
@@ -423,11 +420,11 @@ def add_capture_contract_validation(
             result.errors.append(
                 f"{context.label}: capture.replayThrough must name a manual step from 1 to this step."
             )
-        if as_text(capture.get("source")).lower() not in {"webapp", "web-app", "app"}:
+        if as_text(capture.get("source")) != "webapp":
             result.errors.append(f"{context.label}: capture.replayThrough needs a webapp capture.")
 
     if "freshPage" in capture:
-        if capture.get("freshPage") is not True or as_text(capture.get("source")).lower() not in {"webapp", "web-app", "app"}:
+        if capture.get("freshPage") is not True or as_text(capture.get("source")) != "webapp":
             result.errors.append(f"{context.label}: capture.freshPage must be true on a webapp capture.")
         if "replayThrough" in capture or as_text(capture.get("session")):
             result.errors.append(f"{context.label}: capture.freshPage excludes session and replayThrough.")
@@ -476,8 +473,7 @@ def add_capture_contract_validation(
     if not data_dependent:
         return
 
-    source = as_text(capture.get("source")).lower()
-    if source not in {"webapp", "web-app", "app"}:
+    if as_text(capture.get("source")) != "webapp":
         result.errors.append(
             f"{context.label}: data-dependent capture source must be webapp."
         )
@@ -2421,7 +2417,9 @@ def assert_capture_visible_contract(
 
 
 def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: dict[str, Any]) -> None:
-    source = as_text(capture.get("source")).lower() or "gallery"
+    source = as_text(capture.get("source"))
+    if source != "webapp":
+        raise RuntimeError(f"Unsupported capture source: {source}")
     viewport = capture.get("viewport") if isinstance(capture.get("viewport"), dict) else DEFAULT_VIEWPORT
     page.set_viewport_size(
         {
@@ -2430,50 +2428,35 @@ def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: d
         }
     )
 
-    if source == "gallery":
-        page.goto(f"{base_url}/gallery/#{sample['id']}", wait_until="domcontentloaded")
-        tab = as_text(capture.get("tab")) or "tutorial"
-        if tab != "preview":
-            page.locator(f"[data-gallery-tab='{tab}']").click()
-        panel_selector = {
-            "preview": "#preview-panel",
-            "tutorial": "#tutorial-content",
-            "command": "#command-panel",
-            "files": "#files-content",
-        }.get(tab, "#tutorial-content")
-        page.locator(panel_selector).wait_for(state="visible")
-    elif source in {"webapp", "web-app", "app"}:
-        page.goto(f"{base_url}/", wait_until="domcontentloaded")
-        wait_for_app_shell(page)
-        # capture.freshPage: a reader's new page, before any example is loaded.
-        session_ref = "" if capture.get("freshPage") is True else (
-            as_text(capture.get("session")) or as_text(sample.get("session"))
+    page.goto(f"{base_url}/", wait_until="domcontentloaded")
+    wait_for_app_shell(page)
+    # capture.freshPage: a reader's new page, before any example is loaded.
+    session_ref = "" if capture.get("freshPage") is True else (
+        as_text(capture.get("session")) or as_text(sample.get("session"))
+    )
+    session_path = resolve_gallery_reference(session_ref)
+    if session_path is not None and session_path.exists():
+        load_web_app_session(page, session_path)
+        dismiss_session_notice(page)
+        # A loaded Session folds its Linear File cards. A reader's own pick in a
+        # card's uploader leaves that card open, so the capture opens them all; a
+        # step that adds files in the zone folds the card again.
+        page.evaluate(
+            "() => document.querySelectorAll('[data-linear-source-fold]')"
+            ".forEach((fold) => { fold.open = true; })"
         )
-        session_path = resolve_gallery_reference(session_ref)
-        if session_path is not None and session_path.exists():
-            load_web_app_session(page, session_path)
-            dismiss_session_notice(page)
-            # A loaded Session folds its Linear File cards. A reader's own pick in a
-            # card's uploader leaves that card open, so the capture opens them all; a
-            # step that adds files in the zone folds the card again.
-            page.evaluate(
-                "() => document.querySelectorAll('[data-linear-source-fold]')"
-                ".forEach((fold) => { fold.open = true; })"
-            )
-            # The uploader offers the files of a loaded Session (**Files in this Session**). A
-            # tutorial reader uploaded the files and has no Session, so no capture shows it
-            # (OV-3330); `add_step_text_validation` keeps every step from naming it.
-            page.add_style_tag(content=f"{SESSION_FILE_CHOOSER_SELECTOR} {{ display: none !important; }}")
-        replay_through = capture.get("replayThrough")
-        if isinstance(replay_through, int):
-            replay_tutorial_steps(page, sample, replay_through, session_path)
-        # After the replay, so the read meets the settings of the reader's step, as an upload
-        # does: a read that finds one record opens the single-record panel only when those
-        # settings allow it.
-        if session_path is not None and session_path.exists():
-            inspect_shown_records(page)
-    else:
-        raise RuntimeError(f"Unsupported capture source: {source}")
+        # The uploader offers the files of a loaded Session (**Files in this Session**). A
+        # tutorial reader uploaded the files and has no Session, so no capture shows it
+        # (OV-3330); `add_step_text_validation` keeps every step from naming it.
+        page.add_style_tag(content=f"{SESSION_FILE_CHOOSER_SELECTOR} {{ display: none !important; }}")
+    replay_through = capture.get("replayThrough")
+    if isinstance(replay_through, int):
+        replay_tutorial_steps(page, sample, replay_through, session_path)
+    # After the replay, so the read meets the settings of the reader's step, as an upload
+    # does: a read that finds one record opens the single-record panel only when those
+    # settings allow it.
+    if session_path is not None and session_path.exists():
+        inspect_shown_records(page)
 
     open_capture_details(page, capture.get("openDetails"))
 
@@ -2637,8 +2620,7 @@ def capture_operation(page, sample: dict[str, Any], operation: dict[str, Any], b
         print(f"crop edges moved off text (CSS px, outward positive): {json.dumps(moves)}", flush=True)
     clip = cleared
     assert_crop_edges_cut_no_text(clip, boxes, dimensions)
-    if as_text(capture.get("source")).lower() in {"webapp", "web-app", "app"}:
-        assert_capture_records_read(page)
+    assert_capture_records_read(page)
     assert_capture_app_state(page, capture)
     assert_capture_visible_contract(page, capture, clip)
     save_webp(page.screenshot(type="png", clip=clip), target, quality)
@@ -2736,8 +2718,8 @@ def parse_args() -> argparse.Namespace:
         description="Capture and validate operation-level Gallery tutorial screenshots.",
     )
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--example", help="Capture or check one ready Gallery example ID.")
-    target.add_argument("--all", action="store_true", help="Capture or check all ready Gallery examples.")
+    target.add_argument("--example", help="Capture or check one Gallery example ID.")
+    target.add_argument("--all", action="store_true", help="Capture or check all Gallery examples.")
     parser.add_argument("--check", action="store_true", help="Validate tutorial media instead of capturing screenshots.")
     parser.add_argument("--strict", action="store_true", help="Treat validation warnings as failures.")
     parser.add_argument("--operation", default="", help="Capture only operations whose label or output filename contains this text.")
@@ -2762,7 +2744,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    samples = load_ready_examples(None if args.all else args.example)
+    samples = load_examples(None if args.all else args.example)
 
     if args.check:
         test_data.fetch(require=True)

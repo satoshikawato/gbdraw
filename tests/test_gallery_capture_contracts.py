@@ -20,7 +20,7 @@ from tools.capture_gallery_tutorial_screenshots import (
     add_capture_contract_validation,
     add_step_replay_validation,
     iter_operation_contexts,
-    load_ready_examples,
+    load_examples,
     resolve_gallery_reference,
     validate_tutorial_media,
     wait_for_app_shell,
@@ -244,7 +244,7 @@ def _load_tutorial(sample: dict[str, object]) -> dict[str, object]:
 
 def test_linear_comparison_panels_capture_the_command_and_current_status() -> None:
     for example_id in LINEAR_COMPARISON_PANEL_EXAMPLES:
-        sample = load_ready_examples(example_id)[0]
+        sample = load_examples(example_id)[0]
         tutorial = _load_tutorial(sample)
         panel_operations = [
             operation
@@ -274,7 +274,7 @@ def test_losatp_mode_captures_show_both_levels(
     example_id: str,
 ) -> None:
     expected = LOSATP_MODE_CAPTURES[example_id]
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     tutorial = _load_tutorial(sample)
     matches = [
         operation
@@ -323,7 +323,7 @@ def test_losatp_mode_captures_show_both_levels(
 
 def test_linear_comparison_tutorials_do_not_use_the_retired_search_method_api() -> None:
     for example_id in LINEAR_COMPARISON_PANEL_EXAMPLES:
-        sample = load_ready_examples(example_id)[0]
+        sample = load_examples(example_id)[0]
         tutorial = _load_tutorial(sample)
         serialized = json.dumps(tutorial)
         assert "setLinearComparisonSearchMethod" not in serialized
@@ -333,7 +333,7 @@ def test_linear_comparison_tutorials_do_not_use_the_retired_search_method_api() 
 def test_bgc_previews_replay_the_reader_steps_through_their_own_generate() -> None:
     """D-01/D-08: each BGC preview is the result of the reader's own steps from the MIBiG files."""
 
-    sample = load_ready_examples("BGC0000708-BGC0000713")[0]
+    sample = load_examples("BGC0000708-BGC0000713")[0]
     tutorial = _load_tutorial(sample)
     steps = tutorial["manualSteps"]
     generate_steps = set()
@@ -364,7 +364,7 @@ def test_bgc_previews_replay_the_reader_steps_through_their_own_generate() -> No
 def test_bgc_session_holds_the_mibig_files_with_record_reverse_complement() -> None:
     """D-08: the Session stores the original BGC0000713.gbk and reverses it per record."""
 
-    sample = load_ready_examples("BGC0000708-BGC0000713")[0]
+    sample = load_examples("BGC0000708-BGC0000713")[0]
     session_path = resolve_gallery_reference(str(sample["session"]))
     assert session_path is not None
     session = drawing_view(read_session_payload(session_path))
@@ -389,7 +389,7 @@ def test_bgc_finish_step_types_the_arrow_geometry_of_the_published_figure() -> N
     Left at Auto, the head length follows the size class of the longest cluster.
     """
 
-    sample = load_ready_examples("BGC0000708-BGC0000713")[0]
+    sample = load_examples("BGC0000708-BGC0000713")[0]
     session_path = resolve_gallery_reference(str(sample["session"]))
     assert session_path is not None
     session = drawing_view(read_session_payload(session_path))
@@ -407,7 +407,7 @@ def test_bgc_finish_step_types_the_arrow_geometry_of_the_published_figure() -> N
 
 
 def test_vibrio_capture_keeps_publication_comparisons_active() -> None:
-    sample = load_ready_examples("vibrio-harveyi-group-collinear")[0]
+    sample = load_examples("vibrio-harveyi-group-collinear")[0]
     session_path = resolve_gallery_reference(str(sample["session"]))
     assert session_path is not None
     session = drawing_view(read_session_payload(session_path))
@@ -438,7 +438,7 @@ def test_vibrio_capture_keeps_publication_comparisons_active() -> None:
 def test_vibrio_previews_replay_each_generate_step() -> None:
     """Every Generate step shows its own replayed preview; LOSAT is set up once (D-01, D-02, D-07)."""
 
-    sample = load_ready_examples("vibrio-harveyi-group-collinear")[0]
+    sample = load_examples("vibrio-harveyi-group-collinear")[0]
     tutorial = _load_tutorial(sample)
     steps = tutorial["manualSteps"]
     generate_steps = [
@@ -545,7 +545,7 @@ def test_progressive_tutorials_capture_each_generate_by_replay(example_id: str) 
     """Each Generate step shows its own preview, replayed from the Web defaults (TV-D18)."""
 
     expected = PROGRESSIVE_TUTORIALS[example_id]
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     tutorial = _load_tutorial(sample)
     steps = tutorial["manualSteps"]
     generate_steps = []
@@ -584,7 +584,7 @@ def test_layout_sensitive_gallery_results_have_exact_capture_contracts(
     example_id: str,
 ) -> None:
     expected = LAYOUT_RESULT_CAPTURES[example_id]
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     tutorial = _load_tutorial(sample)
     matches = [
         operation
@@ -610,7 +610,7 @@ def test_basic_gallery_operations_have_owned_semantic_capture_contracts(
     example_id: str,
 ) -> None:
     expected = BASIC_EXAMPLES[example_id]
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     tutorial = _load_tutorial(sample)
     operations = [
         operation
@@ -645,7 +645,7 @@ def test_basic_gallery_capture_session_contains_the_named_record(
     example_id: str,
 ) -> None:
     expected = BASIC_EXAMPLES[example_id]
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     session_path = resolve_gallery_reference(str(sample["session"]))
     assert session_path is not None
     session = drawing_view(read_session_payload(session_path))
@@ -660,7 +660,7 @@ def test_vnig_upload_capture_names_the_session_file_it_shows() -> None:
     """The tool retakes the upload crop only from capture metadata (OV-628)."""
 
     filename = "GCF_015097735.1_ASM1509773v1_genomic.gbff"
-    sample = load_ready_examples("Vnig_TUMSAT-TG-2018")[0]
+    sample = load_examples("Vnig_TUMSAT-TG-2018")[0]
     operations = [
         operation
         for _, operation in iter_operation_contexts(sample, _load_tutorial(sample))
@@ -684,7 +684,7 @@ def test_vnig_upload_capture_names_the_session_file_it_shows() -> None:
 
 def test_ready_gallery_media_passes_capture_contract_validation() -> None:
     result = validate_tutorial_media(
-        load_ready_examples(),
+        load_examples(),
         max_width=DEFAULT_MAX_IMAGE_WIDTH,
         max_height=DEFAULT_MAX_IMAGE_HEIGHT,
         max_file_size_kb=DEFAULT_MAX_FILE_SIZE_KB,
@@ -724,7 +724,7 @@ def test_data_dependent_capture_rejects_cross_example_media() -> None:
 
 
 def test_cross_example_media_is_explicitly_generic() -> None:
-    for sample in load_ready_examples():
+    for sample in load_examples():
         tutorial = _load_tutorial(sample)
         for _, operation in iter_operation_contexts(sample, tutorial):
             media = operation.get("media")
@@ -1243,7 +1243,7 @@ def test_reset_settings_waits_for_the_diagram_update_to_finish() -> None:
 def test_vibrio_rotation_steps_follow_the_open_popup_and_close_it() -> None:
     """With the popup open, > retargets it to the next match; the reader closes it before the next step."""
 
-    sample = load_ready_examples("vibrio-harveyi-group-collinear")[0]
+    sample = load_examples("vibrio-harveyi-group-collinear")[0]
     steps = _load_tutorial(sample)["manualSteps"]
     for number in (6, 7):
         replay = steps[number - 1]["replay"]
@@ -1278,9 +1278,10 @@ def test_capture_lets_css_transitions_end_before_the_crop(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
+        def evaluate(self, script: str, *args: object) -> object:
             events.append(script)
-            return []
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             events.append("screenshot")
@@ -1332,7 +1333,7 @@ def test_vnig_palette_select_reads_the_app_palette_list() -> None:
 def test_linear_drawing_bar_crop_is_taken_from_a_new_page_after_the_plus_linear_click(
     example_id: str,
 ) -> None:
-    sample = load_ready_examples(example_id)[0]
+    sample = load_examples(example_id)[0]
     tutorial = _load_tutorial(sample)
     captures = [
         operation["capture"]
@@ -1436,7 +1437,7 @@ def test_session_capture_reads_the_records_as_the_readers_upload_did(
     monkeypatch.setattr(capture_tool, "inspect_shown_records", lambda page: events.append("read records"))
     monkeypatch.setattr(capture_tool, "replay_tutorial_steps", lambda page, sample, through, session_path=None: events.append("replay"))
     monkeypatch.setattr(capture_tool, "apply_capture_action", lambda page, action, session_path=None: events.append("action"))
-    sample = load_ready_examples("HmmtDNA_ATskew")[0]
+    sample = load_examples("HmmtDNA_ATskew")[0]
     capture: dict[str, object] = {"source": "webapp", "actions": [{"type": "wait"}]}
     if fresh_page:
         capture["freshPage"] = True
@@ -1665,8 +1666,9 @@ def test_capture_parks_the_pointer_then_moves_crop_edges_off_text(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
-            return []
+        def evaluate(self, script: str, *args: object) -> object:
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             events.append(("screenshot", kwargs["clip"]))
@@ -1796,8 +1798,9 @@ def test_highlight_frames_are_drawn_on_the_page_as_it_is_captured(
     class FakePage:
         mouse = Mouse()
 
-        def evaluate(self, script: str, *args: object) -> list[object]:
-            return []
+        def evaluate(self, script: str, *args: object) -> object:
+            # Every crop is of the app, which shows the records read.
+            return True if script == capture_tool.SHOWN_RECORDS_READ_SCRIPT else []
 
         def screenshot(self, **kwargs: object) -> bytes:
             buffer = io.BytesIO()

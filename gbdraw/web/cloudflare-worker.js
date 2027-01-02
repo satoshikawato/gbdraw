@@ -9,20 +9,8 @@ const REMOTE_GALLERY_PREFIXES = [
   '/gallery/sessions/',
   '/gallery/sources/',
   '/gallery/media/',
+  '/gallery/previews/',
 ];
-const GALLERY_ROOT_PATH = '/gallery/';
-const PALETTE_EXPLORER_PATH = '/gallery/palettes';
-const PALETTE_EXPLORER_ASSET_PATH = '/gallery/palettes/';
-const GALLERY_STATIC_SEGMENTS = new Set([
-  'examples',
-  'files',
-  'media',
-  'palettes',
-  'sessions',
-  'sources',
-  'thumbnails',
-  'tutorials',
-]);
 // The browser revalidates every load (answered by ETag, without a
 // subrequest), so a deploy that changes a file is seen at once.
 const REMOTE_CACHE_CONTROL = 'public, no-cache';
@@ -35,12 +23,17 @@ const CONTENT_TYPES = [
   ['.svg', 'image/svg+xml; charset=utf-8'],
   ['.json', 'application/json; charset=utf-8'],
   ['.webp', 'image/webp'],
+  ['.png', 'image/png'],
   ['.mp4', 'video/mp4'],
   ['.webm', 'video/webm'],
   ['.ogg', 'video/ogg'],
   // A Session file; downloaded as is, as the static assets served it.
   ['.gbdraw', 'application/octet-stream'],
 ];
+// The interactive figures, which the Gallery page loads into a sandboxed frame
+// (tools/hosted_pages/gallery.py). The frame's origin is opaque, and Firefox
+// refuses a file marked same-origin there, so these alone are cross-origin.
+const SANDBOXED_FRAME_PREFIX = '/gallery/examples/';
 const SVG_CONTENT_SECURITY_POLICY = [
   "default-src 'self' data: blob:",
   "script-src 'unsafe-inline'",
@@ -53,31 +46,6 @@ let remoteAssetsPromise;
 
 const isRemoteGalleryCandidate = (pathname) =>
   REMOTE_GALLERY_PREFIXES.some((prefix) => pathname.startsWith(prefix));
-
-const isGalleryViewRoute = (pathname) => {
-  const match = pathname.match(/^\/gallery\/([^/.]+)\/?$/);
-  return Boolean(match && !GALLERY_STATIC_SEGMENTS.has(match[1].toLowerCase()));
-};
-
-const redirectToPath = (request, pathname) => {
-  const redirectUrl = new URL(request.url);
-  redirectUrl.pathname = pathname;
-  redirectUrl.hash = '';
-  return Response.redirect(redirectUrl.toString(), 308);
-};
-
-const fetchAssetAtPath = (request, env, pathname) => {
-  const assetUrl = new URL(request.url);
-  assetUrl.pathname = pathname;
-  assetUrl.search = '';
-  assetUrl.hash = '';
-  return env.ASSETS.fetch(new Request(assetUrl, request));
-};
-
-const fetchGalleryShell = (request, env) => fetchAssetAtPath(request, env, GALLERY_ROOT_PATH);
-
-const fetchPaletteExplorer = (request, env) =>
-  fetchAssetAtPath(request, env, PALETTE_EXPLORER_ASSET_PATH);
 
 const contentTypeOf = (pathname) =>
   CONTENT_TYPES.find(([extension]) => pathname.endsWith(extension))?.[1] ?? 'application/octet-stream';
@@ -122,7 +90,10 @@ const relayHeaders = (pathname, etag, source = new Headers()) => {
   headers.set('Cache-Control', REMOTE_CACHE_CONTROL);
   headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
   headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  headers.set(
+    'Cross-Origin-Resource-Policy',
+    pathname.startsWith(SANDBOXED_FRAME_PREFIX) ? 'cross-origin' : 'same-origin'
+  );
   if (pathname.endsWith('.svg')) {
     headers.set('Content-Security-Policy', SVG_CONTENT_SECURITY_POLICY);
   }
@@ -202,18 +173,6 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const isReadRequest = request.method === 'GET' || request.method === 'HEAD';
-    if (isReadRequest && url.pathname === PALETTE_EXPLORER_PATH) {
-      return redirectToPath(request, `${PALETTE_EXPLORER_PATH}/`);
-    }
-    if (isReadRequest && url.pathname === PALETTE_EXPLORER_ASSET_PATH) {
-      return fetchPaletteExplorer(request, env);
-    }
-    if (isReadRequest && isGalleryViewRoute(url.pathname)) {
-      if (url.pathname.endsWith('/')) {
-        return redirectToPath(request, url.pathname.slice(0, -1));
-      }
-      return fetchGalleryShell(request, env);
-    }
     if (isReadRequest && isRemoteGalleryCandidate(url.pathname)) {
       const remoteAssets = await getRemoteAssets(request, env);
       const asset = remoteAssets[url.pathname.replace(/^\/+/, '')];

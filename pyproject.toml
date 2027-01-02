@@ -41,10 +41,11 @@ export = ["cairosvg"]
 # same version while gbdraw itself still reads GFF3 with it.
 gff3-oracle = ["bcbio-gff==0.7.1"]
 typecheck = ["mypy==2.4.1"]
+hosted-pages = ["markdown-it-py==4.4.0", "mdurl==0.1.2", "Pillow==11.3.0"]
 dev = [
     "build",
     "cairosvg",
-    "gbdraw[gff3-oracle,typecheck]",
+    "gbdraw[gff3-oracle,hosted-pages,typecheck]",
     "jsonschema>=4.18",
     "Pillow",
     "playwright==1.65.2",

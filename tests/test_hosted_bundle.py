@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10
+    import tomli as tomllib
+
 from gbdraw import _build_support as build_support
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -68,13 +73,19 @@ def test_bundle_headers_cache_each_pinned_vendor_file() -> None:
     # Mutable URLs keep the platform default (revalidate every load).
     assert headers.count(immutable) == len(pinned)
     assert "Cross-Origin-Embedder-Policy: require-corp" in rules["/*"]
-    assert "frame-ancestors 'self'" in rules["/gallery/examples/*"]
+    # The Worker runs first on the Gallery outputs and writes their headers: a static
+    # rule there would be a second owner that is never served.
+    worker_first = tomllib.loads((REPO_ROOT / "wrangler.toml").read_text(encoding="utf-8"))["assets"][
+        "run_worker_first"
+    ]
+    for rule in rules:
+        assert not any(rule.startswith(prefix.removesuffix("*")) for prefix in worker_first), rule
 
 
 def test_missing_vendor_path_matches_no_immutable_rule() -> None:
-    # Workers static assets answer a missing path with the single-page-app
-    # index.html (wrangler.toml `not_found_handling`); an immutable rule that
-    # matched it would let a browser keep that page a year.
+    # Workers static assets answer a missing path with the 404 page
+    # (wrangler.toml `not_found_handling`); an immutable rule that matched it
+    # would let a browser keep that page a year.
     cloudflare = _load_cloudflare_module()
     prefixes, pinned = cloudflare._read_immutable_assets_manifest()
     immutable_paths = {

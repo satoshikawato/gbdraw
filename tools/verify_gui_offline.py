@@ -241,7 +241,6 @@ def _assert_packaged_assets() -> None:
     required = [
         WEB_ROOT / "index.html",
         WEB_ROOT / "open-source-notices.html",
-        WEB_ROOT / "gallery" / "index.html",
         WEB_ROOT / "gallery" / "gallery.css",
         WEB_ROOT / "gallery" / "gallery.js",
         WEB_ROOT / "gallery" / "examples.json",

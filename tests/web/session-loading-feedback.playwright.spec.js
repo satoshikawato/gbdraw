@@ -687,13 +687,13 @@ test('a loaded example links to its Gallery tutorial, and a Session from a file 
   expect(external).toEqual([]);
 });
 
-test('an example whose Gallery tutorial is not published offers no tutorial', async ({ page }) => {
+test('an example whose catalog entry names no tutorial offers no tutorial', async ({ page }) => {
   test.setTimeout(240_000);
   await page.route('**/gallery/examples.json', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify(galleryCatalog.map((entry) => (
-      entry.id === 'HmmtDNA_basic_circular' ? { ...entry, tutorialStatus: 'draft' } : entry
+      entry.id === 'HmmtDNA_basic_circular' ? { ...entry, tutorial: '' } : entry
     )))
   }));
   await openApp(page);

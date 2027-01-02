@@ -75,7 +75,7 @@ ASSET_WARNING_LIMIT = 900
 # Gallery cache entries no manifest names are deleted once unused this long.
 GALLERY_CACHE_UNUSED_DAYS = 14
 # Gallery folders whose files live in the Release instead of git; no other file belongs there.
-GALLERY_RELEASE_FOLDERS = ("sessions", "examples", "sources", "media")
+GALLERY_RELEASE_FOLDERS = ("sessions", "examples", "sources", "media", "previews")
 # prune keeps what the first-parent commits of these branches name within these windows,
 # and every asset uploaded within PRUNE_UPLOAD_GRACE.
 PRUNE_BRANCH_WINDOWS = {"dev": timedelta(days=3), "main": timedelta(days=60)}
@@ -132,9 +132,15 @@ class _GalleryFileRowRequired(TypedDict):
 
 
 class GalleryFileRow(_GalleryFileRowRequired, total=False):
-    """A row of the Gallery manifest; ``asset`` names the Release asset of a file kept out of git."""
+    """A row of the Gallery manifest; ``asset`` names the Release asset of a file kept out of git.
+
+    An image's row also carries its pixel ``width`` and ``height``, so that a page
+    can be written without the file.
+    """
 
     asset: str
+    width: int
+    height: int
 
 
 class _GalleryManifestRequired(TypedDict):
@@ -232,6 +238,12 @@ def parse_gallery_manifest(text: str, source: str) -> GalleryManifest:
             if not isinstance(asset, str):
                 raise ValueError(f"{source}: Gallery manifest row {key!r} has an asset that is not a name")
             typed["asset"] = asset
+        width, height = row.get("width"), row.get("height")
+        if width is not None or height is not None:
+            if not (isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0):
+                raise ValueError(f"{source}: Gallery manifest row {key!r} needs a width and a height in pixels")
+            typed["width"] = width
+            typed["height"] = height
         files[key] = typed
     manifest: GalleryManifest = {"schema": schema, "files": files}
     release = document.get("release")
