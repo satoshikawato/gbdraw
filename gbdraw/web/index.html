@@ -10784,11 +10784,11 @@
                          and its end shows whole (D-16); the start's data-cut-text gives the tooltip the whole name. -->
                     <span v-if="ready" class="file-card-chip" :class="{ failed }">
                         <i :class="failed ? 'ph ph-warning-circle' : 'ph ph-check-circle'" aria-hidden="true"></i>
-                        <span class="file-card-chip-names">
+                        <span class="file-card-chip-names name-end">
                             <template v-for="(chip, chipIndex) in chipNames()" :key="chipIndex">
                                 <span v-if="chipIndex">{{ ' + ' }}</span>
-                                <span v-if="chip.start" class="file-card-chip-start" :data-cut-text="chip.name">{{ chip.start }}</span>
-                                <span data-file-name-end>{{ chip.end }}</span>
+                                <span v-if="chip.start" class="name-start" :data-cut-text="chip.name">{{ chip.start }}</span>
+                                <span data-name-end>{{ chip.end }}</span>
                             </template>
                         </span>
                     </span>
@@ -10824,7 +10824,9 @@
 <script type="text/x-template" id="record-display-control-template">
   <div class="rounded border border-slate-200 bg-white/70 p-2 text-xs space-y-1.5" :data-record-rotation="row.key">
     <div class="flex min-w-0 items-baseline justify-between gap-2">
-      <span :id="`${cutTextId}-record`" dir="auto" class="min-w-0 truncate font-semibold text-slate-700" data-cut-text>{{ row.recordId }}</span>
+      <!-- The record ID cut in the middle, its end whole, as a file chip cuts a file name (OV-4589, app/file-card.js);
+           data-cut-text gives the tooltip the whole ID, and the topology checkbox's description reads it whole. -->
+      <span :id="`${cutTextId}-record`" dir="auto" v-name-end-fit="title.name" class="name-end font-semibold text-slate-700" :data-cut-text="title.name"><span v-if="title.start" class="name-start">{{ title.start }}</span><span data-name-end>{{ title.end }}</span></span>
       <span :id="`${cutTextId}-place`" class="text-[10px] text-slate-500" :class="place ? 'min-w-0 truncate' : 'shrink-0'" data-cut-text>{{ place || row.selector }} · {{ numberText(Number(row.recordLength)) }} bp</span>
     </div>
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">

@@ -2,6 +2,7 @@
 /** @import { InputFileRef } from './services/history-files.js' */
 /** @import { InputFileKind } from './services/drawing/inputs.js' */
 /** @import { Wording } from './utils/i18n.js' */
+/** @import { RecordDisplayRowView } from './services/record-display-model.js' */
 /** @import { TooltipPlacement } from './utils/tooltip-placement.js' */
 import { state } from './state.js';
 import {
@@ -20,6 +21,7 @@ import { joinSentences, msg, t, textParts, tm, tn, uiLocale } from './utils/i18n
 import { limitedList, listWithMoreText, moreLine } from './utils/limited-list.js';
 import { placeTooltip } from './utils/tooltip-placement.js';
 import { detectedTopologyNote } from './services/record-display-model.js';
+import { fileNameEnd, nameEndFit } from './app/file-card.js';
 import { specificRuleHasQualifier } from './services/specific-color-rules.js';
 
 import { getLinearSourceDefaultDefinition, getLinearSourceDefaultSubtitle, resolveLinearRecordEffectiveDefinition } from './services/linear-sources.js';
@@ -1255,8 +1257,9 @@ export const RecordName = {
 // record's file, circular-multi-file D-10); the record's `#k` without it.
 export const RecordDisplayControl = {
   template: '#record-display-control-template',
+  directives: { nameEndFit },
   props: ['row', 'controller', 'place'],
-  /** @param {{ row: unknown, controller: RecordDisplayControlPort }} props */
+  /** @param {{ row: RecordDisplayRowView, controller: RecordDisplayControlPort }} props */
   setup(props) {
     const error = ref('');
     /** @param {HTMLInputElement} field The Display start `<input>`. */
@@ -1277,7 +1280,12 @@ export const RecordDisplayControl = {
     // The ids of the record's name and place, which the topology checkbox names
     // (`aria-describedby`), so its focus shows them whole when they are cut (app/field-hint.js).
     const cutTextId = `record-display-${useId()}`;
-    return { error, setStart, detectedTopologyNote, cutTextId, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
+    // The card's title: the record ID, cut in the middle where the card is narrow (OV-4589).
+    const title = computed(() => {
+      const name = String(props.row.recordId ?? '');
+      return { name, ...fileNameEnd(name) };
+    });
+    return { error, setStart, detectedTopologyNote, cutTextId, title, controlAvailable: computed(() => !state.sessionOperationAvailability()), draft: computed(() => props.controller.draftFor(props.row)),
       surface: computed(() => props.controller.surfaceFor(props.row)) };
   }
 };

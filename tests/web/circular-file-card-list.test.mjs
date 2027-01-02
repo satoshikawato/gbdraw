@@ -83,8 +83,12 @@ test('a file chip keeps the end of each name: the last four characters of the st
   // A name no longer than its end has no start; one of characters outside the BMP is split by character.
   assert.deepEqual(split('a.gb'), ['', 'a.gb']);
   assert.deepEqual(split('ゲノム𠮷𠮷𠮷𠮷.fasta'), ['ゲノム', '𠮷𠮷𠮷𠮷.fasta']);
+  // A record's Topology and display start card cuts its record ID by the same rule (OV-4589): an ID keeps its last
+  // four characters, a versioned accession its version as well.
+  assert.deepEqual(['BGC0000708', 'BGC0000709', 'NC_000913.3'].map(split),
+    [['BGC000', '0708'], ['BGC000', '0709'], ['NC_00', '0913.3']]);
   // Shown side by side, the parts are the name.
-  for (const name of ['BGC0000708.gbk', 'my genome v2.gbk', '.gbk']) {
+  for (const name of ['BGC0000708.gbk', 'my genome v2.gbk', '.gbk', 'NC_000913.3']) {
     const { start, end } = fileNameEnd(name);
     assert.equal(start + end, name);
   }

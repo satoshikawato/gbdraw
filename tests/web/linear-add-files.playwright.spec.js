@@ -378,7 +378,7 @@ const expectChipEnds = async (page, mode, names) => {
     const overlaps = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
     return all.map((card) => {
       const chip = card.querySelector(':scope > details > summary .file-card-chip');
-      const end = chip?.querySelector('[data-file-name-end]');
+      const end = chip?.querySelector('[data-name-end]');
       const start = chip?.querySelector('[data-cut-text]');
       const names = card.querySelector(':scope > details > summary .file-card-fold-names');
       const actions = card.querySelector('.file-card-actions');
