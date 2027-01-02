@@ -820,6 +820,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   var activeSearchControlsDrag = null;
   var searchControlsExpanded = false;
   var searchControlsOffsetCss = { x: 0, y: 0 };
+  // Where Search is shown, as an offset like searchControlsOffsetCss: written only by updateSearchControlsPosition.
+  var searchControlsShownOffsetCss = { x: 0, y: 0 };
   var SEARCH_CONTROLS_COMPACT_WIDTH = 92;
   var SEARCH_CONTROLS_COMPACT_HEIGHT = 30;
   var SEARCH_CONTROLS_EXPANDED_WIDTH = 390;
@@ -3287,11 +3289,26 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       )
       : SEARCH_CONTROLS_COMPACT_WIDTH;
     searchControls.setAttribute('width', formatSvgNumber(controlWidth));
-    var x = Math.max(
+    var homeX = Math.max(
       visibleView.x + margin,
       visibleView.x + visibleView.width - (controlWidth * unit) - margin
-    ) + (searchControlsOffsetCss.x * unit);
-    var y = visibleView.y + margin + (searchControlsOffsetCss.y * unit);
+    );
+    var homeY = visibleView.y + margin;
+    // However far it is dragged, the bar keeps a part the size of the closed bar inside the visible view.
+    var width = controlWidth * unit;
+    var height = (Number(searchControls.getAttribute('height')) || SEARCH_CONTROLS_COMPACT_HEIGHT) * unit;
+    var keepX = Math.min(width, SEARCH_CONTROLS_COMPACT_WIDTH * unit);
+    var keepY = Math.min(height, SEARCH_CONTROLS_COMPACT_HEIGHT * unit);
+    var x = clampValue(
+      homeX + (searchControlsOffsetCss.x * unit),
+      visibleView.x + keepX - width,
+      visibleView.x + visibleView.width - keepX
+    );
+    var y = clampValue(
+      homeY + (searchControlsOffsetCss.y * unit),
+      visibleView.y + keepY - height,
+      visibleView.y + visibleView.height - keepY
+    );
     var placeSearch = function () {
       searchControls.setAttribute(
         'transform',
@@ -3307,6 +3324,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       y += controlsBox.y + controlsBox.height + margin - searchBox.y;
       placeSearch();
     }
+    searchControlsShownOffsetCss = { x: (x - homeX) / unit, y: (y - homeY) / unit };
   }
 
   function stopSearchControlsDrag() {
@@ -3326,8 +3344,10 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     stopSearchControlsDrag();
     var startClientX = Number(event.clientX) || 0;
     var startClientY = Number(event.clientY) || 0;
-    var startOffsetX = Number(searchControlsOffsetCss.x) || 0;
-    var startOffsetY = Number(searchControlsOffsetCss.y) || 0;
+    // A drag moves the bar from where it is shown, which the placement may have moved below the zoom controls or
+    // back inside the view.
+    var startOffsetX = searchControlsShownOffsetCss.x;
+    var startOffsetY = searchControlsShownOffsetCss.y;
     var onMove = function (moveEvent) {
       searchControlsOffsetCss.x = startOffsetX + ((Number(moveEvent.clientX) || 0) - startClientX);
       searchControlsOffsetCss.y = startOffsetY + ((Number(moveEvent.clientY) || 0) - startClientY);
@@ -3856,7 +3876,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
 
   // The legend keeps clear of the pinned controls by moving along y only (OV-5002). Its candidate places are its own,
   // just below and just above each control, and both ends of its range; the one that covers the least control area
-  // wins, and of those the nearest to its own place. A legend that covers no control stays where it is.
+  // wins, and of those the nearest to its own place. A legend that covers no control stays where it is. Returns the
+  // place along y and the control area the legend covers there.
   function getStickyLegendYClearOfControls(box, range, gap) {
     var controls = getPinnedControlBounds();
     var candidates = [box.y, range.min, range.max];
@@ -3873,7 +3894,23 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         best = { y: y, covered: covered, shift: shift };
       }
     });
-    return best.y;
+    return best;
+  }
+
+  // The fit factor of a legend that has no place along y where it is whole and clear of the pinned controls (OV-5005):
+  // the tallest part of the visible view in the legend's column that no control covers, less the legend's margin at
+  // both ends, over the legend's height. In a view with no such part the legend keeps its size.
+  function getStickyLegendFit(place, visibleView) {
+    var top = visibleView.y;
+    var room = 0;
+    getPinnedControlBounds().filter(function (rect) {
+      return rect.x < place.x + place.width && place.x < rect.x + rect.width;
+    }).sort(function (a, b) { return a.y - b.y; }).concat({ y: visibleView.y + visibleView.height, height: 0 })
+      .forEach(function (rect) {
+        room = Math.max(room, rect.y - top - place.margin * 2);
+        top = Math.max(top, rect.y + rect.height);
+      });
+    return room > 0 ? Math.min(1, room / place.height) : 1;
   }
 
   function ensureStickyLegendBackground(legend, bbox) {
@@ -3901,13 +3938,12 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     legend.insertBefore(rect, legend.firstChild || null);
   }
 
-  function updateStickyLegendPosition() {
-    if (!stickyLegend || !stickyLegendState) return;
-    var visibleView = getVisibleViewRect();
+  // Where the legend goes in the visible view when it is drawn at fit times its size. Its margins do not shrink with it.
+  function getStickyLegendPlace(visibleView, fit) {
     var bbox = stickyLegendState.localBBox;
     var scale = getStickyLegendScale(getViewRect());
-    var width = bbox.width * scale;
-    var height = bbox.height * scale;
+    var width = bbox.width * scale * fit;
+    var height = bbox.height * scale * fit;
     var marginX = stickyLegendState.baseMargin * scale;
     var marginY = stickyLegendState.baseMargin * scale;
     var targetX = visibleView.x + visibleView.width / 2 + stickyLegendState.centerOffsetX * scale - width / 2;
@@ -3932,19 +3968,42 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var rangeX = getStickyLegendRange(visibleView.x, visibleView.width, width, marginX);
     var rangeY = getStickyLegendRange(visibleView.y, visibleView.height, height, marginY);
     targetX = clampValue(targetX, rangeX.min, rangeX.max);
-    targetY = getStickyLegendYClearOfControls(
+    var clear = getStickyLegendYClearOfControls(
       { x: targetX, y: clampValue(targetY, rangeY.min, rangeY.max), width: width, height: height },
       rangeY,
       marginY
     );
+    return {
+      x: targetX,
+      y: clear.y,
+      width: width,
+      height: height,
+      margin: marginY,
+      fit: fit,
+      scale: scale * fit,
+      covered: clear.covered
+    };
+  }
+
+  function updateStickyLegendPosition() {
+    if (!stickyLegend || !stickyLegendState) return;
+    var visibleView = getVisibleViewRect();
+    var bbox = stickyLegendState.localBBox;
+    var place = getStickyLegendPlace(visibleView, 1);
+    if (place.covered > 0 || place.height > visibleView.height) {
+      place = getStickyLegendPlace(visibleView, getStickyLegendFit(place, visibleView));
+    }
+    // The three decimals of formatSvgNumber are too few for a legend that fills its room: at the largest zoom they draw
+    // it up to 1% larger, past the room's end. Such a legend's scale is written unrounded.
+    var drawnScale = place.fit < 1 ? place.scale : formatSvgNumber(place.scale);
     stickyLegend.setAttribute(
       'transform',
       'translate(' +
-        formatSvgNumber(targetX - bbox.x * scale) +
+        formatSvgNumber(place.x - bbox.x * place.scale) +
         ', ' +
-        formatSvgNumber(targetY - bbox.y * scale) +
+        formatSvgNumber(place.y - bbox.y * place.scale) +
         ') scale(' +
-        formatSvgNumber(scale) +
+        drawnScale +
         ')'
     );
   }
@@ -4188,8 +4247,8 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     return null;
   }
 
-  // The one layout of the overlays the viewer keeps on screen: the zoom controls and Search take their fixed places, then
-  // the sticky legend takes its place clear of them.
+  // The one layout of the overlays the viewer keeps on screen: the zoom controls take their fixed place, Search takes its
+  // place clear of them, then the sticky legend takes its place, and the size that fits there, clear of both.
   function updateViewerOverlays() {
     updateViewportControlsPosition();
     updateSearchControlsPosition();

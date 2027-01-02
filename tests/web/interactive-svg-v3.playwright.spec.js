@@ -1653,31 +1653,38 @@ const stickyLegendBox = (page) => page.evaluate(() => {
   return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
 });
 
+const stickyLegendScale = (page) => page.evaluate(() => Number(
+  /scale\(([^)]+)\)$/.exec(document.querySelector('[data-gbdraw-sticky-legend="true"]').getAttribute('transform'))[1]
+));
+
+// The box of the Search bar on the page, as [left, top, right, bottom].
+const searchBarBox = (page) => page.locator('#gbdraw-feature-search-controls .gfs').evaluate((root) => {
+  const box = root.getBoundingClientRect();
+  return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
+});
+
+// Drags the Search bar by its frame (a point of the bar that is no control), held near one of its corners.
+const dragSearchBar = async (page, corner, target) => {
+  const [left, top, right, bottom] = await searchBarBox(page);
+  const from = corner === 'top-left' ? { x: left + 3, y: top + 3 } : { x: right - 3, y: bottom - 3 };
+  const to = target(from);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+};
+
 // After a window resize the viewer refreshes its overlays over the next two frames and once 80 ms later. A step that
 // must lay the overlays out by itself starts after those refreshes, so that they cannot do its work.
 const viewerIdle = (page) => page.evaluate(() => new Promise((resolve) => {
   setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 300);
 }));
 
-// OV-5002, OV-5004: the viewer pins its zoom controls to the top left and Search to the top right of the visible view,
-// and moves a legend drawn near a corner or edge to that place of the visible view. No two of them may cover each
-// other, at the home view, after zoom in, pan and zoom out, after a window resize, while Search is open or dragged, and
-// in a phone-width window; each zoom button stays reachable there.
-test('the viewer keeps its zoom controls, Search and the sticky legend apart at each legend place', async ({
-  page
-}, testInfo) => {
-  test.setTimeout(180000);
+// Interactive SVGs of a 1200 x 800 figure with one feature, by name, each with the given legend content.
+const viewerFigures = async (page, legends) => {
   await page.goto('/');
   const origin = new URL(page.url()).origin;
-  const places = {
-    'top-left': [12, 10],
-    'top-center': [480, 10],
-    'top-right': [948, 10],
-    'bottom-left': [12, 630],
-    'bottom-center': [480, 630],
-    'bottom-right': [948, 630]
-  };
-  const svgTexts = await page.evaluate(async ({ origin, places }) => {
+  return page.evaluate(async ({ origin, legends }) => {
     const { enrichSvgWithStandaloneInteractivity } = await import(
       `${origin}/gbdraw/web/js/services/standalone-interactivity.js`
     );
@@ -1705,17 +1712,14 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
       comparisonMatches: [],
       sequenceSources: [{ origin: 'linear-record', recordIndex: 0, sequence: 'ATG' }]
     };
-    return Object.fromEntries(Object.entries(places).map(([place, [x, y]]) => {
+    return Object.fromEntries(Object.entries(legends).map(([name, legend]) => {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       svg.setAttribute('viewBox', '0 0 1200 800');
       svg.innerHTML = `
         <rect id="rendered-overlay" data-gbdraw-feature-id="overlay-feature"
           data-gbdraw-rendered-feature-id="rendered-overlay" x="500" y="350" width="200" height="100" />
-        <g id="legend">
-          <rect x="${x}" y="${y}" width="240" height="160" fill="#e2e8f0" />
-          <text x="${x + 10}" y="${y + 24}" font-size="18">Legend ${place}</text>
-        </g>`;
+        <g id="legend">${legend}</g>`;
       enrichSvgWithStandaloneInteractivity(svg, {
         popupMode: 'rich',
         catalogItem,
@@ -1723,10 +1727,40 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
           biologicalFeatures: JSON.stringify(biologicalFeatures), sequenceSources: null, matchSpanReads: null
         }
       });
-      return [place, new XMLSerializer().serializeToString(svg)];
+      return [name, new XMLSerializer().serializeToString(svg)];
     }));
-  }, { origin, places });
+  }, { origin, legends });
+};
 
+// OV-5002, OV-5004: the viewer pins its zoom controls to the top left and Search to the top right of the visible view,
+// and moves a legend drawn near a corner or edge to that place of the visible view. No two of them may cover each
+// other, at the home view, after zoom in, pan and zoom out, after a window resize, while Search is open or dragged, and
+// in a phone-width window; each zoom button stays reachable there.
+test('the viewer keeps its zoom controls, Search and the sticky legend apart at each legend place', async ({
+  page
+}, testInfo) => {
+  test.setTimeout(180000);
+  const places = {
+    'top-left': [12, 10],
+    'top-center': [480, 10],
+    'top-right': [948, 10],
+    'bottom-left': [12, 630],
+    'bottom-center': [480, 630],
+    'bottom-right': [948, 630]
+  };
+  const svgTexts = await viewerFigures(page, Object.fromEntries(Object.entries(places).map(([place, [x, y]]) => [place, `
+    <rect x="${x}" y="${y}" width="240" height="160" fill="#e2e8f0" />
+    <text x="${x + 10}" y="${y + 24}" font-size="18">Legend ${place}</text>`])));
+
+  // Where the viewer draws these legends in a 1440 x 900 window: all fit, so none is drawn smaller.
+  const homeBoxes = {
+    'top-left': [16, 58, 315, 267],
+    'top-center': [570.5, 16, 869.5, 225],
+    'top-right': [1125, 58, 1424, 267],
+    'bottom-left': [16, 675, 315, 884],
+    'bottom-center': [570.5, 675, 869.5, 884],
+    'bottom-right': [1125, 675, 1424, 884]
+  };
   const expectApart = (state) => expect.poll(() => viewerOverlayOverlaps(page), { message: state }).toEqual([]);
   for (const [place, svgText] of Object.entries(svgTexts)) {
     const svgPath = testInfo.outputPath(`legend-${place}.svg`);
@@ -1735,6 +1769,9 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
     await page.goto(pathToFileURL(svgPath).href);
     await expect(page.locator('#gbdraw-feature-search-controls')).toBeAttached();
     await expectApart(`${place}: home view`);
+    await viewerIdle(page);
+    expect(await stickyLegendScale(page), `${place}: a legend that fits keeps its size`).toBe(1);
+    expect(await stickyLegendBox(page), `${place}: a legend that fits keeps its place`).toEqual(homeBoxes[place]);
     await page.locator('#gbdraw-viewport-controls [data-action="zoom-in"]').click();
     await page.locator('#gbdraw-viewport-controls [data-action="zoom-in"]').click();
     await expectApart(`${place}: zoomed in`);
@@ -1775,6 +1812,117 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
     await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
     await expectApart(`${place}: phone width, Search open`);
     await expect.poll(() => coveredZoomButtons(page), { message: `${place}: phone width, Search open` }).toEqual([]);
+    // Where Search was moved below the zoom controls, a drag by its frame moves it from where it is shown; dragged up
+    // past the top of the window it stays inside the window and clear of the controls.
+    await viewerIdle(page);
+    const shown = await searchBarBox(page);
+    await page.mouse.move(shown[2] - 3, shown[3] - 3);
+    await page.mouse.down();
+    await page.mouse.move(shown[2] - 3, shown[3] + 37, { steps: 5 });
+    expect(await searchBarBox(page), `${place}: phone width, Search dragged down`)
+      .toEqual([shown[0], shown[1] + 40, shown[2], shown[3] + 40]);
+    await page.mouse.move(shown[2] - 3, 39, { steps: 10 });
+    await page.mouse.up();
+    const raised = await searchBarBox(page);
+    expect(raised[1] >= 0 && raised[3] <= 844, `${place}: phone width, Search dragged up ${raised}`).toBe(true);
+    await expectApart(`${place}: phone width, Search dragged up`);
+    expect(await coveredZoomButtons(page), `${place}: phone width, Search dragged up`).toEqual([]);
+    await page.mouse.move(raised[2] - 3, raised[3] - 3);
+    await page.mouse.down();
+    await page.mouse.move(raised[2] - 3, raised[3] + 17, { steps: 5 });
+    await page.mouse.up();
+    expect(await searchBarBox(page), `${place}: phone width, Search dragged down again`)
+      .toEqual([raised[0], raised[1] + 20, raised[2], raised[3] + 20]);
+    // Dragged past a corner of the window, Search keeps a part the size of the closed bar inside it.
+    for (const [corner, target] of [['top-left', { x: 387, y: 841 }], ['top-left', { x: 20, y: 200 }], ['bottom-right', { x: 3, y: 3 }]]) {
+      await dragSearchBar(page, corner, () => target);
+      const [left, top, right, bottom] = await searchBarBox(page);
+      const visible = [Math.min(right, 390) - Math.max(left, 0), Math.min(bottom, 844) - Math.max(top, 0)];
+      expect(visible[0] >= 91.5 && visible[1] >= 29.5, `${place}: Search held at its ${corner}, dragged to ${target.x},${target.y}: ${visible} px left in the window`).toBe(true);
+      await expectApart(`${place}: Search dragged to ${target.x},${target.y}`);
+    }
+  }
+});
+
+// OV-5005: a legend with no room at its size below the controls that reach its column is drawn smaller, just enough to
+// fill the room below them with its margin at both ends, and returns to its size when the room comes back.
+test('the viewer draws a tall legend as large as fits below the controls in its column', async ({ page }, testInfo) => {
+  test.setTimeout(120000);
+  const rowCount = 22;
+  const svgTexts = await viewerFigures(page, Object.fromEntries([['top-left', 12], ['top-right', 948]].map(([place, x]) => [place, `
+    <rect x="${x}" y="10" width="240" height="770" fill="#e2e8f0" />
+    ${Array.from({ length: rowCount }, (_, row) => `<g data-row="${row}">
+      <rect x="${x + 10}" y="${20 + row * 34}" width="20" height="20" fill="#2563eb" />
+      <text x="${x + 40}" y="${36 + row * 34}" font-size="18">Row ${row}</text></g>`).join('')}`])));
+  // The gaps between the legend and the control above it, and between the legend and the bottom of the window.
+  const gaps = (above) => page.evaluate((id) => {
+    const legend = document.querySelector('[data-gbdraw-sticky-legend="true"]').getBoundingClientRect();
+    return [legend.top - document.getElementById(id).getBoundingClientRect().bottom, innerHeight - legend.bottom];
+  }, above);
+  // The legend lets the pointer through to the figure; here it takes the pointer, so that a click says what lies on top.
+  const clickedRow = async (row) => {
+    const point = await page.evaluate((index) => {
+      const legend = document.querySelector('[data-gbdraw-sticky-legend="true"]');
+      legend.style.pointerEvents = 'auto';
+      const box = legend.querySelector(`[data-row="${index}"] text`).getBoundingClientRect();
+      window.__clickedRow = null;
+      document.addEventListener('click', (event) => {
+        window.__clickedRow = event.target.closest('[data-row]')?.getAttribute('data-row') ?? event.target.tagName;
+      }, { capture: true, once: true });
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    }, row);
+    await page.mouse.click(point.x, point.y);
+    return page.evaluate(() => window.__clickedRow);
+  };
+  const expectFitted = async (state, above) => {
+    await expect.poll(() => viewerOverlayOverlaps(page), { message: state }).toEqual([]);
+    const [top, bottom] = await gaps(above);
+    expect(top, `${state}: gap above the legend`).toBeGreaterThan(0);
+    expect(Math.abs(top - bottom), `${state}: gaps ${top} and ${bottom}`).toBeLessThan(0.5);
+    expect(await clickedRow(0), state).toBe('0');
+    expect(await clickedRow(rowCount - 1), state).toBe(String(rowCount - 1));
+  };
+  for (const [place, svgText] of Object.entries(svgTexts)) {
+    const svgPath = testInfo.outputPath(`tall-legend-${place}.svg`);
+    fs.writeFileSync(svgPath, svgText, 'utf8');
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 420 }]) {
+      const state = `${place}, ${viewport.width} x ${viewport.height}`;
+      await page.setViewportSize(viewport);
+      await page.goto(pathToFileURL(svgPath).href);
+      await expect(page.locator('#gbdraw-feature-search-controls')).toBeAttached();
+      await viewerIdle(page);
+      const above = place === 'top-left' ? 'gbdraw-viewport-controls' : 'gbdraw-feature-search-controls';
+      await expectFitted(state, above);
+      const closed = await stickyLegendBox(page);
+      for (let click = 0; click < 14; click += 1) {
+        await page.locator('#gbdraw-viewport-controls [data-action="zoom-in"]').click();
+      }
+      await expectFitted(`${state}: zoomed in to the end`, above);
+      await page.locator('#gbdraw-viewport-controls [data-action="reset"]').click();
+      await expect.poll(() => stickyLegendBox(page), { message: `${state}: Original` }).toEqual(closed);
+      await page.locator('#gbdraw-feature-search-controls .gfs-compact-button').click();
+      await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
+      await expectFitted(`${state}, Search open`, above);
+      if (place === 'top-right') {
+        // Search dragged into the legend's column: the legend takes the larger part above or below it. Dragged out of
+        // the column, no control is left there and the legend fills the height of the window.
+        const into = Math.round(viewport.height / 3);
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x, y: y + into }));
+        await expect.poll(() => viewerOverlayOverlaps(page), { message: `${state}: Search dragged into the legend` }).toEqual([]);
+        const aside = (await searchBarBox(page))[0] - 20;
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x: x - aside, y }));
+        await expect.poll(() => viewerOverlayOverlaps(page), { message: `${state}: Search dragged out of the column` }).toEqual([]);
+        const [, top, , bottom] = await stickyLegendBox(page);
+        expect(Math.abs(top - (viewport.height - bottom)), `${state}: the legend fills the window, ${top} to ${bottom}`).toBeLessThanOrEqual(1);
+        expect(top, `${state}: margin above the legend`).toBeLessThan(20);
+        await dragSearchBar(page, 'bottom-right', ({ x, y }) => ({ x: x + aside, y: y - into }));
+      }
+      await page.locator('#gbdraw-feature-search-controls .gfs-button--collapse').click();
+      await expect.poll(() => stickyLegendBox(page), { message: `${state}: Search closed` }).toEqual(closed);
+    }
+    await page.setViewportSize({ width: 900, height: 900 });
+    await expect.poll(() => stickyLegendScale(page), { message: `${place}: room for its size` }).toBe(1);
+    await expect.poll(() => viewerOverlayOverlaps(page), { message: `${place}: room for its size` }).toEqual([]);
   }
 });
 
