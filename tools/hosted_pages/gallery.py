@@ -498,7 +498,7 @@ def _example_page(example: Example, examples: Sequence[Example], guide: ColorRul
 <div class="viewer-actions" aria-label="Selected sample actions">
 <a id="open-link" class="action-button" href="{escape(_address(example["svg"]))}" target="_blank" rel="noopener" title="Open standalone SVG">Open</a>
 <a id="download-link" class="action-button" {_file_attributes(example["svg"])} title="Download SVG">SVG</a>
-<a id="session-link" class="action-button" {_file_attributes(example["session"])} title="Download session JSON">Session</a>
+<a id="session-link" class="action-button" {_file_attributes(example["session"])} title="Download .gbdraw Session">Session</a>
 <button id="copy-link" class="action-button needs-script" type="button" title="Copy gallery link">Copy</button>
 </div>
 </div>
