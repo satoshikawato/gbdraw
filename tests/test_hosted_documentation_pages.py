@@ -48,7 +48,7 @@ def _visible_text(bundle: Path, page: HostedPage) -> str:
 def test_every_public_markdown_file_has_its_page(pages: list[HostedPage]) -> None:
     sources = {
         path.relative_to(REPO_ROOT).as_posix()
-        for pattern in ("*.md", "TUTORIALS/*.md", "REFERENCE/*.md")
+        for pattern in ("*.md", "TUTORIALS/*.md", "REFERENCE/*.md", "CLI_Reference/*.md")
         for path in (REPO_ROOT / "docs").glob(pattern)
     }
     elsewhere = {"docs/GALLERY.md", *(source for source in sources if source.startswith("docs/RELEASE_NOTES_"))}
@@ -65,6 +65,7 @@ def test_every_public_markdown_file_has_its_page(pages: list[HostedPage]) -> Non
         ("docs/REFERENCE/README.md#interfaces", "/docs/reference/#interfaces"),
         ("docs/TUTORIALS/compare-genomes-losatn.md#in-python", "/docs/tutorials/compare-genomes-losatn#in-python"),
         ("docs/CLI_Reference.md", "/docs/cli-reference"),
+        ("docs/CLI_Reference/circular.md#circular-mode", "/docs/cli-reference/circular#circular-mode"),
         # Its static figures are only there (DOCS.md: "static and interactive figures").
         ("docs/GALLERY.md#web-gallery-examples", f"{GITHUB_BLOB}docs/GALLERY.md#web-gallery-examples"),
         ("docs/images/t-cli-01/human_mitochondrion.svg", "/docs/images/t-cli-01/human_mitochondrion.svg"),
@@ -199,6 +200,27 @@ def test_code_breaks_at_its_spaces(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
 
 def test_a_page_without_lists_has_no_side_column(pages: list[HostedPage]) -> None:
     assert {page.path for page in pages if "<aside" not in page.body} == {"/docs/quickstart"}
+
+
+def _breadcrumb(page: HostedPage) -> list[tuple[str, str]]:
+    """The links of the page's breadcrumb: (address, text)."""
+    trail = re.search(r'<nav class="breadcrumb"[^>]*>(.*?)</nav>', page.body)
+    return re.findall(r'<a href="([^"]+)">([^<]+)</a>', trail[1]) if trail else []
+
+
+def test_a_page_in_a_folder_is_placed_under_the_page_that_introduces_it(pages: list[HostedPage]) -> None:
+    by_address = {page.path: page for page in pages}
+    # A folder's README introduces it; a folder without one, the page of the same name beside it.
+    for address, parent in [
+        ("/docs/reference/web-app", "/docs/reference/"),
+        ("/docs/cli-reference/circular", "/docs/cli-reference"),
+        ("/docs/cli-reference/feature-rendering-and-tsv-manifests", "/docs/cli-reference"),
+    ]:
+        assert _breadcrumb(by_address[address]) == [
+            ("/docs/", "Documentation"),
+            (parent, html.escape(by_address[parent].title)),
+        ]
+    assert _breadcrumb(by_address["/docs/cli-reference"]) == [("/docs/", "Documentation")]
 
 
 def test_a_literal_placeholder_shows_as_text(bundle: Path, pages: list[HostedPage]) -> None:

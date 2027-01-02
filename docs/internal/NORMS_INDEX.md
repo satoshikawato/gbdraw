@@ -1058,6 +1058,7 @@ changed with it.
 
 | Anchor | Heading | Cited by |
 | --- | --- | --- |
+| [docs/CLI_Reference/circular.md#circular-mode](../CLI_Reference/circular.md#circular-mode) | Circular mode | `tests/test_hosted_documentation_pages.py` |
 | [docs/GALLERY.md#web-gallery-examples](../GALLERY.md#web-gallery-examples) | Web Gallery examples | `tests/test_hosted_documentation_pages.py` |
 | [docs/REFERENCE/README.md#interfaces](../REFERENCE/README.md#interfaces) | Interfaces | `tests/test_hosted_documentation_pages.py` |
 | [docs/REFERENCE/session-and-request-compatibility.md#session-and-request-structure](../REFERENCE/session-and-request-compatibility.md#session-and-request-structure) | Session and request structure | `tools/generate_web_contracts.py` |

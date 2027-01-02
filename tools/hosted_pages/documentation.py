@@ -1,6 +1,6 @@
 """The documentation pages of gbdraw.app, written from the Markdown under `docs/`.
 
-Every page of `docs/`, `docs/TUTORIALS/` and `docs/REFERENCE/` has a page here,
+Every page of `docs/`, `docs/TUTORIALS/`, `docs/REFERENCE/` and `docs/CLI_Reference/` has a page here,
 but the release notes and GALLERY.md, which stay on GitHub; `site_address` is the one rule that
 says where. The Markdown library is imported
 where Markdown is read, so that this module loads without it.
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from markdown_it.token import Token
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PUBLIC_FOLDERS = ("docs", "docs/TUTORIALS", "docs/REFERENCE")
+PUBLIC_FOLDERS = ("docs", "docs/TUTORIALS", "docs/REFERENCE", "docs/CLI_Reference")
 # No page on the site: links to it go to GitHub, which shows its static figures too (the site's Gallery shows
 # only the interactive ones).
 GALLERY_PAGE = "docs/GALLERY.md"
@@ -221,13 +221,15 @@ def _link_list(label: str, links: Iterable[tuple[str, str]], current: str = "") 
 
 
 def _breadcrumb(address: str, documents: Mapping[str, Document]) -> str:
-    """The links from the documentation's home down to the page's folder."""
+    """The links from the documentation's home down to the page that introduces the page's folder: the folder's
+    README, or the page of the folder's name beside it (docs/CLI_Reference.md for docs/CLI_Reference/)."""
     if address == HOME:
         return ""
     links = f'<a href="{HOME}">Documentation</a>'
     folder = posixpath.dirname(address.rstrip("/")) + "/"
     if folder != HOME:
-        links += f' › <a href="{folder}">{html.escape(documents[folder].title)}</a>'
+        parent = folder if folder in documents else folder.removesuffix("/")
+        links += f' › <a href="{parent}">{html.escape(documents[parent].title)}</a>'
     return f'<nav class="breadcrumb" aria-label="Breadcrumb">{links}</nav>\n'
 
 
