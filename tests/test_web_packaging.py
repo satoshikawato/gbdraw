@@ -829,7 +829,7 @@ def test_interactive_gallery_examples_are_wired() -> None:
         assert source_figure_path.exists()
         assert thumbnail_path.exists()
         with Image.open(GALLERY_ROOT / "previews" / f"{entry['id']}.png") as preview:
-            assert (preview.width, preview.mode) == (1600, "P")
+            assert (preview.width, preview.mode) == (1600, "RGB")
 
         svg_source = svg_path.read_text(encoding="utf-8")
         session_prefix = _read_session_prefix(session_path)

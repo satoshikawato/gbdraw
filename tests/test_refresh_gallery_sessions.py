@@ -1579,6 +1579,57 @@ def test_gallery_source_refresh_replaces_existing_svg_from_session(
     assert example.source_svg_path.read_text(encoding="utf-8") == current
 
 
+def test_gallery_preview_keeps_every_pixel_of_the_render(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # Two close tints over large areas, as the chloroplast regions are, beside a gradient
+    # that needs far more than 256 colours: the preview must keep both tints apart.
+    pytest.importorskip("cairosvg")
+    from PIL import Image
+
+    monkeypatch.setattr(gallery_assets_module, "SOURCE_ROOT", tmp_path / "sources")
+    monkeypatch.setattr(gallery_assets_module, "PREVIEW_ROOT", tmp_path / "previews")
+    gallery_assets_module.SOURCE_ROOT.mkdir()
+    gallery_assets_module.PREVIEW_ROOT.mkdir()
+    example = gallery_assets_module.GallerySessionExample(
+        id="close-tints",
+        title="Close tints",
+        tags=(),
+        description="",
+        workflow="",
+        input_summary="",
+        display_order=1,
+        command_note="",
+    )
+    example.source_svg_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200">'
+        '<defs><linearGradient id="g"><stop offset="0" stop-color="#ff0000"/>'
+        '<stop offset="0.5" stop-color="#00ff00"/><stop offset="1" stop-color="#0000ff"/>'
+        '</linearGradient><linearGradient id="v" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#000000"/>'
+        "</linearGradient></defs>"
+        '<rect x="0" y="0" width="200" height="150" fill="#e7e3f1"/>'
+        '<rect x="200" y="0" width="200" height="150" fill="#eaeff3"/>'
+        '<rect x="0" y="150" width="400" height="50" fill="url(#g)"/>'
+        '<rect x="0" y="150" width="400" height="50" fill="url(#v)"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+
+    gallery_assets_module._write_preview(example)
+
+    render = gallery_assets_module._render_figure(
+        example, gallery_assets_module.PREVIEW_WIDTH, gallery_assets_module.get_cairosvg()
+    )
+    with Image.open(example.preview_path) as preview:
+        pixels = preview.convert("RGB")
+    assert pixels.size == render.size == (1600, 800)
+    assert pixels.getpixel((400, 300)) == (0xE7, 0xE3, 0xF1)
+    assert pixels.getpixel((1200, 300)) == (0xEA, 0xEF, 0xF3)
+    assert pixels.tobytes() == render.tobytes()
+
+
 def test_gallery_source_migrates_legacy_multipart_feature_ids() -> None:
     feature = {
         "svg_id": "fcurrent_record_1",

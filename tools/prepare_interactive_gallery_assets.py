@@ -1888,15 +1888,10 @@ def _render_figure(
 
 
 def _write_preview(example: GallerySessionExample) -> None:
-    image = _render_figure(example, PREVIEW_WIDTH, get_cairosvg())
-    # 256 colours keep the file under half the size; on the examples no channel
-    # moves by more than 10 of 255.
+    # Every pixel as the render has it: a colour reduction merges close tints
+    # that fill large areas, such as a chloroplast's regions.
     png = io.BytesIO()
-    image.quantize(
-        colors=256,
-        method=Image.Quantize.MAXCOVERAGE,
-        dither=Image.Dither.NONE,
-    ).save(png, "PNG", optimize=True)
+    _render_figure(example, PREVIEW_WIDTH, get_cairosvg()).save(png, "PNG", optimize=True)
     # A preview is a Release file: fetch may have placed it as a read-only link.
     test_data.replace_file(example.preview_path, png.getvalue())
 

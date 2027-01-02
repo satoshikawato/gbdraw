@@ -1316,101 +1316,101 @@
       "width": 4182
     },
     "gallery/previews/BGC0000708-BGC0000713.png": {
-      "asset": "b8085ce877f2-BGC0000708-BGC0000713.png",
-      "bytes": 63683,
+      "asset": "bd0f925c5daa-BGC0000708-BGC0000713.png",
+      "bytes": 175560,
       "height": 507,
-      "sha256": "b8085ce877f2f80cc1de9dfe817ac46f7fca847fd4c73363935a9a6ad68cdf7d",
+      "sha256": "bd0f925c5daac980a4c2006582646babf7e89e1a3c417bfb6cc9456428f7f536",
       "width": 1600
     },
     "gallery/previews/HmmtDNA_ATskew.png": {
-      "asset": "7e286e669b7e-HmmtDNA_ATskew.png",
-      "bytes": 113833,
+      "asset": "9c104de09ec0-HmmtDNA_ATskew.png",
+      "bytes": 350399,
       "height": 1200,
-      "sha256": "7e286e669b7ed24a99804bd1900b87d0e6819c9afe20bdd1fdddf8a1d6d08567",
+      "sha256": "9c104de09ec038f6430c96dd86c7294d21421866980b0a6f93a0a96efb5a39d7",
       "width": 1600
     },
     "gallery/previews/HmmtDNA_basic_circular.png": {
-      "asset": "be47537425e0-HmmtDNA_basic_circular.png",
-      "bytes": 99027,
+      "asset": "23f113dc9e1d-HmmtDNA_basic_circular.png",
+      "bytes": 297942,
       "height": 1110,
-      "sha256": "be47537425e04732294b21dd8859f4eea4c47a2e152bca4e672a61da345b39ed",
+      "sha256": "23f113dc9e1d51d4bfd49ec5c993049d5320fd7177728818d9b8293f10f6c81e",
       "width": 1600
     },
     "gallery/previews/Vnig_TUMSAT-TG-2018.png": {
-      "asset": "9bd706bc2f73-Vnig_TUMSAT-TG-2018.png",
-      "bytes": 182211,
+      "asset": "9059a597a51a-Vnig_TUMSAT-TG-2018.png",
+      "bytes": 599663,
       "height": 1041,
-      "sha256": "9bd706bc2f73751075457927da99c8ce8af0dda190ee13794c097cb7a13dfba4",
+      "sha256": "9059a597a51a0c34faad0bc71eaff190e3b603b1cd53f1c3275e8d5081abcd08",
       "width": 1600
     },
     "gallery/previews/bacillus_velezensis_fengycin.png": {
-      "asset": "9ec3c953246f-bacillus_velezensis_fengycin.png",
-      "bytes": 50303,
+      "asset": "203d1067d6d3-bacillus_velezensis_fengycin.png",
+      "bytes": 123797,
       "height": 422,
-      "sha256": "9ec3c953246fd4841cda6a1133055a52f5e29c9c03c60b83d4a0cc7b7e5c779e",
+      "sha256": "203d1067d6d30857af140633ef2cf069c527d3280928101235993980e3cee1ce",
       "width": 1600
     },
     "gallery/previews/ecoli_o157_sakai_rings.png": {
-      "asset": "193835ae16ef-ecoli_o157_sakai_rings.png",
-      "bytes": 161444,
+      "asset": "e98887491169-ecoli_o157_sakai_rings.png",
+      "bytes": 601086,
       "height": 1006,
-      "sha256": "193835ae16eff1b7c6e8c07b4a7a634ad4ea05172eafaabcf0b5ebf23d090f96",
+      "sha256": "e98887491169cd69f55ebde864596294fe89ef8087654489937cfb6a6dd1ed9e",
       "width": 1600
     },
     "gallery/previews/hepatoplasma_scabrum_depth.png": {
-      "asset": "c59281623c16-hepatoplasma_scabrum_depth.png",
-      "bytes": 130614,
+      "asset": "05a7a6357848-hepatoplasma_scabrum_depth.png",
+      "bytes": 419932,
       "height": 1244,
-      "sha256": "c59281623c165d0a1c4f13572691c31ba300839ba2f22851c1e08601cd6ca3b7",
+      "sha256": "05a7a6357848b6380e94e50e86f6a73013b47f0bce5ff4ee9f8ad9ba24c757a7",
       "width": 1600
     },
     "gallery/previews/hepatoplasmataceae_collinear.png": {
-      "asset": "f0ef7d5b5533-hepatoplasmataceae_collinear.png",
-      "bytes": 119965,
+      "asset": "a6676be69a2c-hepatoplasmataceae_collinear.png",
+      "bytes": 367312,
       "height": 440,
-      "sha256": "f0ef7d5b553388814cbfb844e4dce63c67b939022b713f4cd347afb8bceea758",
+      "sha256": "a6676be69a2c75255cfd7bfc4cd95a3ce8236ecf91121dee9b6502991840720e",
       "width": 1600
     },
     "gallery/previews/hepatoplasmataceae_orthogroup.png": {
-      "asset": "6b7b3e9a2ead-hepatoplasmataceae_orthogroup.png",
-      "bytes": 167067,
+      "asset": "51f8c5c3fd1e-hepatoplasmataceae_orthogroup.png",
+      "bytes": 513218,
       "height": 452,
-      "sha256": "6b7b3e9a2ead7cbdb2533eaf2006fe023d0cc87e8420ecbc4822ade5ab2a950e",
+      "sha256": "51f8c5c3fd1e09c8ecd1193685cf0c149724424ac73e70463b90b35f4fe766dc",
       "width": 1600
     },
     "gallery/previews/lambda_basic_linear.png": {
-      "asset": "05586f5943e6-lambda_basic_linear.png",
-      "bytes": 80069,
+      "asset": "67b89b61c377-lambda_basic_linear.png",
+      "bytes": 172716,
       "height": 539,
-      "sha256": "05586f5943e6bfd1e4b3429f4c63acb18d28af94ea399fed2950d36bd6ecf305",
+      "sha256": "67b89b61c37736c53488661340d99cdc98fabfe773e4f4af9141394653ee3686",
       "width": 1600
     },
     "gallery/previews/majanivirus_orthogroup.png": {
-      "asset": "1c923fc173bd-majanivirus_orthogroup.png",
-      "bytes": 71745,
+      "asset": "cce6afe9c2d6-majanivirus_orthogroup.png",
+      "bytes": 194566,
       "height": 354,
-      "sha256": "1c923fc173bd1fa2a30689a94823c2eeda42776441d31979b5bc01fc5034d0bd",
+      "sha256": "cce6afe9c2d6c92ff8e010b92dc69112b45e51d7962b3be39f8d25280a50936f",
       "width": 1600
     },
     "gallery/previews/tobacco-chloroplast.png": {
-      "asset": "dc3ad4702c39-tobacco-chloroplast.png",
-      "bytes": 118948,
+      "asset": "9d1cdccbf9bf-tobacco-chloroplast.png",
+      "bytes": 412159,
       "height": 1142,
-      "sha256": "dc3ad4702c39cea44923072aa2548a0d8502bcc57c493cfec3148a18eb65496a",
+      "sha256": "9d1cdccbf9bf5a1b76ff36a27e9ec023ea016e182f4dcb30e9b5dc9c09c4fed1",
       "width": 1600
     },
     "gallery/previews/vibrio-harveyi-group-collinear.png": {
-      "asset": "15798c5a28d9-vibrio-harveyi-group-collinear.png",
-      "bytes": 32048,
+      "asset": "4865e43f80c0-vibrio-harveyi-group-collinear.png",
+      "bytes": 98701,
       "height": 228,
-      "sha256": "15798c5a28d93345476ce7f240bc10909ca661d03b48798f4072568e09afede2",
+      "sha256": "4865e43f80c017e441e7937e36e0446bf6098a05b4bd5c90e50bb7e0b9accbc8",
       "width": 1600
     },
     "gallery/previews/vibrio_parahaemolyticus_pva1.png": {
-      "asset": "41e4a749d0d9-vibrio_parahaemolyticus_pva1.png",
-      "bytes": 64156,
+      "asset": "dbd52666d29b-vibrio_parahaemolyticus_pva1.png",
+      "bytes": 161174,
       "height": 364,
-      "sha256": "41e4a749d0d9c79270f947c6aab2563326dc4a419934883efe34e6fc3047dde8",
+      "sha256": "dbd52666d29b327eefb72dea214040afe47de84cb12546da82c7845d866933bf",
       "width": 1600
     },
     "gallery/sessions/BGC0000708-BGC0000713.gbdraw": {
