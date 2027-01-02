@@ -5,7 +5,7 @@
 This page lists `gbdraw locate --help` options and defaults, followed by notes
 on finding the genes of a reference span in other genomes and writing windows
 to draw. See [Generated option inventory](../CLI_Reference.md) for the main
-command, other commands, and Circular and Linear notes.
+command, other commands, and notes for Circular and Linear modes.
 
 ## Locate mode
 

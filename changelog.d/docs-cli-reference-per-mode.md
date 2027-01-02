@@ -7,4 +7,5 @@
   inputs](./docs/CLI_Reference/feature-rendering-and-tsv-manifests.md),
   without reading past other commands. The [option
   inventory](./docs/CLI_Reference.md) keeps its address with the main command,
-  Circular and Linear notes, and links to each page and TSV subsection.
+  notes for both Circular and Linear modes, and links to each page and TSV
+  subsection.
