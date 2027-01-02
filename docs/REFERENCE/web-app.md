@@ -709,7 +709,7 @@ the menu and Escape closes it.
 An annotation row placed on its anchor (**Overlay anchor** in Circular, **On
 axis** in Linear) has an **Extend to** list: choose a second slot to stretch the
 overlay from its anchor to that slot (`to_slot`, see
-[Region annotations](../CLI_Reference.md#region-annotations)), or **None**. The
+[Region annotations](../CLI_Reference/feature-rendering-and-tsv-manifests.md#region-annotations)), or **None**. The
 list offers the anchor's slots except the anchor itself, and the setting applies
 on Generate. Moving the row off its anchor or changing its renderer clears it.
 The editor has no `z` field: placing the row on its anchor, or changing its

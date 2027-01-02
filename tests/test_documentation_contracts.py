@@ -11,6 +11,7 @@ from gbdraw.session_request_codec import (
     CANONICAL_REQUEST_SCHEMA,
     SUPPORTED_CANONICAL_REQUEST_SCHEMAS,
 )
+from tools.update_cli_reference_help import INDEX_PATH, inventory_pages
 
 
 pytestmark = pytest.mark.recipe
@@ -139,7 +140,9 @@ def test_current_task_docs_delegate_persisted_format_details_to_one_authority() 
     )
 
     for relative_path in CURRENT_TASK_DOCS:
-        text = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        # The option inventory is one document over several pages.
+        pages = inventory_pages() if REPO_ROOT / relative_path == INDEX_PATH else [REPO_ROOT / relative_path]
+        text = "\n".join(page.read_text(encoding="utf-8") for page in pages)
         assert "session-and-request-compatibility.md" in text
         for detail in forbidden_details:
             assert detail not in text, f"{relative_path} repeats {detail}"

@@ -174,7 +174,7 @@ the features; a track list draws only the tracks its `feature_density` slots
 name. A track with `empty=omit` (Web: **Leave out when no feature matches**)
 is left out of a figure in which no feature of the drawn records matches it,
 with its slot and its Legend row; when one record of the figure matches, the
-track is drawn on every record of the figure. See [`--feature_density_table`](../CLI_Reference.md#--feature_density_table)
+track is drawn on every record of the figure. See [`--feature_density_table`](../CLI_Reference/feature-rendering-and-tsv-manifests.md#--feature_density_table)
 for the track words and columns.
 
 An annotation renderer draws one named `set_id`, not every row in an annotation

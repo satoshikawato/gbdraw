@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from docs.recipes._scenario_support import destination_page, parse_translate_chain
-from tools.hosted_pages.documentation import heading_anchor, markdown_headings
+from tests.utils.markdown_anchors import markdown_anchors
+from tools.hosted_pages.documentation import heading_anchor
 
 
 pytestmark = pytest.mark.recipe
@@ -160,7 +161,7 @@ def test_every_scenario_records_inputs_and_executable_proof() -> None:
             assert "internal" not in destination.relative_to(REPO_ROOT).parts
             anchor = chapter["destination"].partition("#")[2]
             if anchor:
-                assert anchor in _markdown_heading_anchors(
+                assert anchor in markdown_anchors(
                     destination.read_text(encoding="utf-8")
                 ), chapter["destination"]
 
@@ -175,10 +176,6 @@ def test_every_scenario_records_inputs_and_executable_proof() -> None:
             assert _repo_path(execution["path"]).is_file(), (
                 f"{chapter_id}: executable proof is not implemented"
             )
-
-
-def _markdown_heading_anchors(source: str) -> set[str]:
-    return {heading.anchor for heading in markdown_headings(source)}
 
 
 def test_each_major_capability_has_one_public_owner_and_execution_evidence() -> None:
@@ -219,7 +216,7 @@ def test_each_major_capability_has_one_public_owner_and_execution_evidence() -> 
         assert f"({path.name})" in technical_index, target
         if anchor:
             source = path.read_text(encoding="utf-8")
-            assert anchor in _markdown_heading_anchors(source), target
+            assert anchor in markdown_anchors(source), target
 
 
 def test_screenshots_are_owned_purposeful_and_within_the_reviewed_budget() -> None:
