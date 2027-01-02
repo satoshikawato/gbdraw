@@ -3290,15 +3290,23 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var x = Math.max(
       visibleView.x + margin,
       visibleView.x + visibleView.width - (controlWidth * unit) - margin
-    );
-    searchControls.setAttribute(
-      'transform',
-      'translate(' +
-        formatSvgNumber(x + (searchControlsOffsetCss.x * unit)) +
-        ', ' +
-        formatSvgNumber(visibleView.y + margin + (searchControlsOffsetCss.y * unit)) +
-        ') scale(' + formatSvgNumber(unit) + ')'
-    );
+    ) + (searchControlsOffsetCss.x * unit);
+    var y = visibleView.y + margin + (searchControlsOffsetCss.y * unit);
+    var placeSearch = function () {
+      searchControls.setAttribute(
+        'transform',
+        'translate(' + formatSvgNumber(x) + ', ' + formatSvgNumber(y) + ') scale(' + formatSvgNumber(unit) + ')'
+      );
+    };
+    placeSearch();
+    // Search keeps clear of the zoom controls, laid out just before it (OV-5004): where the two would meet, at any
+    // window width or drag place, it starts one margin below them.
+    var searchBox = getOverlayBounds(searchControls);
+    var controlsBox = getOverlayBounds(viewportControls);
+    if (searchBox && controlsBox && getOverlapArea(searchBox, controlsBox) > 0) {
+      y += controlsBox.y + controlsBox.height + margin - searchBox.y;
+      placeSearch();
+    }
   }
 
   function stopSearchControlsDrag() {
@@ -3838,9 +3846,12 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   // The boxes, in the figure's units, of the controls the viewer pins over the figure: the zoom controls and Search,
   // where they are now.
   function getPinnedControlBounds() {
-    return [viewportControls, searchControls].map(function (element) {
-      return element && element.parentNode ? getElementBoundsInSvg(element, getElementBBox(element)) : null;
-    }).filter(Boolean);
+    return [viewportControls, searchControls].map(getOverlayBounds).filter(Boolean);
+  }
+
+  // The box, in the figure's units, of one overlay the viewer has placed, or null when it is not in the figure.
+  function getOverlayBounds(element) {
+    return element && element.parentNode ? getElementBoundsInSvg(element, getElementBBox(element)) : null;
   }
 
   // The legend keeps clear of the pinned controls by moving along y only (OV-5002). Its candidate places are its own,
