@@ -239,10 +239,15 @@ const setUpTabs = () => {
 const frame = () => find('#demo-frame', HTMLIFrameElement);
 const frameLoading = () => find('#frame-loading', HTMLElement);
 
-/** Load the open example's figure, again too. */
+/**
+ * Load the open example's figure, again too. The frame's page is replaced, so a reload adds no
+ * step to the history; a new `src` would add one in Chromium and WebKit.
+ */
 const loadFigure = () => {
+  const view = frame().contentWindow;
+  if (!view) throw new Error('The figure frame has no window.');
   frameLoading().hidden = false;
-  frame().src = find('#open-link', HTMLAnchorElement).href;
+  view.location.replace(find('#open-link', HTMLAnchorElement).href);
 };
 
 const setUpFigure = () => {

@@ -414,6 +414,22 @@ test('Gallery opens the list at its top, and where it was when an example was ch
   expect(await listTop()).toBe(0);
 });
 
+test('Gallery loads the open figure again without a step in the history', async ({ page }) => {
+  const [previous, opened] = examples.slice(0, 2);
+  await open(page, pagePath(previous));
+  await open(page, pagePath(opened));
+  for (let click = 0; click < 3; click += 1) {
+    const navigated = page.waitForEvent('framenavigated');
+    await card(page, opened).click();
+    expect(await navigated).not.toBe(page.mainFrame());
+    await expect(page.locator('#frame-loading')).toBeHidden();
+  }
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(opened)}`);
+  // One Back leaves the page, however often the figure was loaded.
+  await page.goBack();
+  await expect(page).toHaveURL(`${baseUrl}${pagePath(previous)}`);
+});
+
 test('Gallery keeps the open example when no example has the chosen tags', async ({ page }) => {
   const path = pagePath(exampleOf('HmmtDNA_basic_circular'));
   await open(page, path);
