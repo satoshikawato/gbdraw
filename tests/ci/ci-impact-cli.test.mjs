@@ -1816,9 +1816,15 @@ test('the Gallery Session projection runs in one job that Gallery-input pull req
   }
   const devPush = await leafOutcome('dev', { diff: ['M', 'gbdraw/web/gallery/artifact-manifest.json'] });
   assert.ok(devPush.plan.requiredJobs.includes(holder), `a dev push of the manifest must require ${holder}`);
-  for (const profile of ['pr', 'dev']) {
-    assert.ok(knownJobsFor(profile).includes(holder), `the full ${profile} tier must include ${holder}`);
-  }
+  const fullPullRequest = await buildImpactPlan({
+    configuration: configuration(),
+    token: 'test-token',
+    runGitImpl: () => gitResult('M', '.github/workflows/test.yml'),
+    verifyWorkflowEvidenceImpl: async () => successfulEvidence()
+  });
+  assert.ok(fullPullRequest.plan.requiredJobs.includes(holder), `the full PR tier must require ${holder}`);
+  const fullDev = await leafOutcome('dev', { diff: ['M', 'gbdraw/web/js/app.js'] });
+  assert.ok(fullDev.plan.requiredJobs.includes(holder), `the full dev tier must require ${holder}`);
 
   const source = workflowJobOf(workflow, holder);
   const step = (name) => source.match(

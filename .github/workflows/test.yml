@@ -467,8 +467,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-          # Only the parity steps run npm ci; without it there is no npm cache to restore or save.
-          cache: ${{ env.GBDRAW_GALLERY_PR_PARITY == 'true' && 'npm' || '' }}
+          cache: npm
 
       - name: Project the Gallery Sessions
         timeout-minutes: 3
@@ -481,6 +480,7 @@ jobs:
             exit 1
           fi
           for session in "${sessions[@]}"; do
+            echo "Projecting $session"
             node tests/web/session-request.test.mjs --project-session "$session"
           done
 

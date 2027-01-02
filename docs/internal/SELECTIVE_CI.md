@@ -176,7 +176,7 @@ Gallery Sessions` runs `node tests/web/session-request.test.mjs --project-sessio
 on each `gbdraw/web/gallery/sessions/*.gbdraw` file, and fails when none is
 there. A pull request that changes the Gallery Sessions (class `gallery`)
 therefore checks their projection before it merges.
-`tests/ci/ci-impact-cli.test.mjs` pins that no other job projects them and that
+`tests/ci/ci-impact-cli.test.mjs` pins that no other `Tests` job projects them and that
 the pull request plan of a Gallery input and the `dev` tier both require this
 job.
 The `web-contracts-pr` and `web-pr-smoke` jobs execute in parallel instead of
