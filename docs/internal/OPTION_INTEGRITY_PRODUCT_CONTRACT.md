@@ -13076,6 +13076,121 @@ then drawn at 18 px as before. The receipts above keep their text and their
 SHA-256; their other terms are unchanged. The approval is quoted in the
 Revision #2223 entry of `PD-OI-078`.
 
+#### Revision #2385
+
+`PD-OI-2385` (concern `diagram.circular-label-auto-size`) narrows
+terms of the Must preserve of the scenario revision `31` receipt above, as its
+receipt's May retire says:
+
+- For a Circular figure of 75 kb or more whose label size nobody set and whose
+  labels have room, these terms keep a figure as it was; such a figure is drawn
+  with 14 px labels instead:
+  「今まで重ならずに描けていた図は今まで通り描く（rev 2 の『今まで描けてたものは今まで通り描けるべき』）」,
+  「重なりも交差もない図は 0.13.0 と同じ位置にラベルを描く」,
+  「今の置き方で重なりも交差もない図は、今とまったく同じに描く」,
+  「領域ラベルがフィーチャーラベルの文字に重ならない図は今と同じに描く」 and
+  「リーダー線が文字の後ろを通らない図は今と同じに描く」.
+- 「どの行も、今の行が警告なしで収まる値を示す図では、同じ値を示す」 now allows a
+  row or a value that fits at 14 px to be shown too, for a Circular figure of
+  75 kb or more whose label size nobody set.
+
+Figures with a set label size, Circular figures under 75 kb and Linear figures
+keep both items' terms as written, and a figure without room keeps the terms of
+the first item. The Revision #2385 entry of
+`PD-OI-2385` records the Owner's approval. The receipts above keep their text and
+their SHA-256; their other terms are unchanged.
+
+### PD-OI-2385: Draw Circular feature labels nobody sized at 14 px where a long record has room
+
+- Concern key: `diagram.circular-label-auto-size`
+- Scenario revision: `1`
+- Supersedes: none. It narrows terms of `PD-OI-097` and `PD-OI-114`, as its
+  receipt's May retire says; the Revision #2385 entries of those records
+  record this. Their receipts keep their text and their SHA-256.
+- Status: `ACCEPTED`
+- Selected outcome: `A ROOM-14`
+- Normative outcome: exactly the complete approved `PRODUCT_DECISION` receipt
+  and its nine-field JSON representation below.
+- Decision source: its Revision #2385 entry below. The receipt below
+  reproduces the approved text byte for byte, and the JSON below reproduces
+  all nine fields of it without translation or additional terms. This record
+  supplies no runtime acceptance evidence.
+- Receipt SHA-256 (UTF-8, excluding the final newline):
+  `26f3488d739e836062aac3ce3983f25b314e432378c68175cbf55e6026c37fd5`.
+
+```text
+PRODUCT_DECISION
+Concern: diagram.circular-label-auto-size（大きさを指定しない Circular のフィーチャーラベルの文字の大きさ）
+Scenario revision: 1
+Choice: A ROOM-14
+  - 規則。文字の大きさを指定していない Circular のフィーチャーラベルは、75 kb 以上では、ラベルに余裕があれば 14 px、なければ今までどおり 8 px で描く。75 kb 未満は今までどおり 14 px。75 kb 以上かどうかは、今と同じく、--multi_record_canvas ではいちばん長い record の長さ、--one_circle では円に描く record の長さの合計で決める。
+  - 余裕の見分け方。水平のラベルは、14 px で要る高さが空いている高さの 4 分の 1 以下で（外側と内側のそれぞれ。今の込み具合の計算を使う）、14 px で一度だけ手早く置いたラベル（重なりを直す手順をかけない）に重なり、引き出し線の交差、中央の文字へのかぶりがなく、さらに 14 px でいつもの手順で置いたラベルにも、重なり、引き出し線の交差、中央の文字へのかぶり、ラベルの文字を通る引き出し線（自分のラベルの文字を横切るものも）、遺伝子の並びと違う順番、列から離れたラベル（引き出し線がほかのラベルに当たるのを直す手順で動いたために、1 行未満の間隔で並んでいた同じ側（外側か内側）の隣のラベルから 1 行以上離れたもの）、文字の四角（余白なし）が、フィーチャーの内側の縁より外に届くか、フィーチャーを描く円の線（フィーチャーのない所も含む）に届くか、目盛りの数字の字に触れる内側のラベルがないときに「余裕がある」とし、そのいつもの手順で置いたラベルを描く。放射状のラベルは、14 px にしてもラベルの輪が外へ押し出されず、重なりも、引き出し線の交差も、ほかのラベルの文字を通る引き出し線も、順番の乱れもないときに「余裕がある」とする。ラベルの本数では決めない。100 本を超えていても、余裕があれば 14 px になる（例：黄色ブドウ球菌の放射状のラベル 114 本、P1 ファージの外側に描いた遺伝子名のラベル 114 本）。
+  - 警告が出るとき。14 px で描いた図に、凡例や領域ラベルとの関係で、フィーチャーラベルか領域ラベルの警告が出るときは、その図を 8 px で描く（今と同じ図と警告になる）。
+  - 図ごとに 1 つの大きさ。1 つの図の中（外側と内側、--multi_record_canvas の全 record）で 14 px と 8 px を混ぜない。1 つの record に余裕がなければ、その図は全部 8 px になる。
+  - 変えないもの。図の幅か高さを指定した図（75 kb 以上のラベルは 8 px。印刷で 6 pt）、文字の大きさを指定したラベル（option、Python、Web の欄、Session に保存した値）、大きさを指定しない領域ラベル（75 kb 以上は 8 px）、フィーチャーの中だけに描くラベル（--label_rendering embedded_only、75 kb 以上は 8 px）、Linear の図。
+  - Web。大きさの欄が空のとき、Generate の前は 8 px と 14 px の両方（8 px にしかならない設定では 8 px だけ）を、Generate の後はその図で使った大きさを示す。ラベルの ON/OFF や文字の変更は、今の大きさのまま反映し、次に描き直すとき（Auto Reflow か Generate）に大きさを決め直す。
+Rationale: Owner は 2027-01-01 に、余裕があれば 14 px、なければ今の 8 px とする案を選んだ（「推奨通り」）。長いゲノムに少数のラベルを付けた図が 8 px では小さく、試用で 2 回とも大きくし直されていた。込み具合の計算だけでは、狭い所に集まったラベルの重なりが分からない（隣り合う 40 遺伝子で、計算は 0、14 px で置くと重なりと交差が 152 組）ので、置いた結果も見る。
+Must preserve: 大きさを指定した図が今と同じこと。余裕のない図が今と同じ（8 px、同じ位置、同じ円の大きさ）こと。今まで重ならずに描けていた図を、今後も重ならずに描けること。75 kb 未満の図と Linear の図が今と同じこと。公開している図（参照 SVG、Gallery、チュートリアル、レシピ）が今と同じこと。CLI、Python、Web が同じ大きさで描くこと。
+May retire: 大きさを指定しない Circular のフィーチャーラベルを、75 kb 以上ならいつも 8 px で描くこと。大きさを指定しない 75 kb 以上の Circular の図で余裕があるものについては、次の文で図を「今まで通り」「今と同じ」「0.13.0 と同じ位置」に描くと書く所を、どれも、14 px のラベルで描いた図と読む。product.circular-outer-label-fit（PD-OI-097）の Must preserve の「今まで重ならずに描けていた図は今まで通り描く（rev 2 の『今まで描けてたものは今まで通り描けるべき』）」、「重なりも交差もない図は 0.13.0 と同じ位置にラベルを描く」、「今の置き方で重なりも交差もない図は、今とまったく同じに描く」、「領域ラベルがフィーチャーラベルの文字に重ならない図は今と同じに描く」、「リーダー線が文字の後ろを通らない図は今と同じに描く」。web.layout.figure-size（PD-OI-114）の Choice の「Auto と Auto のときは今と同じ図になる」、「Auto の図の書き出しは今と同じ」と、Must preserve の「大きさが Auto のときの描き方、書き出し、request（今と同じ内容）」、「図と書き出しは今と同じ」、「読み込んだときの図と設定は今と同じ」。PD-OI-097 の Must preserve の「どの行も、今の行が警告なしで収まる値を示す図では、同じ値を示す」は、14 px なら収まる行や値も示してよいと読む。web.layout.figure-size（PD-OI-114）の Choice の「文字の大きさと線の太さは変えず、地図（Circular の半径、Linear の配列の幅）を枠に合わせる」は、大きさを指定していない 75 kb 以上のフィーチャーラベルを 8 px で描いて合わせると読み、Must preserve の「大きさを指定しない図のラベルの判断と、その直し方の文言（今と同じ）」は、この規則で決めた大きさのラベルでの判断と読む。PD-OI-114 の Must preserve の「0.14.5 までに保存した Session の開き方と図」は、ラベルの大きさを指定していない Session では、開き方は今と同じで、図はこの規則で決めた大きさのラベルで描くと読む。
+Accepted residual risk: 境目の近くでは、ラベルを数本足すと図のラベルが全部 14 px から 8 px に変わる（黄色ブドウ球菌の遺伝子名のラベルでは、83 本で 14 px、99 本で 8 px）。列から離れたラベルがあれば 8 px にするので、1 本のラベルが列から 1〜3 行離れるだけの、ほかはきれいな 14 px の図も 8 px になる（測った図で、14 px になっていた 386 枚のうち 5 枚と、内側と外側に描く別の 469 枚のうち 2 枚。そのうち P1 ファージの 1 枚は、今の版と同じく描かずに止める）。内側のラベルは文字の四角で見るので、字がフィーチャーにも目盛りの数字にも触れていない 14 px の図も 8 px になる（測った 14 px の図 652 枚のうち、内側のラベルがフィーチャーか目盛りの数字にかかるとして 8 px になった 41 枚のうち 19 枚。字と数字の間が 2 px 以上あるのはそのうち 7 枚で、ほかは字が数字にほぼ接している。フィーチャーを一部だけ描いた図では、14 px だった 216 枚のうち 5 枚が円の線に届くとして 8 px になり、そのうち 2 枚では字が線から 2〜4 px 離れている）。いつもの手順のうち、引き出し線を直す手順より前の所（ラベルを弧に沿って並べる探索や、内側のラベルの整え）がラベルを列から離して置いた図は、それを決まった数なしに見分ける方法がないので、14 px のまま描く（測った 14 px の図 1,698 枚のうち 5 枚と、レビューで描いた 1,263 枚のうち 4 枚。外側では 1 本から数本のラベルが列から 3 行以上、ときには図の反対側まで離れる。内側では、列には並ぶが自分の遺伝子から 26〜40 度離れた所に置かれ、250 px ほどの引き出し線が図の中ほどを横切る。今の版でも --label_font_size 14 を指定すると同じ図になる。その探索の直しは、ラベルの置き方を受け持つ作業で別に行う）。14 px ではフィーチャーの中に収まる文字が減るので、今まで中に描いていたラベルの一部が、引き出し線の付いた外のラベルになる（遺伝子名 50 個の図で、中に描くラベルは P1 ファージが 18 本から 5 本、タバコの葉緑体が 10 本から 4 本）。同じラベルでも、幅か高さを指定しない図は 14 px、指定した図は 8 px になる。指定する幅が元の図より広くても 8 px になる。前に作った Session で大きさを指定していないものは、Web では次の Generate で、コマンドライン（--session）では描くたびに決め直すので、すぐに 14 px になることがある。長い製品名のラベルでは、幅を指定しない図の横幅が広がる（黄色ブドウ球菌の製品名のラベル 38 本で 1634 px から 2045 px。円の大きさは同じ）。今は 8 px でラベルが重なるために描かずに止める図の一部が、14 px で描けるようになる（P1 ファージの全部の遺伝子名を外側に描く図。内側にも描く図は今までどおり止まる）。止めたときに示す直し方の行が増えることがある。警告を出して描く図では直し方の行を探す時間が 5 秒までなので、その上限に近い図では、今は出ている行が出なくなることがある（P1 ファージの遺伝子名を内側と外側に描き、フィーチャーの中にはラベルを描かない指定（--label_rendering external_only）をし、外側のラベルの位置（--outer_label_x_radius_offset と --outer_label_y_radius_offset）を両方 0.85 にした図で、7 回のうち 1 回、4 行が 3 行になった。この図は今の版でも探すのに 5.0 秒かかり、機械が混んでいると同じ行が出ないことが多い）。領域ラベルは、文書では今までフィーチャーラベルと同じ大きさになると説明していたが、14 px のフィーチャーラベルの横でも 8 px のままになる。描く時間も延びる（命令の数で今の版と比べる。秒は、混んだ機械で測った CPU 時間）。14 px になる図は、14 px を指定して描くのとほぼ同じ時間になり、名前が隣り合って並ぶ図ほど延びる（測った 15 枚で −27〜+370 %。いちばん延びた、タバコの葉緑体の隣り合う 19 遺伝子の名前を外側に描く図で 1.3 秒から 3.7 秒）。込み具合の計算では余裕があるのに 8 px で描く図は、ラベルを 2 度か 3 度置く。手早く一度置いた所で重なる図は 2 度置き、12〜46 %（0.2〜0.5 秒）増える。手早く置いた所では重ならず、いつもの手順で 14 px に置いてから 8 px に戻る図は 3 度置くので大きく延びる。測った図では、黄色ブドウ球菌 NCTC 8325 の遺伝子名 66 個を内側と外側に描く図が 2.5 秒から 12.4 秒（約 5 倍）、黄色ブドウ球菌 N315 の遺伝子名 50〜70 個を内側と外側に描く図が 1.7〜1.8 秒から 3.3〜4.2 秒になり、ほかの 6 枚は 8〜294 %（0.1〜2.3 秒）増える。どれも絵は今と同じ。複数の record を 1 枚に描く図（--multi_record_canvas）は、余裕のない record が見つかればその先の record では 14 px を試さないので、同じ 66 個の名前で AP027078 と NCTC 8325 を描く図が 2.6 秒から 4.1 秒、N315、COL、MW2 の 3 株を描く図が 3.2 秒から 4.3 秒になる。速くなるのは、時間のかかる record の前に余裕のない record があるときで、NCTC 8325 を先に置くと 3.2 秒から 15.0 秒、AP027132 の次に NCTC 8325 を置くと 2.9 秒から 13.7 秒かかる。込み具合の計算だけで 8 px に決まる図は約 2 % 増える。描かずに止める図も、直し方の行を 14 px でも確かめるので、測った 3 枚で 48〜187 % 増える（行を探す時間の上限を外して測った。P1 ファージの遺伝子名 75 個を内側と外側に描く図で 3.5 秒から 7.2 秒）。
+Owner: satoshikawato
+Decision date: 2027-01-02
+```
+
+```json
+{
+  "concern": "diagram.circular-label-auto-size（大きさを指定しない Circular のフィーチャーラベルの文字の大きさ）",
+  "scenarioRevision": 1,
+  "choice": "A ROOM-14\n  - 規則。文字の大きさを指定していない Circular のフィーチャーラベルは、75 kb 以上では、ラベルに余裕があれば 14 px、なければ今までどおり 8 px で描く。75 kb 未満は今までどおり 14 px。75 kb 以上かどうかは、今と同じく、--multi_record_canvas ではいちばん長い record の長さ、--one_circle では円に描く record の長さの合計で決める。\n  - 余裕の見分け方。水平のラベルは、14 px で要る高さが空いている高さの 4 分の 1 以下で（外側と内側のそれぞれ。今の込み具合の計算を使う）、14 px で一度だけ手早く置いたラベル（重なりを直す手順をかけない）に重なり、引き出し線の交差、中央の文字へのかぶりがなく、さらに 14 px でいつもの手順で置いたラベルにも、重なり、引き出し線の交差、中央の文字へのかぶり、ラベルの文字を通る引き出し線（自分のラベルの文字を横切るものも）、遺伝子の並びと違う順番、列から離れたラベル（引き出し線がほかのラベルに当たるのを直す手順で動いたために、1 行未満の間隔で並んでいた同じ側（外側か内側）の隣のラベルから 1 行以上離れたもの）、文字の四角（余白なし）が、フィーチャーの内側の縁より外に届くか、フィーチャーを描く円の線（フィーチャーのない所も含む）に届くか、目盛りの数字の字に触れる内側のラベルがないときに「余裕がある」とし、そのいつもの手順で置いたラベルを描く。放射状のラベルは、14 px にしてもラベルの輪が外へ押し出されず、重なりも、引き出し線の交差も、ほかのラベルの文字を通る引き出し線も、順番の乱れもないときに「余裕がある」とする。ラベルの本数では決めない。100 本を超えていても、余裕があれば 14 px になる（例：黄色ブドウ球菌の放射状のラベル 114 本、P1 ファージの外側に描いた遺伝子名のラベル 114 本）。\n  - 警告が出るとき。14 px で描いた図に、凡例や領域ラベルとの関係で、フィーチャーラベルか領域ラベルの警告が出るときは、その図を 8 px で描く（今と同じ図と警告になる）。\n  - 図ごとに 1 つの大きさ。1 つの図の中（外側と内側、--multi_record_canvas の全 record）で 14 px と 8 px を混ぜない。1 つの record に余裕がなければ、その図は全部 8 px になる。\n  - 変えないもの。図の幅か高さを指定した図（75 kb 以上のラベルは 8 px。印刷で 6 pt）、文字の大きさを指定したラベル（option、Python、Web の欄、Session に保存した値）、大きさを指定しない領域ラベル（75 kb 以上は 8 px）、フィーチャーの中だけに描くラベル（--label_rendering embedded_only、75 kb 以上は 8 px）、Linear の図。\n  - Web。大きさの欄が空のとき、Generate の前は 8 px と 14 px の両方（8 px にしかならない設定では 8 px だけ）を、Generate の後はその図で使った大きさを示す。ラベルの ON/OFF や文字の変更は、今の大きさのまま反映し、次に描き直すとき（Auto Reflow か Generate）に大きさを決め直す。",
+  "rationale": "Owner は 2027-01-01 に、余裕があれば 14 px、なければ今の 8 px とする案を選んだ（「推奨通り」）。長いゲノムに少数のラベルを付けた図が 8 px では小さく、試用で 2 回とも大きくし直されていた。込み具合の計算だけでは、狭い所に集まったラベルの重なりが分からない（隣り合う 40 遺伝子で、計算は 0、14 px で置くと重なりと交差が 152 組）ので、置いた結果も見る。",
+  "mustPreserve": "大きさを指定した図が今と同じこと。余裕のない図が今と同じ（8 px、同じ位置、同じ円の大きさ）こと。今まで重ならずに描けていた図を、今後も重ならずに描けること。75 kb 未満の図と Linear の図が今と同じこと。公開している図（参照 SVG、Gallery、チュートリアル、レシピ）が今と同じこと。CLI、Python、Web が同じ大きさで描くこと。",
+  "mayRetire": "大きさを指定しない Circular のフィーチャーラベルを、75 kb 以上ならいつも 8 px で描くこと。大きさを指定しない 75 kb 以上の Circular の図で余裕があるものについては、次の文で図を「今まで通り」「今と同じ」「0.13.0 と同じ位置」に描くと書く所を、どれも、14 px のラベルで描いた図と読む。product.circular-outer-label-fit（PD-OI-097）の Must preserve の「今まで重ならずに描けていた図は今まで通り描く（rev 2 の『今まで描けてたものは今まで通り描けるべき』）」、「重なりも交差もない図は 0.13.0 と同じ位置にラベルを描く」、「今の置き方で重なりも交差もない図は、今とまったく同じに描く」、「領域ラベルがフィーチャーラベルの文字に重ならない図は今と同じに描く」、「リーダー線が文字の後ろを通らない図は今と同じに描く」。web.layout.figure-size（PD-OI-114）の Choice の「Auto と Auto のときは今と同じ図になる」、「Auto の図の書き出しは今と同じ」と、Must preserve の「大きさが Auto のときの描き方、書き出し、request（今と同じ内容）」、「図と書き出しは今と同じ」、「読み込んだときの図と設定は今と同じ」。PD-OI-097 の Must preserve の「どの行も、今の行が警告なしで収まる値を示す図では、同じ値を示す」は、14 px なら収まる行や値も示してよいと読む。web.layout.figure-size（PD-OI-114）の Choice の「文字の大きさと線の太さは変えず、地図（Circular の半径、Linear の配列の幅）を枠に合わせる」は、大きさを指定していない 75 kb 以上のフィーチャーラベルを 8 px で描いて合わせると読み、Must preserve の「大きさを指定しない図のラベルの判断と、その直し方の文言（今と同じ）」は、この規則で決めた大きさのラベルでの判断と読む。PD-OI-114 の Must preserve の「0.14.5 までに保存した Session の開き方と図」は、ラベルの大きさを指定していない Session では、開き方は今と同じで、図はこの規則で決めた大きさのラベルで描くと読む。",
+  "acceptedResidualRisk": "境目の近くでは、ラベルを数本足すと図のラベルが全部 14 px から 8 px に変わる（黄色ブドウ球菌の遺伝子名のラベルでは、83 本で 14 px、99 本で 8 px）。列から離れたラベルがあれば 8 px にするので、1 本のラベルが列から 1〜3 行離れるだけの、ほかはきれいな 14 px の図も 8 px になる（測った図で、14 px になっていた 386 枚のうち 5 枚と、内側と外側に描く別の 469 枚のうち 2 枚。そのうち P1 ファージの 1 枚は、今の版と同じく描かずに止める）。内側のラベルは文字の四角で見るので、字がフィーチャーにも目盛りの数字にも触れていない 14 px の図も 8 px になる（測った 14 px の図 652 枚のうち、内側のラベルがフィーチャーか目盛りの数字にかかるとして 8 px になった 41 枚のうち 19 枚。字と数字の間が 2 px 以上あるのはそのうち 7 枚で、ほかは字が数字にほぼ接している。フィーチャーを一部だけ描いた図では、14 px だった 216 枚のうち 5 枚が円の線に届くとして 8 px になり、そのうち 2 枚では字が線から 2〜4 px 離れている）。いつもの手順のうち、引き出し線を直す手順より前の所（ラベルを弧に沿って並べる探索や、内側のラベルの整え）がラベルを列から離して置いた図は、それを決まった数なしに見分ける方法がないので、14 px のまま描く（測った 14 px の図 1,698 枚のうち 5 枚と、レビューで描いた 1,263 枚のうち 4 枚。外側では 1 本から数本のラベルが列から 3 行以上、ときには図の反対側まで離れる。内側では、列には並ぶが自分の遺伝子から 26〜40 度離れた所に置かれ、250 px ほどの引き出し線が図の中ほどを横切る。今の版でも --label_font_size 14 を指定すると同じ図になる。その探索の直しは、ラベルの置き方を受け持つ作業で別に行う）。14 px ではフィーチャーの中に収まる文字が減るので、今まで中に描いていたラベルの一部が、引き出し線の付いた外のラベルになる（遺伝子名 50 個の図で、中に描くラベルは P1 ファージが 18 本から 5 本、タバコの葉緑体が 10 本から 4 本）。同じラベルでも、幅か高さを指定しない図は 14 px、指定した図は 8 px になる。指定する幅が元の図より広くても 8 px になる。前に作った Session で大きさを指定していないものは、Web では次の Generate で、コマンドライン（--session）では描くたびに決め直すので、すぐに 14 px になることがある。長い製品名のラベルでは、幅を指定しない図の横幅が広がる（黄色ブドウ球菌の製品名のラベル 38 本で 1634 px から 2045 px。円の大きさは同じ）。今は 8 px でラベルが重なるために描かずに止める図の一部が、14 px で描けるようになる（P1 ファージの全部の遺伝子名を外側に描く図。内側にも描く図は今までどおり止まる）。止めたときに示す直し方の行が増えることがある。警告を出して描く図では直し方の行を探す時間が 5 秒までなので、その上限に近い図では、今は出ている行が出なくなることがある（P1 ファージの遺伝子名を内側と外側に描き、フィーチャーの中にはラベルを描かない指定（--label_rendering external_only）をし、外側のラベルの位置（--outer_label_x_radius_offset と --outer_label_y_radius_offset）を両方 0.85 にした図で、7 回のうち 1 回、4 行が 3 行になった。この図は今の版でも探すのに 5.0 秒かかり、機械が混んでいると同じ行が出ないことが多い）。領域ラベルは、文書では今までフィーチャーラベルと同じ大きさになると説明していたが、14 px のフィーチャーラベルの横でも 8 px のままになる。描く時間も延びる（命令の数で今の版と比べる。秒は、混んだ機械で測った CPU 時間）。14 px になる図は、14 px を指定して描くのとほぼ同じ時間になり、名前が隣り合って並ぶ図ほど延びる（測った 15 枚で −27〜+370 %。いちばん延びた、タバコの葉緑体の隣り合う 19 遺伝子の名前を外側に描く図で 1.3 秒から 3.7 秒）。込み具合の計算では余裕があるのに 8 px で描く図は、ラベルを 2 度か 3 度置く。手早く一度置いた所で重なる図は 2 度置き、12〜46 %（0.2〜0.5 秒）増える。手早く置いた所では重ならず、いつもの手順で 14 px に置いてから 8 px に戻る図は 3 度置くので大きく延びる。測った図では、黄色ブドウ球菌 NCTC 8325 の遺伝子名 66 個を内側と外側に描く図が 2.5 秒から 12.4 秒（約 5 倍）、黄色ブドウ球菌 N315 の遺伝子名 50〜70 個を内側と外側に描く図が 1.7〜1.8 秒から 3.3〜4.2 秒になり、ほかの 6 枚は 8〜294 %（0.1〜2.3 秒）増える。どれも絵は今と同じ。複数の record を 1 枚に描く図（--multi_record_canvas）は、余裕のない record が見つかればその先の record では 14 px を試さないので、同じ 66 個の名前で AP027078 と NCTC 8325 を描く図が 2.6 秒から 4.1 秒、N315、COL、MW2 の 3 株を描く図が 3.2 秒から 4.3 秒になる。速くなるのは、時間のかかる record の前に余裕のない record があるときで、NCTC 8325 を先に置くと 3.2 秒から 15.0 秒、AP027132 の次に NCTC 8325 を置くと 2.9 秒から 13.7 秒かかる。込み具合の計算だけで 8 px に決まる図は約 2 % 増える。描かずに止める図も、直し方の行を 14 px でも確かめるので、測った 3 枚で 48〜187 % 増える（行を探す時間の上限を外して測った。P1 ファージの遺伝子名 75 個を内側と外側に描く図で 3.5 秒から 7.2 秒）。",
+  "owner": "satoshikawato",
+  "decisionDate": "2027-01-02"
+}
+```
+
+#### Revision #2385
+
+`PD-OI-2385` is added (`A ROOM-14`, concern
+`diagram.circular-label-auto-size`). It comes from two replies of the Product
+Decision Owner `satoshikawato` to the campaign `agent-use-20261231`:
+
+- Choice (`2027-01-01`). The Claude Code session `63f0eda9` asked, on its
+  question page and on the Owner's session board (00:30 JST), as its Q1
+  「大きなゲノムで、ラベルが少ないときの文字の大きさ」, with option A
+  「余裕があれば 14 px、なければ今の 8 px」: Circular labels of a record of
+  75 kb or more whose size nobody set are drawn at 14 px when they have room
+  and at 8 px as today when they do not, judged from the crowding estimate
+  that exists; figures with a set size do not change. The Owner answered
+  「推奨通り」 from the session board (00:39 JST, board record
+  `c0faabe2-53cf-43d3-b0ac-f9f7c32529da`), which chose A and did not approve
+  a receipt text.
+- Receipt (`2027-01-02`). The Claude Code session `86b42430` showed the
+  complete text of the receipt above in its report (09:00 JST) and asked, as
+  Q1, 「製品契約に記録する文（下の全文）を承認いただけますか。推奨は承認です。」,
+  and, as Q2, whether to ship with the labels the placement search still
+  leaves over others at 14 px named in the receipt's Accepted residual risk,
+  the search to be fixed by the label placement work (A, recommended), to add
+  a two-line rule (B), or to wait (C). It asked again on the Owner's session
+  board (09:52 JST):
+  「09:00 の報告の Q1・Q2 にお答えください。質問と全文は変わっていません。 / 承認ページ：… / 回答の書式：Q1=承認 Q2=A（Q2 は A が推奨です）」
+  (the link of a private page shortened to `…`). The Owner answered
+  「推奨通り」 from the session board (11:02 JST, board record
+  `c85be215-3e9c-44e6-8e96-d8c885d3bbef`), which approved the receipt
+  (Q1 = 承認) and chose A for Q2, which the receipt's Accepted residual risk
+  already states.
+- The shown text's last line was `Decision date: <approval date>` (shown text
+  SHA-256 `a77f478003d5aac7f6ed7549d9d14378852ee877ce0dadb2d5f4ab909086f1b5`).
+  The serialized receipt fills it with the date of the approval, `2027-01-02`,
+  and changes nothing else.
+- It narrows terms of `PD-OI-097` and `PD-OI-114`, as the Revision #2385 entry
+  of each says. No other record is amended or retired.
+- This change is a static Product Contract co-change: the runtime, tests, and
+  documentation that implement it are in the same pull request, and the
+  Review is `REQUIRED`.
+
 ### PD-OI-098: Font of the diagram text
 
 - Concern key: `diagram-generation.diagram-font`
@@ -14747,6 +14862,35 @@ instead of over the tracks with the warning. A set definition font keeps
 its size. The receipts above keep their text and their SHA-256; their other
 terms are unchanged. The approval is quoted in the Revision #2223 entry of
 `PD-OI-078`.
+
+#### Revision #2385
+
+`PD-OI-2385` (concern `diagram.circular-label-auto-size`) narrows
+terms of the scenario revision `3` receipt above, as its receipt's May retire
+says:
+
+- These terms keep a figure of Auto size as it was; a Circular figure of 75 kb or
+  more whose label size nobody set and whose labels have room is drawn with 14 px
+  labels instead: 「Auto と Auto のときは今と同じ図になる」 and
+  「Auto の図の書き出しは今と同じ」 (Choice),
+  「大きさが Auto のときの描き方、書き出し、request（今と同じ内容）」,
+  「図と書き出しは今と同じ」 and 「読み込んだときの図と設定は今と同じ」 (Must preserve).
+- The Choice term
+  「文字の大きさと線の太さは変えず、地図（Circular の半径、Linear の配列の幅）を枠に合わせる」
+  now reads, for Circular feature labels of 75 kb or more whose size nobody set,
+  as: they are drawn at 8 px and the map is fitted with them. For other text
+  the term reads as before.
+- The Must preserve term
+  「大きさを指定しない図のラベルの判断と、その直し方の文言（今と同じ）」 now reads as:
+  the judgement of the labels at the size that `PD-OI-2385` gives them.
+- The Must preserve term 「0.14.5 までに保存した Session の開き方と図」 now reads,
+  for a Session that sets no label size, as: it opens as before, and its figure
+  is drawn with the labels at the size that `PD-OI-2385` gives them.
+
+Figures with a set label size, figures without room, Circular figures under 75 kb
+and Linear figures keep these terms as written. The Revision #2385 entry of
+`PD-OI-2385` records the Owner's approval. The receipts above keep their text and
+their SHA-256; their other terms are unchanged.
 
 ### PD-OI-115: Select region on the drawing
 

@@ -1,4 +1,4 @@
-"""The Auto size of Circular feature labels follows the room (Product Contract, ROOM-14).
+"""The Auto size of Circular feature labels follows the room (PD-OI-2385, ROOM-14).
 
 When no surface sets the label size, the labels of a record of 75 kb or more are drawn at the short records' 14 px
 where they have room: the capacity ratio of each side is at most ``LARGER_LABEL_ROOM_RATIO``; the labels, as one brief
