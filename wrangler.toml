@@ -5,7 +5,10 @@ main = "./gbdraw/web/cloudflare-worker.js"
 [assets]
 directory = "./dist/cloudflare-pages"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+not_found_handling = "404-page"
 run_worker_first = [
-  "/gallery/*",
+  "/gallery/examples/*",
+  "/gallery/sessions/*",
+  "/gallery/sources/*",
+  "/gallery/media/*",
 ]

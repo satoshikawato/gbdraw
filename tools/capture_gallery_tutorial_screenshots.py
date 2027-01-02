@@ -421,8 +421,7 @@ def add_capture_contract_validation(
     if not data_dependent:
         return
 
-    source = as_text(capture.get("source")).lower()
-    if source not in {"webapp", "web-app", "app"}:
+    if as_text(capture.get("source")) != "webapp":
         result.errors.append(
             f"{context.label}: data-dependent capture source must be webapp."
         )
@@ -1312,7 +1311,9 @@ def assert_capture_visible_contract(
 
 
 def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: dict[str, Any]) -> None:
-    source = as_text(capture.get("source")).lower() or "gallery"
+    source = as_text(capture.get("source"))
+    if source != "webapp":
+        raise RuntimeError(f"Unsupported capture source: {source}")
     viewport = capture.get("viewport") if isinstance(capture.get("viewport"), dict) else DEFAULT_VIEWPORT
     page.set_viewport_size(
         {
@@ -1321,36 +1322,21 @@ def prepare_capture_page(page, base_url: str, sample: dict[str, Any], capture: d
         }
     )
 
-    if source == "gallery":
-        page.goto(f"{base_url}/gallery/#{sample['id']}", wait_until="domcontentloaded")
-        tab = as_text(capture.get("tab")) or "tutorial"
-        if tab != "preview":
-            page.locator(f"[data-gallery-tab='{tab}']").click()
-        panel_selector = {
-            "preview": "#preview-panel",
-            "tutorial": "#tutorial-content",
-            "command": "#command-panel",
-            "files": "#files-content",
-        }.get(tab, "#tutorial-content")
-        page.locator(panel_selector).wait_for(state="visible")
-    elif source in {"webapp", "web-app", "app"}:
-        page.goto(f"{base_url}/", wait_until="domcontentloaded")
-        wait_for_app_shell(page)
-        session_ref = as_text(capture.get("session")) or as_text(sample.get("session"))
-        session_path = resolve_gallery_reference(session_ref)
-        if session_path is not None and session_path.exists():
-            load_web_app_session(page, session_path)
-            # A loaded Session folds its Linear File cards. A tutorial reader uploaded
-            # the files, so every capture shows the cards open.
-            page.evaluate(
-                "() => document.querySelectorAll('[data-linear-source-fold]')"
-                ".forEach((fold) => { fold.open = true; })"
-            )
-        replay_through = capture.get("replayThrough")
-        if isinstance(replay_through, int):
-            replay_tutorial_steps(page, sample, replay_through)
-    else:
-        raise RuntimeError(f"Unsupported capture source: {source}")
+    page.goto(f"{base_url}/", wait_until="domcontentloaded")
+    wait_for_app_shell(page)
+    session_ref = as_text(capture.get("session")) or as_text(sample.get("session"))
+    session_path = resolve_gallery_reference(session_ref)
+    if session_path is not None and session_path.exists():
+        load_web_app_session(page, session_path)
+        # A loaded Session folds its Linear File cards. A tutorial reader uploaded
+        # the files, so every capture shows the cards open.
+        page.evaluate(
+            "() => document.querySelectorAll('[data-linear-source-fold]')"
+            ".forEach((fold) => { fold.open = true; })"
+        )
+    replay_through = capture.get("replayThrough")
+    if isinstance(replay_through, int):
+        replay_tutorial_steps(page, sample, replay_through)
 
     open_capture_details(page, capture.get("openDetails"))
 

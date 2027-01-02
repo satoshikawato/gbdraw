@@ -1,0 +1,40 @@
+# gbdraw
+
+> gbdraw is a free, MIT-licensed tool for circular and linear genome diagrams of microbes and organelles, including bacterial chromosomes and plasmids, phages and other viruses, and mitochondrial and chloroplast genomes. It runs in a browser at https://gbdraw.app/ with no account, on the command line, and in Python, reading GenBank, DDBJ, EMBL, or GFF3 + FASTA files.
+
+In the hosted web app, genome files are not uploaded: the program runs in the browser and reads files there, while the site counts page visits without sending genome files or diagrams. Figures export as SVG, Interactive SVG (which opens in a browser and answers clicks on its genes), PNG, or PDF, plus EPS and PS from the command line and Python. Circular maps draw both GC content and GC skew rings by default (`--no-gc` and `--no-skew` hide them), while linear maps leave both off by default (`--gc` and `--skew` show them); the web app starts with the same defaults. Maps can also show depth tracks and region annotations. A saved Session file holds a figure's inputs and settings so the web app can reopen it for changes or `gbdraw render` can redraw it. For genome comparisons, gbdraw reads BLAST outfmt 6 or 7 tables or runs LOSAT (nucleotide LOSATN, translated TLOSATX, or protein LOSATP), a sequence similarity search program that is an independent reimplementation of the local searches of NCBI BLAST+. The web app has LOSAT built in.
+
+## Install
+
+- Bioconda (recommended for routine command-line use; includes CairoSVG so PNG, PDF, EPS, and PS work without extra packages, and also includes native LOSAT so `--losat` works without `gbdraw setup-losat`; has no Windows packages, so use PyPI on Windows): `mamba create -n gbdraw -c conda-forge -c bioconda gbdraw && conda activate gbdraw`
+- PyPI with PNG, PDF, EPS, and PS export (Python 3.10 or later; installs CairoSVG): `python -m pip install "gbdraw[export]"`
+- PyPI base install (Python 3.10 or later; SVG and Interactive SVG only; `-f png`, `pdf`, `eps`, and `ps` fail without CairoSVG): `python -m pip install gbdraw`
+- Native LOSAT for command-line `--losat` comparisons after a PyPI or source install (every Bioconda install already includes it; required only when neither LOSAT nor NCBI BLAST+ is on `PATH`, and `-b` tables need neither): `gbdraw setup-losat`
+- [Installation](https://gbdraw.app/docs/install): Bioconda, PyPI, source installs, and platform notes.
+
+## First commands
+
+SVG is the default format (`-f svg` may be omitted); add `-f png` or `-f svg,png,pdf` when CairoSVG is installed.
+
+- Circular map from GenBank: `gbdraw circular --gbk genome.gb -o output`
+- Circular map from GFF3 + FASTA: `gbdraw circular --gff input.gff --fasta input.fna -o output`
+- Linear comparison from a BLAST table (needs neither LOSAT nor NCBI BLAST+): `gbdraw linear --gbk genome1.gb genome2.gb -b comparison.out -o output`
+- Linear comparison running LOSAT directly (every Bioconda install includes native LOSAT; PyPI and source installs do not, so run `gbdraw setup-losat` or have LOSAT or NCBI BLAST+ on `PATH`): `gbdraw linear --gbk genome1.gb genome2.gb --losat losatn -o output`
+- Local browser app: `gbdraw gui`
+- Redraw a saved Session: `gbdraw render --session project.gbdraw-session.json`
+- [Recipes](https://gbdraw.app/docs/recipes): ready commands for gene names as labels ("Prefer gene names over product labels"), coloring chosen genes ("Highlight specific genes"), hiding GC content, GC skew, and the legend, GFF3 + FASTA input, comparisons, and multiple output formats.
+- [Input formats and TSV schemas](https://gbdraw.app/docs/reference/input-formats-and-tsv-schemas): exact columns of the TSV files (color table, label and qualifier-priority tables, depth, records, and comparisons tables), plus GenBank, DDBJ, EMBL, and GFF3 + FASTA rules.
+- [CLI Reference](https://gbdraw.app/docs/cli-reference) and [Tutorials](https://gbdraw.app/docs/tutorials/): full option inventory and step-by-step figures.
+
+## Documentation
+
+(rows)
+
+## Gallery
+
+(rows)
+
+## Optional
+
+- [Source code](https://github.com/satoshikawato/gbdraw): MIT-licensed GitHub repository and [issue tracker](https://github.com/satoshikawato/gbdraw/issues).
+- [How to cite](https://gbdraw.app/docs/about): Kawato, S. (2026). gbdraw: a genome diagram generator for microbes and organelles. bioRxiv. https://doi.org/10.64898/2026.04.07.716863

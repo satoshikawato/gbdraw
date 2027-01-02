@@ -8,11 +8,27 @@ import os
 import posixpath
 import re
 import shutil
+import subprocess
+import sys
+import tempfile
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
+    import tomli as tomllib
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.hosted_pages import write_hosted_pages  # noqa: E402
+from tools.hosted_pages.page import SCRIPT_MARKER  # noqa: E402
+
 WEB_ROOT = REPO_ROOT / "gbdraw" / "web"
 DEFAULT_OUTPUT_ROOT = REPO_ROOT / "dist" / "cloudflare-pages"
 DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID = "G-GG6JMKM02Y"
@@ -29,12 +45,27 @@ GALLERY_REMOTE_ASSET_PATTERNS = (
     "gallery/sources/*.svg",
     "gallery/media/**/*",
 )
-SCRIPT_MARKER = "<!-- GOOGLE_ANALYTICS_SCRIPT -->"
 # The flag that tells the page it is the hosted site, which loads Google
 # Analytics; the About section shows its analytics notice from it
 # (gbdraw/web/js/utils/hosted-build.js reads it by this name).
 HOSTED_ANALYTICS_META_NAME = "gbdraw-hosted-analytics"
 HOSTED_ANALYTICS_FLAG = f'<meta name="{HOSTED_ANALYTICS_META_NAME}" content="google-analytics-4">'
+# The app and every page that tools/hosted_pages writes or describes load Google
+# Analytics, at SCRIPT_MARKER in their head. The same-origin script, written only
+# into the bundle, configures the tag for all of them (the generated pages' CSP
+# allows no inline script); the pages name it root-absolute, which also holds for
+# the 404 page, the answer at every depth.
+GOOGLE_ANALYTICS_BOOTSTRAP = "hosted-analytics.js"
+# The hosts the Google tag needs, by CSP directive.
+GOOGLE_ANALYTICS_CSP_SOURCES = {
+    "script-src": "https://*.googletagmanager.com",
+    "img-src": "https://*.google-analytics.com https://*.googletagmanager.com",
+    "connect-src": (
+        "https://*.google-analytics.com https://*.analytics.google.com "
+        "https://*.googletagmanager.com"
+    ),
+}
+_CSP_META_RE = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"')
 FULL_COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 ISOLATION_HEADERS = """/*
   Cross-Origin-Opener-Policy: same-origin
@@ -45,6 +76,9 @@ ISOLATION_HEADERS = """/*
 /gallery/examples/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'self'
+
+/llms.txt
+  Content-Type: text/plain; charset=utf-8
 """
 # Vendored files whose URL never serves other bytes: browsers keep them a year
 # without revalidating. The manifest pins each file's SHA-256, and the bundle
@@ -61,9 +95,8 @@ def _read_immutable_assets_manifest() -> tuple[tuple[str, ...], dict[str, str]]:
 def render_bundle_headers() -> str:
     """The bundle's `_headers`: isolation for every path, a year for each pinned file.
 
-    One rule per pinned file, not per folder: Workers static assets answer a
-    missing path with the single-page-app `index.html`, and a folder rule would
-    let that page be cached as immutable.
+    One rule per pinned file, not per folder: a folder rule would let the
+    answer for a missing path be cached as immutable.
     """
     _, pinned = _read_immutable_assets_manifest()
     immutable_rules = "".join(
@@ -167,16 +200,38 @@ def _replace_once(source: str, old: str, new: str) -> str:
     return source.replace(old, new, 1)
 
 
+def _render_google_analytics_bootstrap(measurement_id: str) -> str:
+    return f"""// The Google tag's configuration on the hosted site (tools/prepare_cloudflare_pages.py).
+window.dataLayer = window.dataLayer || [];
+function gtag(){{dataLayer.push(arguments);}}
+gtag('js', new Date());
+gtag('config', '{measurement_id}');
+"""
+
+
 def _render_google_analytics_script(measurement_id: str) -> str:
     return f"""    {HOSTED_ANALYTICS_FLAG}
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id={measurement_id}"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){{dataLayer.push(arguments);}}
-      gtag('js', new Date());
-      gtag('config', '{measurement_id}');
-    </script>"""
+    <script async src="/{GOOGLE_ANALYTICS_BOOTSTRAP}"></script>"""
+
+
+def _allow_google_analytics_in_csp(page_html: str) -> str:
+    """Add the Google tag's hosts to the page's CSP; a missing directive starts from default-src."""
+    match = _CSP_META_RE.search(page_html)
+    if match is None:
+        raise RuntimeError("Expected a Content-Security-Policy meta element while preparing Cloudflare bundle")
+    policy = match.group(1)
+    for directive, hosts in GOOGLE_ANALYTICS_CSP_SOURCES.items():
+        found = re.search(rf"(?<![\w-]){directive}\s([^;]*);", policy)
+        if found is not None:
+            policy = f"{policy[:found.end(1)]} {hosts}{policy[found.end(1):]}"
+            continue
+        default = re.search(r"(?<![\w-])default-src\s([^;]*);", policy)
+        if default is None:
+            raise RuntimeError(f"The page's CSP has neither {directive} nor default-src")
+        policy = f"{policy[:default.end()]} {directive} {default.group(1)} {hosts};{policy[default.end():]}"
+    return page_html[: match.start(1)] + policy + page_html[match.end(1) :]
 
 
 def _default_gallery_remote_base(*, commit_sha: str | None = None) -> str:
@@ -235,30 +290,21 @@ def build_cloudflare_pages_bundle(
         shutil.rmtree(output_root)
     shutil.copytree(WEB_ROOT, output_root)
 
+    (output_root / GOOGLE_ANALYTICS_BOOTSTRAP).write_text(
+        _render_google_analytics_bootstrap(google_analytics_measurement_id), encoding="utf-8"
+    )
+    for page in write_hosted_pages(output_root):
+        page_path = output_root / page
+        page_html = _replace_once(
+            page_path.read_text(encoding="utf-8"),
+            SCRIPT_MARKER,
+            _render_google_analytics_script(google_analytics_measurement_id),
+        )
+        page_path.write_text(_allow_google_analytics_in_csp(page_html), encoding="utf-8")
     index_path = output_root / "index.html"
-    index_html = index_path.read_text(encoding="utf-8")
-    index_html = _replace_once(
-        index_html,
-        SCRIPT_MARKER,
-        _render_google_analytics_script(google_analytics_measurement_id),
+    index_path.write_text(
+        add_module_preloads(index_path.read_text(encoding="utf-8"), output_root), encoding="utf-8"
     )
-    index_html = _replace_once(
-        index_html,
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval';",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.googletagmanager.com;",
-    )
-    index_html = _replace_once(
-        index_html,
-        "img-src 'self' data: blob:;",
-        "img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com;",
-    )
-    index_html = _replace_once(
-        index_html,
-        "connect-src 'self';",
-        "connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com;",
-    )
-    index_html = add_module_preloads(index_html, output_root)
-    index_path.write_text(index_html, encoding="utf-8")
     stamp_web_build_module = _load_stamp_web_build_module()
     resolved_commit_sha = str(commit_sha or stamp_web_build_module.resolve_commit_sha()).strip()
     stamp_web_build_module.stamp_web_build(
@@ -287,6 +333,21 @@ def build_cloudflare_pages_bundle(
     return output_root
 
 
+@contextmanager
+def hosted_page_packages() -> Iterator[None]:
+    """Give the build the packages that the `hosted-pages` extra of pyproject.toml pins."""
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    pins = pyproject["project"]["optional-dependencies"]["hosted-pages"]
+    with tempfile.TemporaryDirectory(prefix="gbdraw-hosted-pages-") as folder:
+        install = [sys.executable, "-m", "pip", "install", "--quiet", "--no-deps", "--only-binary", ":all:"]
+        subprocess.run([*install, "--target", folder, *pins], check=True)
+        sys.path.insert(0, folder)
+        try:
+            yield
+        finally:
+            sys.path.remove(folder)
+
+
 def prepare_cloudflare_pages(
     *,
     google_analytics_measurement_id: str | None = None,
@@ -301,10 +362,11 @@ def prepare_cloudflare_pages(
         or os.environ.get(GOOGLE_ANALYTICS_MEASUREMENT_ID_ENV)
         or DEFAULT_GOOGLE_ANALYTICS_MEASUREMENT_ID
     )
-    return build_cloudflare_pages_bundle(
-        output_root=output_root,
-        google_analytics_measurement_id=measurement_id,
-    )
+    with hosted_page_packages():
+        return build_cloudflare_pages_bundle(
+            output_root=output_root,
+            google_analytics_measurement_id=measurement_id,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1428,8 +1428,8 @@ def test_prepare_gallery_assets_preserves_existing_source_svgs() -> None:
     assert "write_session_json(example.session_path, session)" in source
     assert "_sync_session_result_svg(example, session, source)" in source
     assert "_write_gallery_svg(example, session, source)" in source
-    assert 'entry["tutorial"] = f"./tutorials/{example.id}.json"' in source
-    assert 'entry["tutorialStatus"] = "ready"' in source
+    assert '"tutorial": f"./tutorials/{example.id}.json",' in source
+    assert '"tutorialStatus": "ready",' in source
 
 
 def test_gallery_result_sync_updates_track_geometry_result_name(
@@ -1477,6 +1477,7 @@ def test_gallery_source_refresh_replaces_existing_svg_from_session(
     tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(gallery_assets_module, "SOURCE_ROOT", tmp_path)
+    monkeypatch.setattr(gallery_assets_module, "_validate_source_feature_ids", lambda *_: None)
     example = gallery_assets_module.GallerySessionExample(
         id="refresh-source",
         title="Refresh source",
@@ -1485,9 +1486,7 @@ def test_gallery_source_refresh_replaces_existing_svg_from_session(
         workflow="",
         input_summary="",
         display_order=1,
-        command_kind="",
         command_note="",
-        interactive_svg=False,
     )
     stale = '<svg xmlns="http://www.w3.org/2000/svg"><text>stale</text></svg>'
     current = '<svg xmlns="http://www.w3.org/2000/svg"><text>current</text></svg>'

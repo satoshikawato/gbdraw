@@ -2,6 +2,10 @@
 
 # Input formats and TSV schemas
 
+gbdraw reads GenBank, DDBJ, EMBL, and paired GFF3 and FASTA files for genome
+diagrams. See how it parses records and how to format TSV files for BLAST hits,
+depth tracks, or colors and labels.
+
 ## Sequence and annotation files
 
 GenBank and GBFF files may contain one or more biological records. DDBJ records
