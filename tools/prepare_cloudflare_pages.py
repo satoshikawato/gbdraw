@@ -67,6 +67,10 @@ GOOGLE_ANALYTICS_CSP_SOURCES = {
 }
 _CSP_META_RE = re.compile(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"')
 FULL_COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+# The Gallery page loads the figures under /gallery/examples/ into a sandboxed
+# frame, whose origin is opaque; Firefox refuses a file marked same-origin there,
+# so these alone are cross-origin. The Worker (gbdraw/web/cloudflare-worker.js)
+# writes the same frame rules for a figure it relays: a twin.
 ISOLATION_HEADERS = """/*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -76,6 +80,8 @@ ISOLATION_HEADERS = """/*
 /gallery/examples/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'self'
+  ! Cross-Origin-Resource-Policy
+  Cross-Origin-Resource-Policy: cross-origin
 
 /llms.txt
   Content-Type: text/plain; charset=utf-8

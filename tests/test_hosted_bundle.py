@@ -69,6 +69,10 @@ def test_bundle_headers_cache_each_pinned_vendor_file() -> None:
     assert headers.count(immutable) == len(pinned)
     assert "Cross-Origin-Embedder-Policy: require-corp" in rules["/*"]
     assert "frame-ancestors 'self'" in rules["/gallery/examples/*"]
+    # The Gallery page loads these figures into a sandboxed frame, whose origin is opaque:
+    # Firefox refuses a same-origin figure there (OV-5001). Every other file stays same-origin.
+    assert "Cross-Origin-Resource-Policy: same-origin" in rules["/*"]
+    assert "! Cross-Origin-Resource-Policy\n  Cross-Origin-Resource-Policy: cross-origin" in rules["/gallery/examples/*"]
 
 
 def test_missing_vendor_path_matches_no_immutable_rule() -> None:
