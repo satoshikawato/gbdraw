@@ -20,25 +20,14 @@ export const GALLERY_TUTORIAL_HASH = 'Tutorial';
  */
 export const galleryExamplePath = (galleryRootPath, exampleId) => `${galleryRootPath}/${encodeURIComponent(exampleId)}`;
 
-/** @typedef {'ready' | 'draft' | 'planned'} GalleryTutorialStatus */
-/** @typedef {{ tutorial?: unknown, tutorialStatus?: unknown }} GalleryTutorialEntry */
-
-/**
- * The state of an example's tutorial in the catalog (`examples.json`): its
- * `tutorialStatus`, or `ready` for an entry that names tutorial data without one.
- * @param {GalleryTutorialEntry | null | undefined} entry
- * @returns {GalleryTutorialStatus}
- */
-const galleryTutorialStatus = (entry) => {
-  const status = typeof entry?.tutorialStatus === 'string' ? entry.tutorialStatus.trim().toLowerCase() : '';
-  if (status === 'ready' || status === 'draft' || status === 'planned') return status;
-  return entry?.tutorial ? 'ready' : 'planned';
-};
+/** @typedef {{ tutorial?: unknown }} GalleryTutorialEntry */
 
 /**
  * Whether the public Gallery shows the example's tutorial: the entry names its
- * tutorial data and the tutorial is ready.
+ * tutorial data. The catalog's writer (`tools/prepare_interactive_gallery_assets.py`)
+ * names one for every example, and `tools/hosted_pages/gallery.py` writes each
+ * example's Tutorial section from it.
  * @param {GalleryTutorialEntry | null | undefined} entry
  * @returns {boolean}
  */
-export const galleryTutorialPublished = (entry) => Boolean(entry?.tutorial) && galleryTutorialStatus(entry) === 'ready';
+export const galleryTutorialPublished = (entry) => typeof entry?.tutorial === 'string' && entry.tutorial !== '';

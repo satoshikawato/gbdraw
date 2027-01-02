@@ -187,19 +187,13 @@ def as_text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def tutorial_status(sample: dict[str, Any]) -> str:
-    status = as_text(sample.get("tutorialStatus")).lower()
-    if status in {"ready", "draft", "planned"}:
-        return status
-    return "ready" if sample.get("tutorial") else "planned"
-
-
 def load_ready_examples(example_id: str | None = None) -> list[dict[str, Any]]:
     examples = read_json(GALLERY_ROOT / "examples.json")
     if not isinstance(examples, list):
         raise RuntimeError("gallery/examples.json must contain an array.")
 
-    ready = [sample for sample in examples if isinstance(sample, dict) and tutorial_status(sample) == "ready"]
+    # Every example names its tutorial (tools/prepare_interactive_gallery_assets.py writes them).
+    ready = [sample for sample in examples if isinstance(sample, dict) and as_text(sample.get("tutorial"))]
     if example_id:
         ready = [sample for sample in ready if sample.get("id") == example_id]
         if not ready:

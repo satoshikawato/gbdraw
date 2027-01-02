@@ -56,23 +56,22 @@ test('a title shows its <i> runs as italics and every other character as text', 
   assert.deepEqual(galleryTitleParts('<b>x</b> & <img src=x>'), [{ text: '<b>x</b> & <img src=x>', italic: false }]);
 });
 
-// #1383 (PD-OI-108): only a tutorial the Gallery publishes (named and ready) is
-// linked, under the catalog's own Gallery path.
-test('an example links to its tutorial only when the Gallery publishes it', () => {
+// #1383 (PD-OI-108): an example whose entry names its tutorial links to it,
+// under the catalog's own Gallery path.
+test('an example links to its tutorial only when its entry names one', () => {
   const valid = { id: 'a b', title: 'A', session: './sessions/a.gbdraw-session.json', tags: [] };
   const tutorial = './tutorials/a.json';
   const examples = galleryExamplesFromCatalog([
     { ...valid, tutorial, tutorialStatus: 'ready' },
     { ...valid, tutorial },
-    { ...valid, tutorial, tutorialStatus: 'draft' },
-    { ...valid, tutorial, tutorialStatus: 'planned' },
+    { ...valid, tutorial: '' },
     { ...valid, tutorialStatus: 'ready' },
     valid
   ], new URL('http://127.0.0.1:4173/gbdraw/web/gallery/examples.json'));
   assert.deepEqual(examples.map((example) => example.tutorialUrl), [
     'http://127.0.0.1:4173/gbdraw/web/gallery/a%20b#Tutorial',
     'http://127.0.0.1:4173/gbdraw/web/gallery/a%20b#Tutorial',
-    '', '', '', ''
+    '', '', ''
   ]);
 });
 
