@@ -3253,7 +3253,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     );
     var root = searchControls.querySelector('.gfs');
     if (root) setClassToken(root, 'is-collapsed', !searchControlsExpanded);
-    updateSearchControlsPosition();
+    updateViewerOverlays();
   }
 
   function setSearchControlsExpanded(expanded, options) {
@@ -3323,7 +3323,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     var onMove = function (moveEvent) {
       searchControlsOffsetCss.x = startOffsetX + ((Number(moveEvent.clientX) || 0) - startClientX);
       searchControlsOffsetCss.y = startOffsetY + ((Number(moveEvent.clientY) || 0) - startClientY);
-      updateSearchControlsPosition();
+      updateViewerOverlays();
       moveEvent.preventDefault();
     };
     var onEnd = function () {
@@ -3819,13 +3819,50 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     return Math.max(base, Number.isFinite(margin) ? margin : base) * scale;
   }
 
-  function clampStickyLegendCoordinate(value, viewStart, viewSize, itemSize, margin) {
+  // The places the legend may take along one axis of the visible view: inside its margins, or centred when it does not
+  // fit between them.
+  function getStickyLegendRange(viewStart, viewSize, itemSize, margin) {
     if (itemSize + margin * 2 > viewSize) {
-      return viewStart + (viewSize - itemSize) / 2;
+      var centred = viewStart + (viewSize - itemSize) / 2;
+      return { min: centred, max: centred };
     }
-    var min = viewStart + margin;
-    var max = viewStart + viewSize - itemSize - margin;
-    return clampValue(value, min, max);
+    return { min: viewStart + margin, max: viewStart + viewSize - itemSize - margin };
+  }
+
+  function getOverlapArea(a, b) {
+    var width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    var height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return width > 0 && height > 0 ? width * height : 0;
+  }
+
+  // The boxes, in the figure's units, of the controls the viewer pins over the figure: the zoom controls and Search,
+  // where they are now.
+  function getPinnedControlBounds() {
+    return [viewportControls, searchControls].map(function (element) {
+      return element && element.parentNode ? getElementBoundsInSvg(element, getElementBBox(element)) : null;
+    }).filter(Boolean);
+  }
+
+  // The legend keeps clear of the pinned controls by moving along y only (OV-5002). Its candidate places are its own,
+  // just below and just above each control, and both ends of its range; the one that covers the least control area
+  // wins, and of those the nearest to its own place. A legend that covers no control stays where it is.
+  function getStickyLegendYClearOfControls(box, range, gap) {
+    var controls = getPinnedControlBounds();
+    var candidates = [box.y, range.min, range.max];
+    controls.forEach(function (rect) {
+      candidates.push(rect.y + rect.height + gap, rect.y - gap - box.height);
+    });
+    var best = null;
+    candidates.forEach(function (candidate) {
+      var y = clampValue(candidate, range.min, range.max);
+      var placed = { x: box.x, y: y, width: box.width, height: box.height };
+      var covered = controls.reduce(function (sum, rect) { return sum + getOverlapArea(rect, placed); }, 0);
+      var shift = Math.abs(y - box.y);
+      if (!best || covered < best.covered || (covered === best.covered && shift < best.shift)) {
+        best = { y: y, covered: covered, shift: shift };
+      }
+    });
+    return best.y;
   }
 
   function ensureStickyLegendBackground(legend, bbox) {
@@ -3881,8 +3918,14 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       targetY = visibleView.y + visibleView.height - height - marginY;
     }
 
-    targetX = clampStickyLegendCoordinate(targetX, visibleView.x, visibleView.width, width, marginX);
-    targetY = clampStickyLegendCoordinate(targetY, visibleView.y, visibleView.height, height, marginY);
+    var rangeX = getStickyLegendRange(visibleView.x, visibleView.width, width, marginX);
+    var rangeY = getStickyLegendRange(visibleView.y, visibleView.height, height, marginY);
+    targetX = clampValue(targetX, rangeX.min, rangeX.max);
+    targetY = getStickyLegendYClearOfControls(
+      { x: targetX, y: clampValue(targetY, rangeY.min, rangeY.max), width: width, height: height },
+      rangeY,
+      marginY
+    );
     stickyLegend.setAttribute(
       'transform',
       'translate(' +
@@ -3932,7 +3975,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     stickyLegend.setAttribute('data-gbdraw-sticky-legend', 'true');
     updateStickyLegendHomeMetrics();
     syncStandaloneOverlayOrder();
-    updateStickyLegendPosition();
+    updateViewerOverlays();
   }
 
   function getSvgClientSize() {
@@ -3968,7 +4011,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   }
 
   function refreshViewportOverlays() {
-    updateViewportControlsPosition();
+    updateViewerOverlays();
     refreshActivePopupForViewport();
     scheduleHoverPopupPosition(hoverPopupLastEvent);
   }
@@ -4075,7 +4118,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
         refitViewportToWindow();
         return;
       }
-      updateViewportControlsPosition();
+      updateViewerOverlays();
     }
 
     requestFrame(function () {
@@ -4134,8 +4177,15 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     return null;
   }
 
-  function updateViewportControlsPosition() {
+  // The one layout of the overlays the viewer keeps on screen: the zoom controls and Search take their fixed places, then
+  // the sticky legend takes its place clear of them.
+  function updateViewerOverlays() {
+    updateViewportControlsPosition();
+    updateSearchControlsPosition();
     updateStickyLegendPosition();
+  }
+
+  function updateViewportControlsPosition() {
     if (!viewportControls) return;
     var visibleView = getVisibleViewRect();
     var view = getViewRect();
@@ -4152,7 +4202,6 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
       'transform',
       'translate(' + formatSvgNumber(visibleView.x + margin) + ', ' + formatSvgNumber(visibleView.y + margin) + ') scale(' + formatSvgNumber(unit) + ')'
     );
-    updateSearchControlsPosition();
   }
 
   function setupViewportControls() {
@@ -4202,7 +4251,7 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
     });
     svg.appendChild(viewportControls);
     syncStandaloneOverlayOrder();
-    updateViewportControlsPosition();
+    updateViewerOverlays();
   }
 
   function stopCanvasPan() {
@@ -6699,11 +6748,11 @@ export const STANDALONE_INTERACTIVE_SCRIPT = `
   setupStickyLegend();
   setupViewportControls();
   setupSearchControls();
-  window.addEventListener('scroll', updateViewportControlsPosition, { passive: true });
+  window.addEventListener('scroll', updateViewerOverlays, { passive: true });
   window.addEventListener('resize', scheduleViewportRefit);
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('scroll', updateViewportControlsPosition, { passive: true });
-    window.visualViewport.addEventListener('resize', updateViewportControlsPosition, { passive: true });
+    window.visualViewport.addEventListener('scroll', updateViewerOverlays, { passive: true });
+    window.visualViewport.addEventListener('resize', updateViewerOverlays, { passive: true });
   }
   scheduleInitialViewportRefresh();
 
