@@ -1382,8 +1382,7 @@ node --test tests/web/typed-boundaries.test.mjs
 
 `tools/prepare_cloudflare_pages.py` writes the wheel's content-hash token into the hosted bundle.
 The Gallery's pages exist only in that bundle (`python tools/prepare_cloudflare_pages.py`,
-then serve `dist/cloudflare-pages`). The spec
-`tests/web/gallery-tutorial.playwright.spec.js` writes them with
+then serve `dist/cloudflare-pages`). The Gallery's Playwright spec writes them with
 `tools.hosted_pages.gallery.gallery_pages()` and serves them itself.
 
 When browser verification matters, check both Playwright installations:
