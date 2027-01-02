@@ -85,10 +85,7 @@ MAX_EXPANDED_INPUT_BYTES = 2 * 1024 * 1024 * 1024
 _MIB = 1024 * 1024
 # Expanded bytes are buffered 128 KiB at a time: with the default 8 KiB, lines read slower than gzip.open's.
 _READ_CHUNK = 128 * 1024
-# Compressed bytes are read from the file 8 MiB at a time (on the Web each read is one call into the browser:
-# 64 KiB reads took 1,142 calls for a 75 MB file) and given to zlib 64 KiB at a time: a read that stops inside
-# them passes the rest to zlib again.
-_COMPRESSED_READ = 8 * _MIB
+# Compressed bytes are read 64 KiB at a time: a read that stops inside them passes the rest to zlib again.
 _COMPRESSED_CHUNK = 64 * 1024
 # The header flags of a gzip member (RFC 1952) whose fields Python's gzip module reads past.
 _FEXTRA, _FNAME, _FCOMMENT, _FHCRC = 4, 8, 16, 2
@@ -145,8 +142,7 @@ class ExpandedSizeError(InputFileError, CopiedInputError):
 class GzipExpansion:
     """The expanded bytes of a gzip file, in order, from a point of its expansion: the one gzip expansion.
 
-    ``read`` gives the compressed bytes from ``start.compressed`` on, in order; it is asked
-    for ``_COMPRESSED_READ`` bytes at a time. Members,
+    ``read`` gives the compressed bytes from ``start.compressed`` on, in order. Members,
     trailers, zero padding and refusals are those of Python's ``gzip`` module: a file cut
     off raises ``EOFError``, a damaged stream ``zlib.error``, a wrong check or a member
     that is not gzip ``gzip.BadGzipFile``, with the module's messages. ``limit``
@@ -165,9 +161,6 @@ class GzipExpansion:
         self._verify = verify
         self._pushed = b""  # compressed bytes read past the end of a member, read again before the file
         self._compressed = start.compressed  # the offset of the next compressed byte the file gives
-        self._ahead = b""  # compressed bytes the file gave and nothing took yet, from ``_ahead_at`` on
-        self._ahead_at = 0
-        self._file_ended = False  # the file gave no more bytes: it is not asked again
         self.expanded = start.expanded
         self._inflate = None if start.inflate is None else start.inflate.copy()
         self._crc = start.crc
@@ -180,8 +173,7 @@ class GzipExpansion:
         if self._pushed or not self._clean or (self._inflate is not None and self._inflate.eof):
             return None
         return GzipPoint(
-            self._compressed - (len(self._ahead) - self._ahead_at), self.expanded,
-            None if self._inflate is None else self._inflate.copy(),
+            self._compressed, self.expanded, None if self._inflate is None else self._inflate.copy(),
             self._crc, self._member_bytes,
         )
 
@@ -201,15 +193,9 @@ class GzipExpansion:
         """Up to ``size`` compressed bytes: those read past a member's end first, as ``gzip``'s padded file gives them."""
 
         data, self._pushed = self._pushed[:size], self._pushed[size:]
-        while len(data) < size:
-            if self._ahead_at == len(self._ahead):
-                if self._file_ended:
-                    break
-                self._ahead, self._ahead_at = self._read(_COMPRESSED_READ), 0
-                self._compressed += len(self._ahead)
-                self._file_ended = not self._ahead
-            more = self._ahead[self._ahead_at: self._ahead_at + size - len(data)]
-            self._ahead_at += len(more)
+        if len(data) < size:
+            more = self._read(size - len(data))
+            self._compressed += len(more)
             data += more
         return data
 
@@ -287,7 +273,7 @@ class _CappedExpansion(io.RawIOBase):
 
     def __init__(self, path: str | PathLike[str], limit: int | None) -> None:
         super().__init__()
-        self._file = open_input_bytes(path)
+        self._file = open(path, "rb")
         self._expansion = GzipExpansion(self._file.read, os.fspath(path), limit=limit)
 
     def readable(self) -> bool:
