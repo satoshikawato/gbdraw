@@ -85,8 +85,9 @@ from gbdraw.comparisons.losat_runtime import (
 )
 from gbdraw.core.numeric import compensated_sum
 from gbdraw.core.record_metadata import (
-    WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _mapped_feature_location_parts,
-    _on_one_turn, _read_coord_map, _source_period, location_over_origin, record_source_frame,
+    WINDOW_OF_ANNOTATION, RecordSourceFrame, _feature_source_index_map, _iter_source_features,
+    _mapped_feature_location_parts, _on_one_turn, _read_coord_map, _source_period, location_over_origin,
+    record_source_frame,
 )
 from gbdraw.core.sequence import _cds_reading_frame, translate_cds
 from gbdraw.exceptions import ParseError, ValidationError
@@ -3456,17 +3457,17 @@ def _feature_identifier(feature: SeqFeature) -> str | None:
 def _iter_record_features(
     record: SeqRecord,
 ) -> list[tuple[int, SeqFeature, tuple[SeqFeature, ...]]]:
+    """Each source feature of ``record`` once (``_iter_source_features``), with its source feature index and its
+    ancestors under the first parent it is met under: the walk yields a parent before its children, so the
+    ancestors are handed down here, keyed by ``id(feature)``."""
     items: list[tuple[int, SeqFeature, tuple[SeqFeature, ...]]] = []
     indexes = _feature_source_index_map(record.features)
-
-    def walk(feature: SeqFeature, ancestors: tuple[SeqFeature, ...]) -> None:
+    ancestors_of: dict[int, tuple[SeqFeature, ...]] = {}
+    for feature in _iter_source_features(record.features):
+        ancestors = ancestors_of.get(id(feature), ())
         items.append((indexes[id(feature)], feature, ancestors))
-        sub_features = getattr(feature, "sub_features", None) or []
-        for sub_feature in sub_features:
-            walk(sub_feature, ancestors + (feature,))
-
-    for feature in record.features:
-        walk(feature, ())
+        for sub_feature in getattr(feature, "sub_features", None) or ():
+            ancestors_of[id(sub_feature)] = ancestors + (feature,)
     return items
 
 

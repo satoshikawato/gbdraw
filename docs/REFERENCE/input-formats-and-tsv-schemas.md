@@ -73,8 +73,14 @@ record, such as a display start, needs **Circular record** in the Web app or
 Coordinates are 1-based and inclusive; strand is `+` or `-`; CDS phase is `0`,
 `1`, or `2`. `ID` values should be unique, and `Parent` should preserve the
 source annotation model. Rows that share an `ID` form one multipart feature;
-rows without an `ID` are separate features. Spaces around the `;` between
-attributes are ignored (exonerate writes ` ; `).
+rows without an `ID` are separate features. A row may name several parents
+(`Parent=t1,t2`, an exon shared by two isoforms): when every row of an `ID`
+names the same parents, the rows form one feature, drawn once; when they
+differ, each parent gets one feature made of its own rows, and parents with
+the same rows share one feature. Rows whose parents are missing from the file
+(a file cut to its CDS rows) form the same features as with the parents
+present. Spaces around the
+`;` between attributes are ignored (exonerate writes ` ; `).
 
 CDS protein sequences use the GenBank `/translation` qualifier or the GFF3
 `translation` attribute when present. Otherwise gbdraw translates the CDS

@@ -179,15 +179,23 @@ def capture_source_features(record: SeqRecord, *, stamp: bool = True) -> SourceF
     or added since the record's crop or reverse complement
     (``_settle_source_location``).
     """
+    # The drawing reads ``record.features`` itself, not the walk that meets each object once: an object listed twice
+    # there would be drawn twice under one ID. A record read from a file, or given to ``draw_circular``,
+    # ``draw_linear`` or a typed request, is captured here before it is drawn.
+    features = record.features
+    if len({id(feature) for feature in features}) != len(features):
+        raise ValidationError(
+            f"Record {record.id!r} lists one feature object more than once in its features. List each feature once;"
+            " a copy of a feature is drawn as a feature of its own.",
+            diagnostic={"code": "INPUT_INVALID"},
+        )
     if stamp:
-        for feature in _iter_source_features(record.features):
+        for feature in _iter_source_features(features):
             _settle_source_location(feature, record)
     captured, unhashed = hash_source_features(record)
+    # One index per feature object: the walk meets each object once (``_iter_source_features``) and
+    # ``_feature_source_index_map`` never gives an index twice, so no two captured features share an index.
     source_hashes = {item.source_feature_index: item.stable_feature_id for item in captured}
-    if len(source_hashes) != len(captured):
-        raise ValidationError(
-            "Source feature catalog contains duplicate source feature indexes."
-        )
     catalog = SourceFeatureCatalog(str(record.id), source_hashes, captured)
     if stamp:
         identities = catalog.biological_feature_ids
