@@ -1639,9 +1639,30 @@ const viewerOverlayOverlaps = (page) => page.evaluate(() => {
   return problems;
 });
 
-// OV-5002: the viewer pins its zoom controls to the top left and Search to the top right of the visible view, and moves
-// a legend drawn near a corner or edge to that place of the visible view. No two of them may cover each other, at the
-// home view, after zoom in, pan and zoom out, after a window resize, and while Search is open.
+// The zoom buttons that another overlay covers: the point at the centre of each must hit that button.
+const coveredZoomButtons = (page) => page.evaluate(() => [
+  ...document.querySelectorAll('#gbdraw-viewport-controls [data-action]')
+].filter((button) => {
+  const box = button.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return !hit || hit.closest('[data-action]') !== button;
+}).map((button) => button.getAttribute('data-action')));
+
+const stickyLegendBox = (page) => page.evaluate(() => {
+  const box = document.querySelector('[data-gbdraw-sticky-legend="true"]').getBoundingClientRect();
+  return [box.left, box.top, box.right, box.bottom].map((value) => Math.round(value * 2) / 2);
+});
+
+// After a window resize the viewer refreshes its overlays over the next two frames and once 80 ms later. A step that
+// must lay the overlays out by itself starts after those refreshes, so that they cannot do its work.
+const viewerIdle = (page) => page.evaluate(() => new Promise((resolve) => {
+  setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 300);
+}));
+
+// OV-5002, OV-5004: the viewer pins its zoom controls to the top left and Search to the top right of the visible view,
+// and moves a legend drawn near a corner or edge to that place of the visible view. No two of them may cover each
+// other, at the home view, after zoom in, pan and zoom out, after a window resize, while Search is open or dragged, and
+// in a phone-width window; each zoom button stays reachable there.
 test('the viewer keeps its zoom controls, Search and the sticky legend apart at each legend place', async ({
   page
 }, testInfo) => {
@@ -1726,9 +1747,34 @@ test('the viewer keeps its zoom controls, Search and the sticky legend apart at 
     await expectApart(`${place}: zoomed out`);
     await page.setViewportSize({ width: 900, height: 600 });
     await expectApart(`${place}: window resized`);
+    await viewerIdle(page);
+    const legendSearchClosed = await stickyLegendBox(page);
     await page.locator('#gbdraw-feature-search-controls .gfs-compact-button').click();
     await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
     await expectApart(`${place}: Search open`);
+    const legendSearchOpen = await stickyLegendBox(page);
+    // Drag Search by its frame (a point of the bar that is no control) down over the legend's band, then back.
+    const grip = await page.locator('#gbdraw-feature-search-controls .gfs').evaluate((root) => {
+      const box = root.getBoundingClientRect();
+      return { x: box.right - 3, y: box.bottom - 3 };
+    });
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y + 150, { steps: 5 });
+    await expectApart(`${place}: Search dragged down`);
+    await page.mouse.move(grip.x, grip.y, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => stickyLegendBox(page), { message: `${place}: Search dragged back` }).toEqual(legendSearchOpen);
+    await page.locator('#gbdraw-feature-search-controls .gfs-button--collapse').click();
+    await expect.poll(() => stickyLegendBox(page), { message: `${place}: Search closed` }).toEqual(legendSearchClosed);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectApart(`${place}: phone width`);
+    await viewerIdle(page);
+    expect(await coveredZoomButtons(page), `${place}: phone width`).toEqual([]);
+    await page.locator('#gbdraw-feature-search-controls .gfs-compact-button').click();
+    await expect(page.locator('#gbdraw-feature-search-controls [data-search-query]')).toBeVisible();
+    await expectApart(`${place}: phone width, Search open`);
+    await expect.poll(() => coveredZoomButtons(page), { message: `${place}: phone width, Search open` }).toEqual([]);
   }
 });
 
