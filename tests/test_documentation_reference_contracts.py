@@ -283,11 +283,17 @@ def _public_markdown_pages() -> list[Path]:
     return [REPO_ROOT / name for name in tracked if name and not name.startswith("docs/internal/")]
 
 
+def test_a_front_matter_block_gives_no_anchor() -> None:
+    """GitHub shows the YAML block at the top of a skill or agent file as a table, not as a heading."""
+    assert markdown_anchors("---\nname: x\ndescription: y\n---\n\n# Title\n") == {"title"}
+
+
 def test_public_markdown_links_name_a_file_and_an_anchor_of_it() -> None:
     """A local link in public Markdown (every tracked page outside ``docs/internal``), written ``[text](target)``
     or ``<a href="target">``, names a file that exists; a fragment of a Markdown page names a heading anchor of
-    that page (GitHub's rule, in ``tests/utils/markdown_anchors.py``) or an ``<a id=...>`` on it. So a page or
-    a section moved to another page leaves no link that ends at a missing file or at the top of the old page.
+    that page (GitHub's rule, as the site's pages give it: ``tools/hosted_pages/documentation.py``) or an
+    ``<a id=...>`` on it. So a page or a section moved to another page leaves no link that ends at a missing
+    file or at the top of the old page.
     Code, fenced or inline, holds examples, not links."""
 
     missing: list[str] = []

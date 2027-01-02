@@ -251,12 +251,15 @@ def test_a_page_that_cannot_be_shown_stops_the_build(
 def test_headings_have_the_anchors_of_github() -> None:
     headings = documentation.markdown_headings(
         "# GFF3 + FASTA\n\n## `--records_table`\n\n## `--records_table`\n\n```bash\n# a comment\n```\n\n## Is *it* [so](x.md)?\n"
+        "\n## One <i>Vibrio</i> plasmid\n"
     )
     assert [heading.anchor for heading in headings] == [
         "gff3--fasta",
         "--records_table",
         "--records_table-1",
         "is-it-so",
+        # GitHub drops an HTML tag (docs/GALLERY.md writes species names in <i>).
+        "one-vibrio-plasmid",
     ]
 
 

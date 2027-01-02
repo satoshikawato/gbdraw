@@ -131,11 +131,12 @@ def _markdown() -> MarkdownIt:
 
 
 def _text(inline: Token) -> str:
-    """The text a reader sees of an inline token, on one line."""
+    """The text a reader sees of an inline token, on one line: without images and HTML tags, as GitHub makes
+    a heading's anchor (the site's pages hold no HTML)."""
     return "".join(
         " " if child.type in {"softbreak", "hardbreak"} else child.content
         for child in inline.children or []
-        if child.type != "image"
+        if child.type not in {"image", "html_inline"}
     )
 
 
