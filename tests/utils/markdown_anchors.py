@@ -7,6 +7,7 @@ from collections import Counter
 
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+_CODE_SPAN = re.compile(r"(`+[^`]+?`+)")
 _HTML_ANCHOR = re.compile(r"<a\s[^>]*\b(?:id|name)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 
 
@@ -14,12 +15,17 @@ def heading_anchor(heading: str) -> str:
     """Return the anchor GitHub gives a heading, before a repeated one gets its ``-1``, ``-2`` suffix.
 
     The heading's text is put in lower case, every character other than a letter, a digit, a space, ``-``
-    or ``_`` is removed, and each space becomes ``-``. A link keeps only its text and an HTML tag is removed,
-    as GitHub builds the anchor from the rendered text."""
+    or ``_`` is removed, and each space becomes ``-``. GitHub builds the anchor from the rendered text: a link
+    keeps only its text, an HTML tag is removed, and code keeps its words (``<FILE>`` in code is text)."""
 
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)
-    text = re.sub(r"<[^>]+>", "", text)
-    return re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+    rendered = []
+    for piece in _CODE_SPAN.split(text):
+        if piece.startswith("`"):
+            rendered.append(piece.strip("`"))
+        else:
+            rendered.append(re.sub(r"<[^>]+>", "", piece))
+    return re.sub(r"[^\w\- ]", "", "".join(rendered).lower()).replace(" ", "-")
 
 
 def markdown_anchors(source: str) -> set[str]:

@@ -27,7 +27,7 @@ from gbdraw.session_request_codec import (
     SUPPORTED_CANONICAL_REQUEST_SCHEMAS,
 )
 from tests.utils.markdown_anchors import markdown_anchors
-from tools.update_cli_reference_help import INDEX_PATH, mode_page
+from tools.update_cli_reference_help import mode_page
 
 
 pytestmark = pytest.mark.recipe
@@ -47,26 +47,11 @@ REFERENCE_FILES = {
     "output-formats-and-export.md",
     "interactive-svg-and-semantic-hooks.md",
 }
-DOCUMENTATION_PAGES = (
-    *(REFERENCE_ROOT / name for name in REFERENCE_FILES),
-    REPO_ROOT / "README.md",
-    REPO_ROOT / "CHANGELOG.md",
-    REPO_ROOT / "docs" / "DOCS.md",
-    REPO_ROOT / "docs" / "ABOUT.md",
-    REPO_ROOT / "docs" / "INSTALL.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.0b0.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.0.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.1.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.2.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.3.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.4.md",
-    REPO_ROOT / "docs" / "RELEASE_NOTES_0.14.5.md",
-    REPO_ROOT / "docs" / "FAQ.md",
-    REPO_ROOT / "docs" / "GALLERY.md",
-)
-MARKDOWN_LINK_RE = re.compile(r"(?<!!)\[[^\]\n]+\]\(([^)\n]+)\)")
 # A link whose text runs over a line break, as wrapped prose has them.
 LINKED_TARGET_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)\s]+)[^)\n]*\)")
+HTML_LINK_RE = re.compile(r"<a\s[^>]*?\bhref\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+CODE_FENCE_RE = re.compile(r"(?ms)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[`~]*[ \t]*$")
+CODE_SPAN_RE = re.compile(r"(`+)[^`\n]+?\1")
 
 
 def _read(name: str) -> str:
@@ -128,7 +113,6 @@ def test_pages_state_the_auto_record_gap_of_the_layout_owner() -> None:
     for page, count in pages.items():
         text = " ".join((REPO_ROOT / page).read_text(encoding="utf-8").split())
         assert text.count(auto) == count, page
-    assert f"(default: {DEFAULT_RECORD_GAP_PX:g}, narrowed in a long row)" in INDEX_PATH.read_text(encoding="utf-8")
     assert auto in " ".join((LinearLayout.__doc__ or "").split())
 
 
@@ -291,20 +275,6 @@ def test_public_reference_rejects_artificially_split_lambda_fixture() -> None:
     assert "does not split one biological sequence into artificial records" in public_prose
 
 
-def test_release_reference_faq_and_gallery_local_links_resolve() -> None:
-    missing: list[str] = []
-    # A changelog fragment is folded into CHANGELOG.md, so its links resolve from there.
-    fragments = [path for path in (REPO_ROOT / "changelog.d").glob("*.md") if path.name != "README.md"]
-    pages = [(source, source) for source in DOCUMENTATION_PAGES]
-    pages += [(fragment, REPO_ROOT / "CHANGELOG.md") for fragment in fragments]
-    for source, resolves_from in pages:
-        for raw_target in MARKDOWN_LINK_RE.findall(source.read_text(encoding="utf-8")):
-            target = _local_markdown_target(resolves_from, raw_target)
-            if target is not None and not target.exists():
-                missing.append(f"{source.relative_to(REPO_ROOT)} -> {raw_target}")
-    assert missing == []
-
-
 def _public_markdown_pages() -> list[Path]:
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--", "*.md"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
@@ -312,30 +282,40 @@ def _public_markdown_pages() -> list[Path]:
     return [REPO_ROOT / name for name in tracked if name and not name.startswith("docs/internal/")]
 
 
-def test_public_markdown_links_name_an_anchor_of_their_target() -> None:
-    """A link with a fragment to a Markdown page names a heading anchor of that page (GitHub's rule, in
-    ``tests/utils/markdown_anchors.py``) or an ``<a id=...>`` on it, so a section moved to another page leaves no
-    link that lands at the top of the old one. Links in code fences are examples, not links."""
+def test_public_markdown_links_name_a_file_and_an_anchor_of_it() -> None:
+    """A local link in public Markdown (every tracked page outside ``docs/internal``), written ``[text](target)``
+    or ``<a href="target">``, names a file that exists; a fragment of a Markdown page names a heading anchor of
+    that page (GitHub's rule, in ``tests/utils/markdown_anchors.py``) or an ``<a id=...>`` on it. So a page or
+    a section moved to another page leaves no link that ends at a missing file or at the top of the old page.
+    Code, fenced or inline, holds examples, not links."""
 
+    missing: list[str] = []
     dead: list[str] = []
-    checked = 0
+    anchored = 0
     anchors: dict[Path, set[str]] = {}
     for source in _public_markdown_pages():
         text = source.read_text(encoding="utf-8")
         # A changelog fragment is folded into CHANGELOG.md, so its links resolve from there.
         resolves_from = REPO_ROOT / "CHANGELOG.md" if source.parent.name == "changelog.d" else source
-        prose = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[`~]*[ \t]*$", "", text)
-        for raw_target in LINKED_TARGET_RE.findall(prose):
-            fragment = raw_target.split("#", 1)[1] if "#" in raw_target else ""
+        prose = CODE_SPAN_RE.sub("code", CODE_FENCE_RE.sub("", text))
+        for raw_target in [*LINKED_TARGET_RE.findall(prose), *HTML_LINK_RE.findall(prose)]:
             target = _local_markdown_target(resolves_from, raw_target)
-            if not fragment or target is None or target.suffix != ".md":
+            if target is None:
                 continue
-            checked += 1
+            link = f"{source.relative_to(REPO_ROOT)} -> {raw_target}"
+            if not target.exists():
+                missing.append(link)
+                continue
+            fragment = raw_target.split("#", 1)[1] if "#" in raw_target else ""
+            if not fragment or target.suffix != ".md":
+                continue
+            anchored += 1
             if target not in anchors:
                 anchors[target] = markdown_anchors(target.read_text(encoding="utf-8")) if target.is_file() else set()
             if unquote(fragment) not in anchors[target]:
-                dead.append(f"{source.relative_to(REPO_ROOT)} -> {raw_target}")
-    assert checked > 300
+                dead.append(link)
+    assert anchored > 300
+    assert missing == []
     assert dead == []
 
 

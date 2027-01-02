@@ -1,4 +1,5 @@
-"""Update the generated CLI help blocks, one on each mode's page of the option inventory."""
+"""Update the generated CLI help blocks: ``gbdraw --help`` on the index of the option inventory, and each
+mode's help on its page."""
 
 from __future__ import annotations
 
@@ -11,7 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INDEX_PATH = ROOT / "docs" / "CLI_Reference.md"
 PAGES_DIR = INDEX_PATH.with_suffix("")
+MAIN = "main"
 MODES = ("circular", "linear", "render", "locate")
+COMMANDS = (MAIN, *MODES)
 
 
 def mode_page(mode: str) -> Path:
@@ -26,13 +29,24 @@ def inventory_pages() -> list[Path]:
     return [INDEX_PATH, *sorted(PAGES_DIR.glob("*.md"))]
 
 
-def _marker(mode: str, edge: str) -> str:
-    return f"<!-- {edge} GENERATED {mode.upper()} HELP -->"
+def help_page(command: str) -> Path:
+    """Return the page that holds the generated help of ``command``: the index for ``gbdraw`` itself."""
+
+    return INDEX_PATH if command == MAIN else mode_page(command)
 
 
-def _live_help(mode: str) -> str:
+def marker(command: str, edge: str) -> str:
+    """Return the ``BEGIN`` or ``END`` line around the generated help of ``command``."""
+
+    return f"<!-- {edge} GENERATED {command.upper()} HELP -->"
+
+
+def live_help(command: str) -> str:
+    """Return what ``gbdraw --help`` (``command`` is ``main``) or ``gbdraw <mode> --help`` prints."""
+
+    arguments = ["--help"] if command == MAIN else [command, "--help"]
     result = subprocess.run(
-        [sys.executable, "-m", "gbdraw.cli", mode, "--help"],
+        [sys.executable, "-m", "gbdraw.cli", *arguments],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -40,21 +54,21 @@ def _live_help(mode: str) -> str:
     )
     return result.stdout.replace(
         "usage: cli.py",
-        f"usage: gbdraw {mode}",
+        f"usage: gbdraw {command}",
         1,
     ).rstrip()
 
 
-def render_page(mode: str, source: str) -> str:
-    """Return a mode's page with its generated help block refreshed."""
+def render_page(command: str, source: str) -> str:
+    """Return the page of ``command`` with its generated help block refreshed."""
 
-    begin = _marker(mode, "BEGIN")
-    end = _marker(mode, "END")
+    begin = marker(command, "BEGIN")
+    end = marker(command, "END")
     if source.count(begin) != 1 or source.count(end) != 1:
-        raise ValueError(f"Expected one generated {mode} help marker pair.")
+        raise ValueError(f"Expected one generated {command} help marker pair.")
     prefix, remainder = source.split(begin, 1)
     _, suffix = remainder.split(end, 1)
-    return f"{prefix}{begin}\n\n```text\n{_live_help(mode)}\n```\n\n{end}{suffix}"
+    return f"{prefix}{begin}\n\n```text\n{live_help(command)}\n```\n\n{end}{suffix}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -67,10 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     stale = []
-    for mode in MODES:
-        page = mode_page(mode)
+    for command in COMMANDS:
+        page = help_page(command)
         source = page.read_text(encoding="utf-8")
-        rendered = render_page(mode, source)
+        rendered = render_page(command, source)
         if rendered == source:
             continue
         if args.check:

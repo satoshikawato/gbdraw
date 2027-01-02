@@ -41,6 +41,8 @@ rewritten, see [Retired inputs](./REFERENCE/session-and-request-compatibility.md
 
 ## Main command
 
+<!-- BEGIN GENERATED MAIN HELP -->
+
 ```text
 gbdraw v. 0.14.5: A diagram generator for small genomes
 
@@ -64,6 +66,7 @@ Examples:
   gbdraw linear --gbk input.gb
   gbdraw linear --gff input.gff --fasta input.fna
   gbdraw linear --gbk input1.gb input2.gb input3.gb -b input1_input2.blast.outfmt7.txt input2_input3.blast.outfmt7.txt
+  gbdraw linear --gbk input1.gb input2.gb --losat losatp --losatp_mode pairwise
   gbdraw linear --gff input1.gff input2.gff input3.gff --fasta input1.fna input2.fna input3.fna -b input1_input2.blast.outfmt7.txt input2_input3.blast.outfmt7.txt
   gbdraw render --session project.gbdraw
   gbdraw locate --reference_gbk ref.gb --reference_region 1000-25000 --targets genome1.gb genome2.gb -o plan
@@ -76,22 +79,18 @@ Options (examples):
   -o, --output         Output file prefix (optional)
   --overwrite          Replace existing output files (default: refuse)
   -b, --blast          BLAST result file in tab-separated format (-outfmt 6 or 7) (optional; implemented for linear mode only)
-  --records_table      TSV manifest for row-based input records
-  --multi_record_position  Linear record placement as SELECTOR@ROW (repeatable)
-  --linear_record_gap  Pixel gap between records in one Linear row (default: 24, narrowed in a long row)
-  --comparisons_table  Linear BLAST manifest with explicit query/subject endpoints
-  --conservation_blast BLAST result file(s) for circular similarity rings (-outfmt 6 or 7)
-  --conservation_table TSV manifest for circular BLAST similarity rings
-  --conservation_sequence Comparison genome FASTA, GenBank, or DDBJ file(s) for LOSAT rings or interactive span export
-  --conservation_genome The files of one comparison genome, once per ring (a genome split over several files)
-  --circular_track_table TSV manifest for circular track slots
-  --annotation_table    TSV table for coordinate- or feature-targeted region annotations
+  --losat losatp       Run a LOSATP protein comparison for linear diagrams
+  --losatp_mode {similarity_groups,collinear,pairwise}  LOSATP display (default: similarity_groups)
+  --losat_threads N    Pass thread count to each LOSAT job
 
 Additional Information:
   - For full documentation, visit: https://github.com/satoshikawato/gbdraw/
+  - For ready command recipes (tables, labels, comparisons), visit: https://github.com/satoshikawato/gbdraw/blob/main/docs/RECIPES.md
   - For issues and source code, visit the GitHub repository: https://github.com/satoshikawato/gbdraw/
   - For support, contact: kawato[at]kaiyodai.ac.jp
 ```
+
+<!-- END GENERATED MAIN HELP -->
 
 `gbdraw gui` starts a local HTTP server at `http://localhost:24372`, or on a free port when another program uses that one, and opens the web UI in your browser. Streamlit is not required.
 
