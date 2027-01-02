@@ -1683,7 +1683,7 @@ def test_wrangler_uses_cloudflare_bundle_directory() -> None:
     # The Worker runs first only where it relays large Gallery files ("*" matches deep paths).
     worker = (REPO_ROOT / "gbdraw" / "web" / "cloudflare-worker.js").read_text(encoding="utf-8")
     prefixes = re.findall(r"'(/gallery/[a-z]+/)'", worker.partition("const REMOTE_GALLERY_PREFIXES = [")[2].partition("];")[0])
-    assert len(prefixes) == 4
+    assert sorted(prefixes) == sorted(f"/gallery/{folder}/" for folder in test_data.GALLERY_RELEASE_FOLDERS)
     assert tomllib.loads(wrangler_toml)["assets"]["run_worker_first"] == [f"{prefix}*" for prefix in prefixes]
 
 

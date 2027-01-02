@@ -34,9 +34,11 @@ TUTORIAL_IMAGE_HEIGHT = 518
 TAB_SCRIPT = '    <script src="/gallery/gallery-tab.js"></script>\n'
 
 # In the order of the tag filter.
-Tag = Literal[
+FilterTag = Literal[
     "Circular", "Linear", "Multi-record", "Collinear groups", "Similarity groups", "LOSAT", "Interactive SVG"
 ]
+# The filter does not offer these; the tags of an example's own page still filter by them.
+Tag = Literal[FilterTag, "Read depth", "Comparison rings", "Region annotations", "Find in other files"]
 
 
 class Example(TypedDict):
@@ -418,7 +420,7 @@ def _example_list(examples: Sequence[Example], opened: Example | None = None) ->
     used = {tag for example in examples for tag in example["tags"]}
     filters = "".join(
         f'<button class="tag tag--filter" type="button" aria-pressed="false">{tag}</button>'
-        for tag in get_args(Tag)
+        for tag in get_args(FilterTag)
         if tag in used
     )
     cards = "".join(_card(example, opened) for example in examples)

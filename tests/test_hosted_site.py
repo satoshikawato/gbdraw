@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -55,6 +56,27 @@ def test_broken_links_are_found(tmp_path: Path) -> None:
         "/docs/page: /docs/gone has no file",
         "/docs/page: gone.png has no file",
     ]
+
+
+def test_a_file_the_worker_relays_from_the_release_is_no_broken_link(tmp_path: Path) -> None:
+    page = HostedPage(
+        path="/gallery/demo",
+        title="Demo",
+        description="A page.",
+        body='<main><img src="/gallery/previews/demo.png"><a href="/gallery/examples/demo.svg#x"></a></main>',
+    )
+    write_page(tmp_path, page)
+
+
+    def gallery_links() -> list[str]:
+        lines = [line.removeprefix("/gallery/demo: ") for line in broken_links(tmp_path, [page.path])]
+        return [line for line in lines if line.startswith(("/gallery/previews/", "/gallery/examples/"))]
+
+    assert gallery_links() == ["/gallery/previews/demo.png has no file", "/gallery/examples/demo.svg#x has no file"]
+    relay_map = {"gallery/previews/demo.png": {}, "gallery/examples/demo.svg": {}}
+    (tmp_path / "gallery" / "remote-assets.json").write_text(json.dumps(relay_map), encoding="utf-8")
+    # Relayed, the file is there; its anchors cannot be checked.
+    assert gallery_links() == ["/gallery/examples/demo.svg#x has no file"]
 
 
 def test_every_address_of_the_sitemap_has_a_described_page(bundle: Path) -> None:

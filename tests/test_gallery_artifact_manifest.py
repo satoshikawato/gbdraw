@@ -266,7 +266,6 @@ def test_the_svg_writers_replace_a_placed_file(tmp_path: Path) -> None:
         source_svg_path=source,
         gallery_svg_path=gallery_svg,
         sync_result_svg=True,
-        interactive_svg=False,
         compressed_metadata=False,
     )
     session = {"results": [{"name": "demo.svg", "content": "<svg>new</svg>"}]}
@@ -275,7 +274,8 @@ def test_the_svg_writers_replace_a_placed_file(tmp_path: Path) -> None:
     assets._write_gallery_svg(example, session, written)
 
     assert source.read_text(encoding="utf-8") == "<svg>new</svg>"
-    assert gallery_svg.read_text(encoding="utf-8") == "<svg>new</svg>"
+    # Every Gallery figure is interactive: the writer wraps the new figure.
+    assert ">new<defs>" in gallery_svg.read_text(encoding="utf-8")
     assert source_entry.read_bytes() == b"<svg>old source</svg>"
     assert gallery_entry.read_bytes() == b"<svg>old gallery</svg>"
 

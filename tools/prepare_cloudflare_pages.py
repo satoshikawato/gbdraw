@@ -247,6 +247,10 @@ def build_cloudflare_pages_bundle(
     if output_root.exists():
         shutil.rmtree(output_root)
     shutil.copytree(WEB_ROOT, output_root, ignore=_without_release_files(gallery_manifest.is_release_row))
+    # Before the pages: their link check finds the files kept in the Release by this map.
+    (output_root / gallery_manifest.REMOTE_MANIFEST_PATH).write_text(
+        json.dumps(gallery_manifest.remote_assets(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
     (output_root / GOOGLE_ANALYTICS_BOOTSTRAP).write_text(
         _render_google_analytics_bootstrap(google_analytics_measurement_id), encoding="utf-8"
@@ -279,9 +283,6 @@ def build_cloudflare_pages_bundle(
     )
     verify_immutable_assets(output_root)
     (output_root / "_headers").write_text(render_bundle_headers(), encoding="utf-8")
-    (output_root / gallery_manifest.REMOTE_MANIFEST_PATH).write_text(
-        json.dumps(gallery_manifest.remote_assets(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
     gallery_manifest.verify_gallery_artifacts(package_root=output_root)
     return output_root
 
